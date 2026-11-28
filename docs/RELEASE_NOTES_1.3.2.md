@@ -4,7 +4,7 @@ RUDRA 1.3.2 brings RUDRA into DaVinci Resolve and Nuke as an OFX plug-in, instal
 also fixes AI fill in the installed app: since 1.3.0 its preview failed before it started. AI fill's prompts are
 better worded and read faster, and the plug-in suggests one too.
 
-1.3.2 is the last 1.x release with new features: 1.3.x takes fixes only from here, and new work goes into RUDRA 2.0.
+New work, including the picture-quality work, goes into RUDRA 1.5 ([plan](PLAN_1_5.md)); 1.3.x takes fixes only.
 
 ## Opening it the first time
 

@@ -1,0 +1,330 @@
+# RUDRA 1.5 plan
+
+Nov 28, 2026 · FXTD Studios
+
+## Goal
+
+RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where Topaz Hyperion 2.5, Runway Ruby, Beeble SwitchHDR 2.0 and LTX LumiVid lead today, without giving up what they lack: the exact picture below SDR white, local processing and a map of every invented pixel. Target: about 18 weeks from the 1.3.2 release, so roughly early April 2027 (estimate). Work that needs no training comes first; training comes last.
+
+| Measure | Today (1.3.2) | 1.5 target |
+| --- | --- | --- |
+| Learned route on everyday SDR | Helps only SDR made through ACES 2.0 | Beats the analytic route and the fixed BT.1886 shoulder on held-out camera originals (PU21-PSNR, ColorVideoVDP) |
+| Gap to HDRTVDM on HDRTV1K (39 frames) | 14.66 dB PSNR behind | At least half the gap closed |
+| Source curve | Picked by hand | Detected per shot, with the reason shown |
+| Flicker, ten check shots, AI fill on | 04 analytic fails (0.227 EV); 02V learned 0.118 EV | Every shot at or under 0.10 EV (p95) |
+| AI fill time per shot | 10 to 25 min | 5 min or less |
+| Published evidence | Internal gates and paper | Head-to-head against the four competitors, blind viewing at 1,000 nits |
+| Ease of use | Manual route and settings | One Auto button |
+
+## Scorecard: 1.3.2 against 1.5
+
+1.5 moves RUDRA from 51 to 67 out of 70 if every gate passes, and to 63 if the residual model (Phase 3) fails. Scores are FXTD's own, 1 to 5, on the criteria of the 24 Nov LTX comparison plus new rows; 1.5 is projected.
+
+| Criterion | 1.3.2 now | 1.5, all gates pass | 1.5, Phase 3 fails |
+| --- | --- | --- | --- |
+| Keeps the original picture | 5 | 5 | 5 |
+| **Picture quality on everyday SDR** | **2** | **4** | **3** |
+| Highlights rebuilt with no settings | 3 | 5 | 4 |
+| Detail in fully blown areas (AI fill) | 3 | 4 | 4 |
+| Steady over time | 4 | 5 | 4 |
+| Control | 5 | 5 | 5 |
+| Shows what was invented | 5 | 5 | 5 |
+| Delivery formats | 5 | 5 | 5 |
+| Works inside Resolve and Nuke, batch | 4 | 5 | 5 |
+| AI fill speed and hardware | 2 | 4 | 4 |
+| Ease of use | 4 | 5 | 5 |
+| Published evidence | 3 | 5 | 4 |
+| Signed installer | 1 | 5 | 5 |
+| Cost and licence | 5 | 5 | 5 |
+| **Total** | **51 / 70** | **67 / 70** | **63 / 70** |
+
+Picture quality stops at 4: the gates prove RUDRA beats its own analytic route, and only the head-to-head can show it matches Topaz, Runway or Beeble. Signing depends on SignPath's approval and the Apple Developer account; without them that row stays at 1 and each 1.5 total drops by 4.
+
+## Rules that don't change
+
+Every step below must keep these. A result that breaks one does not ship, however good it looks.
+
+- **The lock.** Below the knee the master equals the analytic inverse of the SDR. Models only add light above it.
+- **Local.** Everything runs on the user's computer. No footage leaves it, except the head-to-head uploads Ahmed approves.
+- **Same input, same output.** Fixed seeds, no randomness at render time.
+- **Shows what it invented.** Every pixel a model draws is in the invented-pixel map.
+- **Gated.** Each model is registered before training (as `configs/experiments/` does now), and ships only if it passes the held-out gates.
+- **Fallback.** A region that fails a check (flicker over 0.10 EV, pixels changed outside its mask) goes back to the analytic result.
+- **Process.** Apache-2.0. Git only from the Windows shell. Credit line `Co-authored-by: FXTD Studios Research <research@fxtdstudios.com>`. Ahmed approves every push, tag, publish and upload.
+
+## Phase 0: ship 1.3.2, take stock (weeks 0 to 2)
+
+Finish 1.3.2 first, then find out how much real HDR footage we already have: the data decides how fast 1.5 can move.
+
+- [ ] Confirm the `fix/1.3.2-macos-viewer` release run is green on Windows, macOS and Linux; merge its PR
+- [ ] `tmp\RELEASE_1_3_2.ps1 -Tag`, release as Latest, clean-profile install check
+- [ ] Send the 1.3.2 installer to the user with the AI fill setup problem
+- [ ] Open `feature/1.5` from main; 1.3.x takes fixes only from here
+- [ ] Inventory the HDR originals on G:\ and D:\ (camera log, RAW, EXR, HDR10): count, length, camera, licence for training
+- [ ] List public sources to add: free ARRI, RED, Sony and Blackmagic RAW samples, HdM-HDR-2014, HDRTV1K/4K, Poly Haven HDRIs
+- [ ] Pick the held-out set now (whole shots and cameras never used in training), so no later step can touch it
+
+**Exit:** 1.3.2 is published, and the inventory shows enough footage you're allowed to train on for Phase 2. If not, the plan leans harder on public and synthetic data.
+
+## Phases 1 to 5
+
+What each phase builds. The order of work is in the checklist below: Phase 2's data is built during Part A, then Phases 1, 3 and 4 train in Part B, and Phase 5 closes the release.
+
+### Phase 1: a learned shoulder for each shot (weeks 8 to 10)
+
+The cheapest real gain: the fixed BT.1886 shoulder lifted the welder's lamps from +0.87 to +2.42 EV, and a shoulder fitted to each shot should do better.
+
+1. A small network reads the shot and predicts the shoulder's knee, slope and peak, plus which curve made the SDR (BT.1886, sRGB, ACES, a camera's Rec.709 LUT).
+2. One answer for the whole shot, so nothing flickers. Runs on the CPU in under a second.
+3. Train it on the pairs Phase 2 is building, starting with the ACES and camera-LUT ones already on hand.
+4. In the app: **Source: Auto** shows the curve it picked and why. The fixed shoulder stays as a choice.
+
+**Gate:** on the held-out shots, better than the fixed shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee. **Ships in 1.5** (can go out early as a 1.5 beta).
+
+### Phase 2: training pairs from real HDR (weeks 3 to 8)
+
+The step that decides success: the model can only learn everyday SDR from everyday SDR paths.
+
+1. **HDR side:** the originals from Phase 0, plus synthetic camera orbits through HDRIs (as LumiVid did).
+2. **SDR side, many real paths per shot:** ARRI K1S1, RED IPP2, Sony s709, ACES 1.x and 2.0, Resolve's DRT, BT.2390 and Hable tone maps, random grades.
+3. **Damage real files carry:** 8-bit H.264 and HEVC 4:2:0 at several bitrates, resizing, sharpening, ±2 EV.
+4. Store each pair with its path and settings, so any result can be traced back.
+5. Build the held-out test set from Phase 0's list only.
+
+**Gate:** a data report: hours of footage, number of shots and cameras, a mix of curves and content (skies, lamps, windows, faces, night).
+
+### Phase 3: a time-aware residual on the analytic inverse (weeks 10 to 15)
+
+The main quality work: learn what the analytic inverse misses, without replacing it.
+
+1. The network predicts only a gain in log space above the knee, conditioned on the Phase 1 curve.
+2. It sees a window of about 5 frames, or the previous output warped by optical flow, never one frame alone. This fixes 02V-style flicker at its source.
+3. Losses: PU21 and HDR-VDP for the picture, F2F and t-LPIPS for steadiness, a penalty on any change below the knee.
+4. Runs fast enough for the OFX plug-in on a mid-range GPU (to be measured).
+5. Replaces today's learned ACES 2.0 route for everyday SDR; the ACES 2.0 model stays for ACES-made SDR.
+
+**Gate:** beats the analytic route and Phase 1 on held-out PU21-PSNR and ColorVideoVDP, flicker under 0.10 EV on all ten check shots, and closes at least half the 14.66 dB HDRTV1K gap.
+
+### Phase 4: AI fill v6, faster (weeks 11 to 16)
+
+For regions with nothing left to recover, such as a blown sky or a lamp core.
+
+1. **v6 paints in ACEScct**, so it draws light levels, not SDR-looking texture. Still limited to the mask, still with the per-region fallback.
+2. **Faster:** distil 30 steps to about 8 and run in FP8. First a cheap test: fewer steps on the check shots.
+3. **Auto mask:** fill only where Phase 3 has no data to work with.
+4. Same provenance and registration as v4 and v5; the LoRA goes on Hugging Face only after it passes.
+
+**Gate:** 5 minutes or less per shot, flicker under 0.10 EV (the 04 analytic failure fixed), no pixels changed outside the mask.
+
+### Phase 5: Auto, proof and release (weeks 16 to 18)
+
+1. **Auto button:** curve, route, whether AI fill is needed (by its own checks), preset, and the reason in one line.
+2. **OFX:** Phase 3's route and the v6 fill in Resolve and Nuke; OFX 1.5 colour management so the host hands the right input.
+3. **Head-to-head:** the ten D:\video shots plus about 50 public camera clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics. Needs Ahmed's OK and budget for the uploads.
+4. **Blind viewing** at 1,000 nits; update the paper with the results.
+5. **Release:** SignPath signing if approved, release notes, website, user guide, models on Hugging Face.
+
+**Gate:** every gate above green, the head-to-head published, a signed installer.
+
+## Timeline
+
+Weeks from the 1.3.2 release (the doc has this as a drawn chart). Training rows are marked.
+
+| Step | Weeks |
+| --- | --- |
+| 1 · Release 1.3.2 | 0 to 1 |
+| 2 · Set up 1.5 | 1 to 2 |
+| 3 · Footage inventory | 1 to 2 |
+| 4 · Early head-to-head | 1 to 2 |
+| 5 · Quality by rule | 2 to 4 |
+| 6 · Fixes | 2 to 7 |
+| 7 · Speed, Auto, OFX colour | 4 to 7 |
+| 8 · Training data (no GPU) | 3 to 8 |
+| 9 · Learned shoulder (training) | 8 to 10 |
+| 10 · Residual model (training) | 10 to 15 |
+| 11 · AI fill v6 (training) | 11 to 16 |
+| 12 · Proof and release | 16 to 18 |
+| **RUDRA 1.5 release** | **week 18** |
+
+Part A (Steps 1 to 8) needs no training and could ship as an interim release around week 8; the pace after that is set by the residual model (Step 10).
+
+## Risks and decisions
+
+| Risk | What happens | Fallback |
+| --- | --- | --- |
+| Too little real HDR we may train on | Phase 3 can't beat the analytic route | More synthetic orbits and public sets; ship Phase 1 alone as 1.5's quality step |
+| Phase 3 flickers or drifts | Fails the 0.10 EV gate | Per-region fallback to Phase 1; one answer per shot instead of per frame |
+| v6 distillation loses quality | Fill faster but worse | Keep v5 with 30 steps; FP8 alone |
+| GPU time on the studio PC | Training competes with day-to-day work | Train at night; keep the GPU free during other runs (AGENTS.md) |
+| Competitors move first | Ruby or Hyperion add masks or plug-ins | Lead with local, plug-in and the lock; publish the head-to-head early |
+
+Decisions needed from Ahmed:
+
+- [ ] Approve the 18-week target and opening `feature/1.5`
+- [ ] Which FXTD plates may be used for training
+- [ ] Budget and OK to upload the check shots to the four competitors for the head-to-head
+- [ ] Whether Phase 1 ships early as a 1.5 beta
+- [ ] Still open from November: temporal smoothing above code 250 on the analytic route; the default source curve (Auto once Phase 1 passes?)
+
+## Every gap, and where 1.5 closes it
+
+1.5 takes on every gap from the competitor comparison (28 Nov) and every known limit in the 1.3.x release notes. Each one has a checklist step below.
+
+| Gap against competitors | Leader today | Closed by |
+| --- | --- | --- |
+| Picture quality on everyday SDR | Topaz, Runway, Beeble, LTX | Step 5 (by rule), Steps 8 to 10 (trained) |
+| Rebuilt highlights with no settings | Topaz, Runway, LTX | Steps 5 and 7 (Auto, first version), Steps 9 and 12 |
+| Detail in fully blown areas | Beeble, LTX | Step 11 (fill v6, ACEScct) |
+| AI fill speed and GPU memory | All four (their GPUs) | Step 7 (fewer steps, FP8), Step 11 (distilled) |
+| Published evidence | LTX (paper, viewer study) | Step 4 (early head-to-head), Step 12 (published) |
+| Ease of use | Topaz, Runway | Step 6 (Batch tab, click to pick), Step 7 (Auto) |
+| Signed installers | All four | Step 6 (SignPath, Apple Developer) |
+
+| Known limit or open issue | Where it was recorded | Closed by |
+| --- | --- | --- |
+| 04 analytic fill flickers 0.226 stop (steady pumping the fallback misses) | 1.3.0, 1.3.1 notes | Step 6 (fallback that sees pumping), Step 11 |
+| 02V learned route flickers 0.118 stop | 1.3.0, 1.3.1 notes | Step 10 |
+| Learned ACES 2.0 route undoes the ACES look on non-ACES SDR (shadows 38 % less saturated on 04) | 1.3.1 notes | Step 5 (warning), Step 10 |
+| BT.1886 shoulder is one curve for every shot | 1.3.1 notes | Step 5 (by rule), Step 9 (learned) |
+| v5's settings checked on the shots they were chosen on | 1.3.0, 1.3.1 notes | Step 3 (fresh held-out shots), Step 11 |
+| On held-out scenes the fill is further from the truth than the reconstruction alone | 1.3.0, 1.3.1 notes | Step 11 gate |
+| Release check misses horizontal stripes in a fill | 1.3.1 notes | Step 6 |
+| AI fill in the plug-in: about 150 frame-steps a minute | 1.3.2 notes | Step 7, Step 11 |
+| No Mask input in Resolve | 1.3.2 notes | Step 6 |
+| Keep super-whites still experimental | 1.3.0, 1.3.1 notes | Steps 2 and 6 (finish or drop) |
+| Radiance (ComfyUI) nodes lack v5 | 1.3.0 notes | Step 6 (v5), Step 11 (v6) |
+| Purple blotches in 09V's doorway, analytic BT.1886 | v4 handoff | Step 6 |
+| Frame 1 weakest for structure on every shot | v4 handoff | Step 11 (mirrored pre-roll) |
+| v4 region re-render: no second shot passes | v4 handoff | Step 11 (v6 replaces v4) |
+| Saturated regions get no re-render | v4 handoff | Step 11 |
+| `tools/compare_hdr_renders.py` compares against the wrong source | v4 handoff | Step 4 |
+| Release packages built differently from PR CI | 1.3.2 checklist | Step 6 |
+| Batch tab: one runner for both routes, presets, the sheet before starting | `docs/PLAN_1_4_BATCH.md` | Step 6 |
+| Click to pick a highlight area | `docs/PLAN_1_3.md` | Step 6 |
+| Unsigned Windows and macOS packages | All 1.3.x notes | Step 6 |
+| Open decisions: smoothing above code 250, 10-bit, default source curve | v4 handoff | Step 2 |
+
+## Checklist, in order
+
+Work top to bottom. **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
+
+## Part A: no training (weeks 0 to 8)
+
+### Step 1: release 1.3.2 (week 0 to 1)
+
+**Released 28 Nov 2026:** tag `v1.3.2` at `15bdbb9` on main, with the macOS viewer fixes #107 and #108 after #106's package fix.
+
+- [x] Check the release run on `fix/1.3.2-macos-viewer`: Windows, macOS and Linux green (Ahmed)
+- [ ] Shipped still saying "new work goes into RUDRA 2.0" and "fixes only": edit the GitHub release text now (Ahmed), and fix `docs/RELEASE_NOTES_1.3.2.md` on the feature/1.5 branch
+- [x] Merge the PR (Ahmed)
+- [x] `tmp\RELEASE_1_3_2.ps1 -Tag`, wait for the release run, about 25 min (Ahmed)
+- [x] GitHub release published as Latest
+- [ ] Install check on a clean profile on Windows, macOS and Linux; send the installer to the user with the AI fill setup problem; ask for `setup.log` if Wan still fails
+- [ ] Website 1.3.2 page and handoff note (ask Ahmed before deploying)
+
+### Step 2: set up 1.5 (week 1)
+
+- [ ] Approve the 18-week target and the order: no training first, training last (Ahmed)
+- [ ] Open branch `feature/1.5` from main (Ahmed)
+- [ ] Put this plan in the repo as `docs/PLAN_1_5.md`
+- [ ] Say which FXTD plates may be used for training (Ahmed)
+- [ ] Decide the open questions: smoothing above code 250 on the analytic route, first-class 10-bit, default source curve, Keep super-whites finished or dropped (Ahmed)
+
+### Step 3: footage inventory and held-out set (weeks 1 to 2)
+
+- [ ] List every HDR original on G:\ and D:\ (camera log, RAW, EXR, HDR10), read-only: file, camera, length, resolution, curve → `reports/hdr_inventory_1_5.csv`
+- [ ] Check each source's licence; drop anything we may not train on
+- [ ] Download the public sets: free ARRI, RED, Sony and Blackmagic RAW samples, HdM-HDR-2014, HDRTV1K/4K, Poly Haven HDRIs
+- [ ] Pick the held-out set (whole shots and cameras never used in training) and freeze it with file hashes in `configs/experiments/heldout_1_5.json`
+
+### Step 4: early head-to-head (weeks 1 to 2)
+
+- [ ] Fix `tools/compare_hdr_renders.py` to take one source per method
+- [ ] Budget (about $10 to 20, estimate) and OK to upload the ten D:\video shots (Ahmed)
+- [ ] Run them through Runway Ruby, Topaz Hyperion 2.5, Beeble SwitchHDR 2.0 and LTX
+- [ ] Compare with RUDRA 1.3.2 (analytic, learned, AI fill v5): range gained, change below white, flicker, colour, a look on an HDR display
+- [ ] Write down which kinds of shot each competitor wins: these become the targets for Steps 5 and 9 to 11
+
+### Step 5: picture quality without training (weeks 2 to 4)
+
+- [ ] Shoulder fitted to each shot by rule: knee and peak from how much is clipped, how bright the highlights are, how fast they fall off; same output every run, CPU, nothing below the knee changed
+- [ ] Source curve detected by rule (BT.1886, sRGB, ACES) from metadata and code statistics, with the reason shown; the user can override
+- [ ] Warning when the learned ACES 2.0 route is used on SDR not made through ACES, suggesting the analytic route
+- [ ] Gate: better than the fixed shoulder on the ten check shots and the held-out truth (PU21 at -3 and +3 EV), flicker under 0.10 EV, nothing changed below the knee
+- [ ] This rule-based shoulder becomes the baseline the learned shoulder (Step 9) must beat
+
+### Step 6: fixes (weeks 2 to 7)
+
+- [ ] Fallback that sees pumping: catch slow, steady flicker in a fill region; check on 04 (target under 0.10 stop)
+- [ ] Stripe check: the release check finds horizontal stripes in a fill
+- [ ] Find and fix the purple blotches in 09V's doorway on the analytic BT.1886 route
+- [ ] Resolve mask: a second (matte) input in Resolve, or document Resolve's own window and matte
+- [ ] Keep super-whites: finish or remove, per Step 2's decision
+- [ ] Batch tab: one runner for both routes, presets, the sheet before starting (`docs/PLAN_1_4_BATCH.md` steps 1, 2, 4, 5)
+- [ ] Click to pick a highlight area on the viewer, for the reconstruction and the fill
+- [ ] Radiance (ComfyUI): port v5
+- [ ] CI: run `release.yml` on every release PR
+- [ ] Signing: SignPath for Windows; Apple Developer Program ($99 a year) for macOS (Ahmed)
+- [ ] Checks owed on real machines: clean-PC install, the Mac on real hardware, Dolby Vision with Dolby's tools (Ahmed)
+
+### Step 7: speed and ease without training (weeks 4 to 7)
+
+- [ ] AI fill speed with today's v5: fewer steps and FP8 on the check shots; keep the fastest setting that still passes the flicker and mask gates
+- [ ] Auto button, first version: Step 5's curve and shoulder, the route, AI fill by its own checks, a preset, the reason in one line
+- [ ] OFX 1.5 colour management, so the host hands RUDRA the right input
+
+### Step 8: build the training data (weeks 3 to 8, no GPU training)
+
+- [ ] SDR paths through OCIO: ARRI K1S1, RED IPP2, Sony s709, ACES 1.x and 2.0, Resolve DRT, BT.2390, Hable, random grades; each checked against a known reference frame
+- [ ] Damage stage: 8-bit H.264 and HEVC 4:2:0 at several bitrates, resizing, sharpening, ±2 EV
+- [ ] Synthetic camera orbits through the HDRIs
+- [ ] Pair generator that stores each pair's source, path and settings; the full pair set
+- [ ] Gate: a data report with hours, shots, cameras, curves and content (skies, lamps, windows, faces, night)
+- [ ] Optional: release Part A as a 1.4 or 1.3.3 interim if it passes its gates (Ahmed)
+
+## Part B: training, last (weeks 8 to 16)
+
+Starts only when Step 8's data report passes. Train at night; keep the GPU free during other runs (AGENTS.md).
+
+### Step 9: learned shoulder and Source: Auto (weeks 8 to 10)
+
+- [ ] Register the experiment in `configs/experiments/` before training
+- [ ] Baselines on the held-out set: analytic BT.1886, the fixed shoulder, Step 5's rule-based shoulder
+- [ ] Train the small network: knee, slope, peak and the source curve, one answer per shot
+- [ ] Gate: beats Step 5's rule-based shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee
+- [ ] Engine (C++) and app: the learned shoulder replaces the rule in Source: Auto; the rule stays as the fallback
+
+### Step 10: the time-aware residual model (weeks 10 to 15)
+
+- [ ] Register the experiment before training
+- [ ] Baselines on the held-out set and HDRTV1K: analytic, Step 9's shoulder, today's learned ACES 2.0 route
+- [ ] Model: a gain in log space above the knee only, conditioned on the Step 9 curve
+- [ ] Time: a window of about 5 frames, or the previous output warped by optical flow
+- [ ] Losses: PU21 and HDR-VDP, F2F and t-LPIPS, a penalty on any change below the knee
+- [ ] Smoke run, then the full run
+- [ ] Gate: beats analytic and Step 9 on held-out PU21-PSNR and ColorVideoVDP; flicker under 0.10 EV on all ten check shots (02V's 0.118 fixed); at least half the 14.66 dB HDRTV1K gap closed
+- [ ] Export to the engine; measure speed on a mid-range GPU
+- [ ] App and OFX: the new route for everyday SDR; ACES 2.0 route kept for ACES-made SDR; per-region fallback wired in; tried in Resolve and Nuke (Ahmed)
+
+### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10)
+
+- [ ] Register v6 before training
+- [ ] Train v6 in ACEScct, mask-limited, per-region fallback kept; mirrored pre-roll for frame 1; covers saturated regions; replaces v4's region re-render
+- [ ] Distil 30 steps to about 8, on top of Step 7's FP8
+- [ ] Auto mask: fill only where Step 10's model has nothing to work with
+- [ ] Gate: 5 min or less per shot, flicker under 0.10 EV (04 fixed), no pixels changed outside the mask, closer to the held-out truth than no fill
+- [ ] Publish the v6 LoRA on Hugging Face (Ahmed); app, OFX and Radiance use v6
+
+## Part C: proof and release (weeks 16 to 18)
+
+### Step 12: prove it and release 1.5
+
+- [ ] Auto button, final: uses Step 9's shoulder, Step 10's route and v6
+- [ ] Budget and OK for uploads to the four competitors (Ahmed)
+- [ ] Head-to-head: the ten D:\video shots plus about 50 public clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics; compare with Step 4's numbers
+- [ ] Blind viewing at 1,000 nits
+- [ ] Update the paper with the results
+- [ ] Release notes, user guide, website, models on Hugging Face
+- [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
+
+If a Part B gate fails, 1.5 still ships with Part A's work and whatever passed: the rule-based shoulder stands in for Step 9, the current routes for Step 10, v5 at Step 7's speed for Step 11.
