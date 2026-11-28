@@ -92,6 +92,30 @@ TEST(AppSourceInspection, ReportsTagsAndClearsWarningsWhenSourceChanges) {
     EXPECT_TRUE(label->text().contains("Open a source"));
 }
 
+// 1.5 Step 5 (28 Nov 2026): the Source panel suggests a curve from what the tags can say, and why.
+TEST(AppSourceInspection, SuggestsASourceCurveFromTheTags) {
+    rudra::app::SourcePanel panel;
+    auto* label = panel.findChild<QLabel*>("sourceInspection");
+    ASSERT_NE(label, nullptr);
+    rudra::VideoStreamInfo stream;
+    stream.width = 1920;
+    stream.height = 1080;
+    stream.color_transfer = "bt709";
+    panel.inspect_source(true, true, stream);
+    EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
+    EXPECT_TRUE(label->text().contains("choose ACES"));
+    stream.color_transfer = "smpte2084";
+    panel.inspect_source(true, true, stream);
+    EXPECT_FALSE(label->text().contains("Suggested Source"));
+    rudra::StillColour colour;
+    colour.tagged = true;
+    colour.tag = "srgb";
+    panel.inspect_source(true, false, {}, colour);
+    EXPECT_TRUE(label->text().contains("Suggested Source: sRGB")) << label->text().toStdString();
+    panel.inspect_source(true, false, {}, std::nullopt);
+    EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
+}
+
 // 1.3 (23 Nov 2026): the Source panel says whether a limited-range movie actually holds detail above
 // white (probe_source_whites), not only that such detail would be clipped.
 TEST(AppSourceInspection, SaysWhetherTheMovieHasDetailAboveWhite) {

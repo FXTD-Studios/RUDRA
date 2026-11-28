@@ -212,7 +212,7 @@ def fit(a) -> None:
         best = min(((err(k, s), k, s) for k in KNEES for s in STOPS), key=lambda b: b[0])
         rows.append({"scene": scene, "split": split, "frames": len(frames), "scale": scale,
                      "best_knee": float(best[1]), "best_stops": float(best[2]), "err_best": best[0],
-                     "err_plain": err(255.0, 0.0), "err_fixed": err(*FIXED), "g": g, "ms": ms, **features(m, c)})
+                     "err_plain": err(165.0, 0.0), "err_fixed": err(*FIXED), "g": g, "ms": ms, **features(m, c)})
     train = [r for r in rows if r["split"] == "train"]
     val = [r for r in rows if r["split"] != "train"]
     knee = float(np.median([r["best_knee"] for r in train]))
@@ -246,10 +246,10 @@ def fit(a) -> None:
         lines.append(f"| {name} | {mean(rs, 'err_plain'):.3f} | {mean(rs, 'err_fixed'):.3f} | {mean(rs, 'err_const'):.3f} | "
                      f"{mean(rs, 'err_rule'):.3f} | {mean(rs, 'err_best'):.3f} |")
     if a.source == "camera":
-        lines += ["", "By look (val): fixed / best constant / rule / per-shot best", ""]
+        lines += ["", "By look (val): plain / fixed / best constant / rule / per-shot best", ""]
         for look in EVERYDAY_LOOKS:
             rs = [r for r in val if r["scene"].endswith("/" + look)]
-            lines.append(f"- {look}: {mean(rs, 'err_fixed'):.3f} / {mean(rs, 'err_const'):.3f} / {mean(rs, 'err_rule'):.3f} / {mean(rs, 'err_best'):.3f} ({len(rs)} shots)")
+            lines.append(f"- {look}: {mean(rs, 'err_plain'):.3f} / {mean(rs, 'err_fixed'):.3f} / {mean(rs, 'err_const'):.3f} / {mean(rs, 'err_rule'):.3f} / {mean(rs, 'err_best'):.3f} ({len(rs)} shots)")
     better = sum(r["err_rule"] < r["err_fixed"] for r in val)
     lines += ["", f"Val shots where the rule beats the fixed shoulder: {better} of {len(val)}.", "",
               "| Shot | Split | Best knee | Best stops | Rule stops | Clipped share | Hardness | Top-1% code | Err fixed | Err rule | Err best |",

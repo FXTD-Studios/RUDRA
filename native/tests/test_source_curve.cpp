@@ -348,3 +348,23 @@ TEST(SourceCurve, Bt1886ShoulderRollsTheHighlightsBackOut) {
     EXPECT_TRUE(reads_video_codes(SourceCurve::Bt1886Shoulder));
     EXPECT_EQ(parse_source_curve("bt1886_shoulder"), SourceCurve::Bt1886Shoulder);
 }
+
+// 1.5 Step 5 (28 Nov 2026): the Source panel's suggestion reads only what tags can say.
+TEST(SourceCurve, SuggestionFromTags) {
+    for (const char* t : {"bt709", "smpte170m", "bt470bg", "bt2020-10", "", "unknown", "gamma22", "log100"}) {
+        const auto s = suggest_source_curve(true, t);
+        EXPECT_EQ(s.curve, kSuggestedVideoCurve) << t;
+        EXPECT_FALSE(s.hdr) << t;
+        EXPECT_NE(s.reason.find("ACES"), std::string::npos) << t;   // says what tags cannot tell
+    }
+    EXPECT_EQ(kSuggestedVideoCurve, SourceCurve::Bt1886Shoulder);
+    EXPECT_TRUE(suggest_source_curve(true, "smpte2084").hdr);
+    EXPECT_TRUE(suggest_source_curve(true, "arib-std-b67").hdr);
+    EXPECT_TRUE(suggest_source_curve(true, "SMPTE2084").hdr);
+    EXPECT_EQ(suggest_source_curve(true, "iec61966-2-1").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "srgb").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "sRGB IEC61966-2.1").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "Display P3").curve, kSuggestedVideoCurve);
+    EXPECT_EQ(suggest_source_curve(false, {}, "").curve, kSuggestedVideoCurve);
+    EXPECT_FALSE(suggest_source_curve(false, {}, "").hdr);
+}
