@@ -13,6 +13,7 @@
 #include <string>
 
 #include "rudra/core/image.hpp"
+#include "rudra/media/exr_input.hpp"
 #include "rudra/media/still_metadata.hpp"
 #include "rudra/platform/result.hpp"
 
@@ -33,8 +34,13 @@ struct DecodedStill {
 // PNG (8/16-bit, grey, alpha, palette), JPEG, TIFF (8/16-bit, float), BMP,
 // WebP; whatever this build's imgcodecs reads. Alpha is dropped, grey is
 // replicated. Float input above 1 is refused: it is scene-linear HDR.
-Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes);
-Result<DecodedStill> decode_sdr_file(const std::filesystem::path& path);
+// An EXR is brought from `exr_input` (exr_input.hpp; a Read's colorspace) to linear Rec.709, clipped at 1.0 and
+// encoded as BT.1886 codes; other formats ignore it.
+Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes, ExrInput exr_input = ExrInput::LinearRec709);
+Result<DecodedStill> decode_sdr_file(const std::filesystem::path& path, ExrInput exr_input = ExrInput::LinearRec709);
+// What an EXR's own chromaticities attribute says it is (ACEScg, ACES2065-1, Rec.709); none for another file, an
+// EXR without the attribute, or a build without OpenEXR.
+std::optional<ExrInput> exr_suggested_input(const std::filesystem::path& path);
 
 // The Studio's preview size (ui/server.py _fit): a frame larger than
 // `max_side` on its long side is scaled down to it with OpenCV's INTER_AREA in

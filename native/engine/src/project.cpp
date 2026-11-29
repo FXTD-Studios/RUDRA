@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rudra/core/source_curve.hpp"
+#include "rudra/media/exr_input.hpp"
 #include "rudra/platform/io_error.hpp"
 #include "rudra/video/headroom_render.hpp"
 
@@ -172,6 +173,7 @@ std::string project_json(const Project& p, const fs::path& project_file) {
         j["decode"] = {{"headroom_policy", headroom_policy_id(p.grade.headroom_policy)}};
         j["deliver"]["settle_grain"] = p.settle_grain;
     }
+    if (p.exr_input != "linear_rec709") j["shot"]["exr_input"] = p.exr_input;   // 29 Nov 2026
     return j.dump(2) + "\n";
 }
 
@@ -223,6 +225,7 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
         p.source_kind = shot.value("kind", std::string());
         for (const auto& s : shot.value("sources", json::array())) p.sources.push_back(path_from(s, base));
         p.frame = shot.value("frame", 0);
+        p.exr_input = shot.value("exr_input", std::string("linear_rec709"));
         const json& model = j.value("model", json::object());
         if (model.contains("package") && !model["package"].is_null()) p.package = path_from(model["package"], base);
         p.backend = model.value("backend", std::string());
@@ -304,6 +307,7 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
         return damaged("the reference fit");
     if (p.source_kind != "" && p.source_kind != "folder" && p.source_kind != "movie" && p.source_kind != "files")
         return damaged("shot kind " + p.source_kind);
+    if (!exr_input_from_id(p.exr_input)) return damaged("EXR colourspace " + p.exr_input);
     if (p.frame < 0) p.frame = 0;
     return p;
 }

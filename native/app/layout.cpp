@@ -1024,6 +1024,7 @@ QWidget* MainWindow::build_right_rail() {
         source_panel_->load_reference = [this] { load_reference({}); };
         source_panel_->reference_cleared = [this] { session_.clear_reference(); };
         source_panel_->check_compression = [this] { clean_compression(); };   // 1.3 (24 Nov 2026)
+        source_panel_->exr_input_picked = [this](ExrInput e) { set_exr_input(e); };   // 29 Nov 2026
         scard.second->addWidget(source_panel_);
         scard.first->setObjectName("recSourceCard");
         anv->addWidget(scard.first);

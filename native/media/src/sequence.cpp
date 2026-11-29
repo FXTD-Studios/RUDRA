@@ -88,26 +88,38 @@ fs::path pathlib_clean(const std::string& s) {
 
 }  // namespace
 
-std::vector<fs::path> numbered_sequence_of(const fs::path& frame) {
-    // The last run of digits in the name without its extension: prefix, digits, the rest.
-    const auto split = [](const std::string& stem, std::string& pre, std::string& post) {
-        std::size_t end = stem.size();
-        while (end > 0 && !std::isdigit(static_cast<unsigned char>(stem[end - 1]))) --end;
-        std::size_t begin = end;
-        while (begin > 0 && std::isdigit(static_cast<unsigned char>(stem[begin - 1]))) --begin;
-        if (begin == end) return false;
-        pre = stem.substr(0, begin), post = stem.substr(end);
-        return true;
-    };
+namespace {
+
+// The last run of digits in a name without its extension: the text before it and after it.
+bool split_last_number(const std::string& stem, std::string& pre, std::string& post, std::size_t& digits) {
+    std::size_t end = stem.size();
+    while (end > 0 && !std::isdigit(static_cast<unsigned char>(stem[end - 1]))) --end;
+    std::size_t begin = end;
+    while (begin > 0 && std::isdigit(static_cast<unsigned char>(stem[begin - 1]))) --begin;
+    if (begin == end) return false;
+    pre = stem.substr(0, begin), post = stem.substr(end), digits = end - begin;
+    return true;
+}
+
+struct Numbered {
+    long long number = 0;
+    fs::path path;
+    std::size_t width = 0;   // the digits as written: 4 for 0998
+};
+
+// The files beside `frame` that differ from it only in that run of digits (its extension, any case), with their
+// numbers, in number order. Empty for a name without digits.
+std::vector<Numbered> numbered_siblings(const fs::path& frame, std::string* pattern) {
     const auto number_of = [](const std::string& stem, std::size_t from, std::size_t to) {
         long long n = 0;
         for (std::size_t i = from; i < to && n < 1000000000LL; ++i) n = n * 10 + (stem[i] - '0');
         return n;
     };
     std::string pre, post;
+    std::size_t digits = 0;
     const std::string stem = frame.stem().string(), ext = lower(frame.extension().string());
-    if (!split(stem, pre, post)) return {frame};
-    std::vector<std::pair<long long, fs::path>> found;
+    if (!split_last_number(stem, pre, post, digits)) return {};
+    std::vector<Numbered> found;
     std::error_code ec;
     for (const auto& e : fs::directory_iterator(frame.parent_path().empty() ? fs::path(".") : frame.parent_path(), ec)) {
         if (!e.is_regular_file(ec) || lower(e.path().extension().string()) != ext) continue;
@@ -116,14 +128,114 @@ std::vector<fs::path> numbered_sequence_of(const fs::path& frame) {
             other.compare(other.size() - post.size(), post.size(), post) != 0)
             continue;
         const std::size_t from = pre.size(), to = other.size() - post.size();
-        bool digits = true;
-        for (std::size_t i = from; i < to; ++i) digits = digits && std::isdigit(static_cast<unsigned char>(other[i]));
-        if (digits) found.emplace_back(number_of(other, from, to), e.path());
+        bool all = true;
+        for (std::size_t i = from; i < to; ++i) all = all && std::isdigit(static_cast<unsigned char>(other[i]));
+        if (all) found.push_back({number_of(other, from, to), e.path(), to - from});
     }
+    std::stable_sort(found.begin(), found.end(), [](const Numbered& a, const Numbered& b) {
+        return a.number != b.number ? a.number < b.number
+                                    : natural_less(a.path.filename().string(), b.path.filename().string());
+    });
+    if (pattern) *pattern = pre + std::string(digits, '#') + post + frame.extension().string();
+    return found;
+}
+
+}  // namespace
+
+std::vector<fs::path> numbered_sequence_of(const fs::path& frame) {
+    auto found = numbered_siblings(frame, nullptr);
     if (found.empty()) return {frame};
-    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<fs::path> out;
-    for (auto& f : found) out.push_back(std::move(f.second));
+    for (auto& f : found) out.push_back(std::move(f.path));
+    return out;
+}
+
+NumberedSequence numbered_sequence(const fs::path& frame) {
+    NumberedSequence s;
+    auto found = numbered_siblings(frame, &s.pattern);
+    // One file per number: SH010.1000.exr and SH010.01000.exr are the same frame; the first in natural order is kept.
+    std::vector<Numbered> unique;
+    for (auto& f : found)
+        if (unique.empty() || unique.back().number != f.number) unique.push_back(std::move(f));
+    // Frames, not variants that happen to differ in a number (png8_rgb.png and png16_rgb.png, tiff8 and tiff16): the
+    // numbers are padded to one width of 2 digits or more (0001, 1001), or there are 3 or more of them that fill at
+    // least half of their range (frame1 ... frame12).
+    bool frames = unique.size() >= 2;
+    if (frames) {
+        const std::size_t w = unique.front().width;
+        const bool padded = w >= 2 && std::all_of(unique.begin(), unique.end(), [w](const Numbered& f) { return f.width == w; });
+        const long long range = unique.back().number - unique.front().number + 1;
+        frames = padded || (unique.size() >= 3 && static_cast<long long>(unique.size()) * 2 >= range);
+    }
+    if (!frames) {   // a still, a numbered frame alone, or variants: this file by itself
+        s.files = s.frames = {frame};
+        if (found.empty()) s.pattern = frame.filename().string();
+        for (const auto& f : unique)
+            if (f.path.filename() == frame.filename()) s.first = s.last = f.number;
+        return s;
+    }
+    for (const auto& f : unique) s.files.push_back(f.path);
+    s.first = unique.front().number;
+    s.last = unique.back().number;
+    const long long span = s.last - s.first + 1;
+    // Frame numbers run in steps of one with the odd gap; numbers ten times sparser than that are not frames.
+    if (span > static_cast<long long>(unique.size()) * 10 + 100) {
+        s.frames = s.files;
+        return s;
+    }
+    s.frames.reserve(static_cast<std::size_t>(span));
+    std::size_t at = 0;   // the first file whose number is >= n
+    for (long long n = s.first; n <= s.last; ++n) {
+        while (unique[at].number < n) ++at;
+        if (unique[at].number == n) {
+            s.frames.push_back(unique[at].path);
+            continue;
+        }
+        s.missing.push_back(n);
+        const Numbered& before = unique[at - 1];   // at > 0: first is a file
+        const Numbered& after = unique[at];
+        s.frames.push_back(n - before.number <= after.number - n ? before.path : after.path);
+    }
+    return s;
+}
+
+std::vector<NumberedSequence> numbered_sequences_in(const fs::path& folder) {
+    std::vector<fs::path> stills;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(folder, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const std::string suf = lower(suffix_of(e.path()));
+        if (std::find(frame_suffixes().begin(), frame_suffixes().end(), suf) != frame_suffixes().end())
+            stills.push_back(e.path());
+    }
+    std::stable_sort(stills.begin(), stills.end(), [](const fs::path& x, const fs::path& y) {
+        return natural_less(x.filename().string(), y.filename().string());
+    });
+    std::vector<NumberedSequence> out;
+    std::vector<fs::path> taken;
+    for (const auto& p : stills) {
+        if (std::find(taken.begin(), taken.end(), p) != taken.end()) continue;
+        NumberedSequence s = numbered_sequence(p);
+        if (s.numbered())   // every file of it, a duplicate of a number included, is this sequence's
+            for (const auto& f : numbered_sequence_of(p)) taken.push_back(f);
+        taken.push_back(p);
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+std::string missing_frames_text(const std::vector<long long>& missing, std::size_t max_ranges) {
+    std::vector<std::pair<long long, long long>> ranges;
+    for (long long n : missing) {
+        if (!ranges.empty() && ranges.back().second + 1 == n) ranges.back().second = n;
+        else ranges.emplace_back(n, n);
+    }
+    std::string out;
+    for (std::size_t i = 0; i < ranges.size() && i < max_ranges; ++i) {
+        out += (i ? ", " : "") + std::to_string(ranges[i].first);
+        if (ranges[i].second != ranges[i].first) out += "-" + std::to_string(ranges[i].second);
+    }
+    if (ranges.size() > max_ranges) out += " and " + std::to_string(ranges.size() - max_ranges) + " more";
     return out;
 }
 
