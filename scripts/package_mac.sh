@@ -115,12 +115,13 @@ PYDIR="$APP/Contents/Resources/python"
 mkdir -p "$PYDIR"
 PYDIR=$(cd "$PYDIR" && pwd)   # absolute: the copy below runs inside rudra/ and config/ (8 Nov 2026)
 for d in rudra config; do
-  (cd "$d" && find . -name '*.py' -not -path '*/__pycache__/*' -print0 | while IFS= read -r -d '' f; do
+  (cd "$d" && find . \( -name '*.py' -o -name 'model_manifest.json' \) -not -path '*/__pycache__/*' -print0 | while IFS= read -r -d '' f; do
      mkdir -p "$PYDIR/$d/$(dirname "$f")"; cp "$f" "$PYDIR/$d/$f"; done)
 done
 cp scripts/genfill_bootstrap.sh scripts/genfill_bootstrap.ps1 scripts/genfill_constraints.txt "$PYDIR/"
 chmod +x "$PYDIR/genfill_bootstrap.sh"
 [ -f "$PYDIR/rudra/genfill/run.py" ] || fail "the app has no Resources/python/rudra/genfill"
+[ -f "$PYDIR/rudra/genfill/model_manifest.json" ] || fail "the app has no Resources/python/rudra/genfill/model_manifest.json"
 if [ -n "$BUNDLE_MODELS" ] && [ -n "${ALLOW_NONCOMMERCIAL_WEIGHTS:-}" ] && [ -f checkpoints/LICENSE ]; then
   cp checkpoints/LICENSE "$APP/Contents/Resources/LICENSE-weights"
 fi
