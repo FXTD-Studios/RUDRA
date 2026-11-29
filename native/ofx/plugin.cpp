@@ -39,6 +39,11 @@
 namespace {
 
 constexpr const char* kPluginId = "com.fxtdstudios.rudra.SdrToHdr";
+// 1.5 (29 Nov 2026): the same effect with a Mask input that Resolve's Color page shows. Resolve takes the filter
+// context when a plug-in offers it, and the filter context has no Mask; this one offers only the general context, so
+// the node gets a second input (Resolve: right-click the node, Add OFX Input, or the OFX node's second input), and
+// reads the mask from that input's luminance (Resolve hands it as RGB with an opaque alpha).
+constexpr const char* kMaskPluginId = "com.fxtdstudios.rudra.SdrToHdrMask";
 constexpr const char* kRoute = "route";
 constexpr const char* kRoutes[] = {"analytic", "learned"};
 constexpr const char* kSource = "source", *kExposure = "exposure", *kStrength = "strength", *kRecovery = "recovery",
@@ -81,7 +86,8 @@ void log_failure(const std::string& why) {
 
 class RudraEffect : public OFX::ImageEffect {
 public:
-    explicit RudraEffect(OfxImageEffectHandle handle) : OFX::ImageEffect(handle) {
+    explicit RudraEffect(OfxImageEffectHandle handle, bool mask_from_luma = false)
+        : OFX::ImageEffect(handle), mask_from_luma_(mask_from_luma) {
         dst_ = fetchClip(kOfxImageEffectOutputClipName);
         src_ = fetchClip(kOfxImageEffectSimpleSourceClipName);
         route_ = fetchChoiceParam(kRoute);
@@ -293,7 +299,11 @@ private:
         bool invert = false;
         if (mask_invert_) mask_invert_->getValueAtTime(time, invert);
         const int w = sb.x2 - sb.x1, h = sb.y2 - sb.y1;
-        const int comps = m->getPixelComponents() == OFX::ePixelComponentAlpha ? 1 : 4;
+        const OFX::PixelComponentEnum pc = m->getPixelComponents();
+        const int comps = pc == OFX::ePixelComponentAlpha ? 1 : pc == OFX::ePixelComponentRGB ? 3 : 4;
+        // The Mask variant (Resolve's extra input is a picture, its alpha opaque): the input's luminance (Rec.709
+        // weights) is the mask; the Nuke mask input: its alpha, or its only channel.
+        const bool luma = mask_from_luma_ && comps >= 3;
         const OfxRectI mb = m->getBounds();
         std::vector<float> out(std::size_t(w) * std::size_t(h), 0.0f);
         for (int r = 0; r < h; ++r) {
@@ -302,7 +312,8 @@ private:
                 const int X = sb.x1 + x;
                 float v = 0.0f;
                 if (X >= mb.x1 && X < mb.x2 && y >= mb.y1 && y < mb.y2)
-                    if (const auto* p = static_cast<const float*>(m->getPixelAddress(X, y))) v = p[comps - 1];
+                    if (const auto* p = static_cast<const float*>(m->getPixelAddress(X, y)))
+                        v = luma ? 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2] : p[comps - 1];
                 v = std::clamp(std::isfinite(v) ? v : 0.0f, 0.0f, 1.0f);
                 out[std::size_t(r) * std::size_t(w) + std::size_t(x)] = invert ? 1.0f - v : v;
             }
@@ -575,6 +586,7 @@ private:
     }
 
     OFX::Clip *dst_ = nullptr, *src_ = nullptr, *mask_ = nullptr;
+    bool mask_from_luma_ = false;   // the Mask variant (kMaskPluginId): the Mask input's luminance, not its alpha
     OFX::ChoiceParam *route_ = nullptr, *source_ = nullptr, *recovery_ = nullptr, *output_ = nullptr, *limit_ = nullptr,
                      *alpha_ = nullptr;
     OFX::DoubleParam *exposure_ = nullptr, *strength_ = nullptr, *highlights_from_ = nullptr, *shadows_below_ = nullptr,
@@ -602,7 +614,8 @@ private:
 // support library predates, and hands every other action to the support library.
 class RudraFactory : public OFX::PluginFactoryHelper<RudraFactory> {
 public:
-    RudraFactory(const std::string& id, unsigned int verMaj, unsigned int verMin) : OFX::PluginFactoryHelper<RudraFactory>(id, verMaj, verMin) {}
+    RudraFactory(const std::string& id, unsigned int verMaj, unsigned int verMin, bool mask_variant = false)
+        : OFX::PluginFactoryHelper<RudraFactory>(id, verMaj, verMin), mask_variant_(mask_variant) {}
     void load() override {}
     void unload() override { rudra_ofx::stop_engine(); }
     void describe(OFX::ImageEffectDescriptor& desc) override;
@@ -611,6 +624,7 @@ public:
     OfxPluginEntryPoint* getMainEntry() override { return &entry; }
 
 private:
+    bool mask_variant_ = false;   // kMaskPluginId: the general context only, a Mask input Resolve shows
     static RudraEffect* effect_of(const void* handle) {
         try {
             return dynamic_cast<RudraEffect*>(OFX::Private::retrieveImageEffectPointer(static_cast<OfxImageEffectHandle>(const_cast<void*>(handle))));
@@ -640,7 +654,8 @@ private:
 };
 
 void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
-    desc.setLabels("RUDRA SDR to HDR", "RUDRA SDR to HDR", "RUDRA SDR to HDR");
+    if (mask_variant_) desc.setLabels("RUDRA SDR to HDR (Mask)", "RUDRA SDR to HDR (Mask)", "RUDRA SDR to HDR (Mask input)");
+    else desc.setLabels("RUDRA SDR to HDR", "RUDRA SDR to HDR", "RUDRA SDR to HDR");
     desc.setPluginGrouping("RUDRA");
     // The icon files beside the binary (Contents/Resources, by the build): the SVG first, then the PNG. A host
     // without the property finds them by the plug-in's identifier anyway.
@@ -650,7 +665,7 @@ void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
         "SDR to scene-linear or PQ HDR by RUDRA (FXTD Studios): the analytic reconstruction, or the learned "
         "ACES 2.0 model through the RUDRA engine installed on this computer, with AI fill (experimental) drawn by "
         "the RUDRA app's AI fill. Licensed under the Apache License 2.0.");
-    desc.addSupportedContext(OFX::eContextFilter);
+    if (!mask_variant_) desc.addSupportedContext(OFX::eContextFilter);   // the Mask variant: general only (Resolve)
     desc.addSupportedContext(OFX::eContextGeneral);
     desc.addSupportedBitDepth(OFX::eBitDepthFloat);
     desc.setSingleInstance(false);
@@ -682,10 +697,11 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
         OFX::ClipDescriptor* mask = desc.defineClip(kMaskClip);
         mask->addSupportedComponent(OFX::ePixelComponentAlpha);
         mask->addSupportedComponent(OFX::ePixelComponentRGBA);
+        if (mask_variant_) mask->addSupportedComponent(OFX::ePixelComponentRGB);
         mask->setTemporalClipAccess(false);
         mask->setSupportsTiles(false);
         mask->setOptional(true);
-        mask->setIsMask(true);
+        mask->setIsMask(!mask_variant_);   // the Mask variant: an ordinary input, as Resolve's Add OFX Input gives
     }
 
     OFX::ChoiceParamDescriptor* route = desc.defineChoiceParam(kRoute);
@@ -773,7 +789,8 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
     softness->setParent(*limits);
     OFX::BooleanParamDescriptor* invert = desc.defineBooleanParam(kMaskInvert);
     invert->setLabels("Invert mask", "Invert mask", "Invert the Mask input");
-    invert->setHint("With a Mask connected (Nuke): RUDRA acts outside the mask instead of inside it.");
+    invert->setHint("With a Mask connected (Nuke's mask input, or the Mask variant's second input in Resolve): RUDRA acts "
+                    "outside the mask instead of inside it.");
     invert->setDefault(false);
     invert->setAnimates(false);
     invert->setParent(*limits);
@@ -903,7 +920,7 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
 }
 
 OFX::ImageEffect* RudraFactory::createInstance(OfxImageEffectHandle handle, OFX::ContextEnum) {
-    return new RudraEffect(handle);
+    return new RudraEffect(handle, mask_variant_);
 }
 
 }  // namespace
@@ -912,7 +929,9 @@ namespace OFX {
 namespace Plugin {
 void getPluginIDs(OFX::PluginFactoryArray& ids) {
     static RudraFactory factory(kPluginId, 1, 0);
+    static RudraFactory mask_factory(kMaskPluginId, 1, 0, true);   // 1.5: the same effect with a Mask input for Resolve
     ids.push_back(&factory);
+    ids.push_back(&mask_factory);
 }
 }  // namespace Plugin
 }  // namespace OFX

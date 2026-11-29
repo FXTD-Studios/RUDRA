@@ -44,6 +44,7 @@
 #include "rudra/engine/session.hpp"
 #include "rudra/media/sequence.hpp"
 #include "rudra/media/still_metadata.hpp"
+#include "batch_preflight.hpp"
 #include "batch_queue.hpp"
 #include "media_scan.hpp"
 #include "rudra/core/aces_v2_trims.hpp"
@@ -312,6 +313,8 @@ public:
     // (Ctrl+B); `dir` overrides the Deliver tab's render folder.
     bool batch_add_current(QString* why = nullptr, const QString& dir = {});
     bool batch_start(QString* why = nullptr);
+    // 1.5: the sheet before a batch (batch_preflight.hpp) for the waiting shots; logged.
+    BatchPreflight batch_check();
     // An EDL into the batch (edl.hpp): one shot per matched video event, only its
     // frames plus `handles`, named <event>_<reel>, as a sequence (or the Deliver
     // tab's MOV). Returns the shots added; `report` says what did not match.
@@ -439,6 +442,9 @@ public:
     // picture picks a clipped region and asks for its nits; the options the
     // frame engine was started with, to start it again when they change.
     void arm_clip_peak(bool on);
+    // 1.5: Reconstruct › Limit to a luminance region › Pick from the picture (region_from_pick)
+    void arm_region_pick(bool on);
+    void region_picked(double x, double y);
     void clip_peak_picked(double x, double y);
     ClipFillOptions session_clip_options() const;
     // 18 Nov 2026 (1.2.6): the shot's frames are a lossy codec's (JPEG, WebP, ...):
@@ -663,6 +669,7 @@ private:
     bool retired_logged_ = false;
     std::optional<bool> machine_blocked_;   // judged once a run (system_check.hpp)
     bool clip_pick_armed_ = false;
+    bool region_pick_armed_ = false;   // 1.5: the next click on the picture sets the luminance region
     ClipFillOptions engine_clip_;   // what start_engine gave the frames
     bool frame_proxy_ = false;
     struct PlayState {

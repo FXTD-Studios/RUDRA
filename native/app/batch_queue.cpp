@@ -101,7 +101,7 @@ std::vector<fs::path> files_in(const fs::path& dir) {
     return f;
 }
 
-QJsonObject choice_json(const DeliverChoice& c) {
+QJsonObject choice_json_impl(const DeliverChoice& c) {
     return {{"output", c.output}, {"image", c.image}, {"gamut", c.gamut}, {"encoding", c.encoding}, {"pq_peak", c.pq_peak}, {"bits", c.bits},
             {"codec", c.codec}, {"keep_exr", c.keep_exr}, {"mattes", c.mattes}, {"brackets", c.brackets}, {"fps", c.fps}, {"ai_fill", c.ai_fill},
             // 1.3 (24 Nov 2026, audit): the Output size and the EXR compression go into the queue file too: before
@@ -113,7 +113,7 @@ QJsonObject choice_json(const DeliverChoice& c) {
                                {"region", c.ai.region_json}, {"fallback", c.ai.fallback}}}};
 }
 
-DeliverChoice choice_from(const QJsonObject& o) {
+DeliverChoice choice_from_impl(const QJsonObject& o) {
     DeliverChoice c;
     c.output = o.value("output").toString(c.output);
     c.image = o.value("image").toString(c.image);
@@ -191,7 +191,7 @@ QString batch_clean_name(const QString& title) {
 QJsonObject BatchJob::to_json() const {
     QJsonArray src;
     for (const auto& s : shot.sources) src.append(qp(s));
-    return {{"id", id}, {"title", shot.title}, {"kind", shot.kind}, {"sources", src}, {"choice", choice_json(choice)},
+    return {{"id", id}, {"title", shot.title}, {"kind", shot.kind}, {"sources", src}, {"choice", choice_json_impl(choice)},
             {"render_dir", render_dir}, {"name", name}, {"start", start},
             {"trims", QJsonObject{{"strength", strength}, {"saturation", saturation}, {"peak_nits", peak_nits},
                                   {"exposure_ev", exposure_ev}, {"contrast", contrast}}},
@@ -207,7 +207,7 @@ std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
     j.shot.kind = o.value("kind").toString("still");
     for (const auto& s : o.value("sources").toArray()) j.shot.sources.push_back(pq(s.toString()));
     if (j.id.isEmpty() || j.shot.sources.empty()) return std::nullopt;
-    j.choice = choice_from(o.value("choice").toObject());
+    j.choice = choice_from_impl(o.value("choice").toObject());
     j.render_dir = o.value("render_dir").toString();
     j.name = o.value("name").toString();
     j.start = o.value("start").toInt(1001);
@@ -232,6 +232,54 @@ std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
     j.error = o.value("error").toString();
     j.note = o.value("note").toString();
     return j;
+}
+
+QJsonObject batch_choice_json(const DeliverChoice& c) { return choice_json_impl(c); }
+DeliverChoice batch_choice_from(const QJsonObject& o) { return choice_from_impl(o); }
+
+// ---- presets (1.5, PLAN_1_4_BATCH step 4) ---------------------------------------
+
+std::vector<BatchPreset> batch_builtin_presets() {
+    std::vector<BatchPreset> v;
+    auto add = [&](const char* name, auto set) {
+        DeliverChoice c;
+        c.source = "aces";
+        c.output = "sequence";
+        set(c);
+        v.push_back({QString::fromUtf8(name), c, true});
+    };
+    add("ACES 2065-1 EXR, half (ZIP)", [](DeliverChoice& c) { c.image = "exr16"; c.gamut = "ap0"; c.exr_compression = "zip"; });
+    add("ACEScg EXR, float32 (ZIP)", [](DeliverChoice& c) { c.image = "exr32"; c.gamut = "acescg"; c.exr_compression = "zip"; });
+    add("ACEScg EXR, half (ZIP)", [](DeliverChoice& c) { c.image = "exr16"; c.gamut = "acescg"; c.exr_compression = "zip"; });
+    add("ACES 2065-1 EXR, half + AI fill", [](DeliverChoice& c) {
+        c.image = "exr16"; c.gamut = "ap0"; c.exr_compression = "zip"; c.ai_fill = true; });
+    add("ProRes 4444 XQ, PQ 1000 nits", [](DeliverChoice& c) {
+        c.output = "movie"; c.codec = "prores4444xq"; c.bits = 10; c.encoding = "pq"; c.pq_peak = 1000; });
+    add("HDR10 MP4 (HEVC), PQ 1000 nits", [](DeliverChoice& c) {
+        c.output = "movie"; c.codec = "hevc10"; c.bits = 10; c.encoding = "pq"; c.pq_peak = 1000; });
+    add("DPX 10-bit, LogC4", [](DeliverChoice& c) { c.image = "dpx10"; c.encoding = "logc4"; });
+    return v;
+}
+
+std::vector<BatchPreset> batch_presets(const QJsonArray& saved) {
+    std::vector<BatchPreset> v = batch_builtin_presets();
+    for (const auto& x : saved) {
+        const QJsonObject o = x.toObject();
+        const QString name = o.value("name").toString().trimmed();
+        if (name.isEmpty() || std::any_of(v.begin(), v.end(), [&](const BatchPreset& p) { return p.name == name; })) continue;
+        DeliverChoice c = batch_choice_from(o.value("choice").toObject());
+        c.source = "aces";
+        v.push_back({name, c, false});
+    }
+    return v;
+}
+
+QJsonArray batch_preset_saved(QJsonArray saved, const QString& name, const DeliverChoice* choice) {
+    const QString n = name.trimmed();
+    for (int i = saved.size() - 1; i >= 0; --i)
+        if (saved.at(i).toObject().value("name").toString().trimmed() == n) saved.removeAt(i);
+    if (choice && !n.isEmpty()) saved.append(QJsonObject{{"name", n}, {"choice", batch_choice_json(*choice)}});
+    return saved;
 }
 
 DeliverChoice batch_effective(const BatchJob& j) {

@@ -80,6 +80,18 @@ float anchor_target_log2(float code, std::span<const float> knots) noexcept {
 
 double exposure_gain(double ev) noexcept { return std::isfinite(ev) ? std::exp2(ev) : 1.0; }
 
+ReconstructionRegion region_from_pick(ReconstructionRegion r, float level) noexcept {
+    const float v = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
+    r.enabled = true;
+    if (r.band) {
+        r.band_low = std::clamp(v - kRegionPickBand, 0.0f, 0.98f);
+        r.band_high = std::clamp(v + kRegionPickBand, r.band_low + 0.02f, 1.0f);
+    } else {
+        r.highlight_from = std::clamp(v - kRegionPickBelow, 0.05f, 0.98f);
+    }
+    return r;
+}
+
 std::string reconstruction_region_error(const ReconstructionRegion& r) {
     const float v[] = {r.highlight_from, r.highlight_softness, r.highlight_strength, r.shadow_below,
                        r.shadow_softness, r.shadow_strength, r.band_low, r.band_high, r.band_softness};

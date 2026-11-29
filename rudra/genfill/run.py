@@ -671,7 +671,7 @@ class Emitter:
 def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, window=33, overlap=8,
                 max_area=832 * 480, emit=None, cancel=None, pattern='*.exr', brightness=None,
                 region=None, fallback: str = 'none', focus: str = 'frame', rerender: Rerender | None = None,
-                save_raw: Path | None = None) -> dict:
+                save_raw: Path | None = None, settle_alpha: float = 0.0) -> dict:
     """brightness: a brightness.BrightnessSettings for the v3 split (shape from the model, brightness
     from the estimator plus the artist's offset); None keeps the model's own brightness (v1-v2).
     region: a rudra.delivery.region.ReconstructionRegion (RUDRA 1.1). On, the fill (and its prompts)
@@ -776,6 +776,12 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     t0 = time.time()
     pending = None                                   # RUDRA 1.1: the frame waiting for the next one
     flicker = FlickerMeter()                         # 1.3.1: flicker inside the fill, for the QC report
+    from rudra.genfill.stripes import StripeMeter
+    stripes = StripeMeter()                          # 1.5: horizontal stripes inside the fill, for the QC report
+    settler = None                                   # 1.5: the blend weight settled where the source holds still
+    if settle_alpha > 0:
+        from rudra.genfill.settle import AlphaSettle
+        settler = AlphaSettle(settle_alpha)
 
     def commit(e, spike_reason, nxt_small=None):
         """Write one frame: its fill, or the master's own frame when it falls back (whole, or per region)."""
@@ -794,10 +800,13 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                 stats['fallback_regions'] = stats.get('fallback_regions', 0) + len(bad)
             regions_back = len(bad)
             stats['fill_regions'] = stats.get('fill_regions', 0) + regions_n
+        if settler is not None:                     # 1.5 (Step 6): after the fallbacks, in frame order
+            out_ap1, alpha = settler.apply(e.get('codes'), fr['ap1'], out_ap1, alpha)
         name = frames[e['i']].name
         write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'])
         if e.get('codes') is not None:
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
+        stripes.add(e['i'], out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
         write_review(out, name, view, fr['ap1'], out_ap1, alpha)
         gen_frac = float((alpha > 0).mean())
         temporal = e['temporal']
@@ -1022,7 +1031,11 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     stats['seconds'] = round(time.time() - t0, 1)
     stats['flagged_frames'] = sum(1 for f in per_frame if f['flagged'])
     stats['fallback_frames'] = sum(1 for f in per_frame if f['fell_back'])
+    if settler is not None:
+        stats['settle_alpha'] = settle_alpha
+        stats['settled_pixels'] = settler.settled_pixels
     stats.update(flicker.report())
+    stats.update(stripes.report())
     stats['region_fallback_frames'] = sum(1 for f in per_frame if f.get('regions_fell_back') and not f['fell_back'])
     stats.setdefault('fallback_regions', 0)
     stats['generated_fraction'] = stats['generated_pixels'] / float(max(1, len(frames) * H * W))
@@ -1183,7 +1196,7 @@ def serve(model, view, a, emit, FillSettings) -> int:
         {"id": 3, "master": <EXR folder>, "out": <new folder>, "glob": "*.exr",
          "tau_high": 250, "tau_low": -1, "seed": 0, "steps": 30, "brightness_offset": 0.0,
          "prompt_highlight": "", "prompt_shadow": "", "window": 33, "overlap": 8,
-         "prompt_strength": 1.0, "shape_gain": 1.0, "region": {...} or null, "fallback": "none",
+         "prompt_strength": 1.0, "shape_gain": 1.0, "region": {...} or null, "fallback": "none", "settle_alpha": 0.0,
          "focus": "frame" | "region" | "areas"}
     (any field left out takes the command line's value). Every event of a request carries its
     id; it ends with {"event": "done", "ok": true, "id": ..., ...} or an "error". 'cancel'
@@ -1238,6 +1251,7 @@ def serve(model, view, a, emit, FillSettings) -> int:
                               brightness=brightness_settings(a, float(r.get('brightness_offset', a.brightness_offset)),
                                                              checked_shape_gain(r.get('shape_gain', a.shape_gain))),
                               region=request_region(r, a), fallback=str(r.get('fallback', a.fallback)),
+                              settle_alpha=float(r.get('settle_alpha', a.settle_alpha)),
                               focus=str(r.get('focus', a.focus)),
                               rerender=Rerender(str(r.get('source', a.source)), str(r.get('condition', a.condition)),
                                                 str(r.get('rerender_hue', a.rerender_hue)), float(r.get('rerender_colour', a.rerender_colour)),
@@ -1308,6 +1322,10 @@ def main(argv=None):
     ap.add_argument('--fallback', default='none', choices=FALLBACKS,
                     help="RUDRA 1.1: 'spikes' writes the master's own frame where the fill flickers for one frame; "
                          "1.3.1 'regions' does it one fill region at a time")
+    ap.add_argument('--settle-alpha', type=float, default=0.25,
+                    help="1.5: where the source holds still, the fill's blend weight is averaged over frames (this frame's "
+                         "share, 0..1; 0 = off). On by default (29 Nov 2026): 0.25 took 04's fill flicker from 0.226 to 0.098 "
+                         "stop p95 with L, S, O and the other fills unchanged (tmp/CHECK_SETTLE_1_5.ps1; rudra/genfill/settle.py)")
     ap.add_argument('--focus', default='frame', choices=FOCUS,
                     help="'region': the model draws only the box around what the shot fills, at the working size (more detail); "
                          "'areas': one box per group of areas, each at up to the working size (far-apart highlights in 4K)")
@@ -1432,7 +1450,7 @@ def main(argv=None):
         brightness = brightness_settings(a, a.brightness_offset)
         rep = fill_master(Path(a.master), out, model, view, s, ms, a.window, a.overlap, a.max_area, emit,
                           cancel=stop.is_set, pattern=a.glob, brightness=brightness, region=region,
-                          fallback=a.fallback, focus=a.focus,
+                          fallback=a.fallback, focus=a.focus, settle_alpha=a.settle_alpha,
                           rerender=Rerender(a.source, a.condition, a.rerender_hue, a.rerender_colour, a.rerender_level, a.rerender_smooth,
                                             a.source_start, a.rerender_dip, a.rerender_still, a.rerender_independent,
                                             a.rerender_rise, a.rerender_calm, a.rerender_keep_detail, a.rerender_align,

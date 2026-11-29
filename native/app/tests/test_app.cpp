@@ -7266,6 +7266,115 @@ TEST(GenFill, PromptSuggestionsAreReadBack) {
 // amended inference of 11 Nov exactly (its own thresholds and finish), from the shot's source, and
 // v3's controls are not sent.
 // ---- 1.3 (23 Nov 2026): disk, time and a busy GPU before an AI fill (09V ran out of disk at frame 22) ----
+TEST(BatchSheet, ADriveTooSmallRefusesAndTheRestIsSaid) {
+    // 1.5 (PLAN_1_4_BATCH step 5): the sheet before a batch.
+    constexpr qint64 GiB = 1024LL * 1024 * 1024;
+    app::BatchPreflightItem a;   // 100 frames of 1920 x 1080 EXR float, ZIP
+    a.title = "SH010";
+    a.name = "SH010";
+    a.drive = "R:/";
+    a.frames = 100;
+    a.width = 1920;
+    a.height = 1080;
+    a.bytes_per_pixel = 12.0 * 0.7;
+    a.source_display = "bt1886";
+    app::BatchPreflightItem b = a;   // the same with the AI fill, already in the render folder
+    b.title = b.name = "SH020";
+    b.ai_fill = true;
+    b.name_taken = true;
+    app::BatchPreflightItem c;   // a movie with no range: not measured
+    c.title = c.name = "clip.mov";
+    c.drive = "R:/";
+    c.source_display = "srgb";
+    c.suggested_display = "bt1886";
+    const std::vector<app::BatchPreflightItem> items{a, b, c};
+    const app::BatchPreflight ok = app::batch_preflight(items, {{"R:/", 500 * GiB}}, 2, 3.0);
+    EXPECT_TRUE(ok.ok);
+    EXPECT_EQ(ok.jobs, 3);
+    EXPECT_EQ(ok.frames, 200);
+    const double px = 100.0 * 1920 * 1080;
+    EXPECT_NEAR(ok.need_gb, (2 * px * 8.4 * 1.1 + px * app::kGenFillBytesPerPixel * 1.1 + 0.5 * GiB) / GiB, 1e-6);
+    EXPECT_NEAR(ok.minutes, 200 * 3.0 / 60.0 + 2.0 + 100 * app::kGenFillSecPerFrame / 60.0, 1e-9);
+    auto has = [](const app::BatchPreflight& p, const char* kind) {
+        return std::any_of(p.issues.begin(), p.issues.end(), [&](const app::BatchPreflightIssue& i) { return i.kind == kind; });
+    };
+    EXPECT_TRUE(has(ok, "name"));
+    EXPECT_TRUE(has(ok, "display"));
+    EXPECT_TRUE(has(ok, "unknown"));
+    EXPECT_FALSE(has(ok, "gpu"));
+    EXPECT_FALSE(has(ok, "disk"));
+    const QString text = app::batch_preflight_text(ok);
+    EXPECT_TRUE(text.startsWith("3 shot(s), 200 frame(s)")) << text.toStdString();
+    EXPECT_TRUE(text.contains("SH020")) << text.toStdString();
+    EXPECT_TRUE(text.contains("clip.mov: Source display is sRGB, its tags suggest BT.1886")) << text.toStdString();
+    // A drive too small refuses, and says so first; a busy GPU is said.
+    const app::BatchPreflight full = app::batch_preflight(items, {{"R:/", 2 * GiB}}, 85, 3.0);
+    EXPECT_FALSE(full.ok);
+    ASSERT_FALSE(full.issues.empty());
+    EXPECT_EQ(full.issues.front().kind, "disk");
+    EXPECT_TRUE(full.issues.front().blocking);
+    EXPECT_TRUE(has(full, "gpu"));
+    // Free space not known: nothing refused. A missing source is said, not refused (it fails on its own).
+    app::BatchPreflightItem gone = a;
+    gone.missing_source = true;
+    const app::BatchPreflight unknown = app::batch_preflight({gone}, {{"R:/", -1}}, -1);
+    EXPECT_TRUE(unknown.ok);
+    EXPECT_TRUE(has(unknown, "missing"));
+    EXPECT_NEAR(unknown.minutes, 100 * app::kBatchMasterSecPerFrame / 60.0, 1e-9);
+}
+
+TEST(BatchSheet, WhatAJobWritesPerPixel) {
+    app::BatchJob j;
+    j.shot = app::BatchShot{"SH010", "sequence", {"a.1001.png", "a.1002.png"}};
+    j.choice.output = "sequence";
+    j.choice.image = "exr32";
+    j.choice.gamut = "acescg";   // ACES 2065-1 is half on the learned route (ST 2065-4)
+    j.choice.exr_compression = "none";
+    EXPECT_DOUBLE_EQ(app::batch_output_bytes_per_pixel(j), 12.0);
+    j.choice.gamut = "ap0";
+    EXPECT_DOUBLE_EQ(app::batch_output_bytes_per_pixel(j), 6.0);
+    j.choice.image = "exr16";
+    EXPECT_DOUBLE_EQ(app::batch_output_bytes_per_pixel(j), 6.0);
+    j.choice.exr_compression = "zip";
+    EXPECT_LT(app::batch_output_bytes_per_pixel(j), 6.0);
+    j.choice.image = "dpx10";
+    EXPECT_GT(app::batch_output_bytes_per_pixel(j), 0.0);
+}
+
+TEST(BatchPresets, BuiltInAndSavedPresets) {
+    // 1.5 (PLAN_1_4_BATCH step 4).
+    const auto builtin = app::batch_builtin_presets();
+    ASSERT_GE(builtin.size(), 5u);
+    for (const auto& p : builtin) {
+        EXPECT_TRUE(p.builtin);
+        EXPECT_EQ(p.choice.source, "aces");
+        EXPECT_NE(p.choice.output, "still") << p.name.toStdString();   // a batch renders ranges
+    }
+    EXPECT_TRUE(std::any_of(builtin.begin(), builtin.end(), [](const app::BatchPreset& p) { return p.choice.ai_fill; }));
+    EXPECT_TRUE(std::any_of(builtin.begin(), builtin.end(), [](const app::BatchPreset& p) { return p.choice.codec == "hevc10"; }));
+    app::DeliverChoice mine;
+    mine.output = "sequence";
+    mine.image = "exr32";
+    mine.size = "uhd";
+    mine.exr_compression = "dwaa";
+    QJsonArray saved = app::batch_preset_saved({}, "  Client UHD  ", &mine);
+    ASSERT_EQ(saved.size(), 1);
+    saved = app::batch_preset_saved(saved, builtin.front().name, &mine);   // cannot hide a built-in one
+    auto all = app::batch_presets(saved);
+    EXPECT_EQ(all.size(), builtin.size() + 1);
+    EXPECT_EQ(all.back().name, "Client UHD");
+    EXPECT_FALSE(all.back().builtin);
+    EXPECT_EQ(all.back().choice.size, "uhd");
+    EXPECT_EQ(all.back().choice.exr_compression, "dwaa");
+    EXPECT_EQ(all.back().choice.source, "aces");
+    mine.size = "hd";   // saving again under the same name replaces it
+    saved = app::batch_preset_saved(saved, "Client UHD", &mine);
+    all = app::batch_presets(saved);
+    EXPECT_EQ(all.back().choice.size, "hd");
+    saved = app::batch_preset_saved(saved, "Client UHD", nullptr);   // removed
+    EXPECT_EQ(app::batch_presets(saved).size(), builtin.size());
+}
+
 TEST(GenFill, ThePreflightRefusesAShortDiskAndWarnsOfABusyGpu) {
     constexpr qint64 GiB = 1024LL * 1024 * 1024;
     // 09V: 97 frames at 1920 x 1080 wrote 4.2 GB.
@@ -9207,6 +9316,32 @@ TEST(QcReport, FlickerInsideTheFillAndRegionFallbacksAreReported) {
     EXPECT_TRUE(v.reasons.join(" ").contains("3 flickering AI fill region(s) in 2 frame(s) fell back"));
     r.ai_fill["fill_flicker_p95_ev"] = QJsonValue();   // a shot with no still clipped pixels: not measured
     EXPECT_TRUE(app::qc_html(r, app::qc_verdict(r)).contains("not measured"));
+}
+
+// 1.5 (29 Nov 2026): horizontal stripes inside the fill reach the report.
+TEST(QcReport, StripesInsideTheFillAreReported) {
+    app::QcReport r;
+    r.title = "09V";
+    app::QcFrame f;
+    f.file = "09V.000001";
+    f.maxcll = 900;
+    f.maxfall = 60;
+    r.frames = {f};
+    r.ai_fill = QJsonObject{{"generated_pct", 9.0}, {"frames_total", 97}, {"flagged_frames", 0}, {"fallback_frames", 0},
+                            {"fill_flicker_p95_ev", 0.030}, {"fill_flicker_limit_ev", 0.10},
+                            {"fill_stripes_max_stops", 0.022}, {"fill_stripes_limit_stops", 0.03}, {"fill_stripes_worst_frame", 8},
+                            {"fallback_regions", 0}, {"region_fallback_frames", 0}};
+    auto v = app::qc_verdict(r);
+    EXPECT_TRUE(v.pass) << v.reasons.join(" | ").toStdString();
+    EXPECT_TRUE(app::qc_html(r, v).contains("0.022 stop (limit 0.03)"));
+    r.ai_fill["fill_stripes_max_stops"] = 0.085;   // 09V with 8 fill steps (1.3.1)
+    r.ai_fill["fill_stripes_worst_frame"] = 72;
+    v = app::qc_verdict(r);
+    EXPECT_FALSE(v.pass);
+    EXPECT_TRUE(v.reasons.join(" ").contains("horizontal stripes: 0.085 stop (limit 0.03), worst at frame 73"))
+        << v.reasons.join(" | ").toStdString();
+    r.ai_fill["fill_stripes_max_stops"] = QJsonValue();   // a fill too small to tell
+    EXPECT_TRUE(app::qc_html(r, app::qc_verdict(r)).contains("the fill is too small to tell"));
 }
 
 TEST(QcReport, AMaxCllSetByAFewPixelsWantsALook) {

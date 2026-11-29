@@ -448,6 +448,11 @@ QJsonObject genfill_disclosure(const QJsonObject& g, const QString& route, const
         {"fill_flicker_median_ev", stats.value("fill_flicker_median_ev")},
         {"fill_flicker_limit_ev", stats.value("fill_flicker_limit_ev")},
         {"fill_flicker_pixels", stats.value("fill_flicker_pixels")},
+        // 1.5 (29 Nov 2026): horizontal stripes inside the fill; null when the fill is too small to tell
+        {"fill_stripes_max_stops", stats.value("fill_stripes_max_stops")},
+        {"fill_stripes_limit_stops", stats.value("fill_stripes_limit_stops")},
+        {"fill_stripes_frames", stats.value("fill_stripes_frames")},
+        {"fill_stripes_worst_frame", stats.value("fill_stripes_worst_frame")},
         {"release_authorized", g.value("release_authorized")},
         {"marking", "every generated pixel is non-zero in each EXR's rudra.generated channel; the settings are in its rudra:genfill attribute"},
         {"frames", frames}};

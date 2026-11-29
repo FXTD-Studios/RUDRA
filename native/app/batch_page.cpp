@@ -3,6 +3,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -15,6 +16,7 @@
 #include <QImageReader>
 #include <QInputDialog>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -25,6 +27,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QSettings>
 #include <QShortcut>
 #include <QToolButton>
 #include <QThreadPool>
@@ -36,6 +39,7 @@
 #include <cmath>
 
 #include "aces_engine.hpp"
+#include "batch_preflight.hpp"
 #include "batch_queue.hpp"
 #include "main_window.hpp"
 #include "media_library.hpp"
@@ -286,8 +290,15 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
             r.stop_after_current();
             return;
         }
+        // 1.5: the sheet before a batch. A drive too small refuses; the rest is said and the batch starts.
+        const BatchPreflight sheet = w_->batch_check();
+        if (!sheet.ok) {
+            status_->setText(batch_preflight_text(sheet));
+            return;
+        }
         QString why;
         if (!w_->batch_start(&why)) status_->setText(why);
+        else if (!sheet.issues.empty()) status_->setText(batch_preflight_text(sheet));
     });
     fh->addWidget(start_);
     fv->addWidget(row);
@@ -368,6 +379,49 @@ QWidget* BatchPage::build_panel() {
                                 BatchTrims{t.strength, t.saturation, t.peak_nits, t.exposure_ev, t.contrast});
     });
     sv->addWidget(p_apply_, 0, Qt::AlignLeft);
+    {   // 1.5 (PLAN_1_4_BATCH step 4): presets, on the selected shots (every waiting one when none is selected)
+        auto* row = new QWidget(p_settings_);
+        auto* rh = new QHBoxLayout(row);
+        rh->setContentsMargins(0, 0, 0, 0);
+        rh->setSpacing(6);
+        auto* presets = new QComboBox(row);
+        presets->setObjectName("batchPreset");
+        presets->setToolTip("A saved output: format, colour, size and AI fill");
+        auto fill = [presets] {
+            const QString keep = presets->currentText();
+            presets->clear();
+            const auto all = batch_presets(QJsonDocument::fromJson(QSettings().value("batch/presets").toByteArray()).array());
+            for (const auto& p : all) presets->addItem(p.builtin ? p.name : p.name + QStringLiteral(" (yours)"), p.name);
+            if (const int i = presets->findText(keep); i >= 0) presets->setCurrentIndex(i);
+        };
+        fill();
+        rh->addWidget(presets, 1);
+        auto* use = button("Use", "batchPresetApply", "This preset on the selected shots (every waiting shot when none is selected)", row);
+        connect(use, &QPushButton::clicked, this, [this, presets] {
+            const QString name = presets->currentData().toString();
+            const auto all = batch_presets(QJsonDocument::fromJson(QSettings().value("batch/presets").toByteArray()).array());
+            const auto it = std::find_if(all.begin(), all.end(), [&](const BatchPreset& p) { return p.name == name; });
+            if (it == all.end()) return;
+            w_->batch_queue().apply(selected_ids(), it->choice, QString(), -1, std::nullopt);
+            status_->setText(QStringLiteral("Preset: %1").arg(name));
+        });
+        rh->addWidget(use);
+        auto* save = button("Save\u2026", "batchPresetSave", "Save the Deliver tab's settings as a preset", row);
+        connect(save, &QPushButton::clicked, this, [this, fill, presets] {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, "Save preset", "Name for the Deliver tab's settings:",
+                                                       QLineEdit::Normal, QString(), &ok).trimmed();
+            if (!ok || name.isEmpty()) return;
+            const DeliverChoice c = w_->deliver_choice();
+            QSettings st;
+            const QJsonArray saved = batch_preset_saved(QJsonDocument::fromJson(st.value("batch/presets").toByteArray()).array(), name, &c);
+            st.setValue("batch/presets", QJsonDocument(saved).toJson(QJsonDocument::Compact));
+            fill();
+            presets->setCurrentIndex(std::max(0, presets->findData(name)));
+        });
+        rh->addWidget(save);
+        sv->addWidget(row);
+    }
     p_ai_ = new QCheckBox("AI fill", p_settings_);
     p_ai_->setObjectName("batchAi");
     p_ai_->setToolTip("Run the AI fill after the selected shots' masters; EXR stills and sequences only, written to <name>_aifill");
