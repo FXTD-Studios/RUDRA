@@ -33,6 +33,10 @@ Download it only from this GitHub page; the checksums are listed with each relea
 - **Check compression said "OK" on clips with visible blocking.** It went by the clip's codec, so a ProRes, DNx or
   PNG made from H.264 or JPEG was never measured. It now measures every movie and PNG, TIFF, BMP and DPX stills, and
   cleans what it finds. A 16-bit still's cleaned copy stays 16-bit. EXR is not cleaned (it is float).
+- **Movies, folders and frames with non-Latin names did not open** (Windows). A path with Arabic or other characters
+  outside the system's code page was turned into a wrong path before RUDRA looked for it, so a movie or folder in
+  such a folder was "not there". Names are now read as Unicode throughout opening, and a frame with such a name no
+  longer risks a crash when dropped.
 - **A movie that could not be opened did nothing.** The reason was only in the Log panel. RUDRA now says it in a
   message and in the status bar.
 
