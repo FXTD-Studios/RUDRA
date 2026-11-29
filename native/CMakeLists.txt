@@ -53,6 +53,14 @@ option(RUDRA_BUILD_OFX         "Build the OFX plug-in (needs the OpenFX SDK)"   
 set(ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime package root (include/, lib/)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+# 1.3.3 (30 Nov 2026, user report: Nuke 13 crashes with the OFX plug-in installed): since VS 2022 17.10, std::mutex's
+# constructor is constexpr, and code built so crashes in mutex::lock when the process has an older msvcp140.dll loaded.
+# A host loads its own runtime first (Nuke 13 ships one from before 17.10), and the plug-in runs inside the host, so
+# the plug-in and every RUDRA library it links are built with the old constructor (Microsoft's documented switch).
+# The app ships its own runtime and is not affected either way.
+if(MSVC)
+  add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+endif()
 include(RudraDeps)
 include(RudraWarnings)
 include(RudraTheme)
