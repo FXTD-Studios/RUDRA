@@ -5,6 +5,7 @@
 // here is drawn from core/source_curve.hpp; the choice itself is the
 // session's (Session::set_source) and comes back through sync().
 
+#include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -15,6 +16,7 @@
 #include "rudra/core/calibration.hpp"
 #include "rudra/core/reference_fit.hpp"
 #include "rudra/core/source_curve.hpp"
+#include "rudra/media/exr_input.hpp"
 #include "rudra/media/video_probe.hpp"
 #include "rudra/media/still_metadata.hpp"
 
@@ -73,6 +75,10 @@ public:
     std::function<void()> check_compression;
     void set_compression_status(const QString& text, const QString& state, const QString& button = {});
     void set_compression_busy(bool busy);
+    // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. The row is
+    // shown with a shot that has EXR frames; a pick comes back through exr_input_picked.
+    void set_exr_input(bool shown, ExrInput current);
+    std::function<void(ExrInput)> exr_input_picked;
     void set_armed(int slot);          // -1 for none; the button shows it
     int armed() const { return armed_; }
     // A click landed for the armed slot: the code it read goes into the row;
@@ -102,6 +108,8 @@ private:
     QWidget* compression_ = nullptr;          // the row: shown with a shot
     QPushButton* compression_btn_ = nullptr;
     QLabel* compression_line_ = nullptr;      // a NoteLabel
+    QWidget* exr_row_ = nullptr;              // 29 Nov 2026: EXR colourspace, with EXR frames
+    QComboBox* exr_combo_ = nullptr;
     int armed_ = -1;
     SourceCurve source_ = SourceCurve::Unknown;
     float corpus_ev_ = -1.0f;

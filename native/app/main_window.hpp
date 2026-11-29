@@ -42,6 +42,7 @@
 #include "rudra/engine/project.hpp"
 #include "rudra/infer/self_test.hpp"
 #include "rudra/engine/session.hpp"
+#include "rudra/media/exr_input.hpp"
 #include "rudra/media/sequence.hpp"
 #include "rudra/media/still_metadata.hpp"
 #include "batch_queue.hpp"
@@ -373,6 +374,15 @@ public:
     // What a drop brings (step 11): a model package folder is used, a folder
     // is opened as a shot, image files are added.
     void open_paths(const QStringList& paths);
+    // 29 Nov 2026: a numbered image sequence as one shot, as a Nuke Read opens it: from any one of its frames, its
+    // range, with a missing frame holding the nearest one (said in the log and the status bar).
+    void open_image_sequence(const NumberedSequence& seq, const QString& picked);
+    // A folder holding several sequences: which one (asked when the window is up; the longest otherwise). False when
+    // the folder holds one sequence or none, so the caller opens it as before.
+    bool open_folder_sequences(const QString& folder);
+    // The shot's EXR colourspace: what its first EXR says, for a new shot (not while a project is restored).
+    void pick_exr_input(const std::vector<std::filesystem::path>& frames);
+    void set_exr_input(ExrInput e);
     // Open recent: the shots opened last, newest first, kept between runs.
     QStringList recent_sources() const;
     void forget_source(const QString& path);   // off the list on the left; nothing on disk touched
@@ -664,6 +674,9 @@ private:
     std::optional<bool> machine_blocked_;   // judged once a run (system_check.hpp)
     bool clip_pick_armed_ = false;
     ClipFillOptions engine_clip_;   // what start_engine gave the frames
+    // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. A new shot takes
+    // what its first EXR's chromaticities say (Linear Rec.709 when they say nothing); a project brings its own.
+    ExrInput exr_input_ = ExrInput::LinearRec709;
     bool frame_proxy_ = false;
     struct PlayState {
         std::atomic<bool> playing{false};

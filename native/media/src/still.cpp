@@ -18,6 +18,7 @@
 #include <ImfFrameBuffer.h>
 #include <ImfHeader.h>
 #include <ImfInputFile.h>
+#include <ImfStandardAttributes.h>
 #endif
 
 namespace rudra {
@@ -69,7 +70,7 @@ static void enable_openexr() {
     (void)once;
 }
 
-Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes) {
+Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes, ExrInput exr_input) {
     if (bytes.empty()) return make_error(ErrorCode::ParseError, "The image file is empty.");
     // 1.3.2: an EXR frame (by its magic number) holds linear light. It is read as Rec.709 SDR, clipped at 1.0 and
     // encoded with BT.1886 (code = L^(1/2.4)): the display codes RUDRA reads. Values above 1.0 are what the SDR clipped.
@@ -93,7 +94,7 @@ Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes) {
 
     const int h = m.rows, w = m.cols;
     DecodedStill out;
-    out.source = exr ? "opencv (EXR: linear Rec.709, as BT.1886 codes)" : "opencv";
+    out.source = exr ? "opencv (EXR: " + std::string(exr_input_label(exr_input)) + ", as BT.1886 codes)" : "opencv";
     PlanarBuffer rgb(3, h, w);
     // BGR(A) -> RGB planes; grey replicated.
     auto channel_of = [&](int c) { return ch == 1 ? 0 : 2 - c; };
@@ -114,15 +115,14 @@ Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes) {
                           double(top));
             return make_error(ErrorCode::Unsupported, msg);
         }
-        for (int c = 0; c < 3; ++c)
-            for (int y = 0; y < h; ++y) {
-                const float* row = m.ptr<float>(y);
-                for (int x = 0; x < w; ++x) {
-                    const float v = row[x * ch + channel_of(c)];
-                    rgb.at(c, y, x) = !exr ? std::clamp(v, 0.0f, 1.0f)
-                                           : std::isfinite(v) ? std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / 2.4f) : 0.0f;
-                }
+        for (int y = 0; y < h; ++y) {
+            const float* row = m.ptr<float>(y);
+            for (int x = 0; x < w; ++x) {
+                float v[3] = {row[x * ch + channel_of(0)], row[x * ch + channel_of(1)], row[x * ch + channel_of(2)]};
+                if (exr) exr_to_linear_rec709(exr_input, v[0], v[1], v[2]);   // 29 Nov 2026: the file's colourspace
+                for (int c = 0; c < 3; ++c) rgb.at(c, y, x) = !exr ? std::clamp(v[c], 0.0f, 1.0f) : exr_code(exr_input, v[c]);
             }
+        }
         out.bits = 32;
         out.distinct_codes = static_cast<int>(distinct_green<float>(m));
         if (ch == 4) {
@@ -183,7 +183,7 @@ Result<DecodedStill> decode_sdr(std::span<const std::uint8_t> bytes) {
 // reaches it depends on how that OpenCV was built: the Windows runner's refused it ("The image could not be decoded").
 // Every compression; half and float both read as float. The same picture as the OpenCV path: linear Rec.709 SDR,
 // clipped at 1.0, as BT.1886 codes; a grey (Y) file is replicated.
-static Result<DecodedStill> decode_exr_openexr(const std::filesystem::path& path) {
+static Result<DecodedStill> decode_exr_openexr(const std::filesystem::path& path, ExrInput exr_input) {
     try {
         const std::u8string u8 = path.u8string();   // OpenEXR takes UTF-8 names, also on Windows
         Imf::InputFile file(std::string(u8.begin(), u8.end()).c_str());
@@ -215,16 +215,17 @@ static Result<DecodedStill> decode_exr_openexr(const std::filesystem::path& path
         file.setFrameBuffer(fb);
         file.readPixels(dw.min.y, dw.max.y);
 
-        auto code = [](float v) { return std::isfinite(v) ? std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / 2.4f) : 0.0f; };
         PlanarBuffer rgb_codes(3, h, w);
         const std::vector<float>* src[3] = {&r, rgb ? &g : &r, rgb ? &b : &r};
-        for (int c = 0; c < 3; ++c) {
-            float* dst = rgb_codes.plane(c);
-            const std::vector<float>& s = *src[c];
-            for (std::size_t i = 0; i < n; ++i) dst[i] = code(s[i]);
+        // 29 Nov 2026: the file's colourspace (a Read's colorspace) to linear Rec.709, then the codes RUDRA reads.
+        float* dst[3] = {rgb_codes.plane(0), rgb_codes.plane(1), rgb_codes.plane(2)};
+        for (std::size_t i = 0; i < n; ++i) {
+            float v[3] = {(*src[0])[i], (*src[1])[i], (*src[2])[i]};
+            exr_to_linear_rec709(exr_input, v[0], v[1], v[2]);
+            for (int c = 0; c < 3; ++c) dst[c][i] = exr_code(exr_input, v[c]);
         }
         DecodedStill out;
-        out.source = "openexr (EXR: linear Rec.709, as BT.1886 codes)";
+        out.source = "openexr (EXR: " + std::string(exr_input_label(exr_input)) + ", as BT.1886 codes)";
         out.bits = 32;
         std::vector<float> green(src[1]->begin(), src[1]->end());
         std::sort(green.begin(), green.end());
@@ -243,18 +244,36 @@ static Result<DecodedStill> decode_exr_openexr(const std::filesystem::path& path
 }
 #endif
 
-Result<DecodedStill> decode_sdr_file(const std::filesystem::path& path) {
+std::optional<ExrInput> exr_suggested_input(const std::filesystem::path& path) {
+#if RUDRA_MEDIA_HAVE_OPENEXR
+    try {
+        const std::u8string u8 = path.u8string();
+        Imf::InputFile file(std::string(u8.begin(), u8.end()).c_str());
+        if (!Imf::hasChromaticities(file.header())) return std::nullopt;
+        const Imf::Chromaticities& c = Imf::chromaticities(file.header());
+        const float xy[8] = {c.red.x, c.red.y, c.green.x, c.green.y, c.blue.x, c.blue.y, c.white.x, c.white.y};
+        return exr_input_from_chromaticities(xy);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+#else
+    (void)path;
+    return std::nullopt;
+#endif
+}
+
+Result<DecodedStill> decode_sdr_file(const std::filesystem::path& path, ExrInput exr_input) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return make_error(ErrorCode::NotFound, "The image file could not be opened.", path.string());
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 #if RUDRA_MEDIA_HAVE_OPENEXR
     if (bytes.size() >= 4 && bytes[0] == 0x76 && bytes[1] == 0x2f && bytes[2] == 0x31 && bytes[3] == 0x01) {   // EXR
-        auto e = decode_exr_openexr(path);
+        auto e = decode_exr_openexr(path, exr_input);
         if (!e) return make_error(e.error().code, e.error().message, path.string() + (e.error().detail.empty() ? "" : ": " + e.error().detail));
         return e;
     }
 #endif
-    auto r = decode_sdr(bytes);
+    auto r = decode_sdr(bytes, exr_input);
     if (!r) return make_error(r.error().code, r.error().message, path.string() + (r.error().detail.empty() ? "" : ": " + r.error().detail));
     return r;
 }
