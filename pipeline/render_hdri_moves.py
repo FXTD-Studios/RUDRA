@@ -345,7 +345,15 @@ def main() -> int:
     written, skipped, clips_written = 0, [], 0
     started = time.time()
 
-    for index, src in enumerate(hdris):
+    # 1.5 (mix2 runs): a panorama's index is its place in the whole sorted directory, not in this run's list, so a
+    # resumed or parallel run (--scene-list halves) names a re-rendered panorama's frames exactly as before and
+    # overwrites a clip cut short instead of leaving its frames beside a new one; and the camera poses are seeded
+    # with zlib.crc32 (hash() is salted per process), so a re-render is the same render.
+    stable = args.sdr_render == "mix2"
+    full_index = {p.name: i for i, p in enumerate(sorted(q for q in args.hdri_dir.rglob("*")
+                                                         if q.suffix.lower() in (".exr", ".hdr")))}
+    for run_index, src in enumerate(hdris):
+        index = full_index.get(src.name, run_index) if stable else run_index
         try:
             pano = read_exr(src) if src.suffix.lower() == ".exr" else None
             if pano is None:
@@ -364,7 +372,8 @@ def main() -> int:
 
         scene = src.stem
         for clip in range(args.clips_per_hdri):
-            rng = np.random.default_rng(abs(hash((args.seed, scene, clip))) % (2**32))
+            rng = (np.random.default_rng([args.seed, zlib.crc32(f"pose:{scene}:{clip}".encode())]) if stable
+                   else np.random.default_rng(abs(hash((args.seed, scene, clip))) % (2**32)))
             path = move(rng, args.frames, args.hfov,
                         args.exposure_drift, args.exposure_jitter)
             # 1.5: one SDR recipe per clip (a clip is graded and delivered once), from a stable seed
@@ -424,9 +433,9 @@ def main() -> int:
             except OSError as exc:                                # noqa: BLE001
                 print(f"   could not drop {src.name}: {exc}")
 
-        if (index + 1) % 10 == 0 or index + 1 == len(hdris):
-            rate = (index + 1) / max(time.time() - started, 1e-9)
-            print(f"   {index + 1:>5}/{len(hdris)} panoramas  {rate:5.2f}/s  "
+        if (run_index + 1) % 10 == 0 or run_index + 1 == len(hdris):
+            rate = (run_index + 1) / max(time.time() - started, 1e-9)
+            print(f"   {run_index + 1:>5}/{len(hdris)} panoramas  {rate:5.2f}/s  "
                   f"{written} frames")
 
     print("=" * 72)
