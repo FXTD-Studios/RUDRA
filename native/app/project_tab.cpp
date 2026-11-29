@@ -132,6 +132,7 @@ Project MainWindow::current_project() const {
         p.backend = backend_choice_ ? backend_choice_->key() : std::string();
     }
     p.use_model = use_model_;
+    p.exr_input = std::string(exr_input_id(exr_input_));   // 29 Nov 2026: the shot's EXR colourspace
     // The window has no grain control: the legacy path always settles grain
     // at the anchor's knee, the headroom preview never does (it needs the
     // canonical SDR v1 cannot represent). The project records what was shown.
@@ -282,6 +283,7 @@ bool MainWindow::open_project(const std::filesystem::path& path, bool adopt) {
         save_library();
         if (media_panel_) media_panel_->show_bin(MediaLibrary::kAll);
     }
+    exr_input_ = exr_input_from_id(p->exr_input).value_or(ExrInput::LinearRec709);   // 29 Nov 2026, before the shot
     if (!p->source_kind.empty()) open_shot(p->source_kind, p->sources, p->frame);
     restoring_ = false;
     project_path_ = adopt ? path : std::filesystem::path();
