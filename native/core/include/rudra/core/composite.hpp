@@ -82,6 +82,13 @@ struct ReconstructionRegion {
 // [0, 0.5], strength in [0, 2], band_low < band_high. Empty when valid.
 std::string reconstruction_region_error(const ReconstructionRegion& r);
 
+// 1.5 (29 Nov 2026): the region from a point picked on the picture, its SDR level `level` (0..1; the app's 5 x 5
+// mean of the three channels). Highlights + shadows: the highlights start kRegionPickBelow under it, so the picked
+// area and everything brighter is in (shadows unchanged). Band: a band kRegionPickBand either side of it. The region
+// is turned on; the other settings are kept. AI fill follows the region too, so this also says where it may draw.
+inline constexpr float kRegionPickBelow = 0.03f, kRegionPickBand = 0.06f;
+ReconstructionRegion region_from_pick(ReconstructionRegion r, float level) noexcept;
+
 // The compact ramps (fp32, as composite.frag).
 float region_ramp_up(float y, float at, float softness) noexcept;
 float region_ramp_down(float y, float at, float softness) noexcept;

@@ -9,6 +9,7 @@
 // The analytic source's movie exports already have their own queue (the
 // Export sheet and the Queue window); the batch runs the learned model only.
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 
@@ -57,6 +58,23 @@ struct BatchJob {
     QJsonObject to_json() const;
     static std::optional<BatchJob> from_json(const QJsonObject& o);
 };
+
+// A job's choice in the queue file, and back (also the presets' format).
+QJsonObject batch_choice_json(const DeliverChoice& c);
+DeliverChoice batch_choice_from(const QJsonObject& o);
+
+// 1.5 (PLAN_1_4_BATCH step 4): presets for the batch. Built-in ones (ACES 2065-1 half, ACEScg half / float,
+// EXR + AI fill, ProRes 4444 XQ PQ, HDR10 MP4, DPX LogC4) and the user's, saved as
+// [{"name", "choice"}] (QSettings "batch/presets"); a saved preset never hides a built-in one.
+struct BatchPreset {
+    QString name;
+    DeliverChoice choice;
+    bool builtin = false;
+};
+std::vector<BatchPreset> batch_builtin_presets();
+std::vector<BatchPreset> batch_presets(const QJsonArray& saved);
+// The saved list with <name> replaced by choice (nullptr: removed).
+QJsonArray batch_preset_saved(QJsonArray saved, const QString& name, const DeliverChoice* choice);
 
 // The choice this job writes: the learned source, fitted to its shot, no AI fill.
 DeliverChoice batch_effective(const BatchJob& j);

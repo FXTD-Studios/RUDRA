@@ -1124,6 +1124,14 @@ QWidget* MainWindow::build_right_rail() {
         session_.region_input(r);
     };
     rbv->addWidget(region_kind_);
+    {   // 1.5 (29 Nov 2026): set the region with one click on the picture (MainWindow::arm_region_pick)
+        auto* pick = new QPushButton(QStringLiteral("Pick from the picture"), region_box_);
+        pick->setObjectName("regionPick");
+        pick->setToolTip(QStringLiteral("Click the brightest area to keep (a lamp, a window, a sky): the highlights start just "
+                                        "under its level (in Band, a band around it). AI fill follows the region too"));
+        connect(pick, &QPushButton::clicked, this, [this] { arm_region_pick(!region_pick_armed_); });
+        rbv->addWidget(pick);
+    }
     // RUDRA 1.1: where the region acts, on the frame on screen: a histogram and the viewer tint.
     region_hist_ = new RegionHistogramView(region_box_);
     rbv->addWidget(region_hist_);

@@ -18,6 +18,8 @@
 #include "aces_engine.hpp"
 #include "paths.hpp"
 #include "batch_page.hpp"
+#include "batch_preflight.hpp"
+#include "genfill_job.hpp"
 #include "edl.hpp"
 
 #include "main_window.hpp"
@@ -175,6 +177,18 @@ bool MainWindow::batch_start(QString* why) {
         return false;
     }
     return batch_runner().start(why);
+}
+
+BatchPreflight MainWindow::batch_check() {
+    std::vector<const BatchJob*> waiting;
+    for (const auto& j : batch_queue().jobs())
+        if (j.status == "pending") waiting.push_back(&j);
+    std::vector<BatchPreflightItem> items;
+    std::vector<BatchPreflightDrive> drives;
+    batch_preflight_gather(waiting, &items, &drives);
+    const BatchPreflight p = batch_preflight(items, drives, waiting.empty() ? -1 : genfill_gpu_load().first);
+    log("Batch check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+    return p;
 }
 
 }  // namespace rudra::app

@@ -284,6 +284,7 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
         // Calibrate (3.2): the armed anchor takes the next click on the picture.
         viewer_->on_pick([this](double x, double y) {
             if (clip_pick_armed_) clip_peak_picked(x, y);
+            else if (region_pick_armed_) region_picked(x, y);
             else calibration_picked(x, y);
         });
         // Painted masks (3.3): strokes while a band is armed, the wheel sizes the brush.
@@ -3300,7 +3301,10 @@ namespace rudra::app {
 
 void MainWindow::arm_calibration(int slot) {
     const bool on = slot >= 0 && current_frame_;
-    if (on) arm_mask(-1);   // one pointer mode at a time (3.3)
+    if (on) {
+        arm_mask(-1);   // one pointer mode at a time (3.3)
+        if (region_pick_armed_) arm_region_pick(false);
+    }
     source_panel_->set_armed(on ? slot : -1);
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) viewer_->set_pick_mode(on);
@@ -3430,6 +3434,7 @@ void MainWindow::arm_clip_peak(bool on) {
     if (on) {
         arm_mask(-1);          // one pointer mode at a time
         arm_calibration(-1);
+        if (region_pick_armed_) arm_region_pick(false);
         log("click a clipped region (a lamp, the sun, a blown sky) to set its peak");
     }
     clip_pick_armed_ = on;
@@ -3457,6 +3462,32 @@ void MainWindow::clip_peak_picked(double x, double y) {
                                                 2000.0, 0.0, 10000.0, 0, &ok);
     if (!ok) return;
     session_.set_clip_peak((cx + 0.5) / w, (cy + 0.5) / h, nits);
+}
+
+// 1.5 (29 Nov 2026): one click on the picture sets where the reconstruction, and AI fill with it, may act: the
+// highlights from just under the level picked (or a band around it). Analytic and learned routes alike.
+void MainWindow::arm_region_pick(bool on) {
+    on = on && current_frame_;
+    if (on) {
+        arm_mask(-1);          // one pointer mode at a time
+        arm_calibration(-1);
+        if (clip_pick_armed_) arm_clip_peak(false);
+        log("click the brightest area to keep (a lamp, a window, a sky): the region starts just under it");
+    }
+    region_pick_armed_ = on;
+    if (auto* b = findChild<QPushButton*>("regionPick")) b->setText(on ? "Click the picture…" : "Pick from the picture");
+#ifdef RUDRA_APP_VIEWER
+    if (viewer_) viewer_->set_pick_mode(on);
+#endif
+}
+
+void MainWindow::region_picked(double x, double y) {
+    arm_region_pick(false);
+    const auto code = sdr_code_at(x, y);
+    if (!code) return;
+    session_.region_press();
+    session_.region_input(region_from_pick(session_.grade.region, float(*code) / 255.0f));
+    log(QStringLiteral("luminance region from the picture: SDR level %1").arg(*code));
 }
 
 void MainWindow::calibration_picked(double x, double y) {
