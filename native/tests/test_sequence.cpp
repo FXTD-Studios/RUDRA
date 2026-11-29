@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 
@@ -12,6 +13,7 @@
 #include "rudra/media/sequence.hpp"
 #include "rudra/platform/hash.hpp"
 #include "rudra/platform/process.hpp"
+#include "rudra/media/exr_input.hpp"
 #ifdef RUDRA_HAVE_STILL_DECODE
 #include "rudra/media/still.hpp"
 #endif
@@ -187,4 +189,103 @@ TEST(Sequence, ANumberedSequenceIsFoundFromOneOfItsFrames) {
     std::ofstream(d / "plate.exr", std::ios::binary);
     EXPECT_EQ(numbered_sequence_of(d / "plate.exr"), std::vector<fs::path>{d / "plate.exr"});   // no number: itself
     fs::remove_all(d);
+}
+
+// 29 Nov 2026 (user feedback: "like Nuke"): one frame opens its range; a gap holds the nearest frame.
+TEST(Sequence, ANumberedSequenceHasItsRangeAndHoldsTheNearestFrameInAGap) {
+    const fs::path d = fs::temp_directory_path() / "rudra_numbered_gaps_test";
+    fs::remove_all(d);
+    fs::create_directories(d);
+    for (const char* n : {"SH010.1001.exr", "SH010.1002.exr", "SH010.1005.exr", "SH010.1006.exr", "SH010.1010.exr",
+                          "SH020.0001.exr", "SH020.0002.exr", "plate.exr", "notes.txt"})
+        std::ofstream(d / n, std::ios::binary);
+    const NumberedSequence s = numbered_sequence(d / "SH010.1005.exr");
+    EXPECT_TRUE(s.numbered());
+    EXPECT_EQ(s.first, 1001);
+    EXPECT_EQ(s.last, 1010);
+    EXPECT_EQ(s.pattern, "SH010.####.exr");
+    EXPECT_EQ(s.files.size(), 5u);
+    EXPECT_EQ(s.missing, (std::vector<long long>{1003, 1004, 1007, 1008, 1009}));
+    std::vector<std::string> held;
+    for (const auto& p : s.frames) held.push_back(p.filename().string());
+    // 1003 is nearer 1002, 1004 nearer 1005; 1008 is a tie between 1006 and 1010: the earlier one.
+    EXPECT_EQ(held, (std::vector<std::string>{"SH010.1001.exr", "SH010.1002.exr", "SH010.1002.exr", "SH010.1005.exr",
+                                              "SH010.1005.exr", "SH010.1006.exr", "SH010.1006.exr", "SH010.1006.exr",
+                                              "SH010.1010.exr", "SH010.1010.exr"}));
+    EXPECT_EQ(missing_frames_text(s.missing), "1003-1004, 1007-1009");
+    EXPECT_EQ(missing_frames_text({1, 3, 5}, 2), "1, 3 and 1 more");
+
+    const NumberedSequence still = numbered_sequence(d / "plate.exr");
+    EXPECT_FALSE(still.numbered());
+    EXPECT_EQ(still.frames, std::vector<fs::path>{d / "plate.exr"});
+    EXPECT_EQ(still.pattern, "plate.exr");
+
+    // The folder: two sequences and a still, in the order of their first files.
+    const auto all = numbered_sequences_in(d);
+    ASSERT_EQ(all.size(), 3u);
+    EXPECT_EQ(all[0].pattern, "plate.exr");
+    EXPECT_EQ(all[1].pattern, "SH010.####.exr");
+    EXPECT_EQ(all[2].pattern, "SH020.####.exr");
+    EXPECT_EQ(all[2].frames.size(), 2u);
+    fs::remove_all(d);
+}
+
+TEST(Sequence, VariantsThatDifferInANumberAreNotASequence) {
+    const fs::path d = fs::temp_directory_path() / "rudra_numbered_variants_test";
+    fs::remove_all(d);
+    fs::create_directories(d);
+    for (const char* n : {"png8_rgb.png", "png16_rgb.png", "frame1.png", "frame2.png", "frame3.png", "frame5.png"})
+        std::ofstream(d / n, std::ios::binary);
+    EXPECT_FALSE(numbered_sequence(d / "png8_rgb.png").numbered());   // 8 and 16: variants, not frames 8 to 16
+    EXPECT_EQ(numbered_sequence(d / "png16_rgb.png").frames, std::vector<fs::path>{d / "png16_rgb.png"});
+    const NumberedSequence f = numbered_sequence(d / "frame2.png");   // unpadded, but 4 of 5 frames: a sequence
+    EXPECT_TRUE(f.numbered());
+    EXPECT_EQ(f.frames.size(), 5u);
+    EXPECT_EQ(f.missing, std::vector<long long>{4});
+    const auto all = numbered_sequences_in(d);
+    ASSERT_EQ(all.size(), 3u);   // frame#.png, and each variant by itself
+    EXPECT_TRUE(all[0].numbered());
+    EXPECT_FALSE(all[1].numbered());
+    EXPECT_FALSE(all[2].numbered());
+    fs::remove_all(d);
+}
+
+TEST(Sequence, NumbersTooSparseToBeFramesAreNotFilled) {
+    const fs::path d = fs::temp_directory_path() / "rudra_numbered_sparse_test";
+    fs::remove_all(d);
+    fs::create_directories(d);
+    for (const char* n : {"scan_20251101.exr", "scan_20251129.exr", "scan_20260301.exr"}) std::ofstream(d / n, std::ios::binary);
+    const NumberedSequence s = numbered_sequence(d / "scan_20251129.exr");
+    EXPECT_EQ(s.frames.size(), 3u);   // the files, not ten thousand held frames
+    EXPECT_TRUE(s.missing.empty());
+    fs::remove_all(d);
+}
+
+// 29 Nov 2026: an EXR's colourspace to linear Rec.709, as a Read's colorspace.
+TEST(ExrInput, AcesIsConvertedToRec709AndWhiteStaysWhite) {
+    for (ExrInput e : all_exr_inputs()) EXPECT_EQ(exr_input_from_id(exr_input_id(e)), e);
+    EXPECT_FALSE(exr_input_from_id("rec2020"));
+    for (ExrInput e : {ExrInput::ACEScg, ExrInput::ACES2065_1}) {
+        float r = 0.18f, g = 0.18f, b = 0.18f;   // grey stays grey
+        exr_to_linear_rec709(e, r, g, b);
+        EXPECT_NEAR(r, 0.18f, 1e-5f);
+        EXPECT_NEAR(g, 0.18f, 1e-5f);
+        EXPECT_NEAR(b, 0.18f, 1e-5f);
+    }
+    float r = 1.0f, g = 0.0f, b = 0.0f;   // AP1 red is outside Rec.709: more red, negative green and blue
+    exr_to_linear_rec709(ExrInput::ACEScg, r, g, b);
+    EXPECT_NEAR(r, 1.70505f, 1e-4f);
+    EXPECT_NEAR(g, -0.13026f, 1e-4f);
+    EXPECT_NEAR(b, -0.02400f, 1e-4f);
+    float lr = 0.5f, lg = 0.25f, lb = 0.125f;
+    exr_to_linear_rec709(ExrInput::LinearRec709, lr, lg, lb);
+    EXPECT_FLOAT_EQ(lr, 0.5f);
+    EXPECT_NEAR(exr_code(ExrInput::LinearRec709, 0.18f), std::pow(0.18f, 1.0f / 2.4f), 1e-6f);
+    EXPECT_FLOAT_EQ(exr_code(ExrInput::SRGB, 0.5f), 0.5f);   // display codes already
+    EXPECT_FLOAT_EQ(exr_code(ExrInput::LinearRec709, 4.0f), 1.0f);
+    EXPECT_FLOAT_EQ(exr_code(ExrInput::ACEScg, -0.2f), 0.0f);
+    const float ap1[8] = {0.713f, 0.293f, 0.165f, 0.830f, 0.128f, 0.044f, 0.32168f, 0.33767f};
+    EXPECT_EQ(exr_input_from_chromaticities(ap1), ExrInput::ACEScg);
+    const float p3[8] = {0.680f, 0.320f, 0.265f, 0.690f, 0.150f, 0.060f, 0.3127f, 0.3290f};
+    EXPECT_FALSE(exr_input_from_chromaticities(p3));   // not one RUDRA converts: no suggestion
 }

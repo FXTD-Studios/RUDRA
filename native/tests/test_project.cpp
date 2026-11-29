@@ -253,3 +253,26 @@ TEST(Project, ASaveReplacesTheOldFileWhole) {
     for ([[maybe_unused]] const auto& e : fs::directory_iterator(dir)) ++files;
     EXPECT_EQ(files, 1u);   // no temporary left behind
 }
+
+// 29 Nov 2026: the shot's EXR colourspace travels in "shot", only when it is not the default.
+TEST(Project, TheShotsExrColourspaceComesBack) {
+    const fs::path dir = fresh("exr-input");
+    fs::create_directories(dir / "plates");
+    Project p = sample(dir / "plates");
+    auto saved = save_project(dir / "plain", p);
+    ASSERT_TRUE(saved) << saved.error().message;
+    EXPECT_EQ(read(*saved).find("exr_input"), std::string::npos);   // the default is not written
+    auto q = load_project(*saved);
+    ASSERT_TRUE(q) << q.error().message;
+    EXPECT_EQ(q->exr_input, "linear_rec709");
+    p.exr_input = "acescg";
+    saved = save_project(dir / "aces", p);
+    ASSERT_TRUE(saved) << saved.error().message;
+    q = load_project(*saved);
+    ASSERT_TRUE(q) << q.error().message;
+    EXPECT_EQ(q->exr_input, "acescg");
+    auto j = nlohmann::json::parse(read(*saved));
+    j["shot"]["exr_input"] = "rec2020";
+    EXPECT_FALSE(parse_project(j.dump(), dir / "aces.rudra"));   // one RUDRA does not know: refused, not guessed
+    fs::remove_all(dir);
+}
