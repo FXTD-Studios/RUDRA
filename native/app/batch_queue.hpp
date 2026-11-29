@@ -59,6 +59,13 @@ struct BatchJob {
     static std::optional<BatchJob> from_json(const QJsonObject& o);
 };
 
+// 1.5: the GPU lane waits while another program uses the GPU: over kBatchGpuWaitMb held by others
+// (as tmp/RUN_V5_ANALYTIC_123.ps1 waits), or kBatchGpuWaitPct busy between two shots, when RUDRA's
+// own engine is idle (Windows reports no memory per program, so the utilisation is what tells there).
+constexpr int kBatchGpuWaitMb = 6144;
+constexpr int kBatchGpuWaitPct = 50;
+bool batch_gpu_should_wait(int util_pct, int other_mb);
+
 // A job's choice in the queue file, and back (also the presets' format).
 QJsonObject batch_choice_json(const DeliverChoice& c);
 DeliverChoice batch_choice_from(const QJsonObject& o);
@@ -146,6 +153,15 @@ public:
     // The AI fill of a finished job's master (the window's genfill job): false with
     // `why` when it cannot start; else `done` is called when it ends.
     std::function<bool(const BatchJob&, QString* why, std::function<void(bool ok, const QString& text)> done)> fill;
+    // 1.5 (PLAN_1_4_BATCH step 2), the GPU lane. Before each shot: the GPU's utilisation (%) and the MiB
+    // other programs hold on it ({-1, -1}: not known, no wait); while batch_gpu_should_wait, the shot waits
+    // (checked again every gpu_wait_ms) instead of fighting another program for the GPU. Then the shot's
+    // disk need against free_bytes(render folder) (-1: not known): a shot that cannot fit fails on its own
+    // and the batch goes on (the next may render to another drive).
+    std::function<std::pair<int, int>()> gpu_load;
+    std::function<qint64(const QString& dir)> free_bytes;
+    int gpu_wait_ms = 30000;
+    bool waiting_for_gpu() const { return waiting_gpu_; }
 
 private:
     void run_next();
@@ -154,6 +170,8 @@ private:
     std::function<AcesEngine*()> engine_;
     bool running_ = false, stop_after_ = false, stop_now_ = false;
     QString current_;
+    bool waiting_gpu_ = false;
+    int wait_gen_ = 0;     // a GPU wait's timer acts only for the wait it was set for
     int request_id_ = 0;   // the engine's master request for the running job
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

@@ -51,6 +51,9 @@ constexpr int kBatchGpuBusyPct = 30;
 // sec_per_frame <= 0: kBatchMasterSecPerFrame. gpu_util_pct < 0: not known (no warning).
 BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, const std::vector<BatchPreflightDrive>& drives,
                                int gpu_util_pct, double sec_per_frame = 0.0);
+// Bytes one item writes (master + AI fill), or -1 when its length or size is not known.
+double batch_item_need_bytes(const BatchPreflightItem& it);
+
 // The sheet's text: the summary, then one line per issue (blocking ones first).
 QString batch_preflight_text(const BatchPreflight& p);
 

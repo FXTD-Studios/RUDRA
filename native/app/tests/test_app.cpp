@@ -5371,6 +5371,92 @@ TEST(AppDeliver, TheExrCompressionGoesToTheEnginesAndAcesTakesItToo) {
 }
 
 // The Batch tab (1.3, docs/PLAN_1_4_BATCH.md): the queue in a tab of its own, in place of the dialog.
+TEST(Batch, TheGpuLaneWaitsForAnotherProgramAndAShotThatCannotFitFails) {
+    // 1.5 (PLAN_1_4_BATCH step 2).
+    EXPECT_FALSE(app::batch_gpu_should_wait(-1, -1));
+    EXPECT_FALSE(app::batch_gpu_should_wait(10, 2000));
+    EXPECT_TRUE(app::batch_gpu_should_wait(10, app::kBatchGpuWaitMb));
+    EXPECT_TRUE(app::batch_gpu_should_wait(app::kBatchGpuWaitPct, 0));
+    // nvidia-smi --query-compute-apps: RUDRA's own pids left out; "[N/A]" (Windows) counts 0.
+    EXPECT_EQ(app::gpu_other_mb_from("100, 3000\n200, 5000\n300, 900\n", {100, 300}), 5000);
+    EXPECT_EQ(app::gpu_other_mb_from("4242, [N/A]\n", {}), 0);
+    EXPECT_EQ(app::gpu_other_mb_from("", {}), 0);
+    EXPECT_EQ(app::gpu_other_mb_from("No devices were found", {}), -1);
+#ifdef _WIN32
+    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+#endif
+    QSettings().clear();
+    const auto root = aces_tmp("batch_gpu_lane");
+    write_text(root / "pkg" / "manifest.json", aces_manifest(true, true).dump());
+    std::filesystem::create_directories(root / "in");
+    for (const char* f : {"A.png", "B.png"}) {
+        QImage img(64, 32, QImage::Format_RGB888);
+        img.fill(Qt::gray);
+        ASSERT_TRUE(img.save(QString::fromStdString((root / "in" / f).string())));
+    }
+    QSettings().setValue("batch/file", QString::fromStdString((root / "queue.json").string()));
+    const auto cli = root / "rudra-native";
+    write_text(cli, R"(#!/usr/bin/env python3
+import json, os, sys
+def say(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
+if sys.argv[1:2] != ["aces-v2-serve"]: sys.exit(64)
+say({"event": "ready", "device": "cpu", "runtime": "libtorch", "load_ms": 10.0})
+for line in sys.stdin:
+    r = json.loads(line)
+    if r.get("op") == "quit": break
+    if r.get("op") == "master":
+        os.makedirs(r["out"])
+        n = len(r.get("frames") or r["sources"])
+        say({"id": r["id"], "ok": True, "done": True, "cancelled": False, "frames": n, "maxcll": 1000.0, "maxfall": 120.0})
+)");
+    std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
+    app::MainWindow w(false);
+    app::AcesEngine::Config c;
+    c.cli = cli;
+    c.package = root / "pkg";
+    c.device = "cpu";
+    w.aces_engine()->start(c);
+    ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    auto& q = w.batch_queue();
+    app::DeliverChoice choice;
+    choice.output = "still";
+    choice.image = "exr16";
+    const QString out = QString::fromStdString((root / "out").string());
+    q.add({app::BatchShot{"A.png", "still", {root / "in" / "A.png"}}, app::BatchShot{"B.png", "still", {root / "in" / "B.png"}}},
+          choice, out, 1);
+    ASSERT_EQ(q.jobs().size(), 2u);
+    auto& r = w.batch_runner();
+    int busy_checks = 2;   // another program holds the GPU for the first two checks
+    int checks = 0;
+    r.gpu_load = [&]() -> std::pair<int, int> {
+        ++checks;
+        return busy_checks-- > 0 ? std::pair{95, 9000} : std::pair{0, 0};
+    };
+    r.gpu_wait_ms = 20;
+    // A shot's disk need against its drive: B cannot fit.
+    r.free_bytes = [&](const QString&) -> qint64 { return q.jobs()[0].status == "pending" ? qint64(1) << 40 : 0; };
+    ASSERT_TRUE(w.batch_start());
+    EXPECT_TRUE(r.waiting_for_gpu());
+    EXPECT_EQ(q.jobs()[0].status, "pending");   // nothing sent to the engine while another program has the GPU
+    ASSERT_TRUE(wait_for([&] { return !w.batch_running(); }));
+    EXPECT_GE(checks, 3);
+    EXPECT_FALSE(r.waiting_for_gpu());
+    EXPECT_EQ(q.jobs()[0].status, "done");
+    EXPECT_EQ(q.jobs()[1].status, "failed");
+    EXPECT_TRUE(q.jobs()[1].error.startsWith("Not enough disk")) << q.jobs()[1].error.toStdString();
+    // Stopping while waiting for the GPU ends the batch at once.
+    q.retry({});
+    r.free_bytes = {};
+    r.gpu_load = [] { return std::pair{95, 9000}; };
+    r.gpu_wait_ms = 60000;
+    ASSERT_TRUE(w.batch_start());
+    EXPECT_TRUE(r.waiting_for_gpu());
+    r.stop_after_current();
+    EXPECT_FALSE(w.batch_running());
+    EXPECT_FALSE(r.waiting_for_gpu());
+    EXPECT_EQ(q.jobs()[1].status, "pending");
+}
+
 TEST(AppBatch, TheBatchTabTakesTheBodyAndGivesItBack) {
     QSettings().clear();
     const auto root = aces_tmp("batch_tab_show");

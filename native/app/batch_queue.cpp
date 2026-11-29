@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
+#include <QTimer>
 #include <QUuid>
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 
 #include "aces_engine.hpp"
 #include "aces_master.hpp"
+#include "batch_preflight.hpp"
 
 namespace fs = std::filesystem;
 
@@ -233,6 +235,8 @@ std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
     j.note = o.value("note").toString();
     return j;
 }
+
+bool batch_gpu_should_wait(int util_pct, int other_mb) { return other_mb >= kBatchGpuWaitMb || util_pct >= kBatchGpuWaitPct; }
 
 QJsonObject batch_choice_json(const DeliverChoice& c) { return choice_json_impl(c); }
 DeliverChoice batch_choice_from(const QJsonObject& o) { return choice_from_impl(o); }
@@ -564,12 +568,24 @@ bool BatchRunner::start(QString* why) {
 void BatchRunner::stop_after_current() {
     if (!running_) return;
     stop_after_ = true;
+    if (waiting_gpu_) {   // no shot in hand: the batch ends now
+        waiting_gpu_ = false;
+        ++wait_gen_;
+        run_next();
+        return;
+    }
     if (changed) changed();
 }
 
 void BatchRunner::stop_now() {
     if (!running_) return;
     stop_after_ = stop_now_ = true;
+    if (waiting_gpu_) {
+        waiting_gpu_ = false;
+        ++wait_gen_;
+        run_next();
+        return;
+    }
     if (AcesEngine* e = engine_ ? engine_() : nullptr) e->cancel_master(request_id_);
     if (changed) changed();
 }
@@ -583,6 +599,7 @@ void BatchRunner::run_next() {
                 log(e && e->busy() ? QStringLiteral("Batch stopped: ") + AcesEngine::busy_text()
                                    : QStringLiteral("Batch stopped: the learned ACES 2.0 model is not loaded"));
             running_ = false;
+            waiting_gpu_ = false;
             current_.clear();
             if (log) log(stop_after_ ? QStringLiteral("Batch stopped") : QStringLiteral("Batch finished"));
             stop_after_ = stop_now_ = false;
@@ -591,6 +608,44 @@ void BatchRunner::run_next() {
             return;
         }
         BatchJob* j = queue_.find(*id);
+        // 1.5: the GPU lane waits while another program uses the GPU.
+        if (gpu_load) {
+            const auto [util, other] = gpu_load();
+            if (batch_gpu_should_wait(util, other)) {
+                if (!waiting_gpu_ && log)
+                    log(QStringLiteral("Waiting for the GPU: another program is using it (%1 %, %2 MB). %3 starts when it is free.")
+                            .arg(std::max(util, 0)).arg(std::max(other, 0)).arg(j->shot.title));
+                waiting_gpu_ = true;
+                const int gen = ++wait_gen_;
+                const std::weak_ptr<bool> alive = alive_;
+                if (changed) changed();
+                QTimer::singleShot(std::max(gpu_wait_ms, 0), [this, alive, gen] {
+                    if (alive.lock() && *alive.lock() && waiting_gpu_ && gen == wait_gen_ && running_) run_next();
+                });
+                return;
+            }
+            if (waiting_gpu_ && log) log(QStringLiteral("The GPU is free again"));
+        }
+        waiting_gpu_ = false;
+        // 1.5: the shot's disk need against its drive's free space.
+        if (free_bytes) {
+            std::vector<BatchPreflightItem> items;
+            std::vector<BatchPreflightDrive> drives;
+            batch_preflight_gather({j}, &items, &drives);
+            const double need = items.empty() ? -1.0 : batch_item_need_bytes(items.front());
+            const qint64 free = free_bytes(j->render_dir.trimmed());
+            if (need > 0 && free >= 0 && double(free) < need) {
+                constexpr double GiB = 1024.0 * 1024.0 * 1024.0;
+                j->status = "failed";
+                j->error = QStringLiteral("Not enough disk: it writes about %1 GB and %2 has %3 GB free.")
+                               .arg(need / GiB, 0, 'f', 1)
+                               .arg(QDir::toNativeSeparators(j->render_dir.trimmed()))
+                               .arg(double(free) / GiB, 0, 'f', 1);
+                if (log) log(j->shot.title + ": " + j->error);
+                queue_.touch();
+                continue;
+            }
+        }
         QString why;
         const QJsonObject req = batch_request(*j, &why);
         if (req.isEmpty()) {

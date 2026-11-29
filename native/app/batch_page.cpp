@@ -675,6 +675,8 @@ void BatchPage::refresh() {
         start_->setToolTip("Stop after the shot in hand (Stop now stops it after its current frame)");
         start_->setEnabled(!r.stopping());
         if (const BatchJob* j = q.find(r.current())) status_->setText(j->shot.title + ": " + long_status(*j));
+        else if (r.waiting_for_gpu())
+            status_->setText("Waiting for the GPU: another program is using it. The next shot starts when it is free.");
         was_running_ = true;
     } else {
         if (was_running_)
