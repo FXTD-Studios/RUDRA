@@ -132,3 +132,21 @@ def test_video_manifests_count_their_frames_with_the_recipe_from_meta(tmp_path):
     assert len(rows) == 4                                   # overlapping clips: each frame once
     s = data_report.summarise(rows, {})
     assert s["curves"] == {"bt2390": 4} and s["real_path_share"] == 1.0 and s["video_shots"] == 1
+
+
+def test_new_renders_of_held_out_scenes_keep_their_split(tmp_path):
+    from pipeline import assign_splits
+    assert assign_splits.scene_name("tif:lakeside_night_4k") == "lakeside_night"
+    assert assign_splits.scene_name("G:/datasets/sources/polyhaven::lakeside_night_2k.exr") == "lakeside_night"
+    assert assign_splits.scene_name("E:\\x\\Stuttgart\\bistro::bistro") == "bistro"
+    ref = [{"scene_id": "G:/p/polyhaven::lakeside_night_2k", "split": "test"},
+           {"scene_id": "G:/p/polyhaven::hospital_room_2k", "split": "val"},
+           {"scene_id": "G:/p/polyhaven::field_2k", "split": "train"}]
+    held = assign_splits.held_out(ref)
+    rows = [{"scene_id": "tif:lakeside_night_4k"}, {"scene_id": "tif:hospital_room_4k"}, {"scene_id": "tif:field_4k"},
+            {"scene_id": "tif:new_one_4k"}]
+    out, st = assign_splits.assign(rows, held)
+    assert [r["split"] for r in out] == ["test", "val", "train", "train"]
+    import pytest
+    with pytest.raises(SystemExit):
+        assign_splits.held_out(ref + [{"scene_id": "x::lakeside_night_1k", "split": "val"}])
