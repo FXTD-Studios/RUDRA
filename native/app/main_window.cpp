@@ -360,7 +360,12 @@ void MainWindow::bind_handlers() {
         const QStringList files = QFileDialog::getOpenFileNames(this, "Open SDR stills or a movie", {}, open_file_filter());
         if (!files.isEmpty()) open_paths(files);
     };
-    h["open-folder"] = [this] { open_source({}, true); };
+    h["open-folder"] = [this] {
+        // 1.3.3: a folder holding several image sequences asks which one, as a dropped folder does.
+        const QString d = QFileDialog::getExistingDirectory(this, "Open a folder of SDR frames");
+        if (d.isEmpty()) return;
+        if (!open_folder_sequences(d)) open_source(d, true);
+    };
     // 1.3.2 (user feedback): an image sequence (EXR, PNG, JPG, TIFF ...) from one of its frames: the numbered frames
     // beside it, in order, open as one shot.
     h["import-sequence"] = [this] {
