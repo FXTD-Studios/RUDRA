@@ -26,6 +26,13 @@
 namespace rudra {
 namespace {
 
+// 1.3.3: a path as UTF-8 (std::filesystem's string() is the ANSI code page on Windows and throws for a name it cannot
+// spell); for run_process and messages.
+std::string utf8_of(const std::filesystem::path& p) {
+    const auto u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
 std::string strip_ws(const std::string& s) {
     const auto b = s.find_first_not_of(" \t\r\n");
     if (b == std::string::npos) return {};
@@ -284,7 +291,7 @@ static Result<DecodedStill> decode_exr_openexr(const std::filesystem::path& path
 static Result<DecodedStill> decode_dpx_ffmpeg(const std::filesystem::path& path) {
     if (!find_executable("ffmpeg"))
         return make_error(ErrorCode::Unsupported, "DPX is read with ffmpeg, which is not on PATH (RUDRA's package has its own).");
-    auto r = run_process({"ffmpeg", "-v", "error", "-nostdin", "-i", path.string(), "-frames:v", "1", "-f", "image2pipe",
+    auto r = run_process({"ffmpeg", "-v", "error", "-nostdin", "-i", utf8_of(path), "-frames:v", "1", "-f", "image2pipe",
                           "-vcodec", "png", "-pix_fmt", "rgb48be", "-"});
     if (!r) return r.error();
     if (r->exit_code != 0 || r->out.empty()) {
@@ -317,24 +324,24 @@ std::optional<ExrInput> exr_suggested_input(const std::filesystem::path& path) {
 
 Result<DecodedStill> decode_sdr_file(const std::filesystem::path& path, ExrInput exr_input) {
     std::ifstream in(path, std::ios::binary);
-    if (!in) return make_error(ErrorCode::NotFound, "The image file could not be opened.", path.string());
+    if (!in) return make_error(ErrorCode::NotFound, "The image file could not be opened.", utf8_of(path));
     std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     // DPX by its magic number, big- or little-endian ("SDPX" / "XPDS").
     if (bytes.size() >= 4 && ((bytes[0] == 'S' && bytes[1] == 'D' && bytes[2] == 'P' && bytes[3] == 'X') ||
                               (bytes[0] == 'X' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'S'))) {
         auto d = decode_dpx_ffmpeg(path);
-        if (!d) return make_error(d.error().code, d.error().message, path.string() + (d.error().detail.empty() ? "" : ": " + d.error().detail));
+        if (!d) return make_error(d.error().code, d.error().message, utf8_of(path) + (d.error().detail.empty() ? "" : ": " + d.error().detail));
         return d;
     }
 #if RUDRA_MEDIA_HAVE_OPENEXR
     if (bytes.size() >= 4 && bytes[0] == 0x76 && bytes[1] == 0x2f && bytes[2] == 0x31 && bytes[3] == 0x01) {   // EXR
         auto e = decode_exr_openexr(path, exr_input);
-        if (!e) return make_error(e.error().code, e.error().message, path.string() + (e.error().detail.empty() ? "" : ": " + e.error().detail));
+        if (!e) return make_error(e.error().code, e.error().message, utf8_of(path) + (e.error().detail.empty() ? "" : ": " + e.error().detail));
         return e;
     }
 #endif
     auto r = decode_sdr(bytes, exr_input);
-    if (!r) return make_error(r.error().code, r.error().message, path.string() + (r.error().detail.empty() ? "" : ": " + r.error().detail));
+    if (!r) return make_error(r.error().code, r.error().message, utf8_of(path) + (r.error().detail.empty() ? "" : ": " + r.error().detail));
     return r;
 }
 

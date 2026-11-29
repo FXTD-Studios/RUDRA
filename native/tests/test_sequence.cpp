@@ -289,3 +289,27 @@ TEST(ExrInput, AcesIsConvertedToRec709AndWhiteStaysWhite) {
     const float p3[8] = {0.680f, 0.320f, 0.265f, 0.690f, 0.150f, 0.060f, 0.3127f, 0.3290f};
     EXPECT_FALSE(exr_input_from_chromaticities(p3));   // not one RUDRA converts: no suggestion
 }
+
+// 1.3.3: a name in another script (Arabic here) is found, and its pattern comes back as UTF-8. On Windows the names
+// went through the ANSI code page before, which throws for a name it cannot spell: a drop of such a frame crashed.
+TEST(Sequence, ANonAsciiSequenceIsFoundAndNamedInUtf8) {
+    const fs::path d = fs::temp_directory_path() / "rudra_numbered_utf8_test";
+    fs::remove_all(d);
+    fs::create_directories(d);
+    const std::string stem = "\xd9\x85\xd8\xb4\xd9\x87\xd8\xaf";   // "مشهد" (scene)
+    for (const char* n : {".0001.exr", ".0002.exr", ".0004.exr"}) {
+        const std::string name = stem + n;
+        std::ofstream(d / fs::path(std::u8string(name.begin(), name.end())), std::ios::binary);
+    }
+    const std::string first = stem + ".0002.exr";
+    const NumberedSequence s = numbered_sequence(d / fs::path(std::u8string(first.begin(), first.end())));
+    EXPECT_TRUE(s.numbered());
+    EXPECT_EQ(s.pattern, stem + ".####.exr");
+    EXPECT_EQ(s.frames.size(), 4u);
+    EXPECT_EQ(s.missing, std::vector<long long>{3});
+    const std::u8string folder = d.u8string();
+    auto opened = open_sequence(std::string(folder.begin(), folder.end()));
+    ASSERT_TRUE(opened) << opened.error().message;
+    EXPECT_EQ(opened->count(), 3);
+    fs::remove_all(d);
+}
