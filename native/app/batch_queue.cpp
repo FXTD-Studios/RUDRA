@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -234,6 +235,19 @@ std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
     j.error = o.value("error").toString();
     j.note = o.value("note").toString();
     return j;
+}
+
+std::vector<QueueEntry> batch_export_entries(const QStringList& lines, QStringList* gone) {
+    std::vector<QueueEntry> out;
+    for (const QString& line : lines) {
+        if (line.trimmed().isEmpty()) continue;
+        const auto parts = line.split('\t');
+        const QString file = parts.value(0).trimmed();
+        const QString title = parts.size() > 1 ? parts.mid(1).join(' ') : QFileInfo(file).fileName();
+        if (!file.isEmpty() && QFileInfo(file).isFile()) out.push_back({pq(file), title.toStdString()});
+        else if (gone) gone->append(title.isEmpty() ? line : title);
+    }
+    return out;
 }
 
 bool batch_gpu_should_wait(int util_pct, int other_mb) { return other_mb >= kBatchGpuWaitMb || util_pct >= kBatchGpuWaitPct; }
@@ -600,6 +614,8 @@ void BatchRunner::run_next() {
                                    : QStringLiteral("Batch stopped: the learned ACES 2.0 model is not loaded"));
             running_ = false;
             waiting_gpu_ = false;
+            wait_reason_.clear();
+            if (gpu_lane) gpu_lane(false);
             current_.clear();
             if (log) log(stop_after_ ? QStringLiteral("Batch stopped") : QStringLiteral("Batch finished"));
             stop_after_ = stop_now_ = false;
@@ -608,14 +624,21 @@ void BatchRunner::run_next() {
             return;
         }
         BatchJob* j = queue_.find(*id);
-        // 1.5: the GPU lane waits while another program uses the GPU.
-        if (gpu_load) {
-            const auto [util, other] = gpu_load();
-            if (batch_gpu_should_wait(util, other)) {
-                if (!waiting_gpu_ && log)
-                    log(QStringLiteral("Waiting for the GPU: another program is using it (%1 %, %2 MB). %3 starts when it is free.")
-                            .arg(std::max(util, 0)).arg(std::max(other, 0)).arg(j->shot.title));
+        // 1.5: the GPU lane waits while another program uses the GPU, or an export runs the model.
+        {
+            QString reason;
+            if (gpu_load) {
+                const auto [util, other] = gpu_load();
+                if (batch_gpu_should_wait(util, other))
+                    reason = QStringLiteral("another program is using it (%1 %, %2 MB)").arg(std::max(util, 0)).arg(std::max(other, 0));
+            }
+            if (reason.isEmpty() && gpu_lane && !gpu_lane(true)) reason = QStringLiteral("an export is running the model on it");
+            if (!reason.isEmpty()) {
+                if (gpu_lane) gpu_lane(false);
+                if ((!waiting_gpu_ || reason.left(12) != wait_reason_.left(12)) && log)
+                    log(QStringLiteral("Waiting for the GPU: %1. %2 starts when it is free.").arg(reason, j->shot.title));
                 waiting_gpu_ = true;
+                wait_reason_ = reason;
                 const int gen = ++wait_gen_;
                 const std::weak_ptr<bool> alive = alive_;
                 if (changed) changed();
@@ -626,6 +649,7 @@ void BatchRunner::run_next() {
             }
             if (waiting_gpu_ && log) log(QStringLiteral("The GPU is free again"));
         }
+        wait_reason_.clear();
         waiting_gpu_ = false;
         // 1.5: the shot's disk need against its drive's free space.
         if (free_bytes) {

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "deliver_choice.hpp"
+#include "video_queues.hpp"
 
 namespace rudra::app {
 
@@ -82,6 +83,11 @@ std::vector<BatchPreset> batch_builtin_presets();
 std::vector<BatchPreset> batch_presets(const QJsonArray& saved);
 // The saved list with <name> replaced by choice (nullptr: removed).
 QJsonArray batch_preset_saved(QJsonArray saved, const QString& name, const DeliverChoice* choice);
+
+// 1.5 (PLAN_1_4_BATCH step 1): the exports queued before ("queue/entries": "<queue file>\t<title>"),
+// as the Batch tab lists them. Never dropped silently: a line whose queue file is gone goes to `gone`
+// (its title, or the line) for the log.
+std::vector<QueueEntry> batch_export_entries(const QStringList& lines, QStringList* gone);
 
 // The choice this job writes: the learned source, fitted to its shot, no AI fill.
 DeliverChoice batch_effective(const BatchJob& j);
@@ -162,6 +168,12 @@ public:
     std::function<qint64(const QString& dir)> free_bytes;
     int gpu_wait_ms = 30000;
     bool waiting_for_gpu() const { return waiting_gpu_; }
+    // 1.5 (PLAN_1_4_BATCH step 1), the two lanes: gpu_lane(true) claims the GPU lane before a shot and
+    // is false when an export that runs the model already has the GPU (the shot then waits as above);
+    // gpu_lane(false) gives it back while the batch waits and when it ends. The exports' side:
+    // VideoQueues::gpu_lane_busy. Never two GPU jobs at once.
+    std::function<bool(bool claim)> gpu_lane;
+    QString wait_reason() const { return wait_reason_; }
 
 private:
     void run_next();
@@ -171,6 +183,7 @@ private:
     bool running_ = false, stop_after_ = false, stop_now_ = false;
     QString current_;
     bool waiting_gpu_ = false;
+    QString wait_reason_;
     int wait_gen_ = 0;     // a GPU wait's timer acts only for the wait it was set for
     int request_id_ = 0;   // the engine's master request for the running job
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

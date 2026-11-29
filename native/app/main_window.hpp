@@ -223,6 +223,9 @@ public:
     DeliverChoice deliver_for_batch() const;     // deliver_ as the batch takes it: no AI fill while AI generation is off
     bool ai_generation() const { return ai_generation_; }   // Reconstruct > AI generation (21 Nov 2026)
     bool deliver_aces() const;                   // the learned model renders the files
+    // 1.5 Step 7: the Auto button (core/auto_settings.hpp): curve, route, AI fill and a grading-master
+    // output for the shot on screen, applied, with the reason in one line (returned, logged, shown).
+    QString run_auto();
     // The learned model is chosen and set up (loading, failed or ready): the
     // Deliver tab then never falls back to the analytic look (28 Oct 2026 review).
     bool deliver_learned_wanted() const;

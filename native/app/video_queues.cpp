@@ -1,5 +1,6 @@
 #include "video_queues.hpp"
 
+#include <chrono>
 #include <fstream>
 #include <iterator>
 
@@ -31,6 +32,24 @@ QueueJobState read_queue_state(const fs::path& queue) {
         // a state file being replaced: read it on the next tick
     }
     return s;
+}
+
+bool export_queue_uses_model(const fs::path& queue) {
+    std::ifstream in(queue, std::ios::binary);
+    if (!in) return false;
+    try {
+        const auto j = nlohmann::json::parse(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
+        auto is_manifest = [](const nlohmann::json& v) {
+            return v.is_string() && fs::path(v.get<std::string>()).filename() == "manifest.json";
+        };
+        if (j.contains("defaults") && j["defaults"].is_object() && is_manifest(j["defaults"].value("checkpoint", nlohmann::json())))
+            return true;
+        if (j.contains("jobs") && j["jobs"].is_array())
+            for (const auto& job : j["jobs"])
+                if (job.is_object() && is_manifest(job.value("checkpoint", nlohmann::json()))) return true;
+    } catch (const nlohmann::json::exception&) {
+    }
+    return false;
 }
 
 VideoQueues::~VideoQueues() {
@@ -74,6 +93,19 @@ void VideoQueues::pump() {
                 next = pending_.front();
                 pending_.pop_front();
                 current_ = next.queue;
+            }
+            // The GPU lane: a model export waits while the batch has a shot on the GPU.
+            if (gpu_lane_busy && export_queue_uses_model(next.queue)) {
+                held_ = true;
+                while (gpu_lane_busy && !cancel_) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                held_ = false;
+                if (cancel_) {
+                    std::lock_guard lk(mu_);
+                    pending_.push_front(next);   // still waiting: Stop leaves it queued, as it was
+                    current_.reset();
+                    running_ = false;
+                    return;
+                }
             }
             next.options.cancel = &cancel_;
             Result<int> r = make_error(ErrorCode::Unsupported, "This build has no video pipeline (OpenCV is off)");

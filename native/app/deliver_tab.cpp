@@ -33,6 +33,7 @@
 #include <filesystem>
 
 #include "aces_engine.hpp"
+#include "rudra/core/auto_settings.hpp"
 #include "paths.hpp"
 #include "aces_master.hpp"
 #include "genfill_job.hpp"
@@ -157,6 +158,50 @@ void MainWindow::load_deliver_settings() {
     ai_generation_ = here.runs;
     if (c.source != "aces" && c.source != "analytic") c.source = "aces";
     deliver_ = deliver_fit(c, true, true, true);   // only the values; the shot decides the rest
+}
+
+QString MainWindow::run_auto() {
+    AutoInput in;
+    in.movie = shot_video_.has_value();
+    in.sequence = !in.movie && frames_.size() > 1;
+    if (shot_video_ && shot_video_->stream) in.transfer = shot_video_->stream->color_transfer.value_or(std::string());
+    if (!shot_video_ && source_sizes_) {
+        std::lock_guard lock(source_sizes_->mu);
+        if (current_ >= 0 && std::size_t(current_) < source_sizes_->colour.size() && source_sizes_->colour[std::size_t(current_)]) {
+            in.still_tag = source_sizes_->colour[std::size_t(current_)]->tag;
+            in.still_profile = source_sizes_->colour[std::size_t(current_)]->profile;
+        }
+    }
+    in.current = session_.source_curve();
+    if (const FrameMeasure* m = measurement(); m && m->width > 0 && m->sdr8.size() >= std::size_t(m->width) * m->height * 3) {
+        in.clip = clip_shape(m->sdr8.data(), m->width, m->height);
+        in.clip_measured = true;
+    }
+    in.learned_ready = aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready;
+    in.ai_available = ai_generation() && genfill_ready_;
+    QString text;
+    if (frames_.empty() && !in.clip_measured) {
+        text = QStringLiteral("Auto: open a shot first.");
+    } else {
+        const AutoChoice c = auto_choose(in);
+        if (!c.hdr_source) {
+            if (c.curve != session_.source_curve()) run("source-" + std::string(source_curve_id(c.curve)));
+            set_deliver("source", QString::fromStdString(c.route));
+            set_deliver("output", QString::fromStdString(c.output));
+            set_deliver("image", QString::fromStdString(c.image));
+            set_deliver("gamut", QStringLiteral("ap0"));
+            set_deliver("ai_fill", c.ai_fill ? QStringLiteral("1") : QStringLiteral("0"));
+        }
+        text = QString::fromStdString(c.reason);
+    }
+    log(text);
+    if (auto* n = findChild<QLabel*>("deliverAutoNote")) {
+        n->setText(text);
+        n->show();
+    }
+    sync_deliver();
+    sync_ui();
+    return text;
 }
 
 void MainWindow::set_deliver(const QString& key, const QString& value) {

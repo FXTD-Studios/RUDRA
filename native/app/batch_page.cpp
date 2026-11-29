@@ -641,7 +641,8 @@ void BatchPage::refresh() {
         it->setData(0, kKind, QStringLiteral("export"));
         it->setText(0, QString::fromStdString(e.title) + QStringLiteral("\nVideo export \u00b7 analytic route"));
         it->setToolTip(0, from_path(e.queue));
-        const QString st = is_current && s.frames_total > 0 ? QStringLiteral("Rendering %1 / %2").arg(s.frames_done).arg(s.frames_total)
+        const QString st = is_current && vq.held()             ? QStringLiteral("Waiting for the GPU")   // 1.5: the batch has it
+                           : is_current && s.frames_total > 0 ? QStringLiteral("Rendering %1 / %2").arg(s.frames_done).arg(s.frames_total)
                            : ok                             ? QStringLiteral("Done")
                            : bad                            ? QStringLiteral("Failed")
                            : is_waiting                     ? QStringLiteral("Waiting")
@@ -676,7 +677,7 @@ void BatchPage::refresh() {
         start_->setEnabled(!r.stopping());
         if (const BatchJob* j = q.find(r.current())) status_->setText(j->shot.title + ": " + long_status(*j));
         else if (r.waiting_for_gpu())
-            status_->setText("Waiting for the GPU: another program is using it. The next shot starts when it is free.");
+            status_->setText(QStringLiteral("Waiting for the GPU: %1. The next shot starts when it is free.").arg(r.wait_reason()));
         was_running_ = true;
     } else {
         if (was_running_)
