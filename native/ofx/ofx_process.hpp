@@ -109,6 +109,15 @@ std::string colour_output(const std::string& output, const std::string& style);
 // Why the picture coming in is not what RUDRA reads, "" when it is: under colour management a colourspace that is not
 // SDR display, or highlights that stop flat under white (flat_top_below_white).
 std::string input_problem(const Settings& s);
+// 1.5 (Step 7, OpenFX colour management): the SDR display colourspaces RUDRA takes besides Rec.709 BT.1886, and
+// turns into the BT.1886 codes it reads. A host may hand the second choice of the preferences (Core and up:
+// "srgb_display") when it cannot make the first; those codes are sRGB-encoded display light, which RUDRA re-encodes
+// with BT.1886's 2.4 (black 0) before anything else, so every Source curve reads what it expects and white stays at 1.
+// "" when the input needs nothing (or is not one RUDRA converts).
+std::string input_conversion(const Settings& s);
+// sRGB display codes to BT.1886 (gamma 2.4) display codes, RGB of RGBA rows `row` floats apart; alpha kept. A copy
+// with rows 4 * width floats apart.
+std::vector<float> srgb_display_to_bt1886(const float* rgba, std::ptrdiff_t row, int width, int height);
 
 std::vector<std::string> source_ids();      // the Source menu, in order
 std::vector<std::string> source_labels();
