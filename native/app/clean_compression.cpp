@@ -66,9 +66,10 @@ QStringList clean_movie_arguments(const QString& source, const QString& out, int
             "-c:a", "copy", "-map_metadata", "0", "-progress", "pipe:1", "-nostats", out};
 }
 
-QStringList clean_still_arguments(const QString& source, const QString& out, int qp) {
+QStringList clean_still_arguments(const QString& source, const QString& out, int qp, bool deep) {
+    // deep (30 Nov 2026): a 16-bit PNG or TIFF stays 16-bit; a JPEG has 8 bits to keep.
     return {"-hide_banner", "-v", "error", "-nostdin", "-y", "-i", source, "-frames:v", "1",
-            "-vf", clean_filter(qp) + QStringLiteral(",format=rgb24"), out};
+            "-vf", clean_filter(qp) + (deep ? QStringLiteral(",format=rgb48be") : QStringLiteral(",format=rgb24")), out};
 }
 
 QString clean_cache_dir(const QString& source, int qp) {
@@ -187,12 +188,10 @@ void MainWindow::clean_compression() {
     }
     const QString source = shot_source(shot_video_, frames_);
     const bool movie = shot_video_.has_value();
-    if (!source_is_lossy()) {
-        statusBar()->showMessage(QStringLiteral("Clean compression: %1 is not JPEG or MP4-compressed: nothing to clean")
-                                     .arg(QFileInfo(source).fileName()), 6000);
-        compression_status(QStringLiteral("OK \u00b7 no compression artifacts: not JPEG or MP4-compressed"), QStringLiteral("ok"));
-        return;
-    }
+    // 30 Nov 2026 (user report: a ProRes 4444 .mov "OK" with its blocks plain to see): the picture is measured,
+    // whatever its codec. A ProRes, DNx or PNG made from an H.264 or a JPEG keeps the blocks it was given; the codec
+    // only said how it was stored last. Float stills (EXR, float TIFF) are not cleaned: the copy is 8-bit PNG.
+    const bool lossy = source_is_lossy();
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     if (ffmpeg.isEmpty()) {
         log(QStringLiteral("Clean compression: ffmpeg is not on the PATH"));
@@ -201,9 +200,19 @@ void MainWindow::clean_compression() {
     }
     // The stills to clean (a movie is one file) and the frames to measure.
     std::vector<QString> stills;
-    if (!movie)
+    if (!movie) {
         for (const auto& f : frames_)
             if (is_lossy_still_path(f.string())) stills.push_back(from_path(f));
+        if (stills.empty() && !lossy)   // PNG, TIFF, BMP stills: measured too, EXR left out
+            for (const auto& f : frames_)
+                if (QFileInfo(from_path(f)).suffix().compare(QStringLiteral("exr"), Qt::CaseInsensitive) != 0)
+                    stills.push_back(from_path(f));
+        stills.erase(std::unique(stills.begin(), stills.end()), stills.end());   // a held (missing) frame once
+        if (stills.empty()) {
+            compression_status(QStringLiteral("Not checked: EXR frames are float and are not cleaned"), QStringLiteral("ok"));
+            return;
+        }
+    }
     int w = 0, h = 0;
     if (movie && shot_video_->stream) w = shot_video_->stream->width, h = shot_video_->stream->height;
     if (const SdrImage* s = frame_sdr(); s && (w <= 0 || h <= 0)) w = s->width(), h = s->height();
@@ -310,7 +319,8 @@ void MainWindow::clean_compression() {
     if (movie) jobs->push_back(clean_movie_arguments(source, copy, qp));
     else
         for (const auto& s : stills)
-            jobs->push_back(clean_still_arguments(s, QDir(dir).filePath(QFileInfo(s).completeBaseName() + ".png"), qp));
+            jobs->push_back(clean_still_arguments(s, QDir(dir).filePath(QFileInfo(s).completeBaseName() + ".png"), qp,
+                                                  !is_lossy_still_path(s.toStdString())));
     const int total = movie ? std::max(1, int(frames_.size())) : int(jobs->size());
     auto next = std::make_shared<std::function<void(int)>>();
     const std::weak_ptr<std::function<void(int)>> weak_next = next;
