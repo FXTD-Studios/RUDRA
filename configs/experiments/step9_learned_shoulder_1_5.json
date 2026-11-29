@@ -1,0 +1,36 @@
+{
+  "name": "step9_learned_shoulder_1_5",
+  "purpose": "RUDRA 1.5 Step 9: a small network that reads an SDR shot and gives one answer per shot (the BT.1886 shoulder's knee, slope / stops and peak, and the source curve), replacing the fixed shoulder (165, +2 stops) in Source: Auto. Registered before any training, with its baselines measured.",
+  "training_use": "commercial candidate (FXTD own footage + Poly Haven CC0 moves); corpus_v4c rows only with licences.classify commercial_ok",
+  "source_basis": "G:/datasets/corpora/rudra_1_5_mix2 (mix:v2: FXTD camera 1,386 pairs / 139 shots, Poly Haven camera moves 9,180 pairs / 510 panoramas, corpus_v4c capped 221 per scene). Vendor-LUT paths absent until configs/sdr_luts.json exists.",
+  "registered_before_training": true,
+  "registered": "2026-11-29",
+  "prerequisite": "Step 8's data report passes configs/data_gate_1_5.json (on 29 Nov: 8 of 12; fails video hours, named cameras, faces not measured, windows 4.7 % on the mix:v2 sets). Training does not start before it passes or Ahmed waives the failing checks in writing here.",
+  "data": {
+    "train": [
+      "G:/datasets/corpora/rudra_1_5_mix2/fxtd_camera/sdr_hdr_manifest.jsonl (split train)",
+      "G:/datasets/corpora/rudra_1_5_mix2/moves/video_manifest_split.jsonl (split train)"
+    ],
+    "held_out": "val and test rows of the same manifests; the moves' val / test are corpus_v4c's held-out Poly Haven scenes (pipeline/assign_splits.py), the FXTD val is ingest_fxtd_footage's (same shots as rudra_fxtd_camera_20261016). Ahmed's separate held-out set, when chosen, is added as a second test.",
+    "unit": "shot (one answer per shot; frames of a shot never split across train and held-out)"
+  },
+  "baselines": {
+    "tool": "tools/step9_baselines.py",
+    "report": "reports/step9_baselines_1_5.md",
+    "measured_2026_11_29": {
+      "held_out_shots": {"test": 49, "val": 60},
+      "test_pu21_psnr_db": {"plain_bt1886": {"-3ev": 25.33, "+3ev": 20.52}, "fixed_shoulder": {"-3ev": 25.42, "+3ev": 20.51},
+                             "oracle_per_shot": {"-3ev": 26.80, "+3ev": 21.38}},
+      "val_pu21_psnr_db": {"plain_bt1886": {"-3ev": 28.82, "+3ev": 23.21}, "fixed_shoulder": {"-3ev": 29.19, "+3ev": 23.56},
+                            "oracle_per_shot": {"-3ev": 30.62, "+3ev": 24.58}},
+      "note": "Step 5's rule-based shoulder was dropped (it did not beat the fixed one), so `fixed_shoulder` is that baseline. Oracle = each shot's best (knee, stops) chosen against its own truth: the ceiling for a one-answer-per-shot shoulder, not a method."
+    }
+  },
+  "success_criteria": {
+    "gate": "On the test split, beats fixed_shoulder in PU21-PSNR at both -3 EV and +3 EV (tools/step9_baselines.py scoring, same frames), flicker under 0.10 EV (T gate p95 on still clipped pixels across a shot's frames), and nothing changed below the knee (max |difference| below code 140 under 0.01 stop).",
+    "report": "per split and per SDR path (aces1, aces2, bt2390, lut:*, curves) so a win on stand-in curves alone does not pass",
+    "followup": "C++ engine and app: the learned shoulder replaces the fixed one in Source: Auto (core/auto_settings), the fixed one stays the fallback."
+  },
+  "trainer": "not written yet (planned: tools/train_shoulder_1_5.py, CPU-sized: features per shot -> knee, stops, peak, source curve). No trainer_args until it exists.",
+  "trainer_args": []
+}
