@@ -157,6 +157,12 @@ GenFillPreflight genfill_preflight(int frames, int width, int height, qint64 fre
                                    int gpu_util_pct, int gpu_mem_mb);
 // nvidia-smi's utilisation (%) and memory used (MiB) of the first GPU, or {-1, -1} (no NVIDIA GPU, no tool).
 std::pair<int, int> genfill_gpu_load();
+// 1.5 (PLAN_1_4_BATCH step 2): MiB other programs hold on the GPU, from nvidia-smi
+// --query-compute-apps=pid,used_memory (csv, noheader, nounits) without the pids in `own`; entries
+// whose memory is "[N/A]" (Windows WDDM) count 0. -1 when nothing could be read.
+int gpu_other_mb_from(const QString& csv, const std::vector<qint64>& own);
+// nvidia-smi's utilisation (%) and gpu_other_mb_from; {-1, -1} without the tool.
+std::pair<int, int> gpu_load_of_others(const std::vector<qint64>& own);
 
 // 1.2.6 (readiness report, checklist item 6): the AI fill's disclosure record, for a studio that
 // must be told where generative AI was used. Built from the genfill.json a finished fill writes

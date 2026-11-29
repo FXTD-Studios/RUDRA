@@ -49,6 +49,7 @@ public:
     const Config& config() const { return config_; }
     QString status_text() const;          // for a label or the status bar
     double load_ms() const { return load_ms_; }
+    qint64 pid() const;                   // the engine process, 0 when none (1.5: the GPU lane leaves it out)
 
     // Sends one request ({"op": ...}); on_reply gets the answer (ok or not).
     // on_progress gets the progress lines of a master. Not ready, or a master

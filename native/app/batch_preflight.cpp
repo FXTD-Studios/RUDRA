@@ -26,6 +26,12 @@ QString display_words(const QString& d) {
 }
 }  // namespace
 
+double batch_item_need_bytes(const BatchPreflightItem& it) {
+    if (it.frames < 0 || it.width <= 0 || it.height <= 0) return -1.0;
+    const double px = double(it.frames) * it.width * it.height;
+    return px * it.bytes_per_pixel * 1.1 + (it.ai_fill ? px * kGenFillBytesPerPixel * 1.1 + 0.5 * 1024.0 * 1024.0 * 1024.0 : 0.0);
+}
+
 BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, const std::vector<BatchPreflightDrive>& drives,
                                int gpu_util_pct, double sec_per_frame) {
     constexpr double GiB = 1024.0 * 1024.0 * 1024.0;
@@ -54,8 +60,7 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
             unknown << it.title;
             continue;
         }
-        const double px = double(it.frames) * it.width * it.height;
-        need[it.drive] += px * it.bytes_per_pixel * 1.1 + (it.ai_fill ? px * kGenFillBytesPerPixel * 1.1 + 0.5 * GiB : 0.0);
+        need[it.drive] += batch_item_need_bytes(it);
     }
     for (const auto& [drive, bytes] : need) {
         p.need_gb += bytes / GiB;

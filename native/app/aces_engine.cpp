@@ -246,4 +246,6 @@ std::optional<AcesEngine::Config> aces_engine_config(const std::vector<fs::path>
     return c;
 }
 
+qint64 AcesEngine::pid() const { return proc_ && proc_->state() != QProcess::NotRunning ? proc_->processId() : 0; }
+
 }  // namespace rudra::app

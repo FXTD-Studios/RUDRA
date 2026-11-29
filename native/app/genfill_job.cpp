@@ -529,6 +529,43 @@ std::pair<int, int> genfill_gpu_load() {
     return {a ? util : -1, b ? mem : -1};
 }
 
+int gpu_other_mb_from(const QString& csv, const std::vector<qint64>& own) {
+    int total = 0;
+    bool any = false;
+    for (const QString& line : csv.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList f = line.split(QLatin1Char(','));
+        if (f.size() < 2) continue;
+        bool a = false, b = false;
+        const qint64 pid = f[0].trimmed().toLongLong(&a);
+        const int mb = f[1].trimmed().toInt(&b);
+        if (!a) continue;
+        any = true;
+        if (std::find(own.begin(), own.end(), pid) != own.end()) continue;
+        if (b && mb > 0) total += mb;
+    }
+    return any || csv.trimmed().isEmpty() ? total : -1;
+}
+
+std::pair<int, int> gpu_load_of_others(const std::vector<qint64>& own) {
+    const auto [util, mem] = genfill_gpu_load();
+    if (util < 0 && mem < 0) return {-1, -1};
+    QString smi = QStandardPaths::findExecutable(QStringLiteral("nvidia-smi"));
+#ifdef _WIN32
+    if (smi.isEmpty()) {
+        const QString sys = QDir(qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"))).filePath(QStringLiteral("System32/nvidia-smi.exe"));
+        if (QFileInfo::exists(sys)) smi = sys;
+    }
+#endif
+    if (smi.isEmpty()) return {util, -1};
+    QProcess p;
+    p.start(smi, {QStringLiteral("--query-compute-apps=pid,used_memory"), QStringLiteral("--format=csv,noheader,nounits")});
+    if (!p.waitForStarted(1500) || !p.waitForFinished(3000) || p.exitCode() != 0) {
+        p.kill();
+        return {util, -1};
+    }
+    return {util, gpu_other_mb_from(QString::fromLocal8Bit(p.readAllStandardOutput()), own)};
+}
+
 QString genfill_out_dir(const QString& master) {
     QString m = QDir::cleanPath(master);
     QFileInfo fi(m);

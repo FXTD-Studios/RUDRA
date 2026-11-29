@@ -2,6 +2,7 @@
 // batch_page.hpp, the Batch tab since 1.3): the queue file, the runner on the kept-loaded engine, and
 // adding the shot on screen with the Deliver tab's choice.
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,6 +12,7 @@
 #include <QSpinBox>
 #include <QStandardPaths>
 #include <QStackedWidget>
+#include <QStorageInfo>
 #include <QStatusBar>
 
 #include <algorithm>
@@ -45,6 +47,23 @@ BatchRunner& MainWindow::batch_runner() {
         batch_runner_ = std::make_unique<BatchRunner>(batch_queue(), [this] { return aces_engine(); });
         batch_runner_->changed = [this] { batch_changed(); };
         batch_runner_->log = [this](const QString& line) { log("Batch: " + line); };
+        // 1.5 (PLAN_1_4_BATCH step 2): the GPU lane waits while another program uses the GPU (RUDRA's own
+        // process and engine left out; an engine on the CPU never waits), and each shot's disk need is checked.
+        batch_runner_->gpu_load = [this]() -> std::pair<int, int> {
+            AcesEngine* e = aces_engine();
+            if (!e || e->config().device == "cpu") return {-1, -1};
+            return gpu_load_of_others({QCoreApplication::applicationPid(), e->pid()});
+        };
+        batch_runner_->free_bytes = [](const QString& dir) -> qint64 {
+            QString probe = dir;
+            while (!probe.isEmpty() && !QFileInfo(probe).isDir()) {
+                const QString up = QFileInfo(probe).absolutePath();
+                if (up == probe) break;
+                probe = up;
+            }
+            const QStorageInfo si(probe);
+            return !probe.isEmpty() && si.isValid() ? si.bytesAvailable() : -1;
+        };
         // A shot's AI fill after its master (29 Oct 2026): the window's genfill job, into <out>_aifill.
         batch_runner_->fill = [this](const BatchJob& j, QString* why, std::function<void(bool, const QString&)> done) {
             return start_genfill_with(j.out, j.choice.ai, j.out,
