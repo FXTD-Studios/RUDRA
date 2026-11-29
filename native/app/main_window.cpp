@@ -323,6 +323,7 @@ MainWindow::~MainWindow() {
         feeder_slot_->feeder.reset();
     }
     queues_->finished = nullptr;
+    queues_->gpu_lane_busy = false;   // an export held for the GPU lane is let go, then stopped
     queues_->stop();      // a running export is left interrupted, as Ctrl+C leaves it
     queues_.reset();
     if (model_worker_.joinable()) model_worker_.join();   // a package still loading
@@ -3023,13 +3024,12 @@ void MainWindow::restore_settings() {
     if (auto* sb = findChild<QSpinBox*>("renderStart"); sb && st.contains("deliver/renderStart"))
         sb->setValue(st.value("deliver/renderStart").toInt());
     {   // the exports queued before: listed again, their state read from their files
-        std::vector<QueueEntry> entries;
-        for (const QString& line : st.value("queue/entries").toStringList()) {
-            const auto parts = line.split('\t');
-            if (parts.size() == 2 && QFileInfo(parts[0]).isFile())
-                entries.push_back({parts[0].toStdString(), parts[1].toStdString()});
-        }
-        queues_->set_entries(std::move(entries));
+        // 1.5: one whose queue file is gone is said in the log, not dropped silently.
+        QStringList gone;
+        queues_->set_entries(batch_export_entries(st.value("queue/entries").toStringList(), &gone));
+        if (!gone.isEmpty())
+            log(QStringLiteral("Batch: %1 export(s) queued before are no longer on disk and were taken off the list: %2")
+                    .arg(gone.size()).arg(gone.join(QStringLiteral("; "))));
     }
     sync_checks();
     sync_ui();

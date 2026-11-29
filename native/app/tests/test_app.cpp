@@ -1060,6 +1060,36 @@ std::vector<std::vector<std::string>> rows_of(QWidget* ms) {
 
 }  // namespace
 
+TEST(AppDeliver, AutoChoosesForTheShotAndSaysWhy) {
+    // 1.5 Step 7: the Auto button, first version (core/auto_settings.hpp has the rules' tests).
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    auto* autob = w.findChild<QPushButton*>("deliverAuto");
+    ASSERT_NE(autob, nullptr);
+    EXPECT_EQ(w.run_auto(), "Auto: open a shot first.");
+    synthetic_frame(w);   // a ramp whose red reaches white over its last 18 columns: one large clipped area
+    w.measure_now();
+    ASSERT_NE(w.measurement(), nullptr);
+    w.set_deliver("source", "analytic");
+    w.set_deliver("output", "movie");
+    w.set_deliver("image", "dpx10");
+    autob->click();
+    auto* note = w.findChild<QLabel*>("deliverAutoNote");
+    ASSERT_NE(note, nullptr);
+    EXPECT_TRUE(note->isVisibleTo(&w));
+    EXPECT_TRUE(note->text().startsWith("Auto: ")) << note->text().toStdString();
+    // AI generation is off (the default): the fill is said to help, not switched on.
+    EXPECT_TRUE(note->text().contains("AI generation is off")) << note->text().toStdString();
+    EXPECT_TRUE(note->text().contains("analytic (not an ACES 2.0 grade)")) << note->text().toStdString();
+    EXPECT_EQ(w.deliver_choice().source, "analytic");
+    EXPECT_EQ(w.deliver_choice().output, "still");
+    EXPECT_EQ(w.deliver_choice().image, "exr32");
+    EXPECT_FALSE(w.deliver_choice().ai_fill);
+    EXPECT_NE(w.session().source_curve(), SourceCurve::Unknown);
+}
+
 TEST(AppMeasure, TheFramePanelAndBarsShowTheMeasurement) {
     app::MainWindow w(false);
     w.resize(1600, 1000);
@@ -5444,7 +5474,30 @@ for line in sys.stdin:
     EXPECT_EQ(q.jobs()[0].status, "done");
     EXPECT_EQ(q.jobs()[1].status, "failed");
     EXPECT_TRUE(q.jobs()[1].error.startsWith("Not enough disk")) << q.jobs()[1].error.toStdString();
+    // The two lanes (step 1): an export running the model has the GPU, so the shot waits for it, says
+    // why, and the lane is given back when the batch ends.
+    q.retry({});
+    r.free_bytes = {};
+    r.gpu_load = {};
+    std::vector<bool> lane;
+    int refusals = 1;
+    r.gpu_lane = [&](bool claim) {
+        lane.push_back(claim);
+        return !claim || refusals-- <= 0;
+    };
+    ASSERT_TRUE(w.batch_start());
+    EXPECT_TRUE(r.waiting_for_gpu());
+    EXPECT_TRUE(r.wait_reason().contains("export")) << r.wait_reason().toStdString();
+    ASSERT_TRUE(wait_for([&] { return !w.batch_running(); }));
+    EXPECT_EQ(q.jobs()[1].status, "done");
+    ASSERT_GE(lane.size(), 4u);
+    EXPECT_TRUE(lane[0]);    // claimed, refused
+    EXPECT_FALSE(lane[1]);   // given back while waiting
+    EXPECT_TRUE(lane[2]);    // claimed
+    EXPECT_FALSE(lane.back());   // given back at the end
+    r.gpu_lane = {};
     // Stopping while waiting for the GPU ends the batch at once.
+    q.find(q.jobs()[1].id)->status = "failed";
     q.retry({});
     r.free_bytes = {};
     r.gpu_load = [] { return std::pair{95, 9000}; };
@@ -5455,6 +5508,85 @@ for line in sys.stdin:
     EXPECT_FALSE(w.batch_running());
     EXPECT_FALSE(r.waiting_for_gpu());
     EXPECT_EQ(q.jobs()[1].status, "pending");
+}
+
+TEST(Batch, AModelExportWaitsWhileTheBatchHasTheGpu) {
+    // 1.5 (PLAN_1_4_BATCH step 1): the exports' lane. A model export waits while the batch's GPU lane is
+    // busy; an analytic-only export (CPU) does not.
+    const auto root = aces_tmp("batch_lanes");
+    write_text(root / "pkg" / "manifest.json", "{}");
+    write_text(root / "grade.json", "{}");
+    write_text(root / "clip.mov", "x");
+    auto model = app::write_export_queue(root / "clip.mov", root / "out" / "clip_hdr10.mov", root / "pkg" / "manifest.json",
+                                         "hdr10", root / "grade.json");
+    auto analytic = app::write_export_queue(root / "clip.mov", root / "out" / "clip_pq.mov", {}, "hdr10", root / "grade.json");
+    ASSERT_TRUE(model && analytic);
+    EXPECT_TRUE(app::export_queue_uses_model(*model));
+    EXPECT_FALSE(app::export_queue_uses_model(*analytic));
+    EXPECT_FALSE(app::export_queue_uses_model(root / "nothing.queue.json"));
+    app::VideoQueues vq;
+    std::atomic<int> ended{0};
+    vq.finished = [&](const std::filesystem::path&, const Result<int>&) { ++ended; };
+    vq.gpu_lane_busy = true;
+    vq.run({*analytic, "analytic"}, {});
+    ASSERT_TRUE(wait_for([&] { return ended == 1 && !vq.running(); }));   // not held (it ends, with or without a video pipeline)
+    vq.run({*model, "model"}, {});
+    ASSERT_TRUE(wait_for([&] { return vq.held(); }));
+    ASSERT_TRUE(vq.current().has_value());
+    EXPECT_EQ(*vq.current(), *model);
+    QTest::qWait(300);
+    EXPECT_EQ(ended, 1);   // still waiting
+    vq.gpu_lane_busy = false;
+    ASSERT_TRUE(wait_for([&] { return ended == 2 && !vq.running(); }));
+    EXPECT_FALSE(vq.held());
+    // Stop while it waits: it stays queued, as it was.
+    vq.gpu_lane_busy = true;
+    vq.run({*model, "model"}, {}, true);
+    ASSERT_TRUE(wait_for([&] { return vq.held(); }));
+    vq.stop();
+    ASSERT_TRUE(wait_for([&] { return !vq.running(); }));
+    EXPECT_TRUE(vq.waiting(*model));
+    EXPECT_EQ(ended, 2);
+}
+
+TEST(Batch, QueuesFromRudra13AreReadNeverDroppedSilently) {
+    // 1.5 (PLAN_1_4_BATCH step 1): the saved exports ("queue/entries") and a 1.3.0 batch queue file.
+    const auto root = aces_tmp("batch_13");
+    const auto here = root / std::filesystem::path(u8"r\u00e9sultats");   // a non-ASCII folder survives
+    write_text(here / "a.hdr10.queue.json", "{}");
+    write_text(root / "b.prores.queue.json", "{}");
+    QStringList gone;
+    const auto entries = app::batch_export_entries(
+        {app::from_path(here / "a.hdr10.queue.json") + "\tclip.mov \u2192 HDR10, a.mov",
+         app::from_path(root / "b.prores.queue.json") + "\tplate \u2192 ProRes 422 HQ",
+         app::from_path(root / "gone.queue.json") + "\told \u2192 HLG", ""},
+        &gone);
+    ASSERT_EQ(entries.size(), 2u);
+    EXPECT_EQ(entries[0].queue, here / "a.hdr10.queue.json");
+    EXPECT_EQ(QString::fromStdString(entries[0].title), QString("clip.mov \u2192 HDR10, a.mov"));
+    EXPECT_EQ(gone, QStringList{"old \u2192 HLG"});
+    // A queue file as 1.3.0 wrote it: no Output size, EXR compression, Source display or range.
+    const auto file = root / "batch_queue.json";
+    write_text(root / "in" / "A.png", "x");
+    write_text(file, std::string(R"({"version": 1, "jobs": [
+      {"id": "j1", "title": "A.png", "kind": "still", "sources": [")") + app::from_path(root / "in" / "A.png").toStdString() + R"("],
+       "choice": {"output": "still", "image": "exr16", "gamut": "ap0", "encoding": "logc4", "pq_peak": 1000, "bits": 10,
+                  "codec": "prores422hq", "keep_exr": false, "mattes": false, "brackets": false, "fps": 24, "ai_fill": false},
+       "render_dir": "R:/renders", "name": "A", "start": 1001,
+       "trims": {"strength": 0.8, "saturation": 1, "peak_nits": 0, "exposure_ev": 0, "contrast": 1},
+       "timecode": "", "reel": "", "maxcll": 0, "maxfall": 0, "status": "running", "done": 3, "total": 10,
+       "out": "R:/renders/A", "error": "", "note": ""}]})");
+    app::BatchQueue q(file);
+    EXPECT_TRUE(q.load_warning().isEmpty()) << q.load_warning().toStdString();
+    ASSERT_EQ(q.jobs().size(), 1u);
+    const app::BatchJob& j = q.jobs()[0];
+    EXPECT_EQ(j.status, "pending");   // it was running when 1.3 stopped
+    EXPECT_TRUE(j.note.startsWith("interrupted")) << j.note.toStdString();
+    EXPECT_EQ(j.choice.size, "source");
+    EXPECT_EQ(j.choice.exr_compression, "zip");
+    EXPECT_EQ(j.source_display, "bt1886");
+    EXPECT_EQ(j.first, -1);
+    EXPECT_DOUBLE_EQ(j.strength, 0.8);
 }
 
 TEST(AppBatch, TheBatchTabTakesTheBodyAndGivesItBack) {

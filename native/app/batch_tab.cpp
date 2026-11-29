@@ -54,6 +54,20 @@ BatchRunner& MainWindow::batch_runner() {
             if (!e || e->config().device == "cpu") return {-1, -1};
             return gpu_load_of_others({QCoreApplication::applicationPid(), e->pid()});
         };
+        // 1.5 (PLAN_1_4_BATCH step 1): one GPU job at a time across the two lanes. The batch claims the lane
+        // first, then looks at the running export (Dekker-style: the export's worker sets its current queue,
+        // then reads the flag), so at least one of them sees the other; an export already waiting for the
+        // lane (held) lets the shot go first.
+        batch_runner_->gpu_lane = [this](bool claim) {
+            if (!queues_) return true;
+            queues_->gpu_lane_busy = claim;
+            if (!claim) return true;
+            if (const auto c = queues_->current(); c && !queues_->held() && export_queue_uses_model(*c)) {
+                queues_->gpu_lane_busy = false;
+                return false;
+            }
+            return true;
+        };
         batch_runner_->free_bytes = [](const QString& dir) -> qint64 {
             QString probe = dir;
             while (!probe.isEmpty() && !QFileInfo(probe).isDir()) {

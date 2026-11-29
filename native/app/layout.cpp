@@ -1635,6 +1635,26 @@ QWidget* MainWindow::build_right_rail() {
             fv->addWidget(control);
             kcv->addWidget(w);
         };
+        {   // 1.5 Step 7: one button for the curve, the route, the AI fill and the output, with the reason
+            auto* row = new QWidget(kc);
+            auto* rh = new QHBoxLayout(row);
+            rh->setContentsMargins(0, 2, 0, 2);
+            auto* autob = new QPushButton("Auto", row);
+            autob->setObjectName("deliverAuto");
+            autob->setProperty("role", "primary");
+            autob->setToolTip("Choose the source curve, the route, whether the AI fill is needed and a grading-master output "
+                              "for this shot, from its tags and its clipped areas; the reason is shown below");
+            rh->addWidget(autob);
+            rh->addStretch(1);
+            kcv->addWidget(row);
+            auto* note = new QLabel(kc);
+            note->setObjectName("deliverAutoNote");
+            note->setProperty("class", "small");
+            note->setWordWrap(true);
+            note->hide();
+            kcv->addWidget(note);
+            connect(autob, &QPushButton::clicked, this, [this] { run_auto(); });
+        }
         auto* src = new Seg("deliverSource", {{"aces", "Learned ACES 2.0"}, {"analytic", "Analytic"}});
         src->clicked = [this](const QString& k) { set_deliver("source", k); };
         field("Source", src, "deliverSourceRow",
