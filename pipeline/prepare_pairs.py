@@ -38,6 +38,7 @@ from pipeline.hdr_io import (  # noqa: E402
 
 # Readers, EOTFs and the tone-map curve come from the existing (fixed) module.
 from pipeline import sdr_render  # noqa: E402
+from pipeline import sdr_paths  # noqa: E402
 import training.prepare_training_data as ptd  # noqa: E402
 from training.prepare_training_data import (  # noqa: E402
     TARGET_H, TARGET_W, clipped_fraction as sdr_clipped_fraction, make_sdr,
@@ -57,10 +58,15 @@ def sentinel_payload(storage: HDRStorage, args: argparse.Namespace) -> dict:
         # recorded in each record (pipeline/sdr_render.py). A directory never
         # mixes the two, because check_sentinel compares this key.
         "tonemap": ("aces_approx_narkowicz2015" if args.sdr_render == "aces"
+                    else sdr_paths.RENDER_VERSION if args.sdr_render == "mix2"
                     else sdr_render.RENDER_VERSION),
-        "ev_jitter": float(args.ev_jitter) if args.sdr_render == "mix" else 0.0,
+        "ev_jitter": float(args.ev_jitter) if args.sdr_render != "aces" else 0.0,
         "codec_probability": (float(args.codec_probability)
-                              if args.sdr_render == "mix" else 0.0),
+                              if args.sdr_render != "aces" else 0.0),
+        # 1.5 (mix:v2): which paths could be drawn here (OCIO, the vendor LUTs found), so a directory
+        # rendered with the LUTs never takes pairs rendered without them.
+        "sdr_paths": (sdr_paths.available_paths(sdr_paths.load_lut_config(args.lut_config))
+                      if args.sdr_render == "mix2" else None),
         # The exposure applied before the curve. It decides whether the SDR
         # side ever clips, so a directory cannot mix two values of it, and it
         # rides on every pair so the model built from this corpus inverts the
@@ -173,17 +179,24 @@ def main() -> int:
                              f"{ptd.TONEMAP_EV_OFFSET:+.1f}). {ptd.LEGACY_TONEMAP_EV:+.1f} "
                              f"reproduces every corpus up to v3, whose SDR side almost "
                              f"never clipped; 0 clips the way delivered SDR clips.")
-    parser.add_argument("--sdr-render", choices=("aces", "mix"), default="aces",
+    parser.add_argument("--sdr-render", choices=("aces", "mix", "mix2"), default="aces",
                         help="aces: every pair through the one Narkowicz curve (every corpus "
                              "up to v4b). mix: the curve, exposure, contrast, saturation, "
                              "OETF and a real codec round trip are drawn per pair (per shot "
                              "for sequences) from pipeline/sdr_render.py and recorded. v4c "
-                             "onward: a model trained on one curve learns that curve.")
+                             "onward: a model trained on one curve learns that curve. mix2 (1.5): "
+                             "the real SDR paths of pipeline/sdr_paths.py (ACES 1.3 / 2.x through "
+                             "OCIO, BT.2390, vendor LUTs, the curves), a grade and the damage stage "
+                             "(resize, sharpen, JPEG / H.264 / HEVC at a bitrate); +/- 2 EV.")
+    parser.add_argument("--lut-config", default=None,
+                        help="mix2 only: the vendor LUT config (default configs/sdr_luts.json)")
     parser.add_argument("--ev-jitter", type=float, default=1.5,
                         help="mix only: +/- stops drawn around --tonemap-ev per pair")
     parser.add_argument("--codec-probability", type=float, default=0.5,
                         help="mix only: share of pairs put through JPEG/H.264/HEVC/AV1")
     args = parser.parse_args()
+    if args.sdr_render == "mix2" and "--ev-jitter" not in sys.argv:
+        args.ev_jitter = sdr_paths.EV_JITTER
     # make_sdr reads the module constant; this is the one place it is set.
     ptd.TONEMAP_EV_OFFSET = float(args.tonemap_ev)
 
@@ -192,6 +205,7 @@ def main() -> int:
     print(f"round-trip selftest: {selftest(storage)}")
 
     payload = sentinel_payload(storage, args)
+    luts = sdr_paths.load_lut_config(args.lut_config) if args.sdr_render == "mix2" else {}
     check_sentinel(args.dst, payload)
 
     sdr_dir, hdr_dir, meta_dir = args.dst / "sdr", args.dst / "hdr", args.dst / "meta"
@@ -261,7 +275,16 @@ def main() -> int:
             for crop_idx, (crop, origin) in enumerate(crop_iter):
                 frame = resize_frame(crop)
                 recipe = None
-                if args.sdr_render == "mix":
+                if args.sdr_render == "mix2":
+                    key = (source["scene_id"] if source.get("is_sequence_member")
+                           else f"{position}:{crop_idx}")
+                    rrng = np.random.default_rng(
+                        [args.seed, int(hashlib.sha256(str(key).encode()).hexdigest()[:8], 16)])
+                    recipe = sdr_paths.draw_render(
+                        rrng, luts=luts, ev_jitter=args.ev_jitter,
+                        codec_probability=args.codec_probability)
+                    sdr = sdr_paths.apply_render(frame, recipe, float(args.tonemap_ev))
+                elif args.sdr_render == "mix":
                     # One grade per shot: every frame (and crop) of a sequence
                     # shares a recipe, as a real clip would. Stills draw per crop.
                     key = (source["scene_id"] if source.get("is_sequence_member")
@@ -323,9 +346,9 @@ def main() -> int:
                     "clipped_fraction": stats["clipped_fraction"],
                     "sdr_clipped_fraction": stats["sdr_clipped_fraction"],
                     "tonemap_ev": float(args.tonemap_ev),
-                    "sdr_curve": recipe["curve"] if recipe else "aces",
+                    "sdr_curve": (recipe.get("curve") or recipe.get("path")) if recipe else "aces",
                     "render_ev": recipe["render_ev"] if recipe else 0.0,
-                    "sdr_codec": recipe["codec"] if recipe else "none",
+                    "sdr_codec": (recipe.get("codec") or (recipe.get("damage") or {}).get("codec", "none")) if recipe else "none",
                 }) + "\n")
                 written += 1
 

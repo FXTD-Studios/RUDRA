@@ -1,0 +1,13 @@
+{
+  "_note": "1.5 Step 8: the camera vendors' look LUTs that pipeline/sdr_paths.py may draw (path lut:<id>). Copy to configs/sdr_luts.json and point `file` at the vendor's .cube. Entries whose file is missing are skipped. The LUTs are the vendors' and do not ship with RUDRA: record the terms under which each was obtained in `licence`, and check them (LEGAL_QUESTIONS) before a corpus rendered with it is used commercially. Each must pass pipeline/check_sdr_paths.py against a frame the vendor's own tool rendered before it is drawn.",
+  "luts": {
+    "arri_k1s1_logc3": {"file": "G:/luts/arri/ARRI_LogC3_K1S1_Rec709_EI800_33.cube", "encoding": "logc3", "gamut": "awg3",
+                         "output_range": "full", "licence": "ARRI LUT Generator download (terms to check)"},
+    "arri_k1s1_logc4": {"file": "G:/luts/arri/ARRI_LogC4_K1S1_Rec709_65.cube", "encoding": "logc4", "gamut": "awg4",
+                         "output_range": "full", "licence": "ARRI Look Library / ARRI Reference Tool (terms to check)"},
+    "red_ipp2_medium": {"file": "G:/luts/red/RWG_Log3G10_to_REC709_BT1886_with_MEDIUM_CONTRAST_and_R_3_Soft_size_33.cube",
+                        "encoding": "log3g10", "gamut": "rwg", "output_range": "full", "licence": "RED IPP2 Output Presets (terms to check)"},
+    "sony_s709": {"file": "G:/luts/sony/SLog3SGamut3.CineToLC-709.cube", "encoding": "slog3", "gamut": "sgamut3cine",
+                  "output_range": "full", "licence": "Sony Venice / FX LUT pack (terms to check)"}
+  }
+}
