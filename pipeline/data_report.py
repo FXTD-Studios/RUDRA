@@ -198,7 +198,10 @@ def summarise(rows: list[dict], tags: dict) -> dict:
     lic = [classify(r) for r in rows]
     commercial = sum(1 for x in lic if x["commercial_ok"])
     cams = Counter(camera_of(r) for r in rows)
-    codecs = Counter(str(r.get("sdr_codec") or (r.get("sdr_render") or {}).get("codec") or "none") for r in rows)
+    def codec(r: dict) -> str:
+        rec = r.get("sdr_render") or {}
+        return str(r.get("sdr_codec") or rec.get("codec") or (rec.get("damage") or {}).get("codec") or "none")
+    codecs = Counter(codec(r) for r in rows)
     shot_tags: dict[str, Counter] = defaultdict(Counter)
     tagged_shots: set[str] = set()
     rec_tags, rec_tagged, errors = Counter(), 0, 0
