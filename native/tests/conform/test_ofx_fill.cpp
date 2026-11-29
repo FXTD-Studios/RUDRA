@@ -732,7 +732,8 @@ TEST_F(OfxFill, ColourManagementAsksForTheSdrAndNamesTheOutput) {
     EXPECT_TRUE(rudra_ofx::colour_source_preferences("").empty());
     EXPECT_TRUE(rudra_ofx::colour_source_preferences(none).empty());
     EXPECT_EQ(rudra_ofx::colour_source_preferences(basic), std::vector<std::string>{"ofx_display_sdr"});
-    EXPECT_EQ(rudra_ofx::colour_source_preferences(core), (std::vector<std::string>{"rec1886_rec709_display", "ofx_display_sdr"}));
+    EXPECT_EQ(rudra_ofx::colour_source_preferences(core),
+              (std::vector<std::string>{"rec1886_rec709_display", "srgb_display", "ofx_display_sdr"}));   // 1.5: sRGB second
     EXPECT_EQ(rudra_ofx::colour_output("linear_rec2020", core), "lin_rec2020");
     EXPECT_EQ(rudra_ofx::colour_output("linear_acescg", core), "ACEScg");
     EXPECT_EQ(rudra_ofx::colour_output("pq_rec2020", core), "rec2100_pq_display");
@@ -751,9 +752,59 @@ TEST_F(OfxFill, ColourManagementAsksForTheSdrAndNamesTheOutput) {
               "the host hands RUDRA the picture as ACEScct, not the SDR Rec.709 codes it reads, so RUDRA finds nothing clipped to recover. "
               "Resolve did not hand RUDRA the Rec.709 codes it asks for: use a DaVinci YRGB project with the timeline color space "
               "Rec.709 Gamma 2.4 (Project Settings > Color Management).");
+    // 1.5: sRGB display (the second choice) is taken, and converted to BT.1886 codes; nothing to convert otherwise.
+    EXPECT_EQ(rudra_ofx::input_conversion(s), "");
+    for (const char* srgb : {"srgb_display", "sRGB - Display"}) {
+        s.input_colourspace = srgb;
+        EXPECT_EQ(rudra_ofx::input_problem(s), "") << srgb;
+        EXPECT_EQ(rudra_ofx::input_conversion(s), "srgb_to_bt1886") << srgb;
+    }
+    s.input_colourspace = "rec1886_rec709_display";
+    EXPECT_EQ(rudra_ofx::input_conversion(s), "");
     s.colour_style.clear(), s.input_colourspace.clear(), s.flat_top = 195;   // no colour management: turn it on
     EXPECT_NE(rudra_ofx::input_problem(s).find("In Resolve, turn on Enable OpenFX Color Management"), std::string::npos)
         << rudra_ofx::input_problem(s);
+}
+
+// 1.5 (Step 7): sRGB display codes become BT.1886 codes before RUDRA reads them: black and white stay, mid grey
+// moves to where a 2.4 display shows the same light, alpha is kept, and a render of the sRGB picture is the render
+// of its BT.1886 codes.
+TEST_F(OfxFill, SrgbDisplayCodesAreReadAsTheSameLight) {
+    constexpr int w = 3, h = 2;
+    const std::ptrdiff_t row = w * 4 + 2;   // rows with padding, as a host may hand them
+    std::vector<float> px(std::size_t(row) * h, 0.0f);
+    const float v[w * h] = {0.0f, 0.5f, 1.0f, 0.02f, 0.8f, 1.0f};
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            float* p = px.data() + y * row + 4 * x;
+            p[0] = p[1] = p[2] = v[y * w + x];
+            p[3] = 0.25f * float(x + 1);
+        }
+    const auto out = rudra_ofx::srgb_display_to_bt1886(px.data(), row, w, h);
+    ASSERT_EQ(out.size(), std::size_t(w) * h * 4);
+    auto want = [](double c) {
+        const double lin = c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+        return std::pow(lin, 1.0 / 2.4);
+    };
+    for (int i = 0; i < w * h; ++i) {
+        for (int c = 0; c < 3; ++c) EXPECT_NEAR(out[std::size_t(i) * 4 + c], want(v[i]), 1e-6) << i;
+        EXPECT_FLOAT_EQ(out[std::size_t(i) * 4 + 3], 0.25f * float(i % w + 1));
+    }
+    EXPECT_FLOAT_EQ(out[0], 0.0f);
+    EXPECT_FLOAT_EQ(out[2 * 4], 1.0f);   // white stays white: a clipped highlight stays clipped
+    EXPECT_GT(out[1 * 4], 0.5f);         // sRGB mid grey is a brighter code on a 2.4 display
+    // A render of the sRGB picture under colour management is the render of its BT.1886 codes.
+    std::vector<float> pic(std::size_t(kW) * kH * 4);
+    for (std::size_t i = 0; i < pic.size(); ++i) pic[i] = (i % 4 == 3) ? 1.0f : float((i / 4) % 251) / 250.0f;
+    const auto bt = rudra_ofx::srgb_display_to_bt1886(pic.data(), kW * 4, kW, kH);
+    rudra_ofx::Settings s;
+    s.colour_style = "OfxImageEffectColourManagementCore";
+    s.input_colourspace = "srgb_display";
+    std::vector<float> a(pic.size()), b(pic.size());
+    ASSERT_EQ(rudra_ofx::render(s, pic.data(), kW * 4, a.data(), kW * 4, kW, kH).error, "");
+    s.input_colourspace = "rec1886_rec709_display";
+    ASSERT_EQ(rudra_ofx::render(s, bt.data(), kW * 4, b.data(), kW * 4, kW, kH).error, "");
+    for (std::size_t i = 0; i < a.size(); ++i) ASSERT_FLOAT_EQ(a[i], b[i]) << i;
 }
 
 // 28 Nov 2026 (review P2): two renders of one frame at once (the viewer and a render, two instances) wrote the

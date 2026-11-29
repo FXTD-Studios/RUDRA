@@ -41,7 +41,9 @@ Feed it the SDR's own code values:
 - **Resolve:** in a color-managed project, keep **Enable OpenFX Color Management** on (Project Settings › Color
   Management). RUDRA then takes part in OpenFX colour management (1.3.2): it asks Resolve for the clip as Rec.709
   display codes (`rec1886_rec709_display`) and tells it what Output puts out (`lin_rec2020`, `ACEScg` or
-  `rec2100_pq_display`), so Resolve converts in and out of its working space. Without it, use a **DaVinci YRGB**
+  `rec2100_pq_display`), so Resolve converts in and out of its working space. Since 1.5 it also takes
+  `srgb_display` as a second choice and re-encodes those codes as BT.1886 (gamma 2.4) display codes before reading
+  them, so the same light reaches every Source curve and a clipped white stays clipped. Without it, use a **DaVinci YRGB**
   project with the timeline color space **Rec.709 Gamma 2.4** and an Output to suit the timeline. A color-managed
   project without OpenFX colour management hands a node its working space: on 27 Nov 2026 a new Resolve project
   (DaVinci YRGB Color Managed, HDR) gave RUDRA the clip with its clipped sky flat at code 195 of 255, so RUDRA found
