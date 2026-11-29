@@ -369,19 +369,7 @@ void MainWindow::bind_handlers() {
             this, "Import an image sequence: choose one of its frames", {},
             QStringLiteral("Image sequences (*.exr *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;All files (*)"));
         if (f.isEmpty()) return;
-        std::vector<std::filesystem::path> frames = numbered_sequence_of(to_path(f));
-        log(QStringLiteral("Import image sequence: %1 frame%2, %3 to %4")
-                .arg(frames.size())
-                .arg(frames.size() == 1 ? "" : "s")
-                .arg(from_path(frames.front().filename()), from_path(frames.back().filename())));
-        // A shot of its own, as open_source opens one: these frames, kept by name in the project.
-        remember_source(f);
-        shot_kind_ = "files";
-        shot_sources_.clear();
-        for (const auto& p : frames) shot_sources_.push_back(std::filesystem::absolute(p));
-        shot_video_.reset();
-        start_engine(std::move(frames));
-        mark_dirty();
+        open_image_sequence(numbered_sequence(to_path(f)), f);   // 29 Nov 2026: its range, gaps held (as a drop)
     };
     h["open-package"] = [this] { open_package(); };
     h["models"] = [this] { open_model_manager(); };
@@ -1300,7 +1288,13 @@ void MainWindow::open_source(const QString& preset, bool folder) {
         // A folder of frames, or a movie read a frame at a time as the Studio reads it.
         auto seq = open_sequence(path.toStdString());
         if (!seq) {
-            log(QString::fromStdString(seq.error().message));
+            // 29 Nov 2026 (user report: a dropped .mov/.mp4 "does not show"): why a movie or folder did not
+            // open was only in the Log panel, so a drop looked like it did nothing. Said where it is seen.
+            const QString why = QStringLiteral("%1 was not opened: %2")
+                                    .arg(QFileInfo(path).fileName(), QString::fromStdString(seq.error().message));
+            log(why);
+            if (statusBar()) statusBar()->showMessage(why, 15000);
+            if (isVisible()) QMessageBox::warning(this, "RUDRA", why);
             return;
         }
         frames = seq->frames;
@@ -1310,6 +1304,7 @@ void MainWindow::open_source(const QString& preset, bool folder) {
     }
     remember_source(path);
     if (!restoring_) restore_clip_settings(path);   // 1.2.6: a clip with its own settings brings them back
+    if (!video) pick_exr_input(frames);   // 29 Nov 2026: the shot's EXR colourspace, from its first EXR
     shot_kind_ = video ? "movie" : QFileInfo(path).isDir() ? "folder" : "files";
     shot_sources_ = {to_path(QFileInfo(path).absoluteFilePath())};
     shot_video_ = std::move(video);
@@ -1385,7 +1380,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     source_sizes_->size.assign(files.size(), {0, 0});
     source_sizes_->colour.resize(files.size());
     engine_ = std::make_unique<FrameEngine>(
-        [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_](int i) -> Result<SdrImage> {
+        [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_](int i) -> Result<SdrImage> {
 #ifdef RUDRA_HAVE_STILL_DECODE
             // Playing a movie: the decoder that runs in order (MovieFeeder).
             std::shared_ptr<MovieFeeder> feeder;
@@ -1397,7 +1392,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
                 if (auto img = feeder->take(i)) return std::move(*img);
             auto file = ensure_frame_file(files[std::size_t(i)]);   // a movie's frame is extracted on first use
             if (!file) return file.error();
-            auto d = decode_sdr_file(*file);
+            auto d = decode_sdr_file(*file, exr);
             if (!d) return d.error();
             {
                 std::lock_guard lock(sizes->mu);
@@ -1849,6 +1844,15 @@ void MainWindow::inspect_source() {
     source_panel_->inspect_source(!frames_.empty(), shot_video_.has_value(),
                                   shot_video_ ? shot_video_->stream : std::nullopt, still,
                                   shot_video_ && shot_video_->path == source_whites_for_ ? source_whites_ : std::nullopt);
+    // 29 Nov 2026: the EXR colourspace row, with a shot that has EXR frames.
+    // The first and last frames only: this runs with every frame shown, and a sequence is one format.
+    const auto is_exr = [](const std::filesystem::path& f) {
+        auto e = f.extension().string();
+        std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        return e == ".exr";
+    };
+    const bool exr = !shot_video_ && !frames_.empty() && (is_exr(frames_.front()) || is_exr(frames_.back()));
+    source_panel_->set_exr_input(exr, exr_input_);
 }
 
 void MainWindow::start_source_whites_probe() {
@@ -2573,10 +2577,10 @@ const SdrImage* MainWindow::frame_sdr() const { return current_frame_ ? &current
 PrepareMasterFrame MainWindow::master_prepare(std::vector<std::filesystem::path> sources, const MasterRequest& q) const {
 #ifdef RUDRA_HAVE_STILL_DECODE
     return [sources = std::move(sources), backend = use_model_ ? backend_.get() : nullptr, mu = backend_mutex_,
-            q](std::size_t i) -> Result<MasterFrame> {
+            q, exr = exr_input_](std::size_t i) -> Result<MasterFrame> {
         auto file = ensure_frame_file(sources[i]);
         if (!file) return file.error();
-        auto d = decode_sdr_file(*file);
+        auto d = decode_sdr_file(*file, exr);
         if (!d) return d.error();
         if (!backend) {   // the analytic reconstruction: no network, the clip fill unless it is off
             Fields fields = analytic_fields_for(d->rgb, q);
@@ -2778,6 +2782,7 @@ std::string MainWindow::delivery_text() const {
 void MainWindow::add_files(const std::vector<std::filesystem::path>& files) {
     if (files.empty()) return;
     if (waits_for_model()) return;
+    if (frames_.empty()) pick_exr_input(files);   // 29 Nov 2026: a new shot's EXR colourspace
     auto all = frames_;
     const std::size_t start = all.size();
     all.insert(all.end(), files.begin(), files.end());
@@ -2833,7 +2838,7 @@ void MainWindow::open_paths(const QStringList& paths) {
                 if (!use_aces_package(dir, &why)) say(why);
             } else if (QFileInfo(QDir(p).filePath("manifest.json")).isFile()) {
                 use_model(dir, backend_choice_);
-            } else {
+            } else if (!open_folder_sequences(p)) {   // 29 Nov 2026: several sequences in it: which one
                 open_source(p, true);
             }
             rest_not_opened(QStringLiteral("A folder"));
@@ -2855,6 +2860,20 @@ void MainWindow::open_paths(const QStringList& paths) {
         }
         if (listed(frame_suffixes(), suf)) files.push_back(to_path(p));
         else skipped << fi.fileName();
+    }
+    // 29 Nov 2026 (user feedback: "like Nuke"): a frame of a numbered sequence (SH010.1001.exr), or several frames of
+    // the same one, opens the whole sequence as a shot, as a drop makes one Read in Nuke. Alt while dropping adds only
+    // the files dropped, as before.
+    if (!files.empty() && !(QGuiApplication::keyboardModifiers() & Qt::AltModifier)) {
+        const NumberedSequence seq = numbered_sequence(files.front());
+        const auto in_seq = [&seq](const std::filesystem::path& f) {
+            const auto n = f.lexically_normal();
+            return std::any_of(seq.files.begin(), seq.files.end(), [&n](const auto& s) { return s.lexically_normal() == n; });
+        };
+        if (seq.numbered() && std::all_of(files.begin(), files.end(), in_seq)) {
+            open_image_sequence(seq, from_path(files.front()));
+            files.clear();
+        }
     }
     if (!skipped.isEmpty()) {
         QStringList movies;
@@ -2906,6 +2925,102 @@ void MainWindow::dropEvent(QDropEvent* e) {
     if (paths.isEmpty()) return;
     e->acceptProposedAction();
     open_paths(paths);
+}
+
+void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString& picked) {
+    if (seq.frames.empty() || waits_for_model()) return;
+    auto say = [this](const QString& s) {
+        log(s);
+        statusBar()->showMessage(s, 15000);
+    };
+    const QString name = QString::fromStdString(seq.pattern);
+    QString line = seq.numbered()
+                       ? QStringLiteral("%1: frames %2-%3, %4 frame%5").arg(name).arg(seq.first).arg(seq.last)
+                             .arg(seq.frames.size()).arg(seq.frames.size() == 1 ? "" : "s")
+                       : QStringLiteral("%1: one frame").arg(name);
+    if (!seq.missing.empty())
+        line += QStringLiteral("; %1 missing (%2): the nearest frame is held there")
+                    .arg(seq.missing.size()).arg(QString::fromStdString(missing_frames_text(seq.missing)));
+    say(line + (seq.numbered() && seq.missing.empty() ? QStringLiteral(" (Alt while dropping adds only the files dropped)")
+                                                       : QString()));
+    // A shot of its own, as open_source opens one: these frames, kept by name in the project.
+    remember_source(picked);
+    shot_kind_ = "files";
+    shot_sources_.clear();
+    for (const auto& p : seq.frames) shot_sources_.push_back(std::filesystem::absolute(p));
+    shot_video_.reset();
+    pick_exr_input(seq.frames);
+    start_engine(seq.frames);
+    mark_dirty();
+}
+
+bool MainWindow::open_folder_sequences(const QString& folder) {
+    const auto all = numbered_sequences_in(to_path(folder));
+    std::vector<const NumberedSequence*> seqs;
+    for (const auto& s : all)
+        if (s.numbered()) seqs.push_back(&s);
+    if (seqs.empty()) return false;   // stills only: the folder, as before
+    const std::size_t others = all.size() - seqs.size();
+    // One sequence and nothing else, without gaps: the folder, as before (the project keeps the folder).
+    if (seqs.size() == 1 && others == 0 && seqs.front()->missing.empty()) return false;
+    const NumberedSequence* pick = seqs.front();
+    for (const auto* s : seqs)
+        if (s->frames.size() > pick->frames.size()) pick = s;
+    if (seqs.size() > 1) {
+        QStringList items;
+        int longest = 0;
+        for (std::size_t i = 0; i < seqs.size(); ++i) {
+            items << QStringLiteral("%1   %2-%3 (%4 frames%5)")
+                         .arg(QString::fromStdString(seqs[i]->pattern)).arg(seqs[i]->first).arg(seqs[i]->last)
+                         .arg(seqs[i]->frames.size())
+                         .arg(seqs[i]->missing.empty() ? QString() : QStringLiteral(", %1 missing").arg(seqs[i]->missing.size()));
+            if (seqs[i] == pick) longest = int(i);
+        }
+        if (isVisible()) {
+            bool ok = false;
+            const QString chosen = QInputDialog::getItem(
+                this, "RUDRA", QStringLiteral("%1 holds %2 image sequences. Open which one?")
+                                   .arg(QDir::toNativeSeparators(folder)).arg(seqs.size()),
+                items, longest, false, &ok);
+            if (!ok) return true;   // nothing opened: the choice was the user's
+            pick = seqs[std::size_t(std::max<qsizetype>(0, items.indexOf(chosen)))];
+        }
+    }
+    if (others > 0 || seqs.size() > 1) {
+        const std::size_t left = others + seqs.size() - 1;
+        log(QStringLiteral("%1: %2 other sequence%3 or still%3 in the folder %4 not opened (drop one of their frames to "
+                           "open it)")
+                .arg(QString::fromStdString(pick->pattern)).arg(left).arg(left == 1 ? "" : "s")
+                .arg(left == 1 ? "was" : "were"));
+    }
+    open_image_sequence(*pick, from_path(pick->files.front()));
+    return true;
+}
+
+void MainWindow::pick_exr_input(const std::vector<std::filesystem::path>& frames) {
+    if (restoring_) return;   // a project brings its own
+    ExrInput e = ExrInput::LinearRec709;
+    for (const auto& f : frames) {
+        QString suf = QFileInfo(from_path(f)).suffix().toLower();
+        if (suf != QStringLiteral("exr")) continue;
+#ifdef RUDRA_HAVE_STILL_DECODE
+        if (auto s = exr_suggested_input(f)) e = *s;
+#endif
+        if (e != ExrInput::LinearRec709)
+            log(QStringLiteral("EXR colourspace: %1, from the file's chromaticities (Source panel to change it)")
+                    .arg(QString::fromUtf8(exr_input_label(e).data(), qsizetype(exr_input_label(e).size()))));
+        break;
+    }
+    exr_input_ = e;
+}
+
+void MainWindow::set_exr_input(ExrInput e) {
+    if (e == exr_input_) return;
+    exr_input_ = e;
+    log(QStringLiteral("EXR colourspace: %1").arg(QString::fromUtf8(exr_input_label(e).data(), qsizetype(exr_input_label(e).size()))));
+    mark_dirty();
+    if (!frames_.empty() && !needs_model()) start_engine(frames_, current_);   // the frames decode again
+    inspect_source();
 }
 
 namespace {
