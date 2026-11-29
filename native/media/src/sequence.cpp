@@ -240,8 +240,8 @@ std::string missing_frames_text(const std::vector<long long>& missing, std::size
 }
 
 const std::vector<std::string>& frame_suffixes() {
-    // 1.3.2: .exr (linear Rec.709 SDR, read by still.cpp as BT.1886 codes)
-    static const std::vector<std::string> s{".bmp", ".exr", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"};
+    // 1.3.2: .exr (linear Rec.709 SDR, read by still.cpp as BT.1886 codes); 1.3.3: .dpx (through ffmpeg)
+    static const std::vector<std::string> s{".bmp", ".dpx", ".exr", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"};
     return s;
 }
 const std::vector<std::string>& video_suffixes() {

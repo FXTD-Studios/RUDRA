@@ -369,7 +369,7 @@ void MainWindow::bind_handlers() {
         if (waits_for_model()) return;
         const QString f = QFileDialog::getOpenFileName(
             this, "Import an image sequence: choose one of its frames", {},
-            QStringLiteral("Image sequences (*.exr *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;All files (*)"));
+            QStringLiteral("Image sequences (*.exr *.dpx *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;All files (*)"));
         if (f.isEmpty()) return;
         open_image_sequence(numbered_sequence(to_path(f)), f);   // 29 Nov 2026: its range, gaps held (as a drop)
     };
@@ -2806,7 +2806,7 @@ QString open_file_filter() {
     // Every movie the reader opens (video_suffixes) beside the stills; the movies first, so a .mov or .mp4 is never hidden.
     QStringList movies;
     for (const auto& s : video_suffixes()) movies << "*" + QString::fromStdString(s);
-    const QString stills = QStringLiteral("*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr");   // .exr: 1.3.2
+    const QString stills = QStringLiteral("*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.dpx");   // .exr: 1.3.2, .dpx: 1.3.3
     return QStringLiteral("Stills and movies (%1 %2);;Movies (%2);;Stills (%1);;RUDRA projects (*.rudra);;All files (*)")
         .arg(stills, movies.join(' '));
 }
