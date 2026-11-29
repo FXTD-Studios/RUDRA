@@ -92,3 +92,43 @@ def test_the_report_counts_shots_hours_paths_and_gates(tmp_path):
 def test_paths_are_remapped_for_another_machine():
     assert data_report.remap("G:\\datasets\\x\\a.png", [("G:\\datasets\\", "/mnt/d/")]) == "/mnt/d/x/a.png"
     assert data_report.remap("H:\\a.png", [("G:\\", "/mnt/g/")]) == "H:/a.png"
+
+
+def test_scenes_are_capped_evenly_and_val_test_kept(tmp_path):
+    from pipeline import cap_scenes
+    rows = []
+    for s, n in (("big", 60), ("a", 10), ("b", 10), ("c", 10)):
+        rows += [{"asset_id": f"{s}{i}", "scene_id": s, "frame_index": i, "split": "train"} for i in range(n)]
+    rows += [{"asset_id": "v", "scene_id": "big", "frame_index": 999, "split": "val"}]
+    out, st = cap_scenes.cap(rows, max_share=0.3)
+    big = [r for r in out if r["scene_id"] == "big" and r["split"] == "train"]
+    assert st["cap_per_scene"] == len(big) and len(big) / st["train_out"] <= 0.3
+    assert big[0]["frame_index"] == 0 and big[-1]["frame_index"] == 59          # spread over the scene
+    assert any(r["split"] == "val" for r in out)                                  # val untouched
+    assert cap_scenes.cap_for_share([10, 10], 0.4) == 0                           # two scenes can't get under 40 %
+    m = tmp_path / "m.jsonl"
+    m.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    assert cap_scenes.main([str(m), "--out", str(tmp_path / "o.jsonl"), "--max-records", "5"]) == 0
+    assert len((tmp_path / "o.jsonl").read_text().splitlines()) == 5 * 4 + 1
+
+
+def test_video_manifests_count_their_frames_with_the_recipe_from_meta(tmp_path):
+    import cv2
+    (tmp_path / "sdr").mkdir()
+    (tmp_path / "meta").mkdir()
+    frames = []
+    for i in range(4):
+        p = tmp_path / "sdr" / f"tif_0000000_pano_{i:05d}.png"
+        cv2.imwrite(str(p), _frame(120))
+        (tmp_path / "meta" / f"{p.stem}.json").write_text(json.dumps(
+            {"clip": 0, "sdr_render": {"render_version": "mix:v2", "path": "bt2390"}, "peak_nits": 900.0}))
+        frames.append(str(p))
+    m = tmp_path / "video.jsonl"
+    m.write_text(json.dumps({"clip_id": "pano:0-2", "scene_id": "pano", "split": "train", "frame_numbers": [0, 1, 2],
+                             "sdr_frames": frames[:3]}) + "\n" +
+                 json.dumps({"clip_id": "pano:1-3", "scene_id": "pano", "split": "train", "frame_numbers": [1, 2, 3],
+                             "sdr_frames": frames[1:]}) + "\n")
+    rows = data_report.load([str(m)])
+    assert len(rows) == 4                                   # overlapping clips: each frame once
+    s = data_report.summarise(rows, {})
+    assert s["curves"] == {"bt2390": 4} and s["real_path_share"] == 1.0 and s["video_shots"] == 1

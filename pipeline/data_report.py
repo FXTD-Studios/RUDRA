@@ -36,16 +36,43 @@ STANDIN_CURVES = ("aces", "hable", "reinhard", "agx", "camera_log", "clip")   # 
 DEFAULT_FPS = 24.0
 
 
-def load(paths: list[str]) -> list[dict]:
-    rows = []
+def _meta_of(sdr_path: str) -> dict:
+    """The frame's meta JSON beside it (render_hdri_moves.py: sdr/x.png -> meta/x.json), {} when none."""
+    p = Path(sdr_path)
+    m = p.parent.parent / "meta" / (p.stem + ".json")
+    try:
+        return json.loads(m.read_text(encoding="utf-8")) if m.is_file() else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def load(paths: list[str], maps=()) -> list[dict]:
+    """Pair manifests (one record per pair) and video manifests (one per clip: its frames become records, each
+    with the recipe from its meta JSON when there is one); a frame shared by overlapping clips counts once."""
+    rows, seen = [], set()
     for p in paths:
         with open(p, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                if line:
-                    r = json.loads(line)
-                    r["_manifest"] = Path(p).parent.name
-                    rows.append(r)
+                if not line:
+                    continue
+                r = json.loads(line)
+                if "sdr_frames" in r and "sdr_path" not in r:
+                    nums = r.get("frame_numbers") or list(range(len(r["sdr_frames"])))
+                    for sdr, num in zip(r["sdr_frames"], nums):
+                        if sdr in seen:
+                            continue
+                        seen.add(sdr)
+                        meta = _meta_of(remap(sdr, list(maps)))
+                        rows.append({"asset_id": Path(sdr).stem, "scene_id": r["scene_id"], "split": r.get("split", "train"),
+                                     "sdr_path": sdr, "is_video": True, "frame_index": int(num),
+                                     "source_take": str(r.get("clip_id", "")).rsplit(":", 1)[0] if meta.get("clip") is None
+                                     else f"clip{meta['clip']}",
+                                     "sdr_render": meta.get("sdr_render"), "peak_nits": meta.get("peak_nits", 0.0),
+                                     "source_path": meta.get("source", ""), "_manifest": Path(p).parent.name})
+                    continue
+                r["_manifest"] = Path(p).parent.name
+                rows.append(r)
     return rows
 
 
@@ -54,6 +81,8 @@ def curve_of(r: dict) -> str:
     if str(r.get("sdr_kind", "")).lower() in ("real", "graded", "real_grade"):
         return "real"
     rec = r.get("sdr_render") or {}
+    if not rec and not r.get("sdr_curve") and str(r.get("_manifest", "")).find("moves") >= 0:
+        return "aces"   # render_hdri_moves.py before 1.5: the Narkowicz fit
     if isinstance(rec, dict):
         if rec.get("path"):
             return str(rec["path"])
@@ -332,7 +361,7 @@ def main(argv=None) -> int:
     ap.add_argument("--sheet", default=None, help="write a contact sheet PNG of tagged frames (to spot-check the rules)")
     a = ap.parse_args(argv)
     maps = [tuple(m.split("=", 1)) for m in a.path_map]
-    rows = load(a.manifests)
+    rows = load(a.manifests, maps)
     if a.split:
         rows = [r for r in rows if r.get("split") == a.split]
     tags = {} if a.no_tags else tag_rows(rows, Path(a.tags_cache) if a.tags_cache else None, maps, a.frames_per_shot, a.tag_limit)

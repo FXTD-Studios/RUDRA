@@ -319,6 +319,22 @@ def _encode(display: np.ndarray, oetf: str) -> np.ndarray:
     return np.power(np.clip(display, 0.0, 1.0), 1.0 / 2.4).astype(np.float32)   # BT.1886 inverse, black 0
 
 
+# The app's source curve (core/source_curve.hpp ids) each path's SDR is closest to: the label a curve-estimating
+# model learns ("source_curve" in the records). mix:v1 curves keep their names.
+SOURCE_CURVE = {"aces1": "aces", "aces2": "aces", "bt2390": "bt1886_shoulder", "resolve": "bt1886_shoulder"}
+
+
+def source_curve_of(recipe: dict) -> str:
+    path = recipe.get("path") or recipe.get("curve") or "aces"
+    if path.startswith("lut:"):
+        return "camera_log"
+    return SOURCE_CURVE.get(path, path)
+
+
+def codec_of(recipe: dict) -> str:
+    return recipe.get("codec") or (recipe.get("damage") or {}).get("codec", "none")
+
+
 def render_codes(linear: np.ndarray, recipe: dict, nominal_ev: float = 0.0, primaries: str = "rec709") -> np.ndarray:
     """Scene linear -> encoded SDR 0..1 (float, before 8 bits and damage)."""
     lin = np.maximum(np.asarray(linear, np.float32), 0.0)
