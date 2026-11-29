@@ -1,0 +1,12 @@
+{
+  "_note": "1.5 Step 8's gate for the training set (pipeline/data_report.py --gate). Proposed numbers, for Ahmed to set: Part B starts only when the report passes. Shares of shots unless the key says records.",
+  "min_video_hours": 2.0,
+  "min_shots": 500,
+  "min_video_shots": 150,
+  "min_cameras": 5,
+  "max_scene_record_share": 0.05,
+  "min_real_path_record_share": 0.5,
+  "max_single_curve_record_share": 0.35,
+  "min_content_shot_share": {"sky": 0.15, "lamps": 0.05, "windows": 0.05, "faces": 0.05, "night": 0.10},
+  "min_commercial_record_share": 0.0
+}
