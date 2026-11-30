@@ -350,10 +350,17 @@ def main() -> int:
     # overwrites a clip cut short instead of leaving its frames beside a new one; and the camera poses are seeded
     # with zlib.crc32 (hash() is salted per process), so a re-render is the same render.
     stable = args.sdr_render == "mix2"
-    full_index = {p.name: i for i, p in enumerate(sorted(q for q in args.hdri_dir.rglob("*")
+    # Keyed by the path under --hdri-dir, not the file name (PR #109 review): a/room.exr and b/room.exr are two
+    # panoramas. The numbers are the same as before (the same sorted order); only the lookup changed.
+    def rel(p: Path) -> str:
+        try:
+            return p.resolve().relative_to(args.hdri_dir.resolve()).as_posix()
+        except ValueError:
+            return p.resolve().as_posix()
+    full_index = {rel(p): i for i, p in enumerate(sorted(q for q in args.hdri_dir.rglob("*")
                                                          if q.suffix.lower() in (".exr", ".hdr")))}
     for run_index, src in enumerate(hdris):
-        index = full_index.get(src.name, run_index) if stable else run_index
+        index = full_index.get(rel(src), run_index) if stable else run_index
         try:
             pano = read_exr(src) if src.suffix.lower() == ".exr" else None
             if pano is None:

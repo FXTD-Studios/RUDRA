@@ -432,7 +432,7 @@ def build_loaders(args: argparse.Namespace):
 
 def check_source_curve_args(args: argparse.Namespace) -> None:
     """Refuse a --source-curve run that cannot learn anything from the flag."""
-    from rudra.sdr2hdr import SOURCE_CURVES
+    from rudra.sdr2hdr import SOURCE_CURVES, legacy_source_curve
 
     if args.mode != "image":
         raise SystemExit("error: --source-curve is for --mode image")
@@ -441,7 +441,7 @@ def check_source_curve_args(args: argparse.Namespace) -> None:
     if not 0.0 <= args.source_curve_dropout <= 1.0:
         raise SystemExit("error: --source-curve-dropout must be between 0 and 1")
     rows = [r for r in read_jsonl(args.manifest) if r.get("split") == "train"]
-    counts = Counter(str(r.get("source_curve", "<none>")) for r in rows)
+    counts = Counter(legacy_source_curve(r.get("source_curve", "<none>")) for r in rows)   # aliases (PR #109 review)
     bad = sorted(c for c in counts if c not in SOURCE_CURVES)
     if bad:
         raise SystemExit(f"error: {args.manifest} has source_curve labels outside "

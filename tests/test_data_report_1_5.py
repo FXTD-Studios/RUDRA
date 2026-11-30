@@ -86,7 +86,7 @@ def test_the_report_counts_shots_hours_paths_and_gates(tmp_path):
                                 "min_content_shot_share": {"night": 0.2}}))
     rc = data_report.main([str(m), "--tags-cache", str(cache), "--gate", str(gate), "--report", str(tmp_path / "g.md")])
     text = (tmp_path / "g.md").read_text()
-    assert rc == 1 and "**Gate: NOT YET** (3 of 4)" in text and "| video shots | FAIL |" in text
+    assert rc == data_report.GATE_NOT_MET and "**Gate: NOT YET** (3 of 4)" in text and "| video shots | FAIL |" in text
 
 
 def test_paths_are_remapped_for_another_machine():
@@ -166,3 +166,23 @@ def test_netflix_fetch_takes_every_nth_frame_and_the_rest():
         def __exit__(self, *a): return False
         def read(self): return xml
     assert list(f.list_keys("a/", opener=lambda *a, **k: R())) == [("a/b.tif", 5)]
+
+
+def test_clip_windows_of_one_sequence_are_one_take():
+    # PR #109 review: overlapping windows of one sequence must not count as separate shots.
+    from pipeline import data_report
+    assert data_report.take_of("room:0-8:1") == data_report.take_of("room:1-9:1") == "room"
+    assert data_report.take_of("tif:adams_place_bridge_4k:0-8:1") == "tif:adams_place_bridge_4k"
+    assert data_report.take_of("pano:0-2") == "pano"
+    assert data_report.take_of("") == ""
+
+
+def test_content_is_not_judged_on_a_few_tagged_shots():
+    from pipeline import data_report
+    s = {"shots": 500, "tagged_shots": 1, "video_hours": 1.0, "video_shots": 200, "cameras": {}, "largest_scene_share": 0.0,
+         "real_path_share": 1.0, "largest_curve_share": 0.1, "commercial_share": 1.0,
+         "content": {"night": {"measured": True, "shot_share": 1.0}}}
+    checks = data_report.gate(s, {"min_content_shot_share": {"night": 0.10}})
+    assert checks == [("content: night", False, checks[0][2])] and "only 1 of 500 shots tagged" in checks[0][2]
+    s["tagged_shots"] = 500
+    assert data_report.gate(s, {"min_content_shot_share": {"night": 0.10}})[0][1] is True

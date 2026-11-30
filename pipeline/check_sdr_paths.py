@@ -71,6 +71,8 @@ def check_ref(ref: dict, luts: dict, tol: float) -> tuple[str, bool, str]:
                                    codec_probability=0.0)
     recipe["render_ev"], recipe["damage"] = float(ref.get("ev", 0.0)), {}
     recipe["params"].update(ref.get("params", {}))
+    if ref.get("oetf"):   # the reference tool's own output encoding (PR #109 review), else the path's default
+        recipe["oetf"] = ref["oetf"]
     got = sdr_paths.render_codes(lin, recipe, 0.0, ref.get("primaries", "rec709"))
     if got.shape != want.shape:
         return (path, False, f"size {got.shape[:2]} against the reference's {want.shape[:2]}")

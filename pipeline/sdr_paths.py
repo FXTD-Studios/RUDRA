@@ -257,7 +257,9 @@ MISSING_PATHS = {"resolve": "DaVinci Resolve's DRT has no public formula: needs 
 def available_paths(luts: dict | None = None) -> list[str]:
     out = [p for p in ("aces1", "aces2") if ocio_available(p)]
     out += ["bt2390", *CURVE_PATHS]
-    out += [f"lut:{k}" for k in sorted(luts or {})]
+    # A vendor LUT is drawn only once it has passed pipeline/check_sdr_paths.py against the vendor's own render
+    # and its entry says so ("checked": the report or date) (PR #109 review: presence alone used to be enough).
+    out += [f"lut:{k}" for k, v in sorted((luts or {}).items()) if v.get("checked")]
     return out
 
 
@@ -325,6 +327,28 @@ def _encode(display: np.ndarray, oetf: str) -> np.ndarray:
 # The app's source curve (core/source_curve.hpp ids) each path's SDR is closest to: the label a curve-estimating
 # model learns ("source_curve" in the records). mix:v1 curves keep their names.
 SOURCE_CURVE = {"aces1": "aces", "aces2": "aces", "bt2390": "bt1886_shoulder", "resolve": "bt1886_shoulder"}
+
+
+def sdr_encoding_of(recipe: dict | None, default: str = "srgb") -> str:
+    """The display encoding the SDR codes actually carry (PR #109 review): a mix:v2 recipe draws its own OETF
+    ("bt1886" for most video paths, "srgb" for most CG curves); mix:v1 and no recipe stay sRGB."""
+    return str((recipe or {}).get("oetf") or default)
+
+
+def lut_fingerprint(luts: dict | None) -> dict:
+    """{id: sha256 of the .cube file and its settings}, so a resumed corpus notices a replaced or re-set LUT
+    (PR #109 review: the id list alone did not)."""
+    import hashlib
+    out = {}
+    for k, v in sorted((luts or {}).items()):
+        h = hashlib.sha256()
+        try:
+            h.update(Path(v.get("file", "")).read_bytes())
+        except OSError:
+            h.update(b"<missing>")
+        h.update(json.dumps({kk: vv for kk, vv in v.items() if kk != "file"}, sort_keys=True).encode())
+        out[k] = h.hexdigest()
+    return out
 
 
 def source_curve_of(recipe: dict) -> str:

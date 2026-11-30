@@ -59,11 +59,14 @@ def test_cube_luts_read_red_fastest_and_interpolate(tmp_path):
 def test_a_lut_path_goes_through_the_cameras_gamut_and_log(tmp_path):
     _write_cube(tmp_path / "id.cube", 17, lambda c: c)
     cfg = tmp_path / "luts.json"
-    cfg.write_text(json.dumps({"luts": {"k1s1": {"file": str(tmp_path / "id.cube"), "encoding": "logc3", "gamut": "awg3"},
+    cfg.write_text(json.dumps({"luts": {"k1s1": {"file": str(tmp_path / "id.cube"), "encoding": "logc3", "gamut": "awg3",
+                                                 "checked": "test"},
+                                        "unchecked": {"file": str(tmp_path / "id.cube"), "encoding": "logc3", "gamut": "awg3"},
                                         "gone": {"file": str(tmp_path / "nope.cube"), "encoding": "logc3", "gamut": "awg3"}}}))
     luts = sdr_paths.load_lut_config(cfg)
-    assert list(luts) == ["k1s1"]   # a missing file is skipped
+    assert list(luts) == ["k1s1", "unchecked"]   # a missing file is skipped
     assert "lut:k1s1" in sdr_paths.available_paths(luts)
+    assert "lut:unchecked" not in sdr_paths.available_paths(luts)   # not drawn until it passed its check
     lin = _scene(2)
     r = sdr_paths.draw_render(np.random.default_rng(0), luts=luts, paths=["lut:k1s1"], grade_probability=0.0,
                               codec_probability=0.0)
@@ -151,3 +154,15 @@ def test_a_video_codec_round_trip_keeps_the_size_and_loses_detail():
 
 def test_the_builtin_checks_pass():
     assert all(ok for _, ok, _ in check_sdr_paths.builtin_checks())
+
+
+def test_new_source_curve_labels_are_read_as_unknown_by_the_curvehead_vocabulary():
+    # PR #109 review: mix:v2 records say "bt1886_shoulder", which the legacy readers rejected.
+    import pytest
+    pytest.importorskip("torch")
+    from rudra.sdr2hdr import SOURCE_CURVES, source_curve_index, legacy_source_curve
+    from pipeline import sdr_paths
+    label = sdr_paths.source_curve_of({"path": "bt2390"})
+    assert label == "bt1886_shoulder" and label not in SOURCE_CURVES
+    assert legacy_source_curve(label) == "unknown" and source_curve_index(label) == 0
+    assert source_curve_index("hable") == SOURCE_CURVES.index("hable")

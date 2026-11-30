@@ -102,11 +102,15 @@ def _video(rgb8: np.ndarray, encoder: str, bpp: float) -> np.ndarray:
                "-maxrate", f"{kbps}k", "-bufsize", f"{2 * kbps}k", *extra, "-pix_fmt", "yuv420p",
                "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-frames:v", "1", str(dst)]
         dec = ["ffmpeg", "-y", "-v", "error", "-i", str(dst), "-frames:v", "1", str(back)]
+        # PR #109 review: a failed round trip is an error, never a pair saved as if the codec had been applied.
         for cmd in (enc, dec):
-            if subprocess.run(cmd, capture_output=True).returncode != 0:
-                return rgb8
+            r = subprocess.run(cmd, capture_output=True)
+            if r.returncode != 0:
+                raise RuntimeError(f"{encoder} round trip failed: {r.stderr.decode(errors='replace').strip()[:300]}")
         out = cv2.imread(str(back), cv2.IMREAD_COLOR)
-        return rgb8 if out is None else out[:h, :w, ::-1].copy()
+        if out is None:
+            raise RuntimeError(f"{encoder} round trip wrote no readable frame")
+        return out[:h, :w, ::-1].copy()
 
 
 def apply_damage(rgb8: np.ndarray, d: dict) -> np.ndarray:

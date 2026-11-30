@@ -426,7 +426,7 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
             "source_width": int(src_w), "source_height": int(src_h),
             "source_path": str(PureWindowsPath(src["path"]) / Path(it["path"]).relative_to(src["_root"])),
             "camera": src["camera"], "source_encoding": src["encoding"], "source_gamut": src["gamut"],
-            "sdr_kind": "rendered", "sdr_encoding": "srgb", "hdr_encoding": STORAGE.mode,
+            "sdr_kind": "rendered", "sdr_encoding": sdr_paths.sdr_encoding_of(recipe), "hdr_encoding": STORAGE.mode,
             "tonemap_ev": TONEMAP_EV, "sdr_render": recipe,
             "sdr_curve": recipe.get("curve") or recipe.get("path"), "source_curve": sdr_paths.source_curve_of(recipe),
             "render_ev": recipe["render_ev"], "sdr_codec": sdr_paths.codec_of(recipe),
@@ -461,6 +461,7 @@ def write_sentinel(out: Path) -> None:
         "ev_jitter": sdr_paths.EV_JITTER if SDR_RENDER == "mix2" else 1.5,
         "codec_probability": 0.6 if SDR_RENDER == "mix2" else 0.5, "render_unit": "shot",
         "sdr_paths": sdr_paths.available_paths(LUTS) if SDR_RENDER == "mix2" else None,
+        "sdr_lut_fingerprint": sdr_paths.lut_fingerprint(LUTS) if SDR_RENDER == "mix2" else None,
         "target_size": f"full frame, longest side {LONG_SIDE}, area-downsampled in linear light",
         "hdr_convention": "camera original -> scene-linear camera primaries -> BT.2020 (D65) -> "
                           "1.0 = 203 nits -> log2_extended",
@@ -473,7 +474,9 @@ def write_sentinel(out: Path) -> None:
     path = out / "_ingest_config.json"
     if path.exists():
         old = json.loads(path.read_text(encoding="utf-8"))
-        for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding", "sdr_paths"):
+        for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding", "sdr_paths", "sdr_lut_fingerprint"):
+            if key == "sdr_lut_fingerprint" and key not in old:   # a corpus begun before 30 Nov 2026: not recorded
+                continue
             if old.get(key) != payload[key]:
                 raise SystemExit(f"{path}: {key} differs ({old.get(key)!r} vs {payload[key]!r}); use a fresh --out")
         return
@@ -511,6 +514,8 @@ def finalize(out: Path, root: str | None = None) -> dict:
     kept = [r for r in load_records(out).values() if not r["excluded"]]
     kept.sort(key=lambda r: (r["split"], r["asset_id"]))
     for r in kept:
+        # Records written before 30 Nov 2026 said "srgb" for every mix:v2 frame; the recipe says what was used.
+        r["sdr_encoding"] = sdr_paths.sdr_encoding_of(r.get("sdr_render"), r.get("sdr_encoding") or "srgb")
         for k in ("sdr_path", "hdr_path"):
             if not (out / r[k]).exists():
                 raise SystemExit(f"{r['asset_id']}: {r[k]} missing on disk")

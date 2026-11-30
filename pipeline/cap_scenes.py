@@ -51,7 +51,12 @@ def cap(rows: list[dict], max_share: float | None = None, max_records: int | Non
     for r in rows:
         (by_scene[r["scene_id"]] if r.get("split", "train") in splits else kept_aside).append(r)
     counts = [len(v) for v in by_scene.values()]
-    n = max_records if max_records else cap_for_share(counts, max_share or 1.0)
+    # PR #109 review: 0 is a value, not "no cap" (it used to keep every record).
+    if max_records is not None and max_records <= 0:
+        raise SystemExit("--max-records must be a positive number of records")
+    if max_share is not None and not 0.0 < max_share <= 1.0:
+        raise SystemExit("--max-share must be in (0, 1]")
+    n = max_records if max_records is not None else cap_for_share(counts, 1.0 if max_share is None else max_share)
     if n <= 0:
         raise SystemExit(f"no per-scene cap reaches a {max_share} share with {len(counts)} scenes "
                          f"(it needs at least {int(1 / max_share) + 1} scenes)")

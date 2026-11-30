@@ -195,7 +195,8 @@ def main() -> int:
     parser.add_argument("--codec-probability", type=float, default=0.5,
                         help="mix only: share of pairs put through JPEG/H.264/HEVC/AV1")
     args = parser.parse_args()
-    if args.sdr_render == "mix2" and "--ev-jitter" not in sys.argv:
+    # PR #109 review: --ev-jitter=0 (equals form) is the user's value too; only an unset option takes mix2's default.
+    if args.sdr_render == "mix2" and not any(a == "--ev-jitter" or a.startswith("--ev-jitter=") for a in sys.argv):
         args.ev_jitter = sdr_paths.EV_JITTER
     # make_sdr reads the module constant; this is the one place it is set.
     ptd.TONEMAP_EV_OFFSET = float(args.tonemap_ev)
@@ -239,6 +240,16 @@ def main() -> int:
     written, skipped, clipped_records, unsupported = 0, 0, 0, 0
     sdr_clipped_records = 0
 
+    # PR #109 review: a source is done only when every crop is in the index (a stop between a crop's meta file
+    # and its index line left that crop out for good); a crop already indexed is never indexed twice.
+    indexed: set[str] = set()
+    if args.append and index_path.is_file():
+        for line in index_path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                try:
+                    indexed.add(json.loads(line)["asset_id"])
+                except (ValueError, KeyError):
+                    pass
     with index_path.open("a" if args.append else "w", encoding="utf-8") as index:
         for position, source in enumerate(sources):
             path = Path(source["path"])
@@ -246,9 +257,8 @@ def main() -> int:
                 unsupported += 1
                 continue
             done_stem = f"{position:07d}_{path.stem}"
-            if args.append and ((meta_dir / f"{done_stem}.json").exists()
-                                or (args.crops > 1 and (meta_dir / f"{done_stem}_c{args.crops - 1}.json").exists())):
-                # a source cut into crops writes <stem>_c0.._c{n-1}; it is done when its last crop is
+            want = [f"{done_stem}_c{i}" for i in range(args.crops)] if args.crops > 1 else [done_stem]
+            if args.append and all(w in indexed and (meta_dir / f"{w}.json").exists() for w in want):
                 skipped += 1
                 continue
             linear = load_scene_linear(path, source["encoding_guess"])
@@ -338,6 +348,9 @@ def main() -> int:
                 }
                 (meta_dir / f"{stem}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
+                if stem in indexed:   # re-made for a source cut short: its index line is already there
+                    continue
+                indexed.add(stem)
                 if stats["clipped_fraction"] > 0.0001:
                     clipped_records += 1
                 if stats["sdr_clipped_fraction"] > 0.0001:
@@ -352,7 +365,7 @@ def main() -> int:
                     "sdr_path": str((sdr_dir / f"{stem}.png").resolve()),
                     "hdr_path": str((hdr_dir / f"{stem}.png").resolve()),
                     "metadata_path": str((meta_dir / f"{stem}.json").resolve()),
-                    "sdr_encoding": "srgb",
+                    "sdr_encoding": sdr_paths.sdr_encoding_of(recipe),   # what the codes carry (PR #109 review)
                     "hdr_encoding": storage.mode,
                     "peak_nits": stats["peak_nits"],
                     "clipped_fraction": stats["clipped_fraction"],
