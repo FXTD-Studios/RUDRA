@@ -249,5 +249,13 @@
       "tools/build_netflix_clips_1_5.py",
       "training/step10_data.py (SOURCE_WEIGHTS, netflix_clips)"
     ]
+  },
+  "amendment_2026_12_01_smoke": {
+    "registered_before": "the full run (after the smoke run, as model.details_fixed_by asks)",
+    "smoke_run": "runs/step10_smoke, 300 steps batch 4: the loop, losses, saving, resume and gate scoring work; validation PU21 gain -0.08 dB mean, 0.000 median (the head starts at zero; 300 steps decide nothing); below the knee max 1e-6 stop on the 323 frozen frames (gate part 4 holds by construction); 3.4 s a step",
+    "loader": "the 3.4 s a step was the loader (8 whole 4K frames decoded per sample, in float64, by 8 workers each spreading OpenCV and BLAS over every core). Now: each window of frames is read once (a still's repeated frame once) and gives 4 crops (--crops-per-read 4) through an 8-window shuffle buffer per worker; the HDR is decoded only inside each crop, then brought to the SDR's size; the exposure is fitted at a quarter of the SDR's size (identical gain on the samples checked); one thread per worker. Crop rules, flips, sources and weights unchanged; validation 1 crop per read, the same fixed set as the smoke run's",
+    "full_run": "unchanged from model_v1.full: 60,000 steps, batch 8, AdamW lr 2e-4 cosine to 0, val every 2,000 steps (32 batches), stops at 10 h; checkpoint chosen by the validation PU21 gain only",
+    "losses": "model_v1.losses as written: PU21 L1 above the knee at -3, 0, +3 EV and F2F (weight 4). HDR-VDP and t-LPIPS are not used and have no stand-in; the gate's ColorVideoVDP and flicker parts measure picture and steadiness instead, and the below-knee penalty is unnecessary (the gain is exactly zero there by construction)",
+    "gate_scoring": "as model_v1.gate_scoring, with ColorVideoVDP computed in the run's scoring (the smoke run's was PU21 only) and part (1)'s interval by bootstrap over shots (tools/step10_baselines.py gate)"
   }
 }

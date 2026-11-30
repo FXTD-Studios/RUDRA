@@ -136,6 +136,18 @@ def exposure(codes: np.ndarray, lin: np.ndarray) -> float | None:
     return float(2 ** (np.median(np.log2(base[ok])) - np.median(np.log2(t[ok]))))
 
 
+def exposure_quarter(codes_q: np.ndarray, lin_q: np.ndarray) -> float | None:
+    """exposure() on arrays already at a quarter of the SDR's size (what exposure() samples with [::4, ::4])."""
+    t = lin_q @ W2020
+    m = codes_q.max(-1)
+    mid = (m >= MID[0]) & (m <= MID[1]) & (t > 0)
+    if mid.sum() < 50:
+        return None
+    base = (np.power(codes_q, 2.4) @ M709_2020.T @ W2020) * 203.0
+    ok = mid & (base > 0)
+    return float(2 ** (np.median(np.log2(base[ok])) - np.median(np.log2(t[ok]))))
+
+
 class Step10Windows:
     """Random training samples (torch-free; train_step10.py makes tensors). index is ignored: every call draws."""
 
@@ -149,32 +161,75 @@ class Step10Windows:
         return {k: (len(v), sum(len(s) for s in v)) for k, v in self.seqs.items()}
 
     def draw(self, tries: int = 20) -> dict:
+        return self.draw_many(1, tries)[0]
+
+    def draw_many(self, k: int = 4, tries: int = 20) -> list[dict]:
+        """k crops from one window of frames (amendment 2026-12-01, after the smoke run: 3.4 s a step at batch 4 was
+        the loader decoding whole 4K frames, 8 per sample, in float64). Each file is read once per window; the HDR is
+        decoded only inside each crop (then brought to the SDR's size); the exposure is fitted on the frame at a
+        quarter of the SDR's size (nearest samples of the HDR codes, the same mid-tone median rule). The crops follow
+        the same rules as before (3 in 4 holding highlights above the knee when there are any; a flip each)."""
         for _ in range(tries):
             src = self.rng.choices(list(self.weights), weights=list(self.weights.values()))[0]
             seq = self.rng.choice(self.seqs[src])
             t = self.rng.randrange(len(seq))
             frames = window_of(seq, t, WINDOW) + [window_of(seq, t + 1 if t + 1 < len(seq) else t, WINDOW)[-1]]
             c0, c1 = WINDOW // 2, WINDOW // 2 + 1
-            try:   # the HDR of the two centre frames only; the others give their codes
-                pairs = [read_pair(f) if i in (c0, c1) else (read_codes(f), None) for i, f in enumerate(frames)]
+            try:
+                sdr: dict[str, np.ndarray] = {}
+                for f in frames:   # a still repeats one frame: read once
+                    if f["sdr"] not in sdr:
+                        im = cv2.imread(f["sdr"], cv2.IMREAD_COLOR)
+                        if im is None:
+                            raise FileNotFoundError(f["sdr"])
+                        sdr[f["sdr"]] = im[..., ::-1]
+                hdr: dict[str, np.ndarray] = {}
+                for f in (frames[c0], frames[c1]):
+                    if f["hdr"] not in hdr:
+                        im = cv2.imread(f["hdr"], cv2.IMREAD_UNCHANGED)
+                        if im is None:
+                            raise FileNotFoundError(f["hdr"])
+                        hdr[f["hdr"]] = im[..., ::-1]
             except (FileNotFoundError, OSError):
                 continue
-            k = exposure(*pairs[WINDOW // 2])
-            if k is None:
+            u8 = [sdr[f["sdr"]] for f in frames]
+            h, w = u8[0].shape[:2]
+            if any(a.shape[:2] != (h, w) for a in u8):
                 continue
-            h, w = pairs[0][0].shape[:2]
-            if any(p[0].shape[:2] != (h, w) for p in pairs):
+            fc = frames[c0]
+            st = storage(fc["hdr"])
+
+            def lin_of(f, raw):   # decoded scene-linear BT.2020 of a raw HDR array
+                lin = decode_hdr_u16(raw, storage(f["hdr"])).astype(np.float32)
+                return lin if f["rec2020"] else lin @ M709_2020.T
+
+            codes_q = u8[c0][::4, ::4].astype(np.float32) / 255.0
+            raw_q = cv2.resize(hdr[fc["hdr"]], (codes_q.shape[1], codes_q.shape[0]), interpolation=cv2.INTER_NEAREST)
+            kx = exposure_quarter(codes_q, np.maximum(lin_of(fc, raw_q), 0.0))
+            if kx is None:
                 continue
             s = min(self.crop, h, w)
-            # mostly crops that hold highlights above the knee, where the model works (3 in 4 when there are any)
-            for _ in range(8):
-                y0, x0 = self.rng.randrange(h - s + 1), self.rng.randrange(w - s + 1)
-                above = (pairs[WINDOW // 2][0][y0:y0 + s, x0:x0 + s].max(-1) > KNEE).mean()
-                if above >= self.min_clipped or self.rng.random() < 0.25:
-                    break
-            flip = self.rng.random() < 0.5
-            cut = lambda a: (a[y0:y0 + s, x0:x0 + s][:, ::-1] if flip else a[y0:y0 + s, x0:x0 + s]).copy()
-            codes = np.stack([cut(p[0]) for p in pairs])                       # (WINDOW + 1, s, s, 3)
-            true = np.stack([cut(pairs[c0][1]), cut(pairs[c1][1])]) * k   # nits, on the analytic route's exposure
-            return {"codes": codes, "true": true, "source": src, "moving": len(seq) > 1, "exposure": k}
+            out = []
+            for _ in range(k):
+                for _ in range(8):
+                    y0, x0 = self.rng.randrange(h - s + 1), self.rng.randrange(w - s + 1)
+                    above = (u8[c0][y0:y0 + s, x0:x0 + s].max(-1) > KNEE * 255.0).mean()
+                    if above >= self.min_clipped or self.rng.random() < 0.25:
+                        break
+                flip = self.rng.random() < 0.5
+                cut = lambda a: (a[:, ::-1] if flip else a).copy()
+                codes = np.stack([cut(a[y0:y0 + s, x0:x0 + s].astype(np.float32) / 255.0) for a in u8])
+                true = []
+                for f in (frames[c0], frames[c1]):
+                    raw = hdr[f["hdr"]]
+                    H, W = raw.shape[:2]
+                    ya, yb = int(round(y0 * H / h)), max(int(round((y0 + s) * H / h)), int(round(y0 * H / h)) + 1)
+                    xa, xb = int(round(x0 * W / w)), max(int(round((x0 + s) * W / w)), int(round(x0 * W / w)) + 1)
+                    lin = np.maximum(lin_of(f, raw[ya:yb, xa:xb]), 0.0)
+                    if lin.shape[:2] != (s, s):
+                        lin = cv2.resize(lin, (s, s), interpolation=cv2.INTER_AREA)
+                    true.append(cut(lin))
+                out.append({"codes": codes, "true": np.stack(true) * kx, "source": src, "moving": len(seq) > 1,
+                            "exposure": kx})
+            return out
         raise RuntimeError("no readable sample in 20 tries")
