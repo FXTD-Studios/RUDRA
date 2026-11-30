@@ -199,7 +199,9 @@ of *Cosmos Laundromat* (original film © Blender Foundation | gooseberry.blender
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/legalcode)). RUDRA sampled frames
 from these titles, converted them (colour space, resolution, crops) and measured
 them, for example for the "BT.1886 shadows" source curve; it does not
-redistribute the footage. Netflix does not endorse RUDRA. Full notices:
+redistribute the footage. Netflix provides this material as is, without
+warranties of any kind (CC BY 4.0, Section 5). Netflix does not endorse RUDRA,
+and no rights in Netflix's names, logos or trademarks are claimed. Full notices:
 [`NOTICE`](NOTICE).
 
 Poly Haven HDRIs ([CC0](https://polyhaven.com/license)) are used for training

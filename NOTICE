@@ -31,19 +31,21 @@ Model packages window and in their package. See
 ------------------------------------------------------------------------
 Attribution required by the training sources
 ------------------------------------------------------------------------
-Netflix Open Content -- Chimera (CC BY 4.0,
+Netflix Open Content -- Chimera, (c) Netflix, Inc. (CC BY 4.0,
     https://creativecommons.org/licenses/by/4.0/legalcode)
     https://opencontent.netflix.com/
 
-Netflix Open Content, Creative Commons Attribution 4.0 International Public
-License (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode),
-used to train sdr2hdr_image_v8 (withdrawn 30 November 2026 as a precaution
-while Netflix is asked to confirm CC BY 4.0) and to measure the "BT.1886 shadows" Source
+Netflix Open Content, (c) Netflix, Inc., licensed under the Creative Commons
+Attribution 4.0 International Public License (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/legalcode), used to train
+sdr2hdr_image_v8 (withdrawn 30 November 2026 as a precaution), to train and
+test RUDRA's research models and to measure the "BT.1886 shadows" Source
 curve (native/core/src/source_curve.cpp), with Meridian held out for testing:
-    Nocturne -- Netflix Open Content
-    Sparks -- Netflix Open Content
-    Meridian -- Netflix Open Content
-    Sol Levante -- Netflix Open Content and Production I.G; director Akira Saitoh
+    Nocturne -- Netflix Open Content, (c) Netflix, Inc.
+    Sparks -- Netflix Open Content, (c) Netflix, Inc.
+    Meridian -- Netflix Open Content, (c) Netflix, Inc.
+    Sol Levante -- Netflix Open Content, (c) Netflix, Inc., and Production I.G;
+        director Akira Saitoh
     Cosmos Laundromat -- (CC) Blender Foundation | gooseberry.blender.org;
         director Mathieu Auvray; original film CC BY 3.0
         (https://creativecommons.org/licenses/by/3.0/legalcode). HDR re-grade:
@@ -51,8 +53,11 @@ curve (native/core/src/source_curve.cpp), with Meridian held out for testing:
     https://opencontent.netflix.com/
     RUDRA sampled frames from these titles, converted them (BT.709 SDR and
     P3-D65 PQ HDR to BT.2020, linear-light downsampling, letterbox crops)
-    and measured them; it does not redistribute the footage. No rights in
-    logos or trademarks are claimed, and no endorsement is implied.
+    and measured them; it does not redistribute the footage. Netflix
+    provides this material as is, without warranties of any kind (CC BY 4.0,
+    Section 5). No rights in Netflix's names, logos or trademarks are
+    claimed, and no endorsement by Netflix is implied (CC BY 4.0, Section
+    2(a)(6)).
 
 Poly Haven HDRIs (CC0)
     https://polyhaven.com/license

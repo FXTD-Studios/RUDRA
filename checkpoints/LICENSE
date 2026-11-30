@@ -72,16 +72,24 @@ without anyone else's agreement. See STATUS.md.
 
 4. ATTRIBUTION
 --------------
-Wherever you credit sources, credit:
+Wherever you credit sources, credit (CC BY 4.0, Section 3(a)(1)):
 
-    Netflix Open Content -- Chimera, CC BY 4.0
+    Netflix Open Content -- Chimera, (c) Netflix, Inc.
     https://opencontent.netflix.com/
+    Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/legalcode
 
 and, for sdr2hdr_image_v8:
 
-    Netflix Open Content -- Nocturne, Sparks, Sol Levante,
-    Cosmos Laundromat, CC BY 4.0
+    Netflix Open Content -- Nocturne, Sparks, Sol Levante, (c) Netflix, Inc.;
+    Cosmos Laundromat HDR re-grade by Netflix (original film (CC) Blender
+    Foundation, CC BY 3.0)
     https://opencontent.netflix.com/
+    Licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/legalcode
+
+Changes: frames were sampled, converted (colour space, resolution, crops)
+and used to train or test the weights; the footage is not redistributed.
+Netflix provides the material as is, without warranties (CC BY 4.0,
+Section 5), and does not endorse RUDRA or these weights.
 
 For the weights themselves:
 
@@ -106,9 +114,9 @@ licence (Apache License 2.0, from 29 October 2026).
 None of these weights is in a RUDRA package from 1.0.3 on. Packages 1.0.0 to
 1.0.2 carried sdr2hdr_image_v8 by mistake; it stayed under this licence there
 too. sdr2hdr_image_v8 was withdrawn from this directory and from the Hugging
-Face repository on 30 November 2026, as a precaution while FXTD Studios asks
-Netflix to confirm in writing that CC BY 4.0 applies to the Open Content
-titles it was trained on. The 1.0 models (RUDRA ACES 2, AI fill v3) are separate, Apache 2.0, and
+Face repository on 30 November 2026, as a precaution. The Open Content
+titles it was trained on are used under CC BY 4.0, with the attribution in
+section 4 (docs/LEGAL_QUESTIONS.md Q1). The 1.0 models (RUDRA ACES 2, AI fill v3) are separate, Apache 2.0, and
 listed in docs/MODELS.md.
 
 
