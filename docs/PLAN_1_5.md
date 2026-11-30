@@ -19,8 +19,8 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 ## Decisions, 30 Nov 2026 (Ahmed)
 
 - **Step 9 closed as level with the fixed roll-off.** The learned shoulder ties the fixed BT.1886 shoulder on real camera footage (Meridian test, 143 shots: 33.97 / 23.94 dB against 33.80 / 23.97 at -3 / +3 EV; FXTD val slightly worse). Its gains are inside the noise and come from the Poly Haven camera moves only. Source: Auto keeps the fixed shoulder, and the learned model stays on file (`configs/models/shoulder_1_5.json`, `configs/experiments/step9_learned_shoulder_1_5.json` `decision_2026_11_30`).
-- **1.5 scope: Part A plus the steps that passed.** Steps 10 (time-aware residual) and 11 (AI fill v6) move to a later release. Step 12 for 1.5 means: Auto from Step 7 (BT.1886 shoulder, routes as in 1.3.2, v5 at Step 7's speed), release notes, user guide, a branch release run and the tag. The competitor head-to-head, blind viewing and paper update go with Steps 10 and 11.
-- **Super-whites go out as 1.3.4.** Finish them on `fix/1.3.4-super-whites` off main after 1.3.3: Windows validation on a real Rec.709 clip with codes 236 to 254, still and log exports, the switched-off controls, then drop the experimental label. This needs a qualifying clip from Ahmed. It is not part of 1.5's work list.
+- **1.5 scope (revised later on 30 Nov 2026): everything in the plan.** Steps 10 (time-aware residual) and 11 (AI fill v6), the head-to-head, blind viewing and the paper update are back in 1.5. If a Part B gate fails, its fallback ships (below). Signing and the email to Netflix stay out of 1.5.
+- **Super-whites ship in 1.5, no 1.3.4** (revised later on 30 Nov 2026). Finish them on feature/1.5: Windows validation on a real Rec.709 clip with codes 236 to 254, still and log exports, the switched-off controls, then drop the experimental label. This needs a qualifying clip from Ahmed.
 - **The repo stays public.**
 
 ## Scorecard: 1.3.2 against 1.5
@@ -134,7 +134,7 @@ For regions with nothing left to recover, such as a blown sky or a lamp core.
 
 **Gate:** every gate above green, the head-to-head published, a signed installer. Where a Part B step fails or is deferred, its gate is replaced by its fallback's: Auto uses the fixed BT.1886 shoulder, today's routes and AI fill v5, and the release needs Part A's checks and the branch release run green.
 
-**1.5 as decided on 30 Nov 2026:** Part A plus the steps that passed. Phases 3 and 4, the head-to-head, blind viewing and the paper update move to a later release, and signing is not part of the 1.5 gate.
+**1.5 as decided on 30 Nov 2026 (revised the same day):** every phase is in 1.5; where a Part B gate fails, its fallback ships. Signing is not part of the 1.5 gate.
 
 ## Timeline
 
@@ -216,7 +216,7 @@ Decisions needed from Ahmed:
 
 ## Checklist, in order
 
-Work top to bottom. **For 1.5 (30 Nov 2026):** Steps 10 and 11, and Step 12's head-to-head, blind viewing and paper update, are deferred to a later release; they stay below, marked, for that release. **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
+Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.5, Steps 10 and 11 and all of Step 12 included. **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
 
 ## Part A: no training (weeks 0 to 8)
 
@@ -269,7 +269,7 @@ Work top to bottom. **For 1.5 (30 Nov 2026):** Steps 10 and 11, and Step 12's he
 - [ ] Stripe check: the release check finds horizontal stripes in a fill
 - [ ] Find and fix the purple blotches in 09V's doorway on the analytic BT.1886 route
 - [ ] Resolve mask: a second (matte) input in Resolve, or document Resolve's own window and matte
-- [ ] Keep super-whites: finish or remove, per Step 2's decision
+- [ ] Keep super-whites: finish in 1.5 (decided 30 Nov 2026; no 1.3.4): Windows validation on a Rec.709 clip with codes 236-254, still and log exports, the switched-off controls, drop the experimental label (clip from Ahmed)
 - [ ] Batch tab: one runner for both routes, presets, the sheet before starting (`docs/PLAN_1_4_BATCH.md` steps 1, 2, 4, 5)
 - [ ] Click to pick a highlight area on the viewer, for the reconstruction and the fill
 - [ ] Radiance (ComfyUI): port v5
@@ -304,7 +304,7 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [x] Gate: beats Step 5's rule-based shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee (passes by its letter; level on real footage, closed 30 Nov)
 - [ ] ~~Engine (C++) and app: the learned shoulder replaces the rule in Source: Auto; the rule stays as the fallback~~ Dropped 30 Nov: the fixed shoulder stays
 
-### Step 10: the time-aware residual model (weeks 10 to 15) — deferred past 1.5
+### Step 10: the time-aware residual model (weeks 10 to 15)
 
 - [ ] Register the experiment before training
 - [ ] Baselines on the held-out set and HDRTV1K: analytic, Step 9's shoulder, today's learned ACES 2.0 route
@@ -316,7 +316,7 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [ ] Export to the engine; measure speed on a mid-range GPU
 - [ ] App and OFX: the new route for everyday SDR; ACES 2.0 route kept for ACES-made SDR; per-region fallback wired in; tried in Resolve and Nuke (Ahmed)
 
-### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10) — deferred past 1.5
+### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10)
 
 - [ ] Register v6 before training
 - [ ] Train v6 in ACEScct, mask-limited, per-region fallback kept; mirrored pre-roll for frame 1; covers saturated regions; replaces v4's region re-render
@@ -330,10 +330,10 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 ### Step 12: prove it and release 1.5
 
 - [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship
-- [ ] Budget and OK for uploads to the four competitors (Ahmed) — deferred past 1.5
-- [ ] (Deferred past 1.5) Head-to-head: the ten D:\video shots plus about 50 public clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics; compare with Step 4's numbers
-- [ ] Blind viewing at 1,000 nits — deferred past 1.5
-- [ ] Update the paper with the results — deferred past 1.5
+- [ ] Budget and OK for uploads to the four competitors (Ahmed)
+- [ ] Head-to-head: the ten D:\video shots plus about 50 public clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics; compare with Step 4's numbers
+- [ ] Blind viewing at 1,000 nits
+- [ ] Update the paper with the results
 - [ ] Release notes, user guide, website, models on Hugging Face
 - [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
 

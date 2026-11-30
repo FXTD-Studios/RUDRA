@@ -1,6 +1,7 @@
-<!-- DRAFT for v1.5.0, 30 Nov 2026. Scope (Ahmed, 30 Nov): Part A of docs/PLAN_1_5.md plus the steps that passed.
-     Steps 10 (time-aware residual) and 11 (AI fill v6) are not in 1.5. Before release, check every line against the
-     Windows build and the release run, and settle the items marked TODO. -->
+<!-- DRAFT for v1.5.0, 30 Nov 2026. Scope (Ahmed, revised 30 Nov): the whole of docs/PLAN_1_5.md, Steps 10 and 11,
+     super-whites (no 1.3.4) and Step 12's head-to-head included; a Part B step that fails ships its fallback. The
+     sections below cover Part A so far; add Steps 10/11, super-whites and the head-to-head as they pass. Before
+     release, check every line against the Windows build and the release run, and settle the items marked TODO. -->
 # RUDRA 1.5
 
 RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
@@ -8,8 +9,8 @@ AI fill and a master for the shot and says why. The new **Batch** tab renders a 
 checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
 stripes. In Resolve, a second effect takes its mask from the picture.
 
-The learned models are the same as in 1.3: a learned shoulder was trained and scored for 1.5 and did not beat the
-fixed one, so it is not in it (see [What is not in 1.5](#what-is-not-in-15)).
+A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
+[What is not in 1.5](#what-is-not-in-15)). <!-- TODO: the time-aware model (Step 10) and AI fill v6 (Step 11), if they pass. -->
 
 ## Opening it the first time
 
@@ -76,9 +77,8 @@ A **Batch** tab renders a list of shots, on either route.
   footage, including 143 shots of Netflix's *Meridian*. On real camera footage it was level with the fixed shoulder
   RUDRA already uses (33.97 against 33.80 dB PU21-PSNR at -3 EV, inside the noise), so the fixed shoulder stays.
   The experiment is in `configs/experiments/step9_learned_shoulder_1_5.json`.
-- **The time-aware residual model and AI fill v6** (plan Steps 10 and 11) come in a later release, with the
-  head-to-head against other tools.
-- **Super-whites** stay experimental here. They are being finished for 1.3.4.
+<!-- TODO: Steps 10 (time-aware residual) and 11 (AI fill v6), super-whites (finished, no longer experimental)
+     and the head-to-head go in their own sections once they pass; a step that fails goes here with its fallback. -->
 
 ## For developers
 
