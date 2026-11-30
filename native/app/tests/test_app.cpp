@@ -5292,6 +5292,28 @@ TEST(Batch, TheQueueKeepsItsJobsAndBuildsTheirRequests) {
     EXPECT_EQ(r["frames"].toArray(), QJsonArray{0});
     EXPECT_EQ(q.find(ids[1])->start, 1);
     EXPECT_EQ(app::batch_output_text(*q.find(ids[1])), "ACEScg EXR, half · first frame");
+    {   // 1.5: the Batch folder moves the waiting shots only; a movie asked of one still says it renders an EXR
+        const QString other = QString::fromStdString((d / "other").string());
+        q.find(ids[0])->status = "done";
+        EXPECT_EQ(q.set_render_dir(other), 1);
+        EXPECT_EQ(q.find(ids[1])->render_dir, other);
+        EXPECT_NE(q.find(ids[0])->render_dir, other);
+        EXPECT_EQ(q.set_render_dir(other), 0);
+        q.find(ids[0])->status = "pending";
+        app::BatchJob one;
+        one.shot.kind = "still";
+        one.shot.sources = {d / "in" / "x.png"};
+        one.choice.output = "movie";
+        EXPECT_TRUE(app::batch_output_text(one).endsWith("(a movie needs a movie or a sequence)"))
+            << app::batch_output_text(one).toStdString();
+        EXPECT_TRUE(app::batch_request(one).isEmpty());   // no folder: refused
+        app::DeliverChoice mov = still;
+        mov.output = "movie";
+        EXPECT_TRUE(app::batch_format_differs(still, mov));
+        mov = still;
+        mov.ai.steps = 12;   // not a file setting
+        EXPECT_FALSE(app::batch_format_differs(still, mov));
+    }
     {   // 1.3 (audit item 17): the Output size and the EXR compression survive the queue file
         app::DeliverChoice big = still;
         big.size = "uhd";
@@ -5904,6 +5926,14 @@ for line in sys.stdin:
     EXPECT_TRUE(w.aces_deliver_request(&why).isEmpty());
     EXPECT_TRUE(why.contains("HH:MM:SS:FF")) << why.toStdString();
     w.findChild<QLineEdit*>("renderTimecode")->setText("01:00:00:00");
+    {   // 1.5: Ctrl+B (no folder given) renders to the Batch tab's folder when one was chosen there
+        const QString batch_dir = QString::fromStdString((root / "batch_renders").string());
+        QSettings().setValue("batch/renderDir", batch_dir);
+        ASSERT_TRUE(w.batch_add_current(&why)) << why.toStdString();
+        EXPECT_EQ(w.batch_queue().jobs().back().render_dir, batch_dir);
+        QSettings().remove("batch/renderDir");
+        w.batch_queue().remove({w.batch_queue().jobs().back().id});
+    }
     // The batch takes the trims, timecode and reel with the shot, and keeps them on disk.
     ASSERT_TRUE(w.batch_add_current(&why)) << why.toStdString();
     const auto& job = w.batch_queue().jobs().back();

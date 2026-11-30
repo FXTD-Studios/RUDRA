@@ -327,7 +327,15 @@ QString batch_output_text(const BatchJob& j) {
     if (j.strength != 1.0 || j.saturation != 1.0 || j.peak_nits > 0 || j.exposure_ev != 0.0 || j.contrast != 1.0)
         t += QStringLiteral(" \u00b7 trimmed");
     if (c.ai_fill) t += QStringLiteral(" + AI fill");
+    // 1.5: say so when a movie was asked for but one still cannot make one (it renders an EXR still instead).
+    if (j.choice.output == "movie" && c.output != "movie") t += QStringLiteral(" (a movie needs a movie or a sequence)");
     return t;
+}
+
+bool batch_format_differs(const DeliverChoice& a, const DeliverChoice& b) {
+    return a.output != b.output || a.image != b.image || a.gamut != b.gamut || a.encoding != b.encoding ||
+           a.pq_peak != b.pq_peak || a.bits != b.bits || a.codec != b.codec || a.keep_exr != b.keep_exr ||
+           a.exr_compression != b.exr_compression || a.size != b.size;
 }
 
 QJsonObject batch_request(const BatchJob& j, QString* why) {
@@ -495,6 +503,20 @@ void BatchQueue::apply(const std::vector<QString>& ids, const DeliverChoice& cho
         any = true;
     }
     if (any) touch();
+}
+
+int BatchQueue::set_render_dir(const QString& render_dir, const std::vector<QString>& ids) {
+    const QString d = render_dir.trimmed();
+    if (d.isEmpty()) return 0;
+    int n = 0;
+    for (auto& j : jobs_) {
+        if (j.status != "pending" || j.render_dir == d) continue;
+        if (!ids.empty() && std::find(ids.begin(), ids.end(), j.id) == ids.end()) continue;
+        j.render_dir = d;
+        ++n;
+    }
+    if (n) touch();
+    return n;
 }
 
 void BatchQueue::rename(const QString& id, const QString& name) {
