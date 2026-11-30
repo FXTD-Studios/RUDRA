@@ -39,7 +39,7 @@ int fail_v2(const Error& e) {
 
 int cmd_aces_v2(const std::vector<std::string>& args) {
     if (args.size() < 2) {
-        std::fprintf(stderr, "usage: rudra-native aces-v2 <package> <image|folder|video> --out <dir> [--runtime libtorch|onnxruntime] [--device cpu|cuda|directml|coreml] [--ocio-threads N] [--no-smoothing] [--luminance-guard|--no-luminance-guard] [--tau-high N] [--tau-low N] [--clean-shadows] [--no-lock] [--exr float|half|none] [--exr-gamut acescg|ap0] [--exr-zip] [--exr-compression none|zip|zips|rle|piz|pxr24|b44|b44a|dwaa|dwab] [--frame N]... [--fps F] [--name NAME [--start N]] [--padding N] [--into-existing [--no-create-dirs]] [--range FIRST:LAST] [--timecode HH:MM:SS:FF] [--reel NAME] [--source-display bt1886|srgb|gamma22] [--strength S] [--saturation S] [--peak-nits N] [--exposure EV] [--contrast C] [--log logc4|acescct|pq1000|pq2000|pq4000|hlg1000|sdr709] [--log-format tiff16,dpx10,prores4444xq|prores4444|prores422hq|mov16|hevc10]\n");
+        std::fprintf(stderr, "usage: rudra-native aces-v2 <package> <image|folder|video> --out <dir> [--runtime libtorch|onnxruntime] [--device cpu|cuda|directml|coreml] [--ocio-threads N] [--no-smoothing] [--luminance-guard|--no-luminance-guard] [--tau-high N] [--tau-low N] [--clean-shadows] [--no-lock] [--exr float|half|none] [--exr-gamut acescg|ap0] [--exr-zip] [--exr-compression none|zip|zips|rle|piz|pxr24|b44|b44a|dwaa|dwab] [--frame N]... [--fps F] [--name NAME [--start N]] [--padding N] [--into-existing [--no-create-dirs]] [--range FIRST:LAST] [--timecode HH:MM:SS:FF] [--reel NAME] [--source-display bt1886|srgb|gamma22] [--exr-input linear_rec709|acescg|aces2065_1|srgb] [--strength S] [--saturation S] [--peak-nits N] [--exposure EV] [--contrast C] [--log logc4|acescct|pq1000|pq2000|pq4000|hlg1000|sdr709] [--log-format tiff16,dpx10,prores4444xq|prores4444|prores422hq|mov16|hevc10]\n");
         return 64;
     }
     const fs::path pkg = args[0], input = args[1];
@@ -102,6 +102,7 @@ int cmd_aces_v2(const std::vector<std::string>& args) {
         else if (args[i] == "--no-create-dirs") deliver["create_dirs"] = false;
         else if (args[i] == "--reel" && i + 1 < args.size()) deliver["reel"] = args[++i];
         else if (args[i] == "--source-display" && i + 1 < args.size()) deliver["source_display"] = args[++i];
+        else if (args[i] == "--exr-input" && i + 1 < args.size()) deliver["exr_input"] = args[++i];   // 1.3.3
         else if (args[i] == "--strength" && i + 1 < args.size()) deliver["trims"]["strength"] = std::atof(args[++i].c_str());
         else if (args[i] == "--saturation" && i + 1 < args.size()) deliver["trims"]["saturation"] = std::atof(args[++i].c_str());
         else if (args[i] == "--peak-nits" && i + 1 < args.size()) deliver["trims"]["peak_nits"] = std::atof(args[++i].c_str());

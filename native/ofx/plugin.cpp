@@ -218,7 +218,14 @@ public:
         const auto* top = static_cast<const float*>(src->getPixelAddress(sb.x1, sb.y2 - 1));
         const std::ptrdiff_t src_row = -(src->getRowBytes() / std::ptrdiff_t(sizeof(float)));
         // A clipped picture that arrives re-encoded (1.3.2): said on the node, and to AI fill (its guide and Generate).
-        s.flat_top = rudra_ofx::flat_top_below_white(top, src_row, w, h);
+        // 1.3.3 (PR #110 review): on the codes RUDRA reads, so a colour-managed sRGB picture is measured after it is
+        // re-encoded as BT.1886, as render() and AI fill see it (raw sRGB codes misread a clipped top).
+        if (rudra_ofx::input_conversion(s) == "srgb_to_bt1886") {
+            const std::vector<float> bt = rudra_ofx::srgb_display_to_bt1886(top, src_row, w, h);
+            s.flat_top = rudra_ofx::flat_top_below_white(bt.data(), std::ptrdiff_t(w) * 4, w, h);
+        } else {
+            s.flat_top = rudra_ofx::flat_top_below_white(top, src_row, w, h);
+        }
         if (s.full_size) flat_top_ = s.flat_top;
         rudra_ofx::Outcome result;
         try {
