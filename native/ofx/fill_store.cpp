@@ -35,8 +35,14 @@ namespace {
 // writes status.json at least every 30 seconds, loading the model included.
 constexpr double kStaleSeconds = 300.0;
 
+// 1.3.3: read wide on Windows, as engine_client.cpp does (the host's code page may not spell the user's name).
 fs::path env_path(const char* name) {
+#ifdef _WIN32
+    const std::wstring wname(name, name + std::strlen(name));
+    const wchar_t* v = _wgetenv(wname.c_str());
+#else
     const char* v = std::getenv(name);
+#endif
     return v && *v ? fs::path(v) : fs::path();
 }
 
@@ -83,7 +89,9 @@ double now_seconds() {
 // render queue, two instances) wrote the same fixed ".part" at once, and one renamed the other's half-written file.
 fs::path part_of(const fs::path& path) {
     static std::atomic<std::uint64_t> next{0};
-    return path.string() + ".part." + std::to_string(++next);
+    fs::path part = path;   // 1.3.3: appended to the path, not through a narrow string (the host's code page)
+    part += ".part." + std::to_string(++next);
+    return part;
 }
 
 // `part` renamed over `path`; false (and `part` removed) when it could not be.
@@ -606,7 +614,7 @@ bool other_fill(const FillRequest& r) {
     if (!fs::is_directory(shot, ec)) return false;
     const std::string key = r.key();
     for (const auto& e : fs::directory_iterator(shot, ec))
-        if (e.is_directory() && e.path().filename().string() != key && read_status(e.path(), 1).state == State::Done) return true;
+        if (e.is_directory() && utf8(e.path().filename()) != key && read_status(e.path(), 1).state == State::Done) return true;
     return false;
 }
 
