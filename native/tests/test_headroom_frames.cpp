@@ -88,6 +88,7 @@ protected:
 
 TEST_F(HeadroomFrames, SessionPresentationKeepsHeadroomAndRejectsOldGradeSeekAndOwner) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -124,6 +125,7 @@ TEST_F(HeadroomFrames, SessionPresentationKeepsHeadroomAndRejectsOldGradeSeekAnd
 
 TEST_F(HeadroomFrames, PresentationRejectsOutOfOrderFramesAndInvalidControls) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -143,6 +145,7 @@ TEST_F(HeadroomFrames, PresentationRejectsOutOfOrderFramesAndInvalidControls) {
 
 TEST_F(HeadroomFrames, FinalPresentationAndSeekAreSerialized) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -166,6 +169,7 @@ TEST_F(HeadroomFrames, FinalPresentationAndSeekAreSerialized) {
 
 TEST_F(HeadroomFrames, PresentationLateFailureRevokesAlreadyRenderedPreview) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
