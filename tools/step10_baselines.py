@@ -39,6 +39,9 @@ import step9_baselines as b9  # noqa: E402
 SET = REPO / "configs" / "compare_set_step10.json"
 EXP = REPO / "configs" / "experiments" / "step10_time_aware_residual_1_5.json"
 CACHE = REPO / "reports" / "step10_baselines_cache.jsonl"
+KNEE_CODE = 165                  # training/step10_common.py KNEE * 255
+GATED = ("pu_-3ev", "pu_+3ev", "cvvdp")   # gate part (1), against the 1.5 default (analytic_shoulder)
+BASE_CACHE = REPO / "reports" / "step10_baselines_cache.jsonl"   # the baselines run (learned_aces2, reported only)
 WIDTH = 960                      # ColorVideoVDP needs a real picture, not Step 9's 480-wide thumbnails
 M709_2020 = np.array([[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0114], [0.0164, 0.0880, 0.8956]], np.float32)
 AP1_2020 = np.array([[1.0258, -0.0200, -0.0058], [-0.0022, 1.0046, -0.0024], [-0.0050, -0.0253, 1.0303]], np.float32)
@@ -155,6 +158,11 @@ def score_one(it, args, jod):
             out["methods"]["learned_aces2"] = {"skipped": "no learned render for this frame"}
     if args.checkpoint:
         preds["step10"] = step10_pred(it, codes, args)
+        # Gate part (4): below the knee the master is unchanged (raw outputs, before any exposure fit)
+        below = codes.max(-1) <= KNEE_CODE / 255.0
+        a_, s_ = preds["analytic_shoulder"][below], preds["step10"][below]
+        ok = (a_ > 1e-6) & (s_ > 1e-6)
+        out["below_knee_max_stops"] = float(np.abs(np.log2(s_[ok] / a_[ok])).max()) if ok.any() else 0.0
     for name, p in preds.items():
         k = fit(p @ W, ty, m)
         if k is None:
@@ -219,6 +227,63 @@ def cmd_score(args):
     return 0
 
 
+def _last(path: Path) -> dict:
+    last = {}
+    if path.is_file():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                e = json.loads(line)
+                last[e["asset_id"]] = e
+    return last
+
+
+def cluster_bootstrap(diffs: dict, draws: int = 20000, seed: int = 20261201) -> tuple[float, float, float]:
+    """diffs: {shot: [per-frame gain, ...]}. The mean gain and its 95 % interval, resampling whole shots (frames of one
+    shot are not independent), each draw the mean over the frames of the shots drawn."""
+    shots = [np.asarray(v, np.float64) for v in diffs.values() if len(v)]
+    sums = np.array([v.sum() for v in shots])
+    counts = np.array([v.size for v in shots], np.float64)
+    mean = float(sums.sum() / counts.sum())
+    rng = np.random.default_rng(seed)
+    pick = rng.integers(0, len(shots), size=(draws, len(shots)))
+    means = sums[pick].sum(1) / counts[pick].sum(1)
+    return mean, float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+
+
+def gate(last: dict, base: dict | None = None) -> dict:
+    """Gate part (1) on the frozen frames: step10 against analytic_shoulder, per set and measure, paired per frame,
+    the interval by shot; plus part (4) (below the knee) and, reported only, step10 against learned_aces2."""
+    def num(e, method, k):
+        v = e.get("methods", {}).get(method, {}).get(k)
+        return float(v) if isinstance(v, (int, float)) and v == v else None
+    res = {"part1": {}, "vs_learned_aces2_reported": {}, "part4_below_knee_max_stops": None}
+    knee = [e["below_knee_max_stops"] for e in last.values() if "below_knee_max_stops" in e]
+    if knee:
+        res["part4_below_knee_max_stops"] = round(max(knee), 6)
+        res["part4_pass"] = max(knee) < 0.01
+    for kind in sorted({e.get("kind") for e in last.values() if e.get("kind")}):
+        for k in GATED:
+            for ref, into, src in (("analytic_shoulder", "part1", None), ("learned_aces2", "vs_learned_aces2_reported", base)):
+                diffs = defaultdict(list)
+                for aid, e in last.items():
+                    if e.get("kind") != kind:
+                        continue
+                    r_e = (src or {}).get(aid, e) if src is not None else e
+                    a, b = num(e, "step10", k), num(r_e, ref, k)
+                    if a is not None and b is not None:
+                        diffs[e.get("shot") or aid].append(a - b)
+                key = f"{kind}/{k}"
+                if not diffs:
+                    res[into][key] = {"measured": False}
+                    continue
+                m, lo, hi = cluster_bootstrap(diffs)
+                res[into][key] = {"gain": round(m, 4), "ci95": [round(lo, 4), round(hi, 4)],
+                                  "frames": sum(len(v) for v in diffs.values()), "shots": len(diffs), "pass": lo > 0}
+    p1 = res["part1"]
+    res["part1_pass"] = bool(p1) and all(v.get("pass") is True for v in p1.values())
+    return res
+
+
 def summarise():
     last = {}
     for line in CACHE.read_text(encoding="utf-8").splitlines():
@@ -237,7 +302,9 @@ def summarise():
 
 def cmd_report(args):
     s, n = summarise()
-    L = ["# Step 10 baselines (1.5), measured before training", "",
+    title = ("# Step 10 baselines (1.5), measured before training" if args.name == "step10_baselines_1_5"
+             else f"# Step 10 gate scoring ({args.name})")
+    L = [title, "",
          f"Frozen frames scored: {n} of {len(items())} (configs/compare_set_step10.json).", "",
          "| set / method | PU21 -3 EV (dB) | PU21 +3 EV (dB) | CVVDP (JOD) | error above code 140 (stops) | frames |",
          "|---|---|---|---|---|---|"]
@@ -245,9 +312,30 @@ def cmd_report(args):
         g = lambda k: f"{d[k]['mean']:.2f}" if k in d else "—"
         L.append(f"| {key} | {g('pu_-3ev')} | {g('pu_+3ev')} | {g('cvvdp')} | {g('stops_above_140')} | "
                  f"{d.get('pu_-3ev', {}).get('n', 0)} |")
+    last = _last(CACHE)
+    g = None
+    if any("step10" in e.get("methods", {}) for e in last.values()):
+        g = gate(last, _last(BASE_CACHE) if BASE_CACHE != CACHE else None)
+        L += ["", "## Gate, parts (1) and (4)", "",
+              "Step 10 against the 1.5 default (analytic shoulder), paired per frame; 95 % interval by bootstrap over "
+              "shots (20,000 draws). Part (1) passes only if every interval is above zero.", "",
+              "| set / measure | gain | 95 % interval | frames | shots | passes |", "|---|---|---|---|---|---|"]
+        for key, v in g["part1"].items():
+            L.append(f"| {key} | " + ("not measured | — | — | — | no |" if not v.get("measured", True) else
+                     f"{v['gain']:+.3f} | {v['ci95'][0]:+.3f} to {v['ci95'][1]:+.3f} | {v['frames']} | {v['shots']} | "
+                     f"{'yes' if v['pass'] else 'no'} |"))
+        L += ["", f"**Part (1): {'passes' if g['part1_pass'] else 'does not pass'}.** "
+                  f"Part (4), below the knee: max {g['part4_below_knee_max_stops']} stop (limit 0.01): "
+                  f"{'passes' if g.get('part4_pass') else 'does not pass'}.", "",
+              "Reported, not gated: Step 10 against the learned ACES 2.0 route (the baselines run's frames).", "",
+              "| set / measure | gain | 95 % interval |", "|---|---|---|"]
+        for key, v in g["vs_learned_aces2_reported"].items():
+            L.append(f"| {key} | " + ("— | — |" if not v.get("measured", True) else
+                                      f"{v['gain']:+.3f} | {v['ci95'][0]:+.3f} to {v['ci95'][1]:+.3f} |"))
     rep = REPO / "reports" / f"{args.name}.md"
     rep.write_text("\n".join(L) + "\n", encoding="utf-8")
-    (REPO / "reports" / f"{args.name}.json").write_text(json.dumps(s, indent=1), encoding="utf-8")
+    (REPO / "reports" / f"{args.name}.json").write_text(json.dumps({**s, **({"gate": g} if g else {})}, indent=1),
+                                                        encoding="utf-8")
     print("\n".join(L))
     if args.write_registration and args.name != "step10_baselines_1_5":
         sys.exit("--write-registration is for the baselines run only (no --name)")

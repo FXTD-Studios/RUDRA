@@ -162,6 +162,62 @@
           }
         }
       }
+    },
+    "check_shots": {
+      "frozen": "2026-12-01",
+      "folder": "D:\\video",
+      "shots": [
+        {
+          "shot": "01V.mp4",
+          "sha256": "7c6bb97ac5d439183c343a64fa82273b2ec8c191dfc417303f370e7f34abaa29",
+          "bytes": 8891455
+        },
+        {
+          "shot": "02V.mp4",
+          "sha256": "6f6753c3767575e0f4b73cfc8d41e5714fb03362dfd887ce67459e85e19e0503",
+          "bytes": 10188383
+        },
+        {
+          "shot": "03V.mp4",
+          "sha256": "3913e296326a13c0ea654583155ce901aa502f37eb08abb71fe8c686eb5d20e2",
+          "bytes": 7793687
+        },
+        {
+          "shot": "04V.mp4",
+          "sha256": "4bc6435dbe48891e913a179efd5452500b202d61325ca85a336ee9fc59d59256",
+          "bytes": 5892209
+        },
+        {
+          "shot": "07V.mp4",
+          "sha256": "ea56410204b186f1a189816fd693d459e434ef03d7bcd9be1963b7adc1d1e01f",
+          "bytes": 8260947
+        },
+        {
+          "shot": "09V.mp4",
+          "sha256": "1d09f11a42987acd8a39ef5307b6309d4fc058ff24d326bea0e2daae206668b7",
+          "bytes": 8637524
+        },
+        {
+          "shot": "fire.mp4",
+          "sha256": "4b307c3bb320a8c1fc73e676dfc85e317999ae5ad00e05d86696f9731e328f96",
+          "bytes": 5560339
+        },
+        {
+          "shot": "Porch.mp4",
+          "sha256": "b129bb778fe00e5e128ec0da1fa6c21278cb99ca5537be6772ced61c87c382d0",
+          "bytes": 6869329
+        },
+        {
+          "shot": "testwindow.mp4",
+          "sha256": "4866d86c8283f5830be8e1fba839ad98be2cffc9f63bb95670c3d6bf62b16cbe",
+          "bytes": 12027319
+        },
+        {
+          "shot": "water.mp4",
+          "sha256": "3d9a7e03d41a6da357ca4828911c6ff39d7af27d8c92d07c134bc2d7706789ab",
+          "bytes": 3004551
+        }
+      ]
     }
   },
   "model_v1": {
