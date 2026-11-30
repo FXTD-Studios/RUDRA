@@ -19,11 +19,13 @@ How it learns (numpy only, CPU, no torch):
                  (beat fixed on test at -3 and +3 EV; nothing changed below code 140, under 0.01 stop).
 
 Only knees whose shoulder is < 0.01 stop at code 140 are candidates, so "nothing below the knee changes" holds by
-construction; one answer per shot means the shoulder adds no flicker inside a shot.
+construction. One answer per shot keeps the shoulder itself constant inside a shot; the registered flicker gate
+(T-gate p95 on the rendered output) is NOT measured by this tool (PR #109 review), so its verdict covers the PU21
+and code-140 parts only.
 
     python tools/train_shoulder_1_5.py features <manifests...> --cache reports/step9_shoulder_cache.jsonl --path-map G:\\datasets=/mnt/g/datasets
     python tools/train_shoulder_1_5.py fit --cache reports/step9_shoulder_cache.jsonl --model configs/models/shoulder_1_5.json
-    python tools/train_shoulder_1_5.py eval <held-out manifests...> --model configs/models/shoulder_1_5.json --report reports/step9_shoulder_1_5.md
+    python tools/train_shoulder_1_5.py eval <held-out manifests...> --cache reports/step9_shoulder_cache.jsonl --model configs/models/shoulder_1_5.json --report reports/step9_shoulder_1_5.md
 """
 from __future__ import annotations
 
@@ -181,7 +183,8 @@ def cmd_features(a) -> int:
         for line in cache.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 e = json.loads(line)
-                done.add((e["split"], e["scene"], e["set"]))
+                if e.get("features") is not None and e.get("pu"):   # a failed read is tried again (PR #109 review)
+                    done.add((e["split"], e["scene"], e["set"]))
     k, nparts = (int(x) for x in a.part.split("/"))
     todo = [key for key in sorted(by_shot) if key not in done and zlib.crc32(key[1].encode()) % nparts == k - 1]
     print(f"{len(by_shot)} shots, {len(done)} cached, {len(todo)} to do in part {a.part}", flush=True)
@@ -405,10 +408,11 @@ def cmd_eval(a) -> int:
                           f"{np.percentile(boots, 97.5):+.2f} | {int((d > 0.005).sum())} / {int((d < -0.005).sum())} / {d.size} |")
     ok_below = below_max < MAX_BELOW
     L = ["# Step 9: learned shoulder (1.5)", "",
-         (f"**Gate: {'PASS' if ok_ev and ok_below else 'NOT MET'}** — beats fixed on test at -3 and +3 EV: "
-          f"{'yes' if ok_ev else 'no'}; " if has_test else "**Gate: not judged** (no test shots in this run); ") +
+         (f"**PU21 and code-140 parts of the gate: {'PASS' if ok_ev and ok_below else 'NOT MET'}** — beats fixed on "
+          f"test at -3 and +3 EV: {'yes' if ok_ev else 'no'}; " if has_test else "**Gate: not judged** (no test shots in this run); ") +
          f"largest change below code 140: {below_max:.4f} stop (limit {MAX_BELOW}); "
-         "flicker: one answer per shot, so the shoulder adds none inside a shot.", "",
+         "flicker: NOT MEASURED here (the shoulder is constant per shot, but the registered gate measures the rendered "
+         "output's T-gate p95), so this is not a full-gate pass.", "",
          f"Model: {Path(a.model).name} (alpha {model['alpha']:g}, margin {model['margin_db']:g} dB, "
          f"trained on {model['trained_on']['shots']} shots of {', '.join(model['trained_on']['sets'])}).",
          "Held-out shots: " + ", ".join(f"{k} {v}" for k, v in sorted(n.items())), "",

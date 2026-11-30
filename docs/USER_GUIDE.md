@@ -243,8 +243,10 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
 - **Pick from the picture** (1.5): Reconstruct › Limit to a luminance
   region › **Pick from the picture**, then click a highlight on the viewer.
   RUDRA turns the region on and sets it from the brightness you clicked:
-  *Highlights + shadows* starts the highlights 0.03 below it; *Band* spans
-  0.06 either side of it. Adjust the sliders afterwards as usual.
+  *Highlights + shadows* starts the highlights 0.03 below it (kept between
+  0.05 and 0.98); *Band* spans 0.06 either side of it (kept within 0 to 1,
+  at least 0.02 wide). Brightness here is the SDR's Rec.709 luma, 0 to 1, as
+  the region's sliders read it. Adjust the sliders afterwards as usual.
 - **Limit to a luminance region** (1.1): confine the reconstruction to a
   range of the SDR's brightness. *Highlights + shadows* gives each its own
   threshold (Highlights from, Shadows below, as SDR luma 0 to 1), softness

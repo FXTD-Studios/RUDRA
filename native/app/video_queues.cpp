@@ -96,9 +96,15 @@ void VideoQueues::pump() {
             }
             // The GPU lane: a model export waits while the batch has a shot on the GPU.
             if (gpu_lane_busy && export_queue_uses_model(next.queue)) {
-                held_ = true;
-                while (gpu_lane_busy && !cancel_) std::this_thread::sleep_for(std::chrono::milliseconds(200));
-                held_ = false;
+                // PR #109 review: a batch can claim the lane between the wait ending and held_ being cleared, see
+                // held() still true and keep it. So held_ is cleared first and the lane read again after it
+                // (Dekker, as the batch side does): whichever comes second sees the other and waits.
+                for (;;) {
+                    held_ = true;
+                    while (gpu_lane_busy && !cancel_) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                    held_ = false;
+                    if (cancel_ || !gpu_lane_busy) break;
+                }
                 if (cancel_) {
                     std::lock_guard lk(mu_);
                     pending_.push_front(next);   // still waiting: Stop leaves it queued, as it was

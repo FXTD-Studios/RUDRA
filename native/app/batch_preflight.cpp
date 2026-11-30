@@ -1,6 +1,7 @@
 #include "batch_preflight.hpp"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QStorageInfo>
@@ -13,6 +14,8 @@
 #include "batch_queue.hpp"
 #include "genfill_job.hpp"
 #include "paths.hpp"
+#include "rudra/core/source_curve.hpp"
+#include "rudra/media/still_metadata.hpp"
 
 namespace fs = std::filesystem;
 
@@ -105,10 +108,12 @@ QString batch_preflight_text(const BatchPreflight& p) {
 double batch_output_bytes_per_pixel(const BatchJob& j) {
     const DeliverChoice c = batch_effective(j);
     if (c.output == "movie") {
-        if (c.codec == "hevc10") return 0.06;
-        if (c.codec == "prores4444xq") return 1.4;
-        if (c.codec == "prores4444") return 0.95;
-        return 0.65 + (c.keep_exr ? (c.image == "exr16" ? 6.0 : 12.0) * 0.7 : 0.0);   // 422 HQ (+ the EXR masters)
+        // The EXR masters a movie keeps (keep_exr), for every codec (PR #109 review: only 422 HQ counted them).
+        const double masters = c.keep_exr ? (c.image == "exr16" ? 6.0 : 12.0) * 0.7 : 0.0;
+        if (c.codec == "hevc10") return 0.06 + masters;
+        if (c.codec == "prores4444xq") return 1.4 + masters;
+        if (c.codec == "prores4444") return 0.95 + masters;
+        return 0.65 + masters;   // 422 HQ
     }
     if (c.image == "dpx10") return 4.0;
     const double raw = c.image == "exr16" ? 6.0 : 12.0;   // RGB half / float
@@ -151,6 +156,18 @@ void batch_preflight_gather(const std::vector<const BatchJob*>& jobs, std::vecto
             if (!j->shot.sources.empty() && !it.missing_source) {
                 const QSize sz = QImageReader(from_path(j->shot.sources.front())).size();
                 if (sz.isValid()) it.width = sz.width(), it.height = sz.height();
+                // The display the first frame's colour tag points to (PR #109 review: it was never filled in). Only a
+                // tag that names the transfer counts: sRGB says srgb; an untagged or video frame suggests nothing.
+                QFile f(from_path(j->shot.sources.front()));
+                if (f.size() <= (qint64(64) << 20) && f.open(QIODevice::ReadOnly)) {
+                    const QByteArray bytes = f.readAll();
+                    const StillColour col = read_still_colour(std::span<const std::uint8_t>(
+                        reinterpret_cast<const std::uint8_t*>(bytes.constData()), std::size_t(bytes.size())));
+                    if (col.tagged) {
+                        const auto sug = suggest_source_curve(false, {}, col.tag, col.profile);
+                        if (!sug.hdr && sug.curve == SourceCurve::Clip) it.suggested_display = QStringLiteral("srgb");
+                    }
+                }
             }
         }
         if (it.width > 0 && !c.ai_fill) {   // Output size (core/resample.hpp); the source's own while the AI fill is on

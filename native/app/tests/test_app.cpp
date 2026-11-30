@@ -5658,7 +5658,9 @@ TEST(Batch, QueuesFromRudra13AreReadNeverDroppedSilently) {
     const auto file = root / "batch_queue.json";
     write_text(root / "in" / "A.png", "x");
     write_text(file, std::string(R"({"version": 1, "jobs": [
-      {"id": "j1", "title": "A.png", "kind": "still", "sources": [")") + app::from_path(root / "in" / "A.png").toStdString() + R"("],
+      {"id": "j1", "title": "A.png", "kind": "still", "sources": [")") +
+          // forward slashes: a Windows path's backslashes are JSON escapes (PR #109 review)
+          QDir::fromNativeSeparators(app::from_path(root / "in" / "A.png")).toStdString() + R"("],
        "choice": {"output": "still", "image": "exr16", "gamut": "ap0", "encoding": "logc4", "pq_peak": 1000, "bits": 10,
                   "codec": "prores422hq", "keep_exr": false, "mattes": false, "brackets": false, "fps": 24, "ai_fill": false},
        "render_dir": "R:/renders", "name": "A", "start": 1001,

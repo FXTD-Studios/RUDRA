@@ -801,7 +801,10 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             regions_back = len(bad)
             stats['fill_regions'] = stats.get('fill_regions', 0) + regions_n
         if settler is not None:                     # 1.5 (Step 6): after the fallbacks, in frame order
-            out_ap1, alpha = settler.apply(e.get('codes'), fr['ap1'], out_ap1, alpha)
+            # The R contract kept on the settled weight (r_safe_blend); not for the region re-render, which
+            # changes the SDR view on purpose.
+            out_ap1, alpha = settler.apply(e.get('codes'), fr['ap1'], out_ap1, alpha,
+                                           view=view if rerender is None else None)
         name = frames[e['i']].name
         write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'])
         if e.get('codes') is not None:

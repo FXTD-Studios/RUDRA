@@ -527,6 +527,21 @@ private:
             say_suggestion("Suggest prompt: show a frame of this clip at full size first, then press it again.");
             return;
         }
+        // A colour-managed sRGB picture: the suggester reads the BT.1886 codes AI fill reads, so both find the same
+        // clipped areas (PR #109 review).
+        if (rudra_ofx::input_conversion(s) == "srgb_to_bt1886" && w > 0 && h > 0) {
+            const std::size_t n = std::size_t(w) * std::size_t(h);
+            std::vector<float> rgba(n * 4);
+            for (std::size_t i = 0; i < n; ++i) {
+                for (int c = 0; c < 3; ++c) rgba[i * 4 + std::size_t(c)] = rgb[i * 3 + std::size_t(c)] / 255.0f;
+                rgba[i * 4 + 3] = 1.0f;
+            }
+            const std::vector<float> bt = rudra_ofx::srgb_display_to_bt1886(rgba.data(), std::ptrdiff_t(w) * 4, w, h);
+            for (std::size_t i = 0; i < n; ++i)
+                for (int c = 0; c < 3; ++c)
+                    rgb[i * 3 + std::size_t(c)] =
+                        static_cast<unsigned char>(std::lround(std::clamp(bt[i * 4 + std::size_t(c)], 0.0f, 1.0f) * 255.0f));
+        }
         progressStart("RUDRA: suggesting a prompt");
         const auto r = rudra_ofx::ai_suggest(s, rgb.data(), w, h, kSuggestWait, [this](double f) { return progressUpdate(f); });
         progressEnd();

@@ -1,6 +1,7 @@
 #include "rudra/core/source_curve.hpp"
 
 #include <cctype>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
@@ -354,7 +355,25 @@ SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer
         return s;
     }
     const std::string tag = lower(still_tag), profile = lower(still_profile);
-    if (tag == "srgb" || profile.find("srgb") != std::string::npos) {
+    // 1.5 (PR #109 review): a PNG's cICP says its transfer (H.273): 16 PQ and 18 HLG are HDR, 13 is sRGB.
+    if (tag == "cicp") {
+        const auto at = profile.find("transfer ");
+        const int tc = at == std::string::npos ? -1 : std::atoi(profile.c_str() + at + 9);
+        if (tc == 16 || tc == 18) {
+            s.hdr = true;
+            s.reason = tc == 16 ? "The still's cICP says PQ (SMPTE ST 2084): it is already HDR, not an SDR source."
+                                : "The still's cICP says HLG (ARIB STD-B67): it is already HDR, not an SDR source.";
+            return s;
+        }
+        if (tc == 13) {
+            s.curve = SourceCurve::Clip;
+            s.reason = "The still's cICP says sRGB (IEC 61966-2-1): sRGB, plain clip reads it as sRGB.";
+            return s;
+        }
+    }
+    // Display P3 (Apple's profile) uses the sRGB transfer with P3 primaries (PR #109 review); DCI-P3 and P3-D65
+    // video stay video.
+    if (tag == "srgb" || profile.find("srgb") != std::string::npos || profile.find("display p3") != std::string::npos) {
         s.curve = SourceCurve::Clip;
         s.reason = "The still says sRGB" + std::string(still_profile.empty() ? "" : " (" + std::string(still_profile) + ")") +
                    ": sRGB, plain clip reads it as sRGB. Frames exported from a video grade are video: then choose "

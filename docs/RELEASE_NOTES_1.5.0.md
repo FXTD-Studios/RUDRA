@@ -8,8 +8,8 @@ AI fill and a master for the shot and says why. The new **Batch** tab renders a 
 checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
 stripes. In Resolve, a second effect takes its mask from the picture.
 
-The learned models are the same as in 1.3: a new learned shoulder and a time-aware model were trained and scored
-for 1.5, and they are not in it (see [What is not in 1.5](#what-is-not-in-15)).
+The learned models are the same as in 1.3: a learned shoulder was trained and scored for 1.5 and did not beat the
+fixed one, so it is not in it (see [What is not in 1.5](#what-is-not-in-15)).
 
 ## Opening it the first time
 

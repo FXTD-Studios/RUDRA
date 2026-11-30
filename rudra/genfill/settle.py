@@ -45,7 +45,10 @@ class AlphaSettle:
         self.avg: np.ndarray | None = None
         self.settled_pixels = 0
 
-    def apply(self, codes, master: np.ndarray, out: np.ndarray, alpha: np.ndarray):
+    def apply(self, codes, master: np.ndarray, out: np.ndarray, alpha: np.ndarray, view=None):
+        """view: the master's SDR view (composite.r_safe_blend's). Given, the settled weight is held to the R
+        contract again (PR #109 review): an averaged weight can be larger than the one r_safe_blend accepted for
+        this frame, so it is brought down, pixel by pixel, until no 8-bit code of the SDR view changes."""
         a = np.asarray(alpha, np.float32)
         if codes is None:                                    # nothing to tell stillness by: restart
             self.prev, self.avg = None, None
@@ -57,13 +60,21 @@ class AlphaSettle:
         still = np.abs(c - self.prev).max(-1) <= self.still_codes
         avg = np.where(still, self.avg + self.beta * (a - self.avg), a).astype(np.float32)
         self.prev, self.avg = c, avg
-        ok = still & (a > 0) & (avg > 0)
+        # Only pixels whose fill can be recovered from the blend are settled; below PURE_FROM_ALPHA a pixel is
+        # written as made (PR #109 review: it used to fall back to the master and lose its fill).
+        ok = still & (a > PURE_FROM_ALPHA) & (avg > 0)
         if not ok.any() or self.beta >= 1.0:
             return out, alpha
         m, o, w, s = master[ok].astype(np.float32), out[ok].astype(np.float32), a[ok][:, None], avg[ok][:, None]
-        pure = np.where(w > PURE_FROM_ALPHA, (o - (1.0 - w) * m) / np.maximum(w, 1e-6), m)
+        pure = (o - (1.0 - w) * m) / w
         new_out, new_alpha = np.array(out, copy=True), np.array(alpha, copy=True)
-        new_out[ok] = ((1.0 - s) * m + s * pure).astype(new_out.dtype)
-        new_alpha[ok] = avg[ok].astype(new_alpha.dtype)
+        if view is not None:
+            from .composite import r_safe_blend
+            safe_out, safe_alpha = r_safe_blend(m[:, None, :], pure[:, None, :], s[:, 0][:, None], view)
+            new_out[ok] = safe_out[:, 0, :].astype(new_out.dtype)
+            new_alpha[ok] = safe_alpha[:, 0].astype(new_alpha.dtype)
+        else:
+            new_out[ok] = ((1.0 - s) * m + s * pure).astype(new_out.dtype)
+            new_alpha[ok] = avg[ok].astype(new_alpha.dtype)
         self.settled_pixels += int(ok.sum())
         return new_out, new_alpha

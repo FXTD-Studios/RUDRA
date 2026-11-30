@@ -114,7 +114,9 @@ def frame(row, maps):
     codes = cv2.resize(sdr[..., ::-1].astype(np.float32) / 255.0, size, interpolation=cv2.INTER_AREA)
     lin = decode_hdr_u16(hdr[..., ::-1], storage_for(row["root"])).astype(np.float32)
     lin = cv2.resize(lin, size, interpolation=cv2.INTER_AREA)
-    wt = W2020 if "fxtd" in str(row["root"]).lower() else W709
+    root = str(row["root"]).lower()
+    # FXTD and Netflix HDR are stored in BT.2020, as tools/train_shoulder_1_5.py reads them (PR #109 review).
+    wt = W2020 if ("fxtd" in root or "netflix" in root) else W709
     ytrue = (lin @ wt) * 203.0                          # nits
     y = (np.power(codes, 2.4) @ W709) * 100.0          # BT.1886 display light, nits on a 100-nit display
     m = codes.max(axis=-1)
@@ -153,6 +155,8 @@ def run(rows, maps, frames_per_shot: int) -> dict:
         res = {"plain": base, "fixed": base * 2 ** shoulder(m, *FIXED)}
         best, best_p = None, FIXED
         sel = m >= SEL / 255.0
+        # The oracle is the grid point with the lowest mean absolute log error above the knee, a log-error
+        # oracle: close to, but not by construction, the PU21 ceiling (PR #109 review).
         if sel.any():   # the grid on the pixels it changes only
             ms, lb, lt = m[sel], np.log2(np.maximum(base[sel], 1e-4)), np.log2(np.maximum(yt[sel], 1e-4))
             for knee in KNEES:
