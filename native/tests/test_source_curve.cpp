@@ -364,7 +364,14 @@ TEST(SourceCurve, SuggestionFromTags) {
     EXPECT_EQ(suggest_source_curve(true, "iec61966-2-1").curve, SourceCurve::Clip);
     EXPECT_EQ(suggest_source_curve(false, {}, "srgb").curve, SourceCurve::Clip);
     EXPECT_EQ(suggest_source_curve(false, {}, "icc", "sRGB IEC61966-2.1").curve, SourceCurve::Clip);
-    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "Display P3").curve, kSuggestedVideoCurve);
+    // Display P3 uses the sRGB transfer (PR #109 review); a PNG's cICP transfer is read (16 PQ, 18 HLG, 13 sRGB).
+    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "Display P3").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "DCI-P3 D65 video").curve, kSuggestedVideoCurve);
+    EXPECT_TRUE(suggest_source_curve(false, {}, "cicp", "cICP colour primaries 9, transfer 16").hdr);
+    EXPECT_TRUE(suggest_source_curve(false, {}, "cicp", "cICP colour primaries 9, transfer 18").hdr);
+    EXPECT_EQ(suggest_source_curve(false, {}, "cicp", "cICP colour primaries 1, transfer 13").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "cicp", "cICP colour primaries 1, transfer 1").curve, kSuggestedVideoCurve);
+    EXPECT_FALSE(suggest_source_curve(false, {}, "cicp", "cICP colour primaries 1, transfer 1").hdr);
     EXPECT_EQ(suggest_source_curve(false, {}, "").curve, kSuggestedVideoCurve);
     EXPECT_FALSE(suggest_source_curve(false, {}, "").hdr);
 }

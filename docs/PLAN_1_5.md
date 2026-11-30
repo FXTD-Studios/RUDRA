@@ -63,10 +63,11 @@ Every step below must keep these. A result that breaks one does not ship, howeve
 
 Finish 1.3.2 first, then find out how much real HDR footage we already have: the data decides how fast 1.5 can move.
 
-- [ ] Confirm the `fix/1.3.2-macos-viewer` release run is green on Windows, macOS and Linux; merge its PR
-- [ ] `tmp\RELEASE_1_3_2.ps1 -Tag`, release as Latest, clean-profile install check
+- [x] Confirm the `fix/1.3.2-macos-viewer` release run is green on Windows, macOS and Linux; merge its PR
+- [x] `tmp\RELEASE_1_3_2.ps1 -Tag`, release as Latest (28 Nov 2026)
+- [ ] Clean-profile install check
 - [ ] Send the 1.3.2 installer to the user with the AI fill setup problem
-- [ ] Open `feature/1.5` from main; 1.3.x takes fixes only from here
+- [x] Open `feature/1.5` from main; 1.3.x takes fixes only from here
 - [ ] Inventory the HDR originals on G:\ and D:\ (camera log, RAW, EXR, HDR10): count, length, camera, licence for training
 - [ ] List public sources to add: free ARRI, RED, Sony and Blackmagic RAW samples, HdM-HDR-2014, HDRTV1K/4K, Poly Haven HDRIs
 - [ ] Pick the held-out set now (whole shots and cameras never used in training), so no later step can touch it
@@ -86,7 +87,7 @@ The cheapest real gain: the fixed BT.1886 shoulder lifted the welder's lamps fro
 3. Train it on the pairs Phase 2 is building, starting with the ACES and camera-LUT ones already on hand.
 4. In the app: **Source: Auto** shows the curve it picked and why. The fixed shoulder stays as a choice.
 
-**Gate:** on the held-out shots, better than the fixed shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee. **Ships in 1.5** (can go out early as a 1.5 beta).
+**Gate:** on the held-out shots, better than the fixed shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee. **Not in 1.5:** closed on 30 Nov 2026 as level with the fixed shoulder on real footage; Source: Auto keeps the fixed BT.1886 shoulder and the learned model stays on file.
 
 ### Phase 2: training pairs from real HDR (weeks 3 to 8)
 
@@ -118,7 +119,7 @@ For regions with nothing left to recover, such as a blown sky or a lamp core.
 
 1. **v6 paints in ACEScct**, so it draws light levels, not SDR-looking texture. Still limited to the mask, still with the per-region fallback.
 2. **Faster:** distil 30 steps to about 8 and run in FP8. First a cheap test: fewer steps on the check shots.
-3. **Auto mask:** fill only where Phase 3 has no data to work with.
+3. **Auto mask:** fill only where Phase 3 has no data to work with. If v6 ships without Phase 3, the mask is today's clipped areas (max(R, G, B) at the fill's threshold, code 250 by default).
 4. Same provenance and registration as v4 and v5; the LoRA goes on Hugging Face only after it passes.
 
 **Gate:** 5 minutes or less per shot, flicker under 0.10 EV (the 04 analytic failure fixed), no pixels changed outside the mask.
@@ -131,7 +132,9 @@ For regions with nothing left to recover, such as a blown sky or a lamp core.
 4. **Blind viewing** at 1,000 nits; update the paper with the results.
 5. **Release:** SignPath signing if approved, release notes, website, user guide, models on Hugging Face.
 
-**Gate:** every gate above green, the head-to-head published, a signed installer.
+**Gate:** every gate above green, the head-to-head published, a signed installer. Where a Part B step fails or is deferred, its gate is replaced by its fallback's: Auto uses the fixed BT.1886 shoulder, today's routes and AI fill v5, and the release needs Part A's checks and the branch release run green.
+
+**1.5 as decided on 30 Nov 2026:** Part A plus the steps that passed. Phases 3 and 4, the head-to-head, blind viewing and the paper update move to a later release, and signing is not part of the 1.5 gate.
 
 ## Timeline
 
@@ -213,7 +216,7 @@ Decisions needed from Ahmed:
 
 ## Checklist, in order
 
-Work top to bottom. **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
+Work top to bottom. **For 1.5 (30 Nov 2026):** Steps 10 and 11, and Step 12's head-to-head, blind viewing and paper update, are deferred to a later release; they stay below, marked, for that release. **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
 
 ## Part A: no training (weeks 0 to 8)
 
@@ -301,7 +304,7 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [x] Gate: beats Step 5's rule-based shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee (passes by its letter; level on real footage, closed 30 Nov)
 - [ ] ~~Engine (C++) and app: the learned shoulder replaces the rule in Source: Auto; the rule stays as the fallback~~ Dropped 30 Nov: the fixed shoulder stays
 
-### Step 10: the time-aware residual model (weeks 10 to 15)
+### Step 10: the time-aware residual model (weeks 10 to 15) — deferred past 1.5
 
 - [ ] Register the experiment before training
 - [ ] Baselines on the held-out set and HDRTV1K: analytic, Step 9's shoulder, today's learned ACES 2.0 route
@@ -313,7 +316,7 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [ ] Export to the engine; measure speed on a mid-range GPU
 - [ ] App and OFX: the new route for everyday SDR; ACES 2.0 route kept for ACES-made SDR; per-region fallback wired in; tried in Resolve and Nuke (Ahmed)
 
-### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10)
+### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10) — deferred past 1.5
 
 - [ ] Register v6 before training
 - [ ] Train v6 in ACEScct, mask-limited, per-region fallback kept; mirrored pre-roll for frame 1; covers saturated regions; replaces v4's region re-render
@@ -326,12 +329,12 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 
 ### Step 12: prove it and release 1.5
 
-- [ ] Auto button, final: uses Step 9's shoulder, Step 10's route and v6
-- [ ] Budget and OK for uploads to the four competitors (Ahmed)
-- [ ] Head-to-head: the ten D:\video shots plus about 50 public clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics; compare with Step 4's numbers
-- [ ] Blind viewing at 1,000 nits
-- [ ] Update the paper with the results
+- [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship
+- [ ] Budget and OK for uploads to the four competitors (Ahmed) — deferred past 1.5
+- [ ] (Deferred past 1.5) Head-to-head: the ten D:\video shots plus about 50 public clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics; compare with Step 4's numbers
+- [ ] Blind viewing at 1,000 nits — deferred past 1.5
+- [ ] Update the paper with the results — deferred past 1.5
 - [ ] Release notes, user guide, website, models on Hugging Face
 - [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
 
-If a Part B gate fails, 1.5 still ships with Part A's work and whatever passed: the rule-based shoulder stands in for Step 9, the current routes for Step 10, v5 at Step 7's speed for Step 11.
+If a Part B gate fails, 1.5 still ships with Part A's work and whatever passed: the fixed BT.1886 shoulder stands in for Step 9 (Step 5's rule did not beat it, and Step 9 closed as level), the current routes for Step 10, v5 at Step 7's speed for Step 11.

@@ -173,8 +173,19 @@ QString MainWindow::run_auto() {
         }
     }
     in.current = session_.source_curve();
-    if (const FrameMeasure* m = measurement(); m && m->width > 0 && m->sdr8.size() >= std::size_t(m->width) * m->height * 3) {
-        in.clip = clip_shape(m->sdr8.data(), m->width, m->height);
+    // The clipped areas of the SDR on screen, read now (PR #109 review: a measurement still running for the frame
+    // before could answer for this one), at the AI fill's own threshold (256 = highlights off).
+    if (const SdrImage* sdr = region_sdr(); sdr && sdr->width() > 0 && sdr->height() > 0) {
+        const int w = sdr->width(), h = sdr->height();
+        const std::size_t n = std::size_t(w) * std::size_t(h);
+        std::vector<std::uint8_t> rgb8(n * 3);
+        const auto& b = sdr->buffer();
+        for (int c = 0; c < 3; ++c) {
+            const float* p = b.plane(c);
+            for (std::size_t i = 0; i < n; ++i)
+                rgb8[i * 3 + std::size_t(c)] = std::uint8_t(std::clamp(std::lround(p[i] * 255.0f), 0L, 255L));
+        }
+        in.clip = clip_shape(rgb8.data(), w, h, std::clamp(deliver_.ai.tau_high, 1, 256));
         in.clip_measured = true;
     }
     in.learned_ready = aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready;

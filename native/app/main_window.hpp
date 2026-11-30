@@ -478,6 +478,10 @@ public:
     void paint_stroke(double x0, double y0, double x1, double y1, bool erase);
     // The SDR code at a frame pixel, as the pick reads it; nullopt without a frame.
     std::optional<int> sdr_code_at(double x, double y) const;
+    // 1.5 (PR #109 review): the Rec.709 luma (0..1) of the SDR on screen, a 5x5 mean, as the luminance region reads
+    // it: the learned route's own SDR when it renders, else the analytic frame's.
+    const SdrImage* region_sdr() const;
+    std::optional<float> region_luma_at(double x, double y) const;
     QWidget* probe_box() const { return probe_box_; }
 
     // The Deliver tab's Master EXR (the page's master()): the render plan from

@@ -70,3 +70,37 @@ def test_float_codes_and_no_codes():
     assert np.array_equal(o, out[1])
     with pytest.raises(ValueError):
         AlphaSettle(0.0)
+
+
+class _ClipView:
+    """A stand-in SDR view: display = min(x, 1) per channel (codes change only below white)."""
+    def forward(self, rgb):
+        return np.minimum(np.asarray(rgb, np.float32) / 1.5, 1.0)
+
+
+def test_the_settled_weight_keeps_the_r_contract():
+    # PR #109 review: an averaged weight can exceed the one r_safe_blend accepted for this frame. With a view, no
+    # 8-bit code of the master's SDR view may change, as r_safe_blend promises for each frame.
+    from rudra.genfill.composite import r_safe_blend
+    codes, master, _, _ = _frames()
+    master = master * 0.5                                      # well below white: weights are limited per frame
+    fill = np.full_like(master, 0.9)
+    view = _ClipView()
+    weights = np.where(np.arange(len(codes))[:, None, None] % 2 == 0, 0.9, 0.05).astype(np.float32)
+    weights = np.broadcast_to(weights, master.shape[:3]).copy()
+    weights[:, :, 6:] = 0.0
+    s = AlphaSettle(0.25)
+    for i in range(len(codes)):
+        out, alpha = r_safe_blend(master[i], fill[i], weights[i], view)
+        o, a = s.apply(codes[i], master[i], out, alpha, view=view)
+        assert np.array_equal(np.rint(view.forward(o) * 255), np.rint(view.forward(master[i]) * 255))
+
+
+def test_a_pixel_too_faint_to_recover_is_written_as_made():
+    codes, master, out, alpha = _frames()
+    alpha[:] = 0.01                                           # below PURE_FROM_ALPHA everywhere
+    out = (1 - alpha[..., None]) * master + alpha[..., None] * 2.0
+    s = AlphaSettle(0.25)
+    for i in range(len(codes)):
+        o, a = s.apply(codes[i], master[i], out[i], alpha[i])
+        assert np.array_equal(o, out[i]) and np.array_equal(a, alpha[i])

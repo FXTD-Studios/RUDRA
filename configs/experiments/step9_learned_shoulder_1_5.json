@@ -197,6 +197,12 @@
     "why": "pooled gate passes by its letter but every gain CI crosses zero; on real camera footage it is level (Meridian test +0.17 / -0.03 dB) or slightly worse (FXTD val -0.32 / -0.31 dB); wins come from Poly Haven camera moves only",
     "kept_on_file": "configs/models/shoulder_1_5.json (v2), tools/train_shoulder_1_5.py, tests/test_train_shoulder_1_5.py; v1 at G:/rudra_training/vm_build/s9/shoulder_1_5_v1.json",
     "followup_not_done": "success_criteria.followup (replace fixed in Source: Auto) is dropped for 1.5",
-    "open_lead": "on Meridian plain BT.1886 beats the fixed shoulder at -3 EV (34.01 vs 33.80): worth a rule-level look later, not a 1.5 change"
+    "open_lead": "on Meridian plain BT.1886 beats the fixed shoulder at -3 EV (34.01 vs 33.80): worth a rule-level look later, not a 1.5 change",
+    "review_corrections": {
+      "source": "PR #109 review (CodeRabbit), 30 Nov 2026",
+      "flicker": "The registered flicker part of the gate (T-gate p95 on the rendered output across a shot's frames) was NOT measured; 'no flicker (one answer per shot)' only means the shoulder itself is constant per shot. Read result_2026_11_30.gate and v2_pooled_test.gate as: the PU21 and code-140 parts pass; the flicker part is unmeasured. Not re-run: Step 9 is closed and the learned shoulder does not ship.",
+      "luminance": "tools/step9_baselines.py read Meridian's HDR with BT.709 luminance while tools/train_shoulder_1_5.py used BT.2020. The fixed-vs-learned numbers in the amendment come from train_shoulder_1_5.py eval (one rule for both), so that comparison is consistent; only the baselines tool's own Meridian numbers (plain BT.1886 34.01 vs fixed 33.80 at -3 EV) used BT.709 weights. The baselines tool now uses BT.2020 for Netflix too.",
+      "oracle": "The 'oracle' is the grid point with the lowest mean absolute log error above the knee, not the PU21 maximum: a log-error oracle, not a PU21 ceiling."
+    }
   }
 }

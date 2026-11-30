@@ -323,8 +323,8 @@ MainWindow::~MainWindow() {
         feeder_slot_->feeder.reset();
     }
     queues_->finished = nullptr;
-    queues_->gpu_lane_busy = false;   // an export held for the GPU lane is let go, then stopped
-    queues_->stop();      // a running export is left interrupted, as Ctrl+C leaves it
+    queues_->stop();      // a running export is left interrupted, as Ctrl+C leaves it; one held for the GPU
+    queues_->gpu_lane_busy = false;   // lane leaves through the cancel path, never starts (PR #109 review)
     queues_.reset();
     if (model_worker_.joinable()) model_worker_.join();   // a package still loading
     if (stats_worker_.joinable()) stats_worker_.join();   // a measurement in flight uses the frame
@@ -1335,6 +1335,7 @@ void MainWindow::close_frames() {
     sequence_clip_.clear();
     halt_playback();
     stop_headroom();
+    if (auto* n = findChild<QLabel*>("deliverAutoNote")) n->hide();   // Auto's reason was for that shot (PR #109 review)
     engine_.reset();
     ++engine_gen_;
     frames_.clear();
@@ -3510,7 +3511,10 @@ bool MainWindow::load_reference(const std::filesystem::path& path) {
 void MainWindow::arm_mask(int band) {
     const bool on = band >= 0 && current_frame_;
     session_.arm_mask(on ? band : -1);
-    if (on) arm_calibration(-1);   // one pointer mode at a time
+    if (on) {
+        arm_calibration(-1);   // one pointer mode at a time
+        if (region_pick_armed_) arm_region_pick(false);   // PR #109 review: the region picker too
+    }
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) viewer_->set_paint_mode(on);
 #endif
@@ -3610,8 +3614,29 @@ void MainWindow::clip_peak_picked(double x, double y) {
 
 // 1.5 (29 Nov 2026): one click on the picture sets where the reconstruction, and AI fill with it, may act: the
 // highlights from just under the level picked (or a band around it). Analytic and learned routes alike.
+const SdrImage* MainWindow::region_sdr() const {
+    return aces_routed() ? aces_sdr_img_.get() : current_frame_ ? &current_frame_->sdr : nullptr;
+}
+
+std::optional<float> MainWindow::region_luma_at(double x, double y) const {
+    const SdrImage* sdr = region_sdr();
+    if (!sdr || sdr->width() <= 0 || sdr->height() <= 0) return std::nullopt;
+    const int w = sdr->width(), h = sdr->height();
+    const int cx = std::clamp(int(std::floor(x)), 0, w - 1), cy = std::clamp(int(std::floor(y)), 0, h - 1);
+    double sum = 0.0;
+    int n = 0;
+    const auto& b = sdr->buffer();
+    for (int yy = std::max(0, cy - 2); yy <= std::min(h - 1, cy + 2); ++yy)
+        for (int xx = std::max(0, cx - 2); xx <= std::min(w - 1, cx + 2); ++xx) {
+            const std::size_t i = std::size_t(yy) * std::size_t(w) + std::size_t(xx);
+            sum += 0.2126 * b.plane(0)[i] + 0.7152 * b.plane(1)[i] + 0.0722 * b.plane(2)[i];
+            ++n;
+        }
+    return float(std::clamp(sum / std::max(n, 1), 0.0, 1.0));
+}
+
 void MainWindow::arm_region_pick(bool on) {
-    on = on && current_frame_;
+    on = on && region_sdr();
     if (on) {
         arm_mask(-1);          // one pointer mode at a time
         arm_calibration(-1);
@@ -3627,11 +3652,11 @@ void MainWindow::arm_region_pick(bool on) {
 
 void MainWindow::region_picked(double x, double y) {
     arm_region_pick(false);
-    const auto code = sdr_code_at(x, y);
-    if (!code) return;
+    const auto luma = region_luma_at(x, y);   // Rec.709 luma, as the region reads it (PR #109 review)
+    if (!luma) return;
     session_.region_press();
-    session_.region_input(region_from_pick(session_.grade.region, float(*code) / 255.0f));
-    log(QStringLiteral("luminance region from the picture: SDR level %1").arg(*code));
+    session_.region_input(region_from_pick(session_.grade.region, *luma));
+    log(QStringLiteral("luminance region from the picture: SDR luma %1").arg(double(*luma), 0, 'f', 3));
 }
 
 void MainWindow::calibration_picked(double x, double y) {
