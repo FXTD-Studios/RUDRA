@@ -48,6 +48,120 @@
       "gap_db": 14.66,
       "gate_threshold_psnr_pq": 27.33,
       "rule": "the candidate passes part (3) with psnr_pq >= 27.33 dB on the same 39 frames, scored by training/bench_hdrtv1k.py score"
+    },
+    "frozen_frames": {
+      "measured": "2026-12-01",
+      "tool": "tools/step10_baselines.py",
+      "results": {
+        "meridian/analytic_bt1886": {
+          "pu_-3ev": {
+            "mean": 34.876,
+            "n": 220
+          },
+          "pu_+3ev": {
+            "mean": 24.34,
+            "n": 220
+          },
+          "stops_above_140": {
+            "mean": 0.995,
+            "n": 219
+          },
+          "cvvdp": {
+            "mean": 7.688,
+            "n": 220
+          }
+        },
+        "meridian/analytic_shoulder": {
+          "pu_-3ev": {
+            "mean": 34.906,
+            "n": 220
+          },
+          "pu_+3ev": {
+            "mean": 24.625,
+            "n": 220
+          },
+          "stops_above_140": {
+            "mean": 1.07,
+            "n": 219
+          },
+          "cvvdp": {
+            "mean": 7.851,
+            "n": 220
+          }
+        },
+        "meridian/learned_aces2": {
+          "pu_-3ev": {
+            "mean": 36.035,
+            "n": 220
+          },
+          "pu_+3ev": {
+            "mean": 25.561,
+            "n": 220
+          },
+          "stops_above_140": {
+            "mean": 1.132,
+            "n": 219
+          },
+          "cvvdp": {
+            "mean": 7.711,
+            "n": 220
+          }
+        },
+        "moves/analytic_bt1886": {
+          "pu_-3ev": {
+            "mean": 30.326,
+            "n": 92
+          },
+          "pu_+3ev": {
+            "mean": 25.724,
+            "n": 92
+          },
+          "stops_above_140": {
+            "mean": 0.772,
+            "n": 87
+          },
+          "cvvdp": {
+            "mean": 7.332,
+            "n": 92
+          }
+        },
+        "moves/analytic_shoulder": {
+          "pu_-3ev": {
+            "mean": 31.318,
+            "n": 92
+          },
+          "pu_+3ev": {
+            "mean": 26.847,
+            "n": 92
+          },
+          "stops_above_140": {
+            "mean": 0.645,
+            "n": 87
+          },
+          "cvvdp": {
+            "mean": 7.811,
+            "n": 92
+          }
+        },
+        "moves/learned_aces2": {
+          "pu_-3ev": {
+            "mean": 34.01,
+            "n": 92
+          },
+          "pu_+3ev": {
+            "mean": 30.669,
+            "n": 92
+          },
+          "stops_above_140": {
+            "mean": 0.646,
+            "n": 87
+          },
+          "cvvdp": {
+            "mean": 7.981,
+            "n": 92
+          }
+        }
+      }
     }
   },
   "model_v1": {

@@ -79,7 +79,30 @@ def main(argv=None) -> int:
     ap.add_argument("--width", type=int, default=960)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--name", default=None)
+    ap.add_argument("--freeze", action="store_true",
+                    help="before training: write the check shots' names and SHA-256 into the Step 10 registration (once)")
     a = ap.parse_args(argv)
+    reg_path = REPO / "configs" / "experiments" / "step10_time_aware_residual_1_5.json"
+    reg = json.loads(reg_path.read_text(encoding="utf-8"))
+    frozen = reg.get("baselines_measured", {}).get("check_shots")
+    shots_now = sorted(p for p in Path(a.video).iterdir() if p.suffix.lower() in (".mov", ".mp4", ".mxf"))
+    if a.freeze:   # 1.5: the registration's promise ("the baseline run writes their names and SHA-256 here")
+        rows = [{"shot": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": p.stat().st_size}
+                for p in shots_now]
+        if frozen and frozen.get("shots") != rows:
+            sys.exit("the check shots are already frozen in the registration and differ from what is in "
+                     f"{a.video} now: stop and tell Claude")
+        if not frozen:
+            import datetime
+            reg.setdefault("baselines_measured", {})["check_shots"] = {
+                "frozen": datetime.date.today().isoformat(), "folder": a.video, "shots": rows}
+            reg_path.write_text(json.dumps(reg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"{len(rows)} check shots frozen in {reg_path.name}: " + ", ".join(r["shot"] for r in rows))
+        return 0
+    if frozen:   # a gate run measures the frozen shots, unchanged
+        want = {r["shot"]: r["sha256"] for r in frozen["shots"]}
+        if sorted(want) != [p.name for p in shots_now]:
+            sys.exit(f"{a.video} does not hold the frozen check shots: {sorted(want)}")
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg is not on the PATH")
     if not a.checkpoint and not a.analytic_only:
@@ -96,6 +119,8 @@ def main(argv=None) -> int:
     rows = []
     for mv in movies:
         sha = hashlib.sha256(mv.read_bytes()).hexdigest()
+        if frozen and {r["shot"]: r["sha256"] for r in frozen["shots"]}.get(mv.name) != sha:
+            sys.exit(f"{mv.name} is not the frozen check shot (SHA-256 changed): stop and tell Claude")
         meters = {"analytic_shoulder": Meter(), **({"step10": Meter()} if net else {})}
         allf = list(frames(mv, a.width))   # the shots are short (seconds); kept whole for the mirrored ends
         for i, f in enumerate(allf):
