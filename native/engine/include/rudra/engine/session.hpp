@@ -35,8 +35,12 @@ inline constexpr double kExposureMin = -3.0, kExposureMax = 3.0;
 // The near-clip detail gain's range (9 Nov 2026): 1 is off, 3 the most.
 inline constexpr double kHighlightDetailMin = 1.0, kHighlightDetailMax = 3.0;
 
-// The source curve a new session starts on (13 Oct 2026).
-inline constexpr std::string_view kDefaultSource = "bt1886";
+// The source curve a new session starts on (13 Oct 2026: BT.1886). 1.3.3 (30 Nov 2026, Ahmed's decision): BT.1886
+// shoulder, the curve the Source panel suggests for video (core kSuggestedVideoCurve): on FXTD's camera frames in five
+// everyday looks it misses the truth by 0.331 stop against plain BT.1886's 0.371 (79 held-out shot-looks), and by
+// 0.144 against 0.166 on the ACES 2.1 pipeline (reports/shoulder_rule_1_5_*.md). Plain BT.1886 stays a click away and
+// is still better for hard-clipped video (0.074 against 0.091). A saved project keeps the curve it was made with.
+inline constexpr std::string_view kDefaultSource = "bt1886_shoulder";
 
 // The part of the state undo takes back (snapshot()).
 struct GradeSnapshot {

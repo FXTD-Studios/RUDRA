@@ -46,6 +46,7 @@ TEST(HeadroomSession, CapableProjectRestoreKeepsPolicyAndUndo) {
     auto p = project_from_session(s);
     p.grade.headroom_policy = HeadroomPolicy::Bt1886V1;
     p.grade.clip_fill = p.anchor = p.carry_chroma = p.settle_grain = false;
+    p.grade.source = "bt1886";   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     p.source_kind = "movie"; p.sources = {"source.mkv"};
     auto parsed = parse_project(project_json(p, "test.rudra"), "test.rudra", ProjectReadSupport::HeadroomV1);
     ASSERT_TRUE(parsed) << parsed.error().message;
@@ -62,6 +63,7 @@ TEST(HeadroomSession, CapableProjectRestoreKeepsPolicyAndUndo) {
 
 TEST(HeadroomSession, UnsupportedControlsAreRefusedWithoutChangingTheArtistGrade) {
     Session s(Session::SourceSupport::HeadroomV1);
+    s.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(s.set_headroom_policy(HeadroomPolicy::Bt1886V1));
     auto bridge = HeadroomPresentation::create(); ASSERT_TRUE(bridge);
     const auto original = s.params_json();

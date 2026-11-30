@@ -140,10 +140,10 @@ TEST(SourceCurve, CompositeUnknownIsBitIdentical) {
 TEST(SourceCurve, SessionOwnsTheChoice) {
     Session s;
     const std::string before = s.params_json();
-    // A session starts on BT.1886 (13 Oct 2026), and says so in params().
-    EXPECT_EQ(s.grade.source, "bt1886");
-    EXPECT_NE(before.find("\"source_curve\":\"bt1886\""), std::string::npos);
-    EXPECT_EQ(s.composite_params().source, SourceCurve::Bt1886);
+    // A session starts on BT.1886 shoulder (1.3.3; BT.1886 from 13 Oct 2026), and says so in params().
+    EXPECT_EQ(s.grade.source, "bt1886_shoulder");
+    EXPECT_NE(before.find("\"source_curve\":\"bt1886_shoulder\""), std::string::npos);
+    EXPECT_EQ(s.composite_params().source, SourceCurve::Bt1886Shoulder);
     EXPECT_TRUE(Session::owns("source-hable"));
     EXPECT_FALSE(Session::owns("source-narkowicz"));
     EXPECT_TRUE(s.run("source-hable"));
@@ -156,7 +156,7 @@ TEST(SourceCurve, SessionOwnsTheChoice) {
     s.set_source("not-a-curve");
     EXPECT_EQ(s.grade.source, "hable");
     s.undo();
-    EXPECT_EQ(s.grade.source, "bt1886");
+    EXPECT_EQ(s.grade.source, "bt1886_shoulder");
     EXPECT_EQ(s.params_json(), before);
     s.redo();
     EXPECT_EQ(s.grade.source, "hable");
@@ -347,4 +347,24 @@ TEST(SourceCurve, Bt1886ShoulderRollsTheHighlightsBackOut) {
     EXPECT_GT(at(SourceCurve::Bt1886Shoulder, 230), at(SourceCurve::Bt1886, 230));
     EXPECT_TRUE(reads_video_codes(SourceCurve::Bt1886Shoulder));
     EXPECT_EQ(parse_source_curve("bt1886_shoulder"), SourceCurve::Bt1886Shoulder);
+}
+
+// 1.5 Step 5 (28 Nov 2026): the Source panel's suggestion reads only what tags can say.
+TEST(SourceCurve, SuggestionFromTags) {
+    for (const char* t : {"bt709", "smpte170m", "bt470bg", "bt2020-10", "", "unknown", "gamma22", "log100"}) {
+        const auto s = suggest_source_curve(true, t);
+        EXPECT_EQ(s.curve, kSuggestedVideoCurve) << t;
+        EXPECT_FALSE(s.hdr) << t;
+        EXPECT_NE(s.reason.find("ACES"), std::string::npos) << t;   // says what tags cannot tell
+    }
+    EXPECT_EQ(kSuggestedVideoCurve, SourceCurve::Bt1886Shoulder);
+    EXPECT_TRUE(suggest_source_curve(true, "smpte2084").hdr);
+    EXPECT_TRUE(suggest_source_curve(true, "arib-std-b67").hdr);
+    EXPECT_TRUE(suggest_source_curve(true, "SMPTE2084").hdr);
+    EXPECT_EQ(suggest_source_curve(true, "iec61966-2-1").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "srgb").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "sRGB IEC61966-2.1").curve, SourceCurve::Clip);
+    EXPECT_EQ(suggest_source_curve(false, {}, "icc", "Display P3").curve, kSuggestedVideoCurve);
+    EXPECT_EQ(suggest_source_curve(false, {}, "").curve, kSuggestedVideoCurve);
+    EXPECT_FALSE(suggest_source_curve(false, {}, "").hdr);
 }
