@@ -23,7 +23,7 @@ on:
   # (static OpenCV + OpenEXR link, the macOS app tests' Metal crash): the packages are checked before the tag now.
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, labeled, edited]   # edited: retargeted to main with the label already on
   workflow_dispatch:
     inputs:
       app_test_runs:
@@ -60,6 +60,9 @@ jobs:
       - name: Signing certificate and notary key (when the secrets are set)
         # docs/MACOS_SIGNING.md. Without MACOS_CERT_P12 the app is signed ad
         # hoc, as before, and the release still goes out.
+        # 1.3.3 (PR #110 review): never for a pull request. The package script that runs next is the PR's own code,
+        # and it would find the certificate in the keychain and the notary key on disk; a PR build is signed ad hoc.
+        if: github.event_name != 'pull_request'
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -145,6 +148,7 @@ jobs:
       # configurations are .signpath/artifact-configurations/app.xml and installer.xml.
       - name: Signing (SignPath)
         id: signing
+        if: github.event_name != 'pull_request'   # 1.3.3: no token near a PR's code (signing is for v* tags anyway)
         shell: bash
         env:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}

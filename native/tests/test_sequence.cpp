@@ -254,6 +254,19 @@ TEST(Sequence, VariantsThatDifferInANumberAreNotASequence) {
     fs::remove_all(d);
 }
 
+// 1.3.3 (PR #110 review): a frame number past 10^9 is read whole, not capped into another file's number.
+TEST(Sequence, LongFrameNumbersStayApart) {
+    const fs::path d = fs::temp_directory_path() / "rudra_numbered_long_test";
+    fs::remove_all(d);
+    fs::create_directories(d);
+    for (const char* n : {"shot.10000000000.exr", "shot.10000000001.exr"}) std::ofstream(d / n, std::ios::binary);
+    const NumberedSequence s = numbered_sequence(d / "shot.10000000000.exr", true);
+    EXPECT_EQ(s.files.size(), 2u);
+    EXPECT_EQ(s.first, 10000000000LL);
+    EXPECT_EQ(s.last, 10000000001LL);
+    fs::remove_all(d);
+}
+
 TEST(Sequence, NumbersTooSparseToBeFramesAreNotFilled) {
     const fs::path d = fs::temp_directory_path() / "rudra_numbered_sparse_test";
     fs::remove_all(d);
