@@ -26,8 +26,11 @@ audits (docs/ai/).
      under it, and of two licences offered the broader one may be used.
      Evidence: reports/fxtd_only_20261018/license_evidence/ and
      reports/license_evidence_20261130/ (same file hashes on both dates).
-     Netflix has been asked to confirm in writing; counsel to review before
-     a commercial launch that depends on this data.
+     FXTD uses the content on those CC BY 4.0 terms with the attribution
+     section 3 of the licence asks for, as the Open Content site states
+     (credit, licence link, changes made, no endorsement); no written
+     confirmation from Netflix is sought (Ahmed, 30 Nov 2026). Counsel to
+     review before a commercial launch that depends on this data.
 2. **Cosmos Laundromat.** The original film is CC BY 3.0 (Blender
    Foundation) and the HDR re-grade is Netflix-provided. Is the attribution
    in NOTICE sufficient for both layers?
