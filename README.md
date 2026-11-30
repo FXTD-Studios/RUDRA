@@ -198,11 +198,29 @@ commercial use. Keep the [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) files when
 you redistribute.
 
 The packages carry no model weights; each model is a download that shows its
-licence first. The older Beta 2 weights (`sdr2hdr_image_v8`, `sdr2hdr_shadow_v1`)
-are non-commercial ([`checkpoints/LICENSE`](checkpoints/LICENSE)). Packages up to
-1.0.1 bundled `sdr2hdr_image_v8` by mistake: update to the latest release, or delete
-`models/sdr2hdr_image_v8` from an older install, before commercial work. Every
-model, its licence and its status: [docs/MODELS.md](docs/MODELS.md).
+licence first. The older Beta 2 weights (`sdr2hdr_shadow_v1` and its seeds) are
+non-commercial ([`checkpoints/LICENSE`](checkpoints/LICENSE)). `sdr2hdr_image_v8`
+was withdrawn on 30 November 2026; packages 0.9.0-beta.4 to 1.0.2 bundled it by
+mistake, and their downloads were removed the same day: update to the latest
+release, or delete `models/sdr2hdr_image_v8` from an older install. Every model, its licence and its status: [docs/MODELS.md](docs/MODELS.md).
+
+## Credits
+
+RUDRA's research, training and testing use material from
+[Netflix Open Content](https://opencontent.netflix.com/), which Netflix makes
+available under the
+[Creative Commons Attribution 4.0 International Public License](https://creativecommons.org/licenses/by/4.0/legalcode)
+(CC BY 4.0): *Sparks*, *Chimera*, *Meridian*, *Nocturne*, *Sol Levante*
+(© Netflix, Inc.; *Sol Levante* with Production I.G) and Netflix's HDR re-grade
+of *Cosmos Laundromat* (original film © Blender Foundation | gooseberry.blender.org,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/legalcode)). RUDRA sampled frames
+from these titles, converted them (colour space, resolution, crops) and measured
+them, for example for the "BT.1886 shadows" source curve; it does not
+redistribute the footage. Netflix does not endorse RUDRA. Full notices:
+[`NOTICE`](NOTICE).
+
+Poly Haven HDRIs ([CC0](https://polyhaven.com/license)) are used for training
+and testing as well.
 
 ---
 

@@ -21,7 +21,8 @@ released under the Apache License 2.0.
 Trained weights
 ------------------------------------------------------------------------
 Each model carries its own licence, separate from the code's. The weights
-distributed in `checkpoints/` (sdr2hdr_image_v8, sdr2hdr_shadow_v1) are
+distributed in `checkpoints/` (sdr2hdr_shadow_v1; sdr2hdr_image_v8 until its
+withdrawal on 30 November 2026) are
 NON-COMMERCIAL under their own terms, because one of their training sources
 restricts commercial use. Other models state their licence in the app's
 Model packages window and in their package. See
@@ -30,11 +31,14 @@ Model packages window and in their package. See
 ------------------------------------------------------------------------
 Attribution required by the training sources
 ------------------------------------------------------------------------
-Netflix Open Content -- Chimera (CC BY 4.0)
+Netflix Open Content -- Chimera (CC BY 4.0,
+    https://creativecommons.org/licenses/by/4.0/legalcode)
     https://opencontent.netflix.com/
 
-Netflix Open Content, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
-used to train sdr2hdr_image_v8 and to measure the "BT.1886 shadows" Source
+Netflix Open Content, Creative Commons Attribution 4.0 International Public
+License (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/legalcode),
+used to train sdr2hdr_image_v8 (withdrawn 30 November 2026 as a precaution
+while Netflix is asked to confirm CC BY 4.0) and to measure the "BT.1886 shadows" Source
 curve (native/core/src/source_curve.cpp), with Meridian held out for testing:
     Nocturne -- Netflix Open Content
     Sparks -- Netflix Open Content
@@ -42,7 +46,7 @@ curve (native/core/src/source_curve.cpp), with Meridian held out for testing:
     Sol Levante -- Netflix Open Content and Production I.G; director Akira Saitoh
     Cosmos Laundromat -- (CC) Blender Foundation | gooseberry.blender.org;
         director Mathieu Auvray; original film CC BY 3.0
-        (https://creativecommons.org/licenses/by/3.0/). HDR re-grade:
+        (https://creativecommons.org/licenses/by/3.0/legalcode). HDR re-grade:
         Netflix and Fotokem's Keep Me Posted.
     https://opencontent.netflix.com/
     RUDRA sampled frames from these titles, converted them (BT.709 SDR and

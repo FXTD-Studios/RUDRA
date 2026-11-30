@@ -50,7 +50,8 @@ These weights were trained on a mixed corpus:
                             https://opencontent.netflix.com/
 
   Netflix Open Content      CC BY 4.0 -- requires attribution
-  (sdr2hdr_image_v8 only):  https://opencontent.netflix.com/
+  (sdr2hdr_image_v8 only,   https://opencontent.netflix.com/
+  withdrawn 30 Nov 2026):
   Nocturne, Sparks, Sol Levante (training), Cosmos Laundromat
   (checkpoint selection); Meridian held out for test
 
@@ -104,7 +105,10 @@ licence (Apache License 2.0, from 29 October 2026).
 
 None of these weights is in a RUDRA package from 1.0.3 on. Packages 1.0.0 to
 1.0.2 carried sdr2hdr_image_v8 by mistake; it stayed under this licence there
-too. The 1.0 models (RUDRA ACES 2, AI fill v3) are separate, Apache 2.0, and
+too. sdr2hdr_image_v8 was withdrawn from this directory and from the Hugging
+Face repository on 30 November 2026, as a precaution while FXTD Studios asks
+Netflix to confirm in writing that CC BY 4.0 applies to the Open Content
+titles it was trained on. The 1.0 models (RUDRA ACES 2, AI fill v3) are separate, Apache 2.0, and
 listed in docs/MODELS.md.
 
 
