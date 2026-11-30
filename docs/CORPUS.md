@@ -144,12 +144,13 @@ The current scope is **internal and noncommercial**, which widens what can be
 used but does not remove the need to record it: a corpus whose terms are not
 written down cannot later be shown to permit anything.
 
-One flag on what is already here. `E:\source_hdr\Netflix` is in the training
-pool. Netflix publishes that content for testing and development, which is not
-the same permission as training a model and shipping the weights. Under the
-current noncommercial scope that is defensible; it would have to be revisited
-before any commercial build, and `commercial_ok` in the manifest is where that
-answer lives.
+One note on what is already here. Netflix Open Content (`E:\source_hdr\Netflix`,
+`G:\datasets\sources\netflix_open`) is used under CC BY 4.0, as the Open
+Content site states (decided 30 Nov 2026, [`LEGAL_QUESTIONS.md`](LEGAL_QUESTIONS.md)
+Q1): training and testing are allowed, and anything shared that is made from it
+carries the licence's attribution (creator, licence link, changes, the
+no-warranty notice, no endorsement; see [`NOTICE`](../NOTICE)). `commercial_ok`
+in the manifest records it.
 
 Every fetched source records its licence at fetch time, from the source, not from
 memory.
