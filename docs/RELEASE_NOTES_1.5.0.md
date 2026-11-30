@@ -59,9 +59,21 @@ A **Batch** tab renders a list of shots, on either route.
   Changing the folder offers to move the shots still waiting; each shot's folder is in its tooltip.
 - **The check before a batch** also lists single stills in a MOV batch (they render as EXR stills) and counts the
   AI fill's unfilled-picture layer in the disk total.
+- **A big batch never freezes the window**: adding a folder of thousands of frames, the check before a run, and the
+  GPU check before each shot (nvidia-smi) now run in the background.
 - **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Batch tab
   says so and **Use the Deliver tab's** updates the waiting shots. A movie asked of a single still says it renders
   an EXR still.
+
+## Keep super-whites
+<!-- TODO: drop "experimental" here and in the app once the Windows check on a real Rec.709 clip with codes 236-254
+     passes (Ahmed's clip). -->
+
+- **Master EXR works with super-whites**: the frame on screen, or every frame, as float32 linear Rec.2020 EXR
+  (1.0 = 203 nits, no display shoulder) with a provenance sidecar. Movies (HDR10, HLG, ProRes, FFV1) already did.
+  Log movies stay refused with the reason; the EXR takes any log in the grading app.
+- **What super-whites turns off stays off, greyed, and says why**: the model, Fill clipped highlights, Hold steady,
+  Anchor to source exposure and Carry source chroma. Before, turning one back on broke the preview with an error.
 
 ## AI fill
 

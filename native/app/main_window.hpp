@@ -319,6 +319,8 @@ public:
     bool batch_start(QString* why = nullptr);
     // 1.5: the sheet before a batch (batch_preflight.hpp) for the waiting shots; logged.
     BatchPreflight batch_check();
+    // 1.5 (#14): the same on a worker; done is called on the window's thread.
+    void batch_check_async(std::function<void(const BatchPreflight&)> done);
     // An EDL into the batch (edl.hpp): one shot per matched video event, only its
     // frames plus `handles`, named <event>_<reel>, as a sequence (or the Deliver
     // tab's MOV). Returns the shots added; `report` says what did not match.
@@ -1244,6 +1246,7 @@ private:
     void headroom_finished();
     void stop_headroom();
     void clear_legacy_frame();
+    bool refuse_under_super_whites(const QString& control);   // 1.5: true (and says why) while Keep super-whites is on
     bool refuse_headroom_export(const QString& what);
     bool start_headroom_export(const QString& format);
     std::thread headroom_export_worker_;

@@ -1836,12 +1836,14 @@ QWidget* MainWindow::build_right_rail() {
     ocv->addWidget(label("Analytic master", {}, "card-head", ocard));
     anchor_ = new CheckRow("anchor", "Anchor to source exposure", "anchorHint", "conform", ocard);
     anchor_->clicked = [this] {
+        if (!session_.anchor && refuse_under_super_whites(QStringLiteral("Anchor to source exposure"))) return;
         session_.toggle_anchor();
         log(session_.anchor ? "master will anchor to the source exposure"
                             : "master will keep the inverse tone map's own level");
     };
     carry_chroma_ = new CheckRow("carryChroma", "Carry source chroma", "chromaHint", "below the clip", ocard);
     carry_chroma_->clicked = [this] {
+        if (!session_.carry_chroma && refuse_under_super_whites(QStringLiteral("Carry source chroma"))) return;
         session_.toggle_carry_chroma();
         log(session_.carry_chroma ? "master will take hue from the source below the clip"
                                   : "master will keep the per-channel expansion's own hue");
