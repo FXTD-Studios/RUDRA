@@ -40,14 +40,15 @@ map**, not the image itself. Six channels in (SDR RGB plus the analytic
 baseline), five out (a log-domain residual and two masks). The curve does the
 mapping; the network supplies only what a curve cannot know.
 
-**Start with `sdr2hdr_image_v8.safetensors`** -- and read what it scores
-first. RUDRA's own masters use the analytic inverse by default; v8 is the
-*optional* learned model, offered with its measured numbers, not in place of
-the inverse.
+**`sdr2hdr_image_v8` was withdrawn on 30 November 2026**, as a precaution
+while FXTD Studios asks Netflix to confirm in writing that CC BY 4.0 applies to
+the Open Content titles it was trained on. Its numbers stay below for the
+record. RUDRA's own masters use the analytic inverse by default; the files here
+are research models.
 
 | file | params | what it is |
 |---|---:|---|
-| **`sdr2hdr_image_v8`** | 1,196,197 | **the optional model since 9 Oct 2026.** No gate; trained with real SDR in the mix, 0 EV corpus (step 48,000) |
+| ~~`sdr2hdr_image_v8`~~ | 1,196,197 | **withdrawn 30 Nov 2026** (see above). Was the optional model from 9 Oct 2026; trained with real SDR in the mix, 0 EV corpus (step 48,000) |
 | `sdr2hdr_shadow_v1` | 1,217,318 | retired 9 Oct 2026 (the model the paper reports). v5 backbone plus a trained shadow gate, seed 20260901 |
 | `sdr2hdr_shadow_s2` | 1,217,318 | same recipe, seed 2 |
 | `sdr2hdr_shadow_s3` | 1,217,318 | same recipe, seed 3 |
@@ -69,7 +70,7 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 from rudra.sdr2hdr import SDR2HDRNet          # pip install -e . from the GitHub repo
 
-path = "sdr2hdr/sdr2hdr_image_v8.safetensors"
+path = "sdr2hdr/sdr2hdr_shadow_v1.safetensors"
 with safe_open(path, framework="pt") as f:
     config = json.loads(f.metadata()["config"])
 model = SDR2HDRNet.from_config(config)
@@ -78,11 +79,11 @@ model.eval()
 ```
 
 `SHA256SUMS` and `index.json` sit beside the weights. The config also carries
-`corpus_ev`, which sets the analytic baseline the residual rides on: v8 is
-`0.0`, every earlier file is the legacy `-1`. `from_config` reads it; do not
+`corpus_ev`, which sets the analytic baseline the residual rides on: the
+withdrawn v8 was `0.0`, every file here is the legacy `-1`. `from_config` reads it; do not
 drop it.
 
-### v8 on real SDR
+### v8 on real SDR (withdrawn 30 Nov 2026; kept for the record)
 
 Paired against the analytic inverse, 95% bootstrap CIs. `real` is 287 held-out
 Netflix *Meridian* frames, SDR from the Dolby Vision trim pass against its
