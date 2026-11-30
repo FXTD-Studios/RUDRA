@@ -9245,6 +9245,32 @@ TEST(QcReport, FlickerInsideTheFillAndRegionFallbacksAreReported) {
     EXPECT_TRUE(app::qc_html(r, app::qc_verdict(r)).contains("not measured"));
 }
 
+// 1.3.3 (from 1.5): horizontal stripes inside the fill reach the report.
+TEST(QcReport, StripesInsideTheFillAreReported) {
+    app::QcReport r;
+    r.title = "09V";
+    app::QcFrame f;
+    f.file = "09V.000001";
+    f.maxcll = 900;
+    f.maxfall = 60;
+    r.frames = {f};
+    r.ai_fill = QJsonObject{{"generated_pct", 9.0}, {"frames_total", 97}, {"flagged_frames", 0}, {"fallback_frames", 0},
+                            {"fill_flicker_p95_ev", 0.030}, {"fill_flicker_limit_ev", 0.10},
+                            {"fill_stripes_max_stops", 0.022}, {"fill_stripes_limit_stops", 0.03}, {"fill_stripes_worst_frame", 8},
+                            {"fallback_regions", 0}, {"region_fallback_frames", 0}};
+    auto v = app::qc_verdict(r);
+    EXPECT_TRUE(v.pass) << v.reasons.join(" | ").toStdString();
+    EXPECT_TRUE(app::qc_html(r, v).contains("0.022 stop (limit 0.03)"));
+    r.ai_fill["fill_stripes_max_stops"] = 0.085;   // 09V with 8 fill steps (1.3.1)
+    r.ai_fill["fill_stripes_worst_frame"] = 72;
+    v = app::qc_verdict(r);
+    EXPECT_FALSE(v.pass);
+    EXPECT_TRUE(v.reasons.join(" ").contains("horizontal stripes: 0.085 stop (limit 0.03), worst at frame 73"))
+        << v.reasons.join(" | ").toStdString();
+    r.ai_fill["fill_stripes_max_stops"] = QJsonValue();   // a fill too small to tell
+    EXPECT_TRUE(app::qc_html(r, app::qc_verdict(r)).contains("the fill is too small to tell"));
+}
+
 TEST(QcReport, AMaxCllSetByAFewPixelsWantsALook) {
     app::QcReport r;
     app::QcFrame f;
