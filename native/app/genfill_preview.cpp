@@ -601,6 +601,7 @@ void MainWindow::preview_genfill() {
                 fill.insert("fallback", "none");
                 fill.insert("focus", "frame");
             }
+            fill.insert("keep_master_layer", options.keep_master_layer);   // 1.5: sent either way, so a warm server drops an earlier one
             const bool cold = !self->genfill_server_->loaded();
             if (st2)
                 st2->setText(cold ? QStringLiteral("AI fill preview: loading the fill model (once; a minute or two)…")

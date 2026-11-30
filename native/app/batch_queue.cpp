@@ -113,7 +113,7 @@ QJsonObject choice_json_impl(const DeliverChoice& c) {
             {"ai", QJsonObject{{"tau_high", c.ai.tau_high}, {"tau_low", c.ai.tau_low}, {"seed", c.ai.seed}, {"steps", c.ai.steps}, {"brightness", c.ai.brightness},
                                {"prompt_highlight", c.ai.prompt_highlight}, {"prompt_shadow", c.ai.prompt_shadow},
                                {"prompt_strength", c.ai.prompt_strength}, {"shape_gain", c.ai.shape_gain},
-                               {"region", c.ai.region_json}, {"fallback", c.ai.fallback}}}};
+                               {"region", c.ai.region_json}, {"fallback", c.ai.fallback}, {"keep_master_layer", c.ai.keep_master_layer}}}};
 }
 
 DeliverChoice choice_from_impl(const QJsonObject& o) {
@@ -144,6 +144,7 @@ DeliverChoice choice_from_impl(const QJsonObject& o) {
     c.ai.shape_gain = std::clamp(ai.value("shape_gain").toDouble(1.0), 0.0, 2.0);
     c.ai.region_json = ai.value("region").toString();
     c.ai.fallback = ai.value("fallback").toBool(false);
+    c.ai.keep_master_layer = ai.value("keep_master_layer").toBool(false);   // 1.5
     return c;
 }
 

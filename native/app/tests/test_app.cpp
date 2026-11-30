@@ -8719,6 +8719,45 @@ TEST(GenFillSwap, TheViewerFindsTheFillBeforeAndAfterItMovesIntoTheMaster) {
     std::filesystem::remove_all(root);
 }
 
+// ---- 1.5: an AI-filled movie without "Keep the EXR masters" keeps only the movie (and the reports) ----
+TEST(GenFillSwap, AFilledMovieWithoutKeepExrDropsItsWorkingFramesOnly) {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "rudra_genfill_drop";
+    fs::remove_all(root);
+    const auto m = root / "SH010", f = root / "SH010_aifill";
+    fs::create_directories(m / "mask");
+    fs::create_directories(f / "mask");
+    for (const char* n : {"SH010.1001.exr", "SH010.1002.exr"}) {
+        std::ofstream(m / n) << "master";
+        std::ofstream(m / "mask" / n) << "mask";
+        std::ofstream(f / n) << "filled";
+        std::ofstream(f / "mask" / n) << "mask";
+    }
+    std::ofstream(m / "SH010.mov") << "movie";
+    std::ofstream(m / "provenance.json") << "{}";
+    std::ofstream(m / "OTHER.1001.exr") << "another render";   // not this render's: stays
+    std::ofstream(f / "genfill.json") << "{}";
+    const QStringList filled{app::from_path(f / "SH010.1001.exr"), app::from_path(f / "SH010.1002.exr")};
+    EXPECT_EQ(app::genfill_drop_working_exr(app::from_path(m), app::from_path(f), filled), 8);
+    EXPECT_TRUE(fs::exists(m / "SH010.mov"));
+    EXPECT_TRUE(fs::exists(m / "provenance.json"));
+    EXPECT_TRUE(fs::exists(m / "OTHER.1001.exr"));
+    EXPECT_TRUE(fs::exists(f / "genfill.json"));
+    EXPECT_FALSE(fs::exists(m / "SH010.1001.exr"));
+    EXPECT_FALSE(fs::exists(m / "mask"));
+    EXPECT_FALSE(fs::exists(f / "SH010.1002.exr"));
+    // After an in-place fix the originals are in <master>_before_aifill: those go too, and the empty folder.
+    fs::remove_all(root);
+    fs::create_directories(m);
+    fs::create_directories(root / "SH010_before_aifill");
+    std::ofstream(m / "SH010.1001.exr") << "filled";
+    std::ofstream(root / "SH010_before_aifill" / "SH010.1001.exr") << "original";
+    EXPECT_EQ(app::genfill_drop_working_exr(app::from_path(m), QString(), {app::from_path(m / "SH010.1001.exr")}), 2);
+    EXPECT_FALSE(fs::exists(root / "SH010_before_aifill"));
+    EXPECT_EQ(app::genfill_drop_working_exr(app::from_path(m), QString(), {}), 0);
+    fs::remove_all(root);
+}
+
 // ---- review, 9 Nov 2026: the update feed read by type; HTTP errors and whole .part files in the downloader ----
 #include <QTcpServer>
 #include <QTcpSocket>

@@ -25,4 +25,10 @@ GenFillSwap genfill_replace_in_master(const QString& master_dir, const QString& 
 // Empty when neither holds a fill.
 QStringList genfill_filled_frames(const QString& fill_dir, const QString& master_dir);
 
+// 1.5: after an AI-filled movie is made without "Keep the EXR masters", its working frames go: the filled frames
+// given (`frames`), the master frames of the same names (in the master folder, or in <master>_before_aifill* after an
+// in-place fix) and their mask/<frame>.exr. Only EXRs of those names; reports, reviews and the movie stay. Empty
+// mask/ and backup folders are removed. Returns how many files were removed.
+int genfill_drop_working_exr(const QString& master_dir, const QString& fill_dir, const QStringList& frames);
+
 }  // namespace rudra::app
