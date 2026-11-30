@@ -338,6 +338,17 @@ void MainWindow::headroom_finished() {
     sync_ui();
 }
 
+bool MainWindow::refuse_under_super_whites(const QString& control) {
+    if (session_.grade.headroom_policy == HeadroomPolicy::Disabled) return false;
+    const QString m = control + QStringLiteral(" stays off while Keep super-whites is on: the super-whites route reads the movie "
+                                               "above white, which it cannot. Turn Keep super-whites off first.");
+    log(QStringLiteral("super-whites: ") + m);
+    problem_ = m;
+    if (isVisible()) QMessageBox::information(this, QStringLiteral("Keep super-whites"), m);
+    sync_checks();   // the click may have ticked it: back as it is
+    return true;
+}
+
 bool MainWindow::refuse_headroom_export(const QString& what) {
     if (session_.grade.headroom_policy == HeadroomPolicy::Disabled) return false;
     const QString m = what + QStringLiteral(" does not support the headroom policy yet; turn the headroom preview off to export.");
@@ -362,11 +373,14 @@ bool MainWindow::start_headroom_export(const QString& format) {
         say(QStringLiteral("Cancelling the headroom export\u2026"));
         return false;
     }
-    static const QStringList kFormats = {"hdr10", "hlg", "prores422hq", "prores4444", "ffv1rgb16"};
+    // 1.5: "exr" (every frame) and "exr-still" (the frame on screen) too: float linear Rec.2020 EXR.
+    static const QStringList kFormats = {"hdr10", "hlg", "prores422hq", "prores4444", "ffv1rgb16", "exr", "exr-still"};
     if (!kFormats.contains(format)) {
-        say(format.toUpper() + QStringLiteral(" does not support the headroom policy yet; HDR10, HLG, ProRes and FFV1 RGB16 do."));
+        say(format.toUpper() + QStringLiteral(" does not support the headroom policy; HDR10, HLG, ProRes, FFV1 RGB16 "
+                                              "and EXR (still or every frame) do. Log outputs are the learned route's."));
         return false;
     }
+    const bool exr = format.startsWith(QStringLiteral("exr"));
     if (!headroom_routed() || !shot_video_) {
         say(QStringLiteral("Open a movie with the headroom preview to export it."));
         return false;
@@ -382,7 +396,19 @@ bool MainWindow::start_headroom_export(const QString& format) {
     }
     // Only the letters a file name can safely carry ("A/B" or "x:y" wrote elsewhere; 28 Oct 2026 review).
     QString name = batch_clean_name(findChild<QLineEdit*>("renderName")->text());
-    if (name.isEmpty()) name = from_path(shot_video_->path.stem()) + "_" + format + "_headroom";
+    if (name.isEmpty()) name = from_path(shot_video_->path.stem()) + (exr ? QString() : "_" + format) + "_headroom";
+    HeadroomFramesRequest fr;   // 1.5: the EXR still or frames
+    if (exr) {
+        fr.source = shot_video_->path;
+        fr.folder = to_path(dir) / to_path(name);
+        fr.name = name.toStdString();
+        fr.first = format == "exr-still" ? std::max(current_, 0) : 0;
+        fr.count = format == "exr-still" ? 1 : -1;
+        fr.start = render_start() + (format == "exr-still" ? std::max(current_, 0) : 0);
+        fr.padding = std::clamp(render_padding_, 1, 10);   // Deliver's numbering
+        fr.separator = (render_separator_ == "_" || render_separator_.isEmpty()) ? render_separator_.toStdString()
+                                                                                 : std::string(".");
+    }
     HeadroomExportRequest r;
     r.source = shot_video_->path;
     r.output = to_path(dir) / to_path(name);
@@ -396,6 +422,8 @@ bool MainWindow::start_headroom_export(const QString& format) {
         say(qs(valid.error().message));
         return false;
     }
+    fr.grade = r.grade;
+    fr.app_version = r.app_version;
     if (headroom_export_worker_.joinable()) headroom_export_worker_.join();   // the last one finished
     headroom_export_cancel_ = false;
     headroom_export_running_ = true;
@@ -403,8 +431,8 @@ bool MainWindow::start_headroom_export(const QString& format) {
     say(QStringLiteral("Exporting %1 with the headroom policy (decode, render, encode, check, then publish)").arg(format.toUpper()));
     render_progress(QStringLiteral("Headroom %1").arg(format.toUpper()), 0, 0);   // 1.3.2: the Render card's bar
     QPointer<MainWindow> self(this);
-    headroom_export_worker_ = std::thread([self, r, cancel = &headroom_export_cancel_] {
-        auto out = export_headroom_movie(r, [self](const HeadroomExportProgress& p) {
+    headroom_export_worker_ = std::thread([self, r, fr, exr, cancel = &headroom_export_cancel_] {
+        const auto report = [self](const HeadroomExportProgress& p) {
             QMetaObject::invokeMethod(qApp, [self, p] {
                 if (!self) return;
                 if (auto* status = self->findChild<QLabel*>("renderStatus")) {
@@ -413,9 +441,10 @@ bool MainWindow::start_headroom_export(const QString& format) {
                 }
                 self->render_progress(QStringLiteral("Headroom export: ") + qs(p.phase), qint64(p.done), qint64(p.total));
             });
-        }, cancel);
+        };
+        auto out = exr ? export_headroom_frames(fr, report, cancel) : export_headroom_movie(r, report, cancel);
         const bool stopped = cancel->load();
-        QMetaObject::invokeMethod(qApp, [self, stopped, out = std::move(out)] {
+        QMetaObject::invokeMethod(qApp, [self, stopped, exr, out = std::move(out)] {
             if (!self) return;
             self->headroom_export_running_ = false;
             self->render_progress_end(bool(out), stopped && !out, out ? qint64(out->frames) : 0,
@@ -423,8 +452,10 @@ bool MainWindow::start_headroom_export(const QString& format) {
             QString m;
             if (out) {
                 self->headroom_export_result_ = qs(out->file.string());
-                m = QStringLiteral("Published %1 (%2 frames, MaxCLL %3, MaxFALL %4) and its provenance sidecar")
-                        .arg(qs(out->file.string())).arg(out->frames).arg(out->metadata.maxcll).arg(out->metadata.maxfall);
+                m = exr ? QStringLiteral("Published %1 (%2 EXR frame(s), linear Rec.2020, 1.0 = 203 nits) and its provenance sidecar")
+                              .arg(qs(out->file.string())).arg(out->frames)
+                        : QStringLiteral("Published %1 (%2 frames, MaxCLL %3, MaxFALL %4) and its provenance sidecar")
+                              .arg(qs(out->file.string())).arg(out->frames).arg(out->metadata.maxcll).arg(out->metadata.maxfall);
             } else {
                 self->headroom_export_result_ = qs(out.error().message);
                 m = QStringLiteral("The headroom export did not publish anything: ") + qs(out.error().message) +

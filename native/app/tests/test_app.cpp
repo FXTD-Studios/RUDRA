@@ -3901,12 +3901,21 @@ TEST(AppSuperWhites, TheMenuOpensSupportTurnsOffWhatV1RefusesAndRoutes) {
     EXPECT_TRUE(w.action("keep-super-whites")->isChecked());
     EXPECT_TRUE(w.headroom_routed());
     ASSERT_TRUE(wait_for([&] { return w.headroom_frame() != nullptr; })) << w.headroom_problem().toStdString();
+    // 1.5: what it turned off stays off, greyed, and says why when asked for.
+    EXPECT_FALSE(w.action("clip-fill")->isEnabled());
+    EXPECT_FALSE(w.action("steady-shots")->isEnabled());
+    EXPECT_TRUE(w.action("clip-fill")->toolTip().contains("Keep super-whites")) << w.action("clip-fill")->toolTip().toStdString();
+    w.run("clip-fill");   // greyed: nothing happens
+    EXPECT_FALSE(w.session().grade.clip_fill);
+    EXPECT_EQ(w.session().grade.headroom_policy, HeadroomPolicy::Bt1886V1);
     // Off again: the usual reading, and the support stays for this window.
     w.run("keep-super-whites");
     EXPECT_EQ(w.session().grade.headroom_policy, HeadroomPolicy::Disabled);
     EXPECT_FALSE(w.headroom_routed());
     EXPECT_FALSE(w.action("keep-super-whites")->isChecked());
     EXPECT_TRUE(w.headroom_capable());
+    EXPECT_TRUE(w.action("clip-fill")->isEnabled());   // back with super-whites off
+    EXPECT_TRUE(w.action("steady-shots")->isEnabled());
 }
 
 TEST(AppHeadroom, PausedFramesRouteThroughTheDriverAndUndoReturnsToLegacy) {
@@ -4047,12 +4056,23 @@ TEST(AppHeadroom, MovieExportsRunTheTransactionalHeadroomPath) {
     ASSERT_TRUE(w.set_headroom_preview(true));
     w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString(out.string()));
     w.findChild<QLineEdit*>("renderName")->setText("graded");
-    // Log masters and stills are not supported yet: refused, nothing written.
+    // Log masters are not supported: refused, nothing written (the EXR below takes any log in the grading app).
     EXPECT_FALSE(w.queue_video_export("prores4444_logc4"));
     EXPECT_TRUE(log_tail(w).contains("does not support the headroom policy")) << log_tail(w).toStdString();
+    // 1.5: Master EXR writes the frame on screen through the headroom path (float linear Rec.2020, 1.0 = 203 nits),
+    // never the legacy master.
     w.master();
     EXPECT_FALSE(w.mastering());
-    EXPECT_TRUE(log_tail(w).contains("Master EXR does not support")) << log_tail(w).toStdString();
+    EXPECT_TRUE(w.exporting_headroom());
+    ASSERT_TRUE(wait_for([&] { return !w.exporting_headroom(); }, 60000));
+#ifdef _WIN32
+    {
+        int exrs = 0;
+        for (const auto& e : std::filesystem::directory_iterator(out / "graded")) exrs += e.path().extension() == ".exr";
+        EXPECT_EQ(exrs, 1) << w.headroom_export_result().toStdString();
+        EXPECT_TRUE(std::filesystem::exists(out / "graded" / "graded.json"));
+    }
+#endif
     // HDR10 runs the headroom export, never the legacy queue.
     ASSERT_TRUE(w.queue_video_export("hdr10"));
     EXPECT_TRUE(w.exporting_headroom());
@@ -5394,7 +5414,7 @@ for line in sys.stdin:
     ASSERT_NE(page, nullptr);
     w.findChild<QLineEdit*>("batchDir")->setText(QString::fromStdString((root / "out").string()));
     page->add_paths({QString::fromStdString((root / "in").string())});
-    ASSERT_EQ(w.batch_queue().jobs().size(), 2u);
+    ASSERT_TRUE(wait_for([&] { return w.batch_queue().jobs().size() == 2u; }));   // 1.5 (#14): read on a worker
     // A shot whose file has gone fails on its own; the rest still render.
     w.batch_queue().add({app::BatchShot{"gone", "still", {root / "in" / "B.png"}}}, w.deliver_choice(),
                         QString::fromStdString((root / "out").string()), 1);
@@ -5403,8 +5423,8 @@ for line in sys.stdin:
     EXPECT_EQ(w.findChild<QTreeWidget*>("batchList")->topLevelItemCount(), 3);
     ASSERT_TRUE(w.findChild<QPushButton*>("batchStart")->isEnabled());
     w.findChild<QPushButton*>("batchStart")->click();
-    EXPECT_TRUE(w.batch_running());
-    ASSERT_TRUE(wait_for([&] { return !w.batch_running(); }));
+    EXPECT_FALSE(w.findChild<QPushButton*>("batchStart")->isEnabled());   // 1.5 (#14): the check runs on a worker
+    ASSERT_TRUE(wait_for([&] { return !w.batch_running() && q.jobs()[0].status != "pending"; }));
     EXPECT_EQ(q.jobs()[0].status, "done");
     EXPECT_EQ(q.jobs()[1].status, "done");
     EXPECT_DOUBLE_EQ(q.jobs()[1].maxcll, 1000.0);   // the shot's light level, from the render
@@ -5619,6 +5639,30 @@ for line in sys.stdin:
     EXPECT_FALSE(w.batch_running());
     EXPECT_FALSE(r.waiting_for_gpu());
     EXPECT_EQ(q.jobs()[1].status, "pending");
+    // 1.5 (#57): the app's check runs off the window's thread and answers later; the shot waits for the answer,
+    // then for the GPU, then renders. Stopping while the answer is out ends the batch at once.
+    r.gpu_load = {};
+    r.gpu_wait_ms = 20;
+    int asked = 0;
+    r.gpu_load_async = [&](std::function<void(std::pair<int, int>)> done) {
+        const bool busy = ++asked == 1;
+        QTimer::singleShot(20, [done, busy] { done(busy ? std::pair{95, 9000} : std::pair{0, 0}); });
+    };
+    ASSERT_TRUE(w.batch_start());
+    EXPECT_TRUE(r.checking_gpu());
+    EXPECT_EQ(q.jobs()[1].status, "pending");
+    ASSERT_TRUE(wait_for([&] { return !w.batch_running(); }));
+    EXPECT_GE(asked, 2);
+    EXPECT_FALSE(r.checking_gpu());
+    EXPECT_EQ(q.jobs()[1].status, "done");
+    q.retry({q.jobs()[1].id});
+    ASSERT_TRUE(w.batch_start());
+    ASSERT_TRUE(r.checking_gpu());
+    r.stop_after_current();
+    EXPECT_FALSE(w.batch_running());
+    EXPECT_FALSE(r.checking_gpu());
+    EXPECT_EQ(q.jobs()[1].status, "pending");
+    r.gpu_load_async = {};
 }
 
 TEST(Batch, AModelExportWaitsWhileTheBatchHasTheGpu) {

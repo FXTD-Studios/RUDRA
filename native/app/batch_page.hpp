@@ -60,6 +60,7 @@ private:
     Seg* filters_ = nullptr;
     QLabel *sub_ = nullptr, *status_ = nullptr;
     QLineEdit* dir_ = nullptr;
+    bool checking_ = false;                 // 1.5 (#14): the sheet is being read before a start
     QWidget* stale_ = nullptr;              // 1.5: "N waiting shots use other Deliver settings" + Apply
     QLabel* stale_text_ = nullptr;
     QProgressBar* progress_ = nullptr;

@@ -605,9 +605,10 @@ bool BatchRunner::start(QString* why) {
 void BatchRunner::stop_after_current() {
     if (!running_) return;
     stop_after_ = true;
-    if (waiting_gpu_) {   // no shot in hand: the batch ends now
-        waiting_gpu_ = false;
+    if (waiting_gpu_ || checking_gpu_) {   // no shot in hand: the batch ends now
+        waiting_gpu_ = checking_gpu_ = load_ready_ = false;
         ++wait_gen_;
+        ++load_gen_;
         run_next();
         return;
     }
@@ -617,9 +618,10 @@ void BatchRunner::stop_after_current() {
 void BatchRunner::stop_now() {
     if (!running_) return;
     stop_after_ = stop_now_ = true;
-    if (waiting_gpu_) {
-        waiting_gpu_ = false;
+    if (waiting_gpu_ || checking_gpu_) {
+        waiting_gpu_ = checking_gpu_ = load_ready_ = false;
         ++wait_gen_;
+        ++load_gen_;
         run_next();
         return;
     }
@@ -636,7 +638,8 @@ void BatchRunner::run_next() {
                 log(e && e->busy() ? QStringLiteral("Batch stopped: ") + AcesEngine::busy_text()
                                    : QStringLiteral("Batch stopped: the learned ACES 2.0 model is not loaded"));
             running_ = false;
-            waiting_gpu_ = false;
+            waiting_gpu_ = checking_gpu_ = load_ready_ = false;
+            ++load_gen_;
             wait_reason_.clear();
             if (gpu_lane) gpu_lane(false);
             current_.clear();
@@ -650,11 +653,35 @@ void BatchRunner::run_next() {
         // 1.5: the GPU lane waits while another program uses the GPU, or an export runs the model.
         {
             QString reason;
+            std::pair<int, int> load{-1, -1};
             if (gpu_load) {
-                const auto [util, other] = gpu_load();
-                if (batch_gpu_should_wait(util, other))
-                    reason = QStringLiteral("another program is using it (%1 %, %2 MB)").arg(std::max(util, 0)).arg(std::max(other, 0));
+                load = gpu_load();
+            } else if (gpu_load_async) {   // 1.5 (#57): nvidia-smi off the window's thread
+                if (!load_ready_) {
+                    const int gen = ++load_gen_;
+                    const std::weak_ptr<bool> alive = alive_;
+                    in_load_call_ = true;
+                    gpu_load_async([this, alive, gen](std::pair<int, int> v) {
+                        const auto a = alive.lock();
+                        if (!a || !*a || gen != load_gen_) return;
+                        load_ = v;
+                        load_ready_ = true;
+                        if (!in_load_call_ && running_) run_next();   // answered later: carry on from here
+                    });
+                    in_load_call_ = false;
+                    if (!load_ready_) {   // the answer comes later
+                        checking_gpu_ = true;
+                        if (changed) changed();
+                        return;
+                    }
+                }
+                load = load_;
+                load_ready_ = checking_gpu_ = false;
             }
+            if (batch_gpu_should_wait(load.first, load.second))
+                reason = QStringLiteral("another program is using it (%1 %, %2 MB)")
+                             .arg(std::max(load.first, 0))
+                             .arg(std::max(load.second, 0));
             if (reason.isEmpty() && gpu_lane && !gpu_lane(true)) reason = QStringLiteral("an export is running the model on it");
             if (!reason.isEmpty()) {
                 if (gpu_lane) gpu_lane(false);

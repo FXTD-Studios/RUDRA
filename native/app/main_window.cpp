@@ -425,15 +425,26 @@ void MainWindow::bind_handlers() {
         if (!open_project(reopen_path_, false) && isVisible()) QMessageBox::warning(this, "RUDRA", problem_);
     };
     h["getting-started"] = [this] { show_getting_started(); };
-    h["use-model"] = [this] { set_use_model(!use_model_); };
-    h["clip-fill"] = [this] { session_.toggle_clip_fill(); };
+    // 1.5: what Keep super-whites turned off cannot be turned back on under it (the preview and the exports refused
+    // it later, with an engine error); the controls are greyed and say why (sync_checks).
+    h["use-model"] = [this] {
+        if (!use_model_ && refuse_under_super_whites(QStringLiteral("Use the model"))) return;
+        set_use_model(!use_model_);
+    };
+    h["clip-fill"] = [this] {
+        if (!session_.grade.clip_fill && refuse_under_super_whites(QStringLiteral("Fill clipped highlights"))) return;
+        session_.toggle_clip_fill();
+    };
     h["clip-peak"] = [this] { arm_clip_peak(!clip_pick_armed_); };
     h["clip-peaks-clear"] = [this] { session_.clear_clip_peaks(); };
     h["playback-side-0"] = [this] { set_playback_side(0); };
     h["playback-side-960"] = [this] { set_playback_side(960); };
     h["playback-side-640"] = [this] { set_playback_side(640); };
     h["playback-realtime"] = [this] { set_playback_realtime(!realtime_); };
-    h["steady-shots"] = [this] { set_steady_shots(!steady_); };
+    h["steady-shots"] = [this] {
+        if (!steady_ && refuse_under_super_whites(QStringLiteral("Hold steady within a shot"))) return;
+        set_steady_shots(!steady_);
+    };
     h["keep-super-whites"] = [this] { toggle_super_whites(); };
     h["clean-compression"] = [this] { clean_compression(); };   // 1.3
     h["user-guide"] = [this] {
@@ -619,7 +630,12 @@ void MainWindow::refresh_enabled() {
     const bool any = !frames_.empty(), many = frames_.size() > 1;
     for (const auto& spec : action_specs()) {
         QAction* a = action(spec.id);
-        const QString why = pending_reason(spec.id);
+        QString why = pending_reason(spec.id);
+        // 1.5: what Keep super-whites turned off stays off while it is on (the handlers refuse too)
+        if (why.isEmpty() && session_.grade.headroom_policy != HeadroomPolicy::Disabled &&
+            ((spec.id == "use-model" && !use_model_) || (spec.id == "clip-fill" && !session_.grade.clip_fill) ||
+             (spec.id == "steady-shots" && !steady_)))
+            why = QStringLiteral("Off while Keep super-whites is on (Reconstruct > Keep super-whites)");
         bool on = true;
         switch (spec.enable) {
             case EnableRule::Always: break;
@@ -658,6 +674,36 @@ void MainWindow::sync_checks() {
     set("steady-shots", steady_);
     set("auto-updates", QSettings().value("updates/auto", true).toBool());
     set("keep-super-whites", session_.grade.headroom_policy != HeadroomPolicy::Disabled);
+    {   // 1.5: the controls Keep super-whites turns off are greyed while it is on, and say why
+        const bool sw = session_.grade.headroom_policy != HeadroomPolicy::Disabled;
+        const QString why = sw ? QStringLiteral("Off while Keep super-whites is on (Reconstruct > Keep super-whites)") : QString();
+        // The menu's three (refresh_enabled has the same rule, for when it next runs). Not refresh_enabled itself:
+        // it would undo actions with rules of their own (recent-clear).
+        const std::pair<std::string_view, bool> menu[] = {
+            {"use-model", use_model_}, {"clip-fill", session_.grade.clip_fill}, {"steady-shots", steady_}};
+        for (const auto& [id, on] : menu)
+            if (QAction* a = action(id)) {
+                if (sw && !on) {
+                    a->setEnabled(false);
+                    a->setToolTip(why);
+                    a->setStatusTip(why);
+                    a->setProperty("rudraSuperWhitesOff", true);
+                } else if (a->property("rudraSuperWhitesOff").toBool()) {
+                    a->setProperty("rudraSuperWhitesOff", false);
+                    const QString pending = pending_reason(id);
+                    a->setEnabled(pending.isEmpty());
+                    a->setToolTip(pending);
+                    a->setStatusTip(pending);
+                }
+            }
+        for (CheckRow* r : {anchor_, carry_chroma_})
+            if (r) {
+                if (sw) r->setEnabled(false);
+                else if (r->property("rudraSuperWhitesOff").toBool()) r->setEnabled(true);
+                r->setProperty("rudraSuperWhitesOff", sw);
+                if (sw) r->setToolTip(why);
+            }
+    }
     set("clean-compression", shot_clean_sidecar().has_value());   // 1.3: a cleaned copy is the shot
     sync_compression_status();                                       // and the Source card's line says so
     for (SourceCurve c : all_source_curves())
@@ -2611,6 +2657,13 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
         status->setVisible(!t.isEmpty());
     };
     const bool injected = bool(prepare);
+    // 1.5: Keep super-whites writes its own EXR still or frames (export_headroom_frames), not this path's.
+    if (!injected && session_.grade.headroom_policy != HeadroomPolicy::Disabled) {
+        (void)start_headroom_export(findChild<QComboBox*>("renderMode")->currentData().toString() == "sequence"
+                                        ? QStringLiteral("exr")
+                                        : QStringLiteral("exr-still"));
+        return;
+    }
     if (refuse_headroom_export(QStringLiteral("Master EXR"))) return;
     if (!injected && (needs_model() || frames_.empty())) return;   // !state.live || !current()
     if (mastering()) return;                                    // state.busy

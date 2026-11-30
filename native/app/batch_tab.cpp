@@ -3,6 +3,9 @@
 // adding the shot on screen with the Deliver tab's choice.
 
 #include <QCoreApplication>
+#include <QApplication>
+#include <QPointer>
+#include <QThreadPool>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -49,10 +52,21 @@ BatchRunner& MainWindow::batch_runner() {
         batch_runner_->log = [this](const QString& line) { log("Batch: " + line); };
         // 1.5 (PLAN_1_4_BATCH step 2): the GPU lane waits while another program uses the GPU (RUDRA's own
         // process and engine left out; an engine on the CPU never waits), and each shot's disk need is checked.
-        batch_runner_->gpu_load = [this]() -> std::pair<int, int> {
+        // 1.5 (#57): nvidia-smi (two runs, up to a few seconds) on a worker, never on the window's thread.
+        batch_runner_->gpu_load_async = [this](std::function<void(std::pair<int, int>)> done) {
             AcesEngine* e = aces_engine();
-            if (!e || e->config().device == "cpu") return {-1, -1};
-            return gpu_load_of_others({QCoreApplication::applicationPid(), e->pid()});
+            if (!e || e->config().device == "cpu") {
+                done({-1, -1});
+                return;
+            }
+            const std::vector<qint64> own{QCoreApplication::applicationPid(), e->pid()};
+            const QPointer<MainWindow> self(this);
+            QThreadPool::globalInstance()->start([self, own, done] {
+                const auto v = gpu_load_of_others(own);
+                QMetaObject::invokeMethod(qApp, [self, v, done] {
+                    if (self) done(v);
+                }, Qt::QueuedConnection);
+            });
         };
         // 1.5 (PLAN_1_4_BATCH step 1): one GPU job at a time across the two lanes. The batch claims the lane
         // first, then looks at the running export (Dekker-style: the export's worker sets its current queue,
@@ -213,6 +227,29 @@ bool MainWindow::batch_start(QString* why) {
         return false;
     }
     return batch_runner().start(why);
+}
+
+void MainWindow::batch_check_async(std::function<void(const BatchPreflight&)> done) {
+    // 1.5 (#14): the sheet reads every waiting shot's files (sizes, tags, that each frame is there) and asks
+    // nvidia-smi: on a worker, from a copy of the waiting jobs, so 50 shots never freeze the window.
+    auto jobs = std::make_shared<std::vector<BatchJob>>();
+    for (const auto& j : batch_queue().jobs())
+        if (j.status == "pending") jobs->push_back(j);
+    const QPointer<MainWindow> self(this);
+    QThreadPool::globalInstance()->start([self, jobs, done] {
+        std::vector<const BatchJob*> waiting;
+        for (const auto& j : *jobs) waiting.push_back(&j);
+        std::vector<BatchPreflightItem> items;
+        std::vector<BatchPreflightDrive> drives;
+        batch_preflight_gather(waiting, &items, &drives);
+        const int gpu = waiting.empty() ? -1 : genfill_gpu_load().first;
+        QMetaObject::invokeMethod(qApp, [self, items, drives, gpu, done] {
+            if (!self) return;
+            const BatchPreflight p = batch_preflight(items, drives, gpu);
+            self->log("Batch check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+            done(p);
+        }, Qt::QueuedConnection);
+    });
 }
 
 BatchPreflight MainWindow::batch_check() {

@@ -169,6 +169,10 @@ public:
     // disk need against free_bytes(render folder) (-1: not known): a shot that cannot fit fails on its own
     // and the batch goes on (the next may render to another drive).
     std::function<std::pair<int, int>()> gpu_load;
+    // 1.5 (#57): the same, off the window's thread: called with a callback that gets the load (at once or later,
+    // on the window's thread). Used when gpu_load is not set; the app's runs nvidia-smi on a worker.
+    std::function<void(std::function<void(std::pair<int, int>)>)> gpu_load_async;
+    bool checking_gpu() const { return checking_gpu_; }
     std::function<qint64(const QString& dir)> free_bytes;
     int gpu_wait_ms = 30000;
     bool waiting_for_gpu() const { return waiting_gpu_; }
@@ -189,6 +193,9 @@ private:
     bool waiting_gpu_ = false;
     QString wait_reason_;
     int wait_gen_ = 0;     // a GPU wait's timer acts only for the wait it was set for
+    bool checking_gpu_ = false, in_load_call_ = false, load_ready_ = false;   // gpu_load_async in flight / answered
+    std::pair<int, int> load_{-1, -1};
+    int load_gen_ = 0;     // an answer acts only for the check it was asked for
     int request_id_ = 0;   // the engine's master request for the running job
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };

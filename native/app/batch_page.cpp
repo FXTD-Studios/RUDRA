@@ -318,14 +318,24 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
             return;
         }
         // 1.5: the sheet before a batch. A drive too small refuses; the rest is said and the batch starts.
-        const BatchPreflight sheet = w_->batch_check();
-        if (!sheet.ok) {
-            status_->setText(batch_preflight_text(sheet));
-            return;
-        }
-        QString why;
-        if (!w_->batch_start(&why)) status_->setText(why);
-        else if (!sheet.issues.empty()) status_->setText(batch_preflight_text(sheet));
+        // 1.5 (#14): read on a worker; the button waits for it.
+        checking_ = true;
+        start_->setEnabled(false);
+        status_->setText(QStringLiteral("Checking the waiting shots\u2026"));
+        const QPointer<BatchPage> self(this);
+        w_->batch_check_async([self](const BatchPreflight& sheet) {
+            if (!self) return;
+            self->checking_ = false;
+            if (!sheet.ok) {
+                self->status_->setText(batch_preflight_text(sheet));
+                self->refresh();
+                return;
+            }
+            QString why;
+            if (!self->w_->batch_start(&why)) self->status_->setText(why);
+            else if (!sheet.issues.empty()) self->status_->setText(batch_preflight_text(sheet));
+            self->refresh();
+        });
     });
     fh->addWidget(start_);
     fv->addWidget(row);
@@ -520,23 +530,34 @@ std::vector<QString> BatchPage::selected_ids() const {
 
 void BatchPage::add_paths(const QStringList& paths) {
     if (paths.isEmpty()) return;
-    std::vector<fs::path> p;
-    for (const auto& s : paths) p.push_back(to_path(s));
-    const auto shots = batch_shots_from(p);
-    if (shots.empty()) {
-        status_->setText("No movies, sequences or stills there.");
-        return;
-    }
     const QString dir = dir_->text().trimmed();
     if (dir.isEmpty()) {
         status_->setText("Choose where renders go first.");
         dir_->setFocus();
         return;
     }
+    // What is chosen now is what the shots get, however long the scan takes.
+    const DeliverChoice choice = w_->deliver_choice();
+    const int start = w_->render_start();
     const auto& t = w_->aces_trims();
-    w_->batch_queue().add(shots, w_->deliver_choice(), dir, w_->render_start(),
-                          BatchTrims{t.strength, t.saturation, t.peak_nits, t.exposure_ev, t.contrast});
-    status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots.size()));
+    const BatchTrims trims{t.strength, t.saturation, t.peak_nits, t.exposure_ev, t.contrast};
+    std::vector<fs::path> p;
+    for (const auto& s : paths) p.push_back(to_path(s));
+    // 1.5 (#14): a folder of thousands of frames is read on a worker, not on the window's thread.
+    status_->setText(QStringLiteral("Reading %1 item(s)\u2026").arg(paths.size()));
+    const QPointer<BatchPage> self(this);
+    QThreadPool::globalInstance()->start([self, p, dir, choice, start, trims] {
+        auto shots = std::make_shared<std::vector<BatchShot>>(batch_shots_from(p));
+        QMetaObject::invokeMethod(qApp, [self, shots, dir, choice, start, trims] {
+            if (!self) return;
+            if (shots->empty()) {
+                self->status_->setText("No movies, sequences or stills there.");
+                return;
+            }
+            self->w_->batch_queue().add(*shots, choice, dir, start, trims);
+            self->status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots->size()));
+        }, Qt::QueuedConnection);
+    });
 }
 
 void BatchPage::folder_chosen() {
@@ -750,7 +771,7 @@ void BatchPage::refresh() {
                                    : QStringLiteral("Ready when the learned ACES 2.0 model is loaded"));
         was_running_ = false;
         start_->setText("Start");
-        start_->setEnabled(ready && waiting > 0);
+        start_->setEnabled(ready && waiting > 0 && !checking_);
         start_->setToolTip(ready ? QStringLiteral("Render every waiting shot, one after another")
                                  : QStringLiteral("Load the learned ACES 2.0 model first"));
     }
