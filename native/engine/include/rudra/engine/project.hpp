@@ -38,6 +38,9 @@ struct Project {
     std::string source_kind;
     std::vector<std::filesystem::path> sources;   // one folder or movie, or the stills in order
     int frame = 0;                                // the frame on screen
+    // 29 Nov 2026: the shot's EXR colourspace (media/exr_input.hpp exr_input_id); written only when not the default,
+    // so a project before reads, and writes, the same.
+    std::string exr_input = "linear_rec709";
     std::filesystem::path package;                // the model package in use, empty for none
     std::string backend;                          // BackendChoice::key(), "" for the default
     bool use_model = false;                       // false: the analytic reconstruction, no model runs

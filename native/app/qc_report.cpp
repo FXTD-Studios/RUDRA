@@ -211,6 +211,17 @@ QcVerdict qc_verdict(const QcReport& r, int pq_peak_nits) {
                            .arg(p95.toDouble(), 0, 'f', 3)
                            .arg(limit, 0, 'f', 2));
         }
+        // 1.5 (29 Nov 2026): horizontal stripes inside the fill (1.3.1's 8-step test showed them over 09V's sky and
+        // passed every gate; rudra/genfill/stripes.py)
+        if (const QJsonValue st = r.ai_fill.value("fill_stripes_max_stops"); st.isDouble()) {
+            const double limit = r.ai_fill.value("fill_stripes_limit_stops").toDouble(0.03);
+            if (st.toDouble() > limit)
+                review(QStringLiteral("The AI fill shows horizontal stripes: %1 stop (limit %2), worst at frame %3. Look at "
+                                      "the fill before delivery; more fill steps usually remove them")
+                           .arg(st.toDouble(), 0, 'f', 3)
+                           .arg(limit, 0, 'f', 2)
+                           .arg(r.ai_fill.value("fill_stripes_worst_frame").toInt() + 1));
+        }
         if (const int regions = r.ai_fill.value("fallback_regions").toInt(), in = r.ai_fill.value("region_fallback_frames").toInt();
             regions && in)   // 1.3.1: the flickering regions only, the rest of those frames kept their fill
             review(QStringLiteral("%1 flickering AI fill region(s) in %2 frame(s) fell back to the master; the rest of "
@@ -342,6 +353,11 @@ QString qc_html(const QcReport& r, const QcVerdict& v) {
                 ? QStringLiteral("%1 stop (limit %2)").arg(a.value("fill_flicker_p95_ev").toDouble(), 0, 'f', 3)
                       .arg(a.value("fill_flicker_limit_ev").toDouble(0.10), 0, 'f', 2)
                 : QStringLiteral("not measured (no still clipped pixels)"));
+        row(QStringLiteral("Stripes in the fill (worst sampled frame)"),
+            a.value("fill_stripes_max_stops").isDouble()
+                ? QStringLiteral("%1 stop (limit %2)").arg(a.value("fill_stripes_max_stops").toDouble(), 0, 'f', 3)
+                      .arg(a.value("fill_stripes_limit_stops").toDouble(0.03), 0, 'f', 2)
+                : QStringLiteral("not measured (the fill is too small to tell)"));
         row(QStringLiteral("Regions fell back"), QStringLiteral("%1 in %2 frame(s)").arg(a.value("fallback_regions").toInt()).arg(a.value("region_fallback_frames").toInt()));
         row(QStringLiteral("Marking"), a.value("marking").toString());
         h += QStringLiteral("</table>");

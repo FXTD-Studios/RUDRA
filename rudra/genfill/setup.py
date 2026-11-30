@@ -556,9 +556,23 @@ def _main(argv=None) -> int:
             return 1
     elif not model_there:
         if not pinned(wan) and not a.allow_unverified:
-            emit('done', ok=False, error=f'{a.manifest} does not pin {REPO_ID} (a revision and its files\' SHA-256): '
-                 'not downloaded unchecked (run --make-manifest on a known-good model, or pass --allow-unverified)',
-                 base=str(base))
+            # A missing manifest is a broken install, not an unpinned model (29 Nov 2026: the Windows and Mac
+            # packages shipped without it and every fresh setup stopped here with a misleading message).
+            if not Path(a.manifest).is_file():
+                if Path(a.manifest).resolve() == MANIFEST.resolve():
+                    error = (f'{a.manifest} is missing from this install, so {REPO_ID} cannot be checked and was not '
+                             'downloaded: reinstall RUDRA, or put model_manifest.json from the release back there')
+                elif Path(a.manifest).is_dir():   # PR review: a folder is not a manifest
+                    error = (f'{a.manifest} (--manifest) is a folder: name the manifest file itself, or leave --manifest '
+                             'out to use the one shipped with RUDRA')
+                else:   # --manifest elsewhere (PR review): reinstalling does not make that file
+                    error = (f'{a.manifest} (--manifest) does not exist, so {REPO_ID} cannot be checked and was not '
+                             'downloaded: put a manifest there (--make-manifest on a known-good model), or leave '
+                             '--manifest out to use the one shipped with RUDRA')
+            else:
+                error = (f'{a.manifest} does not pin {REPO_ID} (a revision and its files\' SHA-256): not downloaded '
+                         'unchecked (run --make-manifest on a known-good model, or pass --allow-unverified)')
+            emit('done', ok=False, error=error, base=str(base))
             return 1
         rev = wan.get('revision')
         emit('step', step='model', text=f'Downloading {REPO_ID}{"@" + rev[:12] if rev else ""} '

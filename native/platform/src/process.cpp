@@ -259,7 +259,7 @@ private:
 // The environment block for CreateProcessW with `prepend` in front of PATH (25 Nov 2026).
 std::wstring environment_with_path(const std::string& prepend) {
     std::wstring block;
-    const std::wstring add = fs::path(prepend).wstring();
+    const std::wstring add = widen(prepend);   // 1.3.3: UTF-8, as every string handed to Process is (not the code page)
     bool found = false;
     if (LPWCH env = GetEnvironmentStringsW()) {
         for (const wchar_t* e = env; *e; e += wcslen(e) + 1) {

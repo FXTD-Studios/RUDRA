@@ -166,6 +166,18 @@ void SourceCurvePlot::paintEvent(QPaintEvent*) {
     }
 }
 
+void SourcePanel::set_exr_input(bool shown, ExrInput current) {
+    if (!exr_row_) return;
+    exr_row_->setVisible(shown);
+    const int i = exr_combo_->findData(QString::fromUtf8(exr_input_id(current).data(), int(exr_input_id(current).size())));
+    if (i >= 0 && i != exr_combo_->currentIndex()) {
+        const bool was = syncing_;
+        syncing_ = true;
+        exr_combo_->setCurrentIndex(i);
+        syncing_ = was;
+    }
+}
+
 void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<VideoStreamInfo>& stream,
                                  const std::optional<StillColour>& still, const std::optional<SourceWhiteProbe>& whites) {
     if (compression_) compression_->setVisible(loaded);
@@ -241,6 +253,31 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     ch->addWidget(compression_line_, 1);
     v->addWidget(compression_);
     compression_->hide();   // with a shot (inspect_source)
+    // 29 Nov 2026 (user feedback: "like Nuke"): what an EXR's numbers mean, as a Read's colorspace. RUDRA brings them
+    // to linear Rec.709, clips at 1.0 and reads BT.1886 codes; ACES files are converted rather than read as Rec.709.
+    exr_row_ = new QWidget(this);
+    exr_row_->setObjectName("sourceExrInput");
+    auto* eh = new QHBoxLayout(exr_row_);
+    eh->setContentsMargins(0, 0, 0, 0);
+    eh->setSpacing(10);
+    auto* el = new QLabel(QStringLiteral("EXR colourspace"), exr_row_);
+    exr_combo_ = new QComboBox(exr_row_);
+    exr_combo_->setObjectName("sourceExrInputCombo");
+    for (ExrInput e : all_exr_inputs())
+        exr_combo_->addItem(QString::fromUtf8(exr_input_label(e).data(), int(exr_input_label(e).size())),
+                            QString::fromUtf8(exr_input_id(e).data(), int(exr_input_id(e).size())));
+    exr_combo_->setToolTip(QStringLiteral(
+        "What the EXR's values are, as a Nuke Read's colorspace. Linear Rec.709: linear light with Rec.709 / sRGB "
+        "primaries. ACEScg and ACES2065-1: converted to Rec.709 (Bradford, D60 to D65). sRGB: values that are display "
+        "codes already. Values above 1.0 after the conversion are clipped: RUDRA reads SDR."));
+    connect(exr_combo_, &QComboBox::activated, this, [this](int i) {
+        if (syncing_ || !exr_input_picked) return;
+        if (auto e = exr_input_from_id(exr_combo_->itemData(i).toString().toStdString())) exr_input_picked(*e);
+    });
+    eh->addWidget(el);
+    eh->addWidget(exr_combo_, 1);
+    v->addWidget(exr_row_);
+    exr_row_->hide();   // with EXR frames (set_exr_input)
     std::vector<std::pair<QString, QString>> buttons;
     for (SourceCurve c : all_source_curves())
         buttons.push_back({QString::fromUtf8(source_curve_id(c).data(), int(source_curve_id(c).size())),

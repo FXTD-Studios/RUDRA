@@ -76,9 +76,29 @@ cp -R "$APP_SRC" "$APP"
 cp "$CLI_SRC" "$APP/Contents/MacOS/rudra-native"
 # 26 Nov 2026: the OFX plug-in for Resolve and Nuke, in Contents/PlugIns (signed with the app): Help > Install the OFX
 # plug-in copies it into /Library/OFX/Plugins (app/ofx_install.hpp). ofx/nuke: Nuke's toolbar icon.
-[ -f "$BUILD/RUDRA.ofx.bundle/Contents/MacOS/RUDRA.ofx" ] || fail "no OFX plug-in at $BUILD/RUDRA.ofx.bundle"
+# 1.3.3 (30 Nov 2026, "Nuke from 13, Resolve from 20"): the plug-in runs inside the host's process, so it must have the
+# host's architecture. Nuke 13 and 14 are Intel-only (Rosetta on Apple silicon), Resolve runs natively on both: the
+# plug-in is built a second time, alone, universal (arm64 + x86_64), for macOS 13.3 and later (std::to_chars on
+# floats, core/js_format.cpp, needs 13.3). It needs nothing of Qt, ONNX Runtime or OpenCV.
+OFX_BUILD=build/ofx_universal
+if [ -z "${SKIP_BUILD:-}" ] || [ ! -f "$OFX_BUILD/RUDRA.ofx.bundle/Contents/MacOS/RUDRA.ofx" ]; then
+  say "OFX plug-in, universal (arm64 + x86_64, macOS 13.3+)"
+  OFX_GEN=(); command -v ninja >/dev/null && OFX_GEN=(-G Ninja)
+  mkdir -p "$OFX_BUILD"
+  cmake --fresh -S native -B "$OFX_BUILD" ${OFX_GEN[@]+"${OFX_GEN[@]}"} -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3 \
+    -DRUDRA_BUILD_OFX=ON -DRUDRA_BUILD_APP=OFF -DRUDRA_BUILD_CLI=OFF -DRUDRA_BUILD_TESTS=OFF -DRUDRA_BUILD_RENDER=OFF \
+    -DRUDRA_BUILD_HDR_PROBE=OFF -DRUDRA_WITH_OCIO=OFF -DRUDRA_WITH_OPENCV=OFF -DRUDRA_WITH_LIBTORCH=OFF \
+    -DRUDRA_WITH_ONNXRUNTIME=OFF -DRUDRA_OPENEXR_FETCH=ON > "$OFX_BUILD.configure.log" 2>&1 ||
+    { tail -n 40 "$OFX_BUILD.configure.log" >&2; fail "configure the universal OFX plug-in"; }
+  cmake --build "$OFX_BUILD" --target rudra_ofx_plugin --parallel "${JOBS:-$(sysctl -n hw.ncpu)}" ||
+    fail "build the universal OFX plug-in"
+fi
+OFX_BIN=$OFX_BUILD/RUDRA.ofx.bundle/Contents/MacOS/RUDRA.ofx
+[ -f "$OFX_BIN" ] || fail "no OFX plug-in at $OFX_BUILD/RUDRA.ofx.bundle"
+lipo "$OFX_BIN" -verify_arch arm64 x86_64 || fail "the OFX plug-in is not universal: $(lipo -archs "$OFX_BIN")"
 mkdir -p "$APP/Contents/PlugIns/ofx/nuke"
-cp -R "$BUILD/RUDRA.ofx.bundle" "$APP/Contents/PlugIns/ofx/"
+cp -R "$OFX_BUILD/RUDRA.ofx.bundle" "$APP/Contents/PlugIns/ofx/"
 cp native/ofx/nuke/* "$APP/Contents/PlugIns/ofx/nuke/"
 
 # ONNX Runtime and OpenColorIO (the learned ACES 2.0 engine) beside Qt, found
@@ -115,12 +135,13 @@ PYDIR="$APP/Contents/Resources/python"
 mkdir -p "$PYDIR"
 PYDIR=$(cd "$PYDIR" && pwd)   # absolute: the copy below runs inside rudra/ and config/ (8 Nov 2026)
 for d in rudra config; do
-  (cd "$d" && find . -name '*.py' -not -path '*/__pycache__/*' -print0 | while IFS= read -r -d '' f; do
+  (cd "$d" && find . \( -name '*.py' -o -name 'model_manifest.json' \) -not -path '*/__pycache__/*' -print0 | while IFS= read -r -d '' f; do
      mkdir -p "$PYDIR/$d/$(dirname "$f")"; cp "$f" "$PYDIR/$d/$f"; done)
 done
 cp scripts/genfill_bootstrap.sh scripts/genfill_bootstrap.ps1 scripts/genfill_constraints.txt "$PYDIR/"
 chmod +x "$PYDIR/genfill_bootstrap.sh"
 [ -f "$PYDIR/rudra/genfill/run.py" ] || fail "the app has no Resources/python/rudra/genfill"
+[ -f "$PYDIR/rudra/genfill/model_manifest.json" ] || fail "the app has no Resources/python/rudra/genfill/model_manifest.json"
 if [ -n "$BUNDLE_MODELS" ] && [ -n "${ALLOW_NONCOMMERCIAL_WEIGHTS:-}" ] && [ -f checkpoints/LICENSE ]; then
   cp checkpoints/LICENSE "$APP/Contents/Resources/LICENSE-weights"
 fi

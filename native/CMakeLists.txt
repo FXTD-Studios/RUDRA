@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 # RUDRA native: the layered C++ app described in docs/NATIVE_ARCHITECTURE.md.
 # The dependency rule (a layer links only to layers below it) is enforced by
 # PRIVATE linkage here and by tools/check_layers.py in CI.
-project(RudraNative VERSION 1.3.2 LANGUAGES CXX)   # 1.2.0: the ACES 2 lock (package contract major 3); 1.2.1-1.2.3: first-run feedback; 1.2.4: security review; 1.2.5: 1.2.4 feedback, signed Windows builds; 1.2.6: 1.2.5 feedback, readiness report (QC JSON, ZIP EXR, offline AI fill, Linux package); 1.2.7: multi-role review fixes (clip fill hue and specks, v4.3 region view, QC speck rule, headless defaults); 1.2.8: AI fill in three places (the viewer's AI fill button, Reconstruct > AI generation, Deliver's one checkbox), the fill shown over the start-up wipe; 1.2.9: AI fill v4.3's last window whole (no lamp pumping or horizon step at the end of a shot), About's Licences line not cut off; 1.3.0: AI fill v5 with the thin hold, Output size in Deliver, the QC report's AI fill section, super-whites measured in the Source panel, the AI fill pre-flight; 1.3.1: analytic colour through the Source curve, Source sRGB and BT.1886 shoulder, flicker inside the AI fill in the QC report, the flicker fallback per fill region; 1.3.2: the OFX plug-in for Resolve and Nuke (Help > Install), AI fill in an installed app again (no tools/ import)
+project(RudraNative VERSION 1.3.3 LANGUAGES CXX)   # 1.2.0: the ACES 2 lock (package contract major 3); 1.2.1-1.2.3: first-run feedback; 1.2.4: security review; 1.2.5: 1.2.4 feedback, signed Windows builds; 1.2.6: 1.2.5 feedback, readiness report (QC JSON, ZIP EXR, offline AI fill, Linux package); 1.2.7: multi-role review fixes (clip fill hue and specks, v4.3 region view, QC speck rule, headless defaults); 1.2.8: AI fill in three places (the viewer's AI fill button, Reconstruct > AI generation, Deliver's one checkbox), the fill shown over the start-up wipe; 1.2.9: AI fill v4.3's last window whole (no lamp pumping or horizon step at the end of a shot), About's Licences line not cut off; 1.3.0: AI fill v5 with the thin hold, Output size in Deliver, the QC report's AI fill section, super-whites measured in the Source panel, the AI fill pre-flight; 1.3.1: analytic colour through the Source curve, Source sRGB and BT.1886 shoulder, flicker inside the AI fill in the QC report, the flicker fallback per fill region; 1.3.2: the OFX plug-in for Resolve and Nuke (Help > Install), AI fill in an installed app again (no tools/ import); 1.3.3: 1.3.2 feedback (AI fill manifest shipped, Nuke 13 and universal Mac OFX plug-in, Nuke-style sequences, EXR colourspace, DPX, EXR display window, Check compression measures every clip)
 # The release label after the version: "beta.5" for the fifth public beta,
 # empty for a final release. RUDRA_VERSION_LABEL is what the app shows.
 set(RUDRA_RELEASE "" CACHE STRING "Pre-release tag appended to the version (empty for a release)")
@@ -53,6 +53,14 @@ option(RUDRA_BUILD_OFX         "Build the OFX plug-in (needs the OpenFX SDK)"   
 set(ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime package root (include/, lib/)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
+# 1.3.3 (30 Nov 2026, user report: Nuke 13 crashes with the OFX plug-in installed): since VS 2022 17.10, std::mutex's
+# constructor is constexpr, and code built so crashes in mutex::lock when the process has an older msvcp140.dll loaded.
+# A host loads its own runtime first (Nuke 13 ships one from before 17.10), and the plug-in runs inside the host, so
+# the plug-in and every RUDRA library it links are built with the old constructor (Microsoft's documented switch).
+# The app ships its own runtime and is not affected either way.
+if(MSVC)
+  add_compile_definitions(_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+endif()
 include(RudraDeps)
 include(RudraWarnings)
 include(RudraTheme)

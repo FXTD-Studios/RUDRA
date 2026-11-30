@@ -28,7 +28,7 @@ std::vector<double> clean_stack_grids(const QByteArray& raw, int width, int heig
 // ffmpeg's arguments for the cleaned copy: a movie into FFV1 in Matroska (its own pixel format, colour tags, audio,
 // timecode and rate kept), a still into an 8-bit PNG.
 QStringList clean_movie_arguments(const QString& source, const QString& out, int qp);
-QStringList clean_still_arguments(const QString& source, const QString& out, int qp);
+QStringList clean_still_arguments(const QString& source, const QString& out, int qp, bool deep = false);
 // The cleaned copies of `source` live here (the app's cache, one folder per source file and strength).
 QString clean_cache_dir(const QString& source, int qp);
 

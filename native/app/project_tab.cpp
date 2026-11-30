@@ -132,6 +132,7 @@ Project MainWindow::current_project() const {
         p.backend = backend_choice_ ? backend_choice_->key() : std::string();
     }
     p.use_model = use_model_;
+    p.exr_input = std::string(exr_input_id(exr_input_));   // 29 Nov 2026: the shot's EXR colourspace
     // The window has no grain control: the legacy path always settles grain
     // at the anchor's knee, the headroom preview never does (it needs the
     // canonical SDR v1 cannot represent). The project records what was shown.
@@ -234,6 +235,15 @@ void MainWindow::open_shot(const std::string& kind, const std::vector<std::files
     } else {
         close_frames();
         add_files(present);
+        // 1.3.3: a numbered sequence saved as its frames comes back as one clip, as open_image_sequence opened it.
+        if (present.size() > 1) {
+            const NumberedSequence seq = numbered_sequence(present.front());
+            const auto in_seq = [&seq](const std::filesystem::path& f) {
+                return std::any_of(seq.files.begin(), seq.files.end(), [&f](const auto& s) { return s.lexically_normal() == f.lexically_normal(); });
+            };
+            if (seq.numbered() && std::all_of(present.begin(), present.end(), in_seq))
+                sequence_clip_ = MediaLibrary::clean(from_path(seq.files.front()));
+        }
     }
     if (frame > 0 && frame < int(frames_.size())) step_to(frame);
 }
@@ -282,6 +292,7 @@ bool MainWindow::open_project(const std::filesystem::path& path, bool adopt) {
         save_library();
         if (media_panel_) media_panel_->show_bin(MediaLibrary::kAll);
     }
+    exr_input_ = exr_input_from_id(p->exr_input).value_or(ExrInput::LinearRec709);   // 29 Nov 2026, before the shot
     if (!p->source_kind.empty()) open_shot(p->source_kind, p->sources, p->frame);
     restoring_ = false;
     project_path_ = adopt ? path : std::filesystem::path();

@@ -487,6 +487,8 @@ void MainWindow::preview_genfill() {
                                                  aces_trims_.exposure_ev, aces_trims_.contrast); !t.isEmpty())
         req["trims"] = t;
     if (aces_source_display_ != "bt1886") req["source_display"] = aces_source_display_;
+    // 1.3.3: the shot's EXR colourspace, for the engine's own read of EXR stills
+    if (exr_input_ != ExrInput::LinearRec709) req["exr_input"] = QString::fromUtf8(exr_input_id(exr_input_).data(), int(exr_input_id(exr_input_).size()));
     if (const QJsonObject r = aces_region_field(); !r.isEmpty()) req["reconstruction_region"] = r;
 
     genfill_preview_busy_ = true;
