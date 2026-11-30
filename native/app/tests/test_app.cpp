@@ -7660,6 +7660,26 @@ TEST(BatchSheet, ADriveTooSmallRefusesAndTheRestIsSaid) {
     EXPECT_TRUE(unknown.ok);
     EXPECT_TRUE(has(unknown, "missing"));
     EXPECT_NEAR(unknown.minutes, 100 * app::kBatchMasterSecPerFrame / 60.0, 1e-9);
+    // 1.5: the fill's kept master layer is counted; stills in a MOV batch are said before the run (not refused).
+    app::BatchPreflightItem layered = b;
+    layered.master_layer_bytes_per_pixel = 12.0 * 0.7;
+    const app::BatchPreflight with_layer = app::batch_preflight({layered}, {{"R:/", 500 * GiB}}, 2, 3.0);
+    EXPECT_NEAR(with_layer.need_gb,
+                (px * 8.4 * 1.1 + px * (app::kGenFillBytesPerPixel + 8.4) * 1.1 + 0.5 * GiB) / GiB, 1e-6);
+    std::vector<app::BatchPreflightItem> stills;
+    for (int i = 0; i < 7; ++i) {
+        app::BatchPreflightItem s1 = a;
+        s1.title = s1.name = QStringLiteral("still%1.png").arg(i);
+        s1.frames = 1;
+        s1.movie_as_still = true;
+        stills.push_back(s1);
+    }
+    const app::BatchPreflight mixed = app::batch_preflight(stills, {{"R:/", 500 * GiB}}, 2, 3.0);
+    EXPECT_TRUE(mixed.ok);
+    EXPECT_TRUE(has(mixed, "still"));
+    const QString st = app::batch_preflight_text(mixed);
+    EXPECT_TRUE(st.contains("7 shot(s) are single stills")) << st.toStdString();
+    EXPECT_TRUE(st.contains("and 2 more")) << st.toStdString();
 }
 
 TEST(BatchSheet, WhatAJobWritesPerPixel) {

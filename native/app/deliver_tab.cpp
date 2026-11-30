@@ -807,6 +807,11 @@ void MainWindow::deliver_render() {
         say(QStringLiteral("The batch queue is rendering through the model; stop it first (the Batch tab)."));
         return;
     }
+    // 1.5: a MOV chosen for a single still is refused on both routes (the learned one used to write an EXR still instead)
+    if (deliver_.output == "movie" && !shot_is_video() && frames_.size() <= 1) {
+        say(QStringLiteral("Not rendered: a MOV is made from a movie or a folder of frames. For this still, choose Still."));
+        return;
+    }
     if (deliver_aces()) {
         aces_deliver();
         return;
