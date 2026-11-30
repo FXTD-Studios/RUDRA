@@ -35,8 +35,8 @@ Everything Auto sets can be changed afterwards.
 
 ## Source
 
-- The Source panel suggests a source curve from the file's tags (**Suggested Source: …**) and says why.
-  <!-- TODO: if Ahmed approves the BT.1886 shoulder as the default Source (Step 5 proposal), say so here. -->
+- A new session starts on **BT.1886 shoulder** (since 1.3.3). The Source panel suggests a source curve from the
+  file's tags once the frame's colour has been read (**Suggested Source: …**) and says why.
 - **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
   sets the region from it, for the reconstruction and the fill.
 
