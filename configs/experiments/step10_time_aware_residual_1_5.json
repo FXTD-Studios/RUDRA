@@ -1,0 +1,35 @@
+{
+  "name": "step10_time_aware_residual_1_5",
+  "purpose": "RUDRA 1.5 Step 10 (docs/PLAN_1_5.md Phase 3): a time-aware model that learns what the analytic inverse misses, as a gain in log space above the knee only, so the picture below SDR white stays the analytic one. Replaces the learned ACES 2.0 route for everyday SDR; the ACES 2.0 model stays for ACES-made SDR.",
+  "registered": "2026-11-30, before any Step 10 code, baseline or training run",
+  "registered_before_training": true,
+  "status": "registered; baselines next",
+  "prerequisite": "Step 8 data gate passed on the training split alone (reports/data_report_1_5_train.md, 30 Nov 2026: 13/13, 1,966 shots, 0.35 h video). Step 9 closed as level: the curve the model is conditioned on is the fixed BT.1886 shoulder (or the source curve the user set), not a learned one.",
+  "data": {
+    "train": "G:/datasets/corpora/rudra_1_5_mix2 split train: fxtd_camera, moves (Poly Haven camera moves), polyhaven_stills + polyhaven_stills_b, netflix_open_nocturne (CC BY 4.0, attribution per docs/LEGAL_QUESTIONS.md Q1). HdM excluded.",
+    "val": "the same manifests' val split (FXTD val 20 shots, moves val 40)",
+    "test_frozen": "Meridian (netflix_open_manifest.jsonl split test, 143 shots) and the moves test split (49 shots); never seen in training, never used to choose a checkpoint",
+    "loader_note": "mix:v2 records written before 30 Nov 2026 say sdr_encoding 'srgb' even when the codes are BT.1886; the loader reads the encoding from the record's sdr_render via pipeline/sdr_paths.sdr_encoding_of (PR #109 review), never from sdr_encoding alone. Netflix and FXTD HDR luminance in BT.2020, the rest BT.709, as tools/train_shoulder_1_5.py does."
+  },
+  "baselines": {
+    "analytic": "the analytic route with the fixed BT.1886 shoulder (the 1.5 default Source)",
+    "learned_aces2": "today's learned ACES 2.0 route (RUDRA_ACES_2), on the same frames",
+    "hdrtvdm": "HDRTVDM (Guo et al. 2023, paper/evidence/hdrtv1k_hdrtvdm_run.json weights) on HDRTV1K only",
+    "how": "measured before the first training run and written into this file under baselines_measured, with the frame lists (HDRTV1K's 39 frames of paper/, the ten check shots by name) so the gate cannot move afterwards"
+  },
+  "model": {
+    "output": "a per-pixel gain in log2 space applied to the analytic master above the shoulder's knee only (code 165 / 255 of max(R,G,B)); exactly zero below it",
+    "time": "a window of about 5 frames, or the previous output warped by optical flow; never one frame alone",
+    "conditioning": "the source curve (one-hot, its own vocabulary; not rudra.sdr2hdr.SOURCE_CURVES)",
+    "losses": "PU21 and HDR-VDP (or its Python stand-in, named in the amendment) on the picture; F2F and t-LPIPS for steadiness; a penalty on any change below the knee",
+    "details_fixed_by": "an amendment registered after the smoke run and before the full run"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) on the frozen test sets, better than the analytic route with the fixed BT.1886 shoulder (the plan's 'analytic and Step 9': Step 9 closed as level, so they are one baseline) in PU21-PSNR at -3 and +3 EV and in ColorVideoVDP (JOD), paired bootstrap 95 % interval of the gain above zero, reported per test set; (2) flicker under 0.10 EV (T-gate p95 on still clipped pixels of the rendered output) on every one of the ten check shots, 02V's 0.118 included; (3) on HDRTV1K's 39 frames, PSNR (code/65535, the literature's convention) at least half the 14.66 dB gap to HDRTVDM closed, i.e. at most 7.33 dB behind HDRTVDM's measured score; (4) below the knee, the master unchanged: max |difference| under 0.01 stop",
+    "report": "per test set and per SDR path, so a win on stand-in curves alone does not pass; the flicker part is measured on the rendered output, never inferred",
+    "fallback": "if the gate fails, 1.5 ships today's routes (analytic with the fixed shoulder; learned ACES 2.0 for ACES-made SDR) and this experiment is recorded as failed",
+    "reported_not_gated": "the learned ACES 2.0 route on the same frames, so the notes can say where the new route stands against it"
+  },
+  "after_pass": "export to the C++ engine; speed on a mid-range GPU; app and OFX route for everyday SDR with the per-region fallback; tried in Resolve and Nuke (Ahmed)",
+  "compute": "GPU runs only at night or when Ahmed says the GPU is free; never alongside another GPU job"
+}

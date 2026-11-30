@@ -306,7 +306,7 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 
 ### Step 10: the time-aware residual model (weeks 10 to 15)
 
-- [ ] Register the experiment before training
+- [x] Register the experiment before training (`configs/experiments/step10_time_aware_residual_1_5.json`, 30 Nov 2026)
 - [ ] Baselines on the held-out set and HDRTV1K: analytic, Step 9's shoulder, today's learned ACES 2.0 route
 - [ ] Model: a gain in log space above the knee only, conditioned on the Step 9 curve
 - [ ] Time: a window of about 5 frames, or the previous output warped by optical flow
@@ -318,7 +318,7 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 
 ### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10)
 
-- [ ] Register v6 before training
+- [x] Register v6 before training (`configs/experiments/step11_ai_fill_v6_1_5.json`, 30 Nov 2026)
 - [ ] Train v6 in ACEScct, mask-limited, per-region fallback kept; mirrored pre-roll for frame 1; covers saturated regions; replaces v4's region re-render
 - [ ] Distil 30 steps to about 8, on top of Step 7's FP8
 - [ ] Auto mask: fill only where Step 10's model has nothing to work with

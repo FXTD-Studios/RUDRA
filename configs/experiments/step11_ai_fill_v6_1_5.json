@@ -1,0 +1,26 @@
+{
+  "name": "step11_ai_fill_v6_1_5",
+  "purpose": "RUDRA 1.5 Step 11 (docs/PLAN_1_5.md Phase 4): AI fill v6 for regions with nothing left to recover (a blown sky, a lamp core), painted in ACEScct so it draws light levels, distilled from 30 steps to about 8.",
+  "registered": "2026-11-30, before any v6 training",
+  "registered_before_training": true,
+  "status": "registered; waits for the Step 7 steps test (tmp/STEPS_TEST_1_5.ps1) and FP8",
+  "base": "AI fill v5 (the shipped LoRA), its training recipe and provenance; v6 changes only what is listed under model",
+  "data": {
+    "train": "as v5 (CC0 Poly Haven and FXTD's own footage, every evaluation scene excluded), plus the 1.5 mix:v2 camera moves' train split; no Netflix footage in v6's training unless an amendment says so before training",
+    "check_shots": "the ten check shots, 04 included (04 analytic failed gate T at 0.226 stop in 1.3.1)",
+    "held_out_truth": "clipped regions of the frozen test sets of Step 10 whose HDR truth is known (Meridian test, moves test)"
+  },
+  "model": {
+    "space": "ACEScct",
+    "mask": "limited to the mask; the per-region fallback kept; mirrored pre-roll for frame 1; saturated regions covered",
+    "auto_mask": "fill only where Step 10's model has nothing to work with; if Step 10 fails, today's clipped areas (max(R,G,B) at the fill's threshold, code 250 by default)",
+    "speed": "distil 30 steps to about 8, on top of Step 7's FP8",
+    "replaces": "v4's region re-render"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) 5 minutes or less per shot on Ahmed's GPU for a 100-frame 1080p shot (median of the ten check shots); (2) flicker under 0.10 EV (T-gate p95) on every check shot, 04 included; (3) no pixel changed outside the mask (gate O, bit for bit); (4) closer to the held-out truth than no fill: PU21-PSNR inside the clipped regions above the analytic master's, paired bootstrap interval above zero; (5) the R contract where it applies (r_safe_blend), and the settle (rudra/genfill/settle.py) still passing",
+    "fallback": "if the gate fails, 1.5 ships AI fill v5 at Step 7's speed"
+  },
+  "after_pass": "app, OFX and Radiance use v6; the LoRA on Hugging Face with its card and licence (Ahmed publishes)",
+  "compute": "GPU runs only at night or when Ahmed says the GPU is free"
+}
