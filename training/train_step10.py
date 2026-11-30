@@ -59,17 +59,29 @@ def pu_psnr(test: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:
 
 
 class Stream(torch.utils.data.IterableDataset):
-    def __init__(self, root, maps, crop, seed, split="train"):
-        self.args = (root, maps, crop, seed, split)
+    """crops_per_read crops from each window read (amendment 2026-12-01); a worker's batch comes from its own stream, so
+    its crops go through a shuffle buffer (8 windows deep) before they are handed out."""
+
+    def __init__(self, root, maps, crop, seed, split="train", crops_per_read=1):
+        self.args = (root, maps, crop, seed, split, crops_per_read)
 
     def __iter__(self):
-        root, maps, crop, seed, split = self.args
+        root, maps, crop, seed, split, k = self.args
         info = torch.utils.data.get_worker_info()
+        if info is not None:   # one thread per worker: eight workers each spreading OpenCV over every core thrash
+            import cv2
+            cv2.setNumThreads(1)
+            torch.set_num_threads(1)
         # training draws differ per worker and per (re)start; validation is the same set every time
         jitter = 1000 * (info.id if info else 0) + (int(time.time()) % 1000 if split == "train" else 0)
         ds = Step10Windows(root, maps, crop, seed + jitter, split)
+        rng = random.Random(seed + jitter + 7)
+        buf: list = []
         while True:
-            s = ds.draw()
+            buf.extend(ds.draw_many(k))
+            if k > 1 and len(buf) < 8 * k:
+                continue
+            s = buf.pop(rng.randrange(len(buf))) if k > 1 else buf.pop()
             yield {"codes": torch.from_numpy(s["codes"]).permute(0, 3, 1, 2).contiguous(),
                    "true": torch.from_numpy(s["true"]).permute(0, 3, 1, 2).contiguous(),
                    "moving": torch.tensor(float(s["moving"]))}
@@ -136,6 +148,8 @@ def main(argv=None) -> int:
     ap.add_argument("--budget-hours", type=float, default=0.0)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--crops-per-read", type=int, default=4,
+                    help="crops from each window of frames read (amendment 2026-12-01); validation always 1")
     a = ap.parse_args(argv)
     maps = [tuple(m.split("=", 1)) for m in a.path_map]
     out = Path(a.out)
@@ -156,7 +170,11 @@ def main(argv=None) -> int:
         "args": vars(a), "data": counts, "registration": str(REG.relative_to(REPO)),
         "registration_sha256": hashlib.sha256(REG.read_bytes()).hexdigest(), "torch": torch.__version__,
         "started": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1), encoding="utf-8")
-    loader = torch.utils.data.DataLoader(Stream(a.root, maps, a.crop, a.seed), batch_size=a.batch,
+    # NumPy's BLAS in the workers: one thread each (set before they start; they inherit the environment)
+    for v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+        os.environ.setdefault(v, "1")
+    loader = torch.utils.data.DataLoader(Stream(a.root, maps, a.crop, a.seed, crops_per_read=a.crops_per_read),
+                                         batch_size=a.batch,
                                          num_workers=a.workers, pin_memory=device.type == "cuda",
                                          persistent_workers=a.workers > 0)
     vs = Stream(a.root, maps, a.crop, 12345, split="val")
