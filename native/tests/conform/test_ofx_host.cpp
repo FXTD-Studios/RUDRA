@@ -541,9 +541,10 @@ TEST(OfxHost, AColourManagingHostIsAskedForTheSdrAndToldTheOutput) {
     Property::Set prefs;
     prefs.createProperty(pref);
     EXPECT_EQ(instance->mainEntry(kOfxImageEffectActionGetClipPreferences, instance->getHandle(), nullptr, &prefs), kOfxStatOK);
-    ASSERT_EQ(prefs.getDimension(preferred), 2);
+    ASSERT_EQ(prefs.getDimension(preferred), 3);   // sRGB display second (OfxFill.SrgbDisplayCodesAreReadAsTheSameLight)
     EXPECT_EQ(prefs.getStringProperty(preferred, 0), "rec1886_rec709_display");
-    EXPECT_EQ(prefs.getStringProperty(preferred, 1), "ofx_display_sdr");
+    EXPECT_EQ(prefs.getStringProperty(preferred, 1), "srgb_display");
+    EXPECT_EQ(prefs.getStringProperty(preferred, 2), "ofx_display_sdr");
 
     static const Property::PropSpec ask = {kOfxImageClipPropPreferredColourspaces, Property::eString, 0, false, ""};
     static const Property::PropSpec got = {kOfxImageClipPropColourspace, Property::eString, 1, false, ""};

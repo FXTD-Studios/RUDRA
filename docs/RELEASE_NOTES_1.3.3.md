@@ -63,7 +63,16 @@ Download it only from this GitHub page; the checksums are listed with each relea
 | Nuke 13 and later | yes | yes (13.3+, Intel and Apple silicon) | Rocky/Alma 8 and later |
 | DaVinci Resolve 20 and later | yes | yes (13.3+, Intel and Apple silicon) | Rocky/Alma 8 and later |
 
+- **Colour-managed projects:** when Resolve or Nuke hands the plug-in sRGB display values (`srgb_display`, now its
+  second choice after Rec.709 BT.1886), it converts them to BT.1886 codes first, so the same light reaches RUDRA
+  and a clipped white stays clipped. Before, such a project got a warning and the wrong curve.
+
 Install or update it from RUDRA's **Help › Install the OFX plug-in for Resolve and Nuke…** with both hosts closed.
+
+## QC report
+
+- **Stripes in the AI fill.** The report measures horizontal stripes inside the fill (worst sampled frame, in stops)
+  and asks for a look above 0.03 stop. More fill steps usually remove them.
 
 ## Known limits
 
