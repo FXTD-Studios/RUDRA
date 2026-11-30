@@ -237,13 +237,17 @@ TEST(Sequence, VariantsThatDifferInANumberAreNotASequence) {
     for (const char* n : {"png8_rgb.png", "png16_rgb.png", "frame1.png", "frame2.png", "frame3.png", "frame5.png"})
         std::ofstream(d / n, std::ios::binary);
     EXPECT_FALSE(numbered_sequence(d / "png8_rgb.png").numbered());   // 8 and 16: variants, not frames 8 to 16
+    // Asked for (File > Import image sequence), two numbered siblings are a sequence (1.3.3, PR review).
+    for (const char* n : {"take1.png", "take2.png"}) std::ofstream(d / n, std::ios::binary);
+    EXPECT_FALSE(numbered_sequence(d / "take1.png").numbered());
+    EXPECT_EQ(numbered_sequence(d / "take1.png", true).frames.size(), 2u);
     EXPECT_EQ(numbered_sequence(d / "png16_rgb.png").frames, std::vector<fs::path>{d / "png16_rgb.png"});
     const NumberedSequence f = numbered_sequence(d / "frame2.png");   // unpadded, but 4 of 5 frames: a sequence
     EXPECT_TRUE(f.numbered());
     EXPECT_EQ(f.frames.size(), 5u);
     EXPECT_EQ(f.missing, std::vector<long long>{4});
     const auto all = numbered_sequences_in(d);
-    ASSERT_EQ(all.size(), 3u);   // frame#.png, and each variant by itself
+    ASSERT_EQ(all.size(), 5u);   // frame#.png, each variant by itself, and take1 and take2 (not asked for)
     EXPECT_TRUE(all[0].numbered());
     EXPECT_FALSE(all[1].numbered());
     EXPECT_FALSE(all[2].numbered());

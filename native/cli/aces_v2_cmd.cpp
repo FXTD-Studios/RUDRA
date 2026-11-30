@@ -122,7 +122,8 @@ int cmd_aces_v2(const std::vector<std::string>& args) {
     deliver["log_formats"] = log_formats;
     auto opts = aces_deliver_from_json(deliver);
     if (!opts) return fail_v2(opts.error());
-    auto frames = AcesFrameFeed::open(sources, opts->frames, fs::temp_directory_path() / "rudra_aces_decode.log", opts->range_first, opts->range_last);
+    auto frames = AcesFrameFeed::open(sources, opts->frames, fs::temp_directory_path() / "rudra_aces_decode.log", opts->range_first, opts->range_last,
+                                          exr_input_from_id(opts->exr_input).value_or(ExrInput::LinearRec709));
     if (!frames) return fail_v2(frames.error());
 
     auto m = aces_v2::read_manifest(pkg);

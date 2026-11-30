@@ -704,6 +704,8 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
     }
     if (const QString reel = render_reel(); !reel.isEmpty()) req["reel"] = reel;
     if (aces_source_display_ != "bt1886") req["source_display"] = aces_source_display_;
+    // 1.3.3: the shot's EXR colourspace, for the engine's own read of EXR stills
+    if (exr_input_ != ExrInput::LinearRec709) req["exr_input"] = QString::fromUtf8(exr_input_id(exr_input_).data(), int(exr_input_id(exr_input_).size()));
     if (const QJsonObject r = aces_region_field(); !r.isEmpty()) req["reconstruction_region"] = r;   // as the viewer shows it
     return req;
 }

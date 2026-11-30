@@ -24,6 +24,9 @@
 #include "paths.hpp"
 #include "rudra/core/block_grid.hpp"
 #include "rudra/core/clip_fill.hpp"
+#ifdef RUDRA_HAVE_STILL_DECODE
+#include "rudra/media/still.hpp"
+#endif
 #include "source_panel.hpp"
 
 namespace rudra::app {
@@ -67,7 +70,8 @@ QStringList clean_movie_arguments(const QString& source, const QString& out, int
 }
 
 QStringList clean_still_arguments(const QString& source, const QString& out, int qp, bool deep) {
-    // deep (30 Nov 2026): a 16-bit PNG or TIFF stays 16-bit; a JPEG has 8 bits to keep.
+    // deep (30 Nov 2026): a 16-bit PNG or TIFF stays a 16-bit file, though spp itself cleans at 10 bits at most (fine
+    // steps below that are rounded to it); a JPEG has 8 bits to keep.
     return {"-hide_banner", "-v", "error", "-nostdin", "-y", "-i", source, "-frames:v", "1",
             "-vf", clean_filter(qp) + (deep ? QStringLiteral(",format=rgb48be") : QStringLiteral(",format=rgb24")), out};
 }
@@ -208,8 +212,14 @@ void MainWindow::clean_compression() {
                 if (QFileInfo(from_path(f)).suffix().compare(QStringLiteral("exr"), Qt::CaseInsensitive) != 0)
                     stills.push_back(from_path(f));
         stills.erase(std::unique(stills.begin(), stills.end()), stills.end());   // a held (missing) frame once
+#ifdef RUDRA_HAVE_STILL_DECODE
+        // Float stills (a float TIFF) are not cleaned either: the cleaned copy is an integer PNG (PR review). A shot is
+        // one format: its first still says.
+        if (!stills.empty() && !lossy)
+            if (auto d = decode_sdr_file(to_path(stills.front())); d && d->bits >= 32) stills.clear();
+#endif
         if (stills.empty()) {
-            compression_status(QStringLiteral("Not checked: EXR frames are float and are not cleaned"), QStringLiteral("ok"));
+            compression_status(QStringLiteral("Not checked: float frames (EXR, float TIFF) are not cleaned"), QStringLiteral("ok"));
             return;
         }
     }
