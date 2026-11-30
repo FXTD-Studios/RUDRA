@@ -562,6 +562,9 @@ def _main(argv=None) -> int:
                 if Path(a.manifest).resolve() == MANIFEST.resolve():
                     error = (f'{a.manifest} is missing from this install, so {REPO_ID} cannot be checked and was not '
                              'downloaded: reinstall RUDRA, or put model_manifest.json from the release back there')
+                elif Path(a.manifest).is_dir():   # PR review: a folder is not a manifest
+                    error = (f'{a.manifest} (--manifest) is a folder: name the manifest file itself, or leave --manifest '
+                             'out to use the one shipped with RUDRA')
                 else:   # --manifest elsewhere (PR review): reinstalling does not make that file
                     error = (f'{a.manifest} (--manifest) does not exist, so {REPO_ID} cannot be checked and was not '
                              'downloaded: put a manifest there (--make-manifest on a known-good model), or leave '

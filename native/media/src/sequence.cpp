@@ -127,8 +127,15 @@ struct NameParts {
 bool name_parts(const fs::path& p, NameParts& out) {
     const std::string stem = utf8_of(p.stem());
     if (!split_last_number(stem, out.pre, out.post, out.width)) return false;
+    // The whole digit run (PR review: capped at 10^9 before, so shot.10000000000 and shot.10000000001 were one frame);
+    // past 18 significant digits a long long would overflow: such a name is not a frame number, it stays apart.
     long long n = 0;
-    for (std::size_t i = out.pre.size(); i < out.pre.size() + out.width && n < 1000000000LL; ++i) n = n * 10 + (stem[i] - '0');
+    std::size_t significant = 0;
+    for (std::size_t i = out.pre.size(); i < out.pre.size() + out.width; ++i) {
+        if (n == 0 && stem[i] == '0') continue;
+        if (++significant > 18) return false;
+        n = n * 10 + (stem[i] - '0');
+    }
     out.number = n;
     out.ext = lower(utf8_of(p.extension()));
     return true;

@@ -2453,6 +2453,18 @@ TEST(AppOpen, AFrameOpensItsSequenceLikeANukeRead) {
     // The Media panel's clip for the sequence (its first file), dragged to the picture or double-clicked: the sequence.
     w.open_media_list({QString::fromStdString((dir / "SH010.1001.png").string())});
     EXPECT_EQ(w.frame_count(), 5u);
+    // ... and added to the batch from Media, the whole sequence, its gap held (PR #110 review).
+    const auto out = fresh_dir("nuke-sequence-out");
+    std::filesystem::create_directories(out);
+    w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString(out.string()));
+    const auto before = w.batch_queue().jobs().size();
+    EXPECT_EQ(w.batch_add_media({QString::fromStdString((dir / "SH010.1001.png").string())}), 1);
+    ASSERT_EQ(w.batch_queue().jobs().size(), before + 1);
+    const auto& job = w.batch_queue().jobs().back();
+    EXPECT_EQ(job.shot.kind, "sequence");
+    EXPECT_EQ(job.shot.title, "SH010.####.png");
+    EXPECT_EQ(job.shot.sources.size(), 5u);
+    w.batch_queue().remove({job.id});
 
     // An EXR shot: the colourspace row is shown, a pick is the project's and comes back with it.
     PlanarBuffer lin(3, 8, 8);
