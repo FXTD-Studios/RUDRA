@@ -62,5 +62,22 @@
     "smoke": "300 steps, batch 4, val every 100: proves the loop, the losses, saving and the gate scoring; its numbers decide nothing",
     "full": "60,000 steps, batch 8, val every 2,000 (32 batches), stops at 10 h; checkpoint chosen by the validation PU21 gain over the analytic route only (never by the test sets)",
     "gate_scoring": "tools/step10_baselines.py score --checkpoint (method step10) on the 323 frozen frames, ColorVideoVDP added as for the baselines; tools/step10_flicker.py on D:\\video; tools/step10_hdrtv1k.py then training/bench_hdrtv1k.py score --every 3 on the paper's 39 HDRTV1K frames"
+  },
+  "amendment_2026_11_30_data": {
+    "registered_before": "the smoke run and the full run (no Step 10 training had run)",
+    "change": "adds source netflix_clips: 9-consecutive-frame clips from Netflix Open Content Chimera (P3-D65 PQ TIFF, 5,057 frames) and Sparks (P3-D65 PQ 4,000-nit EXR master, 13,777 frames), one start every 40 / 48 frames inside unbroken runs (128 + 287 clips before filtering), one mix:v2 SDR grade per clip; clips dropped if incomplete, centre peak below 50 nits, or holding a cut (mean SDR step > 0.12 and > 4x the clip median); 1 in 10 600-frame blocks to val by hash, no test split",
+    "weights": {
+      "moves": 0.35,
+      "fxtd": 0.25,
+      "netflix_clips": 0.15,
+      "nocturne": 0.1,
+      "stills": 0.15
+    },
+    "why": "the only real-camera footage with consecutive frames and a graded HDR master; moves are rendered and fxtd shots are short. Test sets unchanged (Meridian, moves test); Chimera and Sparks are not in any test or compare set",
+    "licence": "CC BY 4.0, Section 3(a)(1) attribution (NOTICE / model card at release); provenance G:/datasets/sources/netflix_chimera/PROVENANCE.json and netflix_sparks/_manifest.json + licence.txt",
+    "tools": [
+      "tools/build_netflix_clips_1_5.py",
+      "training/step10_data.py (SOURCE_WEIGHTS, netflix_clips)"
+    ]
   }
 }
