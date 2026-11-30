@@ -92,6 +92,30 @@ TEST(AppSourceInspection, ReportsTagsAndClearsWarningsWhenSourceChanges) {
     EXPECT_TRUE(label->text().contains("Open a source"));
 }
 
+// 1.3.3 (from 1.5 Step 5): the Source panel suggests a curve from what the tags can say, and why.
+TEST(AppSourceInspection, SuggestsASourceCurveFromTheTags) {
+    rudra::app::SourcePanel panel;
+    auto* label = panel.findChild<QLabel*>("sourceInspection");
+    ASSERT_NE(label, nullptr);
+    rudra::VideoStreamInfo stream;
+    stream.width = 1920;
+    stream.height = 1080;
+    stream.color_transfer = "bt709";
+    panel.inspect_source(true, true, stream);
+    EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
+    EXPECT_TRUE(label->text().contains("choose ACES"));
+    stream.color_transfer = "smpte2084";
+    panel.inspect_source(true, true, stream);
+    EXPECT_FALSE(label->text().contains("Suggested Source"));
+    rudra::StillColour colour;
+    colour.tagged = true;
+    colour.tag = "srgb";
+    panel.inspect_source(true, false, {}, colour);
+    EXPECT_TRUE(label->text().contains("Suggested Source: sRGB")) << label->text().toStdString();
+    panel.inspect_source(true, false, {}, std::nullopt);
+    EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
+}
+
 // 1.3 (23 Nov 2026): the Source panel says whether a limited-range movie actually holds detail above
 // white (probe_source_whites), not only that such detail would be clipped.
 TEST(AppSourceInspection, SaysWhetherTheMovieHasDetailAboveWhite) {
@@ -627,7 +651,7 @@ const std::map<std::string, std::string> kProWords = {
     {"wsSimple title", "Look, Check, Deliver: the controls most shots need"},   // Simple, 29 Oct 2026
     // The pipeline strip says what the input is read as (Source display, 28 Oct 2026 review) and what the
     // analytic master is (32-bit float EXR, not half).
-    {"pipeIn text", "Rec.709 \u00b7 BT.1886"},
+    {"pipeIn text", "Rec.709 \u00b7 BT.1886 shoulder"},   // 1.3.3: the default Source
     {"pipeMaster text", "ACES 2065-1 EXR, float32"},
 };
 // The Signal card's rows the 28 Oct 2026 review reworded: RUDRA's white convention said as such.
@@ -2416,6 +2440,13 @@ TEST(AppOpen, RecentShotsNewestFirstAndClearable) {
     EXPECT_TRUE(w.recent_sources().isEmpty());
     EXPECT_FALSE(w.action("recent-clear")->isEnabled());
 }
+// 1.3.3: a new session starts on BT.1886 shoulder (Ahmed's decision, engine kDefaultSource), the curve the Source panel suggests for video.
+TEST(AppSourceInspection, ANewSessionStartsOnBt1886Shoulder) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    EXPECT_EQ(w.session().grade.source, "bt1886_shoulder");
+}
+
 // 1.3.3 (30 Nov 2026, user feedback: "make it easier, like Nuke"): one dropped frame opens its numbered sequence, a gap
 // holds the nearest frame, a folder of two sequences opens the longer when no window is up to ask, and the shot's EXR
 // colourspace is the project's.
@@ -3785,6 +3816,7 @@ void headroom_ready_controls(app::MainWindow& w) {
     if (w.session().anchor) w.session().toggle_anchor();
     if (w.session().carry_chroma) w.session().toggle_carry_chroma();
     if (w.session().grade.clip_fill) w.session().toggle_clip_fill();
+    w.session().set_source("bt1886");   // headroom v1 is BT.1886 only; a new session starts on the shoulder (1.3.3)
 }
 }  // namespace
 

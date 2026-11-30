@@ -188,6 +188,11 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             text = "Still / frame sequence: " + QString::fromStdString(still->note());
             text += "\nProfile primaries and orientation are inspected; this does not identify the original tone mapper.";
         }
+        // 1.5 Step 5 (28 Nov 2026): what the tags point to, and why.
+        const auto sug = suggest_source_curve(false, {}, still ? still->tag : std::string(), still ? still->profile : std::string());
+        const auto lab = source_curve_label(sug.curve);
+        text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())),
+                                                                 QString::fromStdString(sug.reason));
     }
     if (loaded && movie) {
         text = "Movie color tags unavailable. Verify the source before delivery.";
@@ -215,6 +220,13 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             if (stream->color_transfer == "smpte2084" || stream->color_transfer == "arib-std-b67")
                 text += "\nHDR source detected. This SDR reconstruction workflow is not an HDR passthrough; use an SDR source.";
             text += "\nTags do not identify the original tone mapper. Choose the reconstruction curve below.";
+            // 1.5 Step 5 (28 Nov 2026): what the tags point to, and why.
+            const auto sug = suggest_source_curve(true, stream->color_transfer.value_or(std::string()));
+            if (!sug.hdr) {
+                const auto lab = source_curve_label(sug.curve);
+                text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())),
+                                                                         QString::fromStdString(sug.reason));
+            }
         }
     }
     if (inspection_->text() != text) static_cast<NoteLabel*>(inspection_)->setText(text);

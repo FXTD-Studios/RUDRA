@@ -1,5 +1,7 @@
 #include "rudra/core/source_curve.hpp"
 
+#include <cctype>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -9,7 +11,7 @@
 namespace rudra {
 namespace {
 
-// The picker's order: BT.1886, the app's default since 13 Oct 2026, beside
+// The picker's order: BT.1886, the app's default from 13 Oct 2026 (BT.1886 shoulder since 1.3.3), beside
 // Unknown; its measured-shadows variant (opt-in) right after it.
 constexpr std::array<SourceCurve, 9> kAll = {SourceCurve::Unknown,   SourceCurve::Bt1886, SourceCurve::Bt1886Shadows,
                                              SourceCurve::Bt1886Shoulder, SourceCurve::Aces, SourceCurve::Hable,
@@ -311,6 +313,58 @@ std::vector<float> effective_curve_params(std::span<const float> model_params, S
     for (int i = 0; i < knots; ++i)
         out[1 + i] += curve_correction_log2(static_cast<float>(i) / (knots - 1), model_params) - model_params[0];
     return out;
+}
+
+SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer, std::string_view still_tag,
+                                           std::string_view still_profile) {
+    SourceCurveSuggestion s;
+    const auto lower = [](std::string_view v) {
+        std::string out(v);
+        for (char& ch : out) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+        return out;
+    };
+    const std::string video_why =
+        " BT.1886 shoulder reads it as a BT.1886 display shows video and rolls out the highlight compression most "
+        "video looks apply. If the SDR was an ACES 2.0 render, choose ACES; tags cannot tell.";
+    if (movie) {
+        const std::string t = lower(transfer);
+        if (t == "smpte2084" || t == "arib-std-b67") {
+            s.hdr = true;
+            s.reason = t == "smpte2084" ? "The movie is tagged PQ (SMPTE ST 2084): it is already HDR, not an SDR source."
+                                        : "The movie is tagged HLG (ARIB STD-B67): it is already HDR, not an SDR source.";
+            return s;
+        }
+        if (t == "iec61966-2-1") {
+            s.curve = SourceCurve::Clip;
+            s.reason = "The movie is tagged sRGB (IEC 61966-2-1): sRGB, plain clip reads it as sRGB.";
+            return s;
+        }
+        if (t == "bt709" || t == "smpte170m" || t == "bt470bg" || t == "smpte240m" || t == "bt2020-10" || t == "bt2020-12") {
+            s.reason = "The movie is tagged " + std::string(transfer) + " video." + video_why;
+            return s;
+        }
+        if (t == "gamma22" || t == "gamma28") {
+            s.reason = "The movie is tagged " + std::string(transfer) + " (a display gamma); BT.1886 is the nearest video "
+                       "decode." + video_why;
+            return s;
+        }
+        s.reason = t.empty() || t == "unknown" ? "The movie reports no transfer: read as video." + video_why
+                                               : "The movie's transfer (" + std::string(transfer) + ") is not one RUDRA "
+                                                 "knows: read as video." + video_why;
+        return s;
+    }
+    const std::string tag = lower(still_tag), profile = lower(still_profile);
+    if (tag == "srgb" || profile.find("srgb") != std::string::npos) {
+        s.curve = SourceCurve::Clip;
+        s.reason = "The still says sRGB" + std::string(still_profile.empty() ? "" : " (" + std::string(still_profile) + ")") +
+                   ": sRGB, plain clip reads it as sRGB. Frames exported from a video grade are video: then choose "
+                   "BT.1886 shoulder.";
+        return s;
+    }
+    s.reason = tag.empty() ? "The frames carry no colour tag: read as video frames, the usual source of a sequence." + video_why
+                           : "The frames' colour tag (" + std::string(still_tag) + ") says nothing about the transfer: read "
+                             "as video frames." + video_why;
+    return s;
 }
 
 }  // namespace rudra
