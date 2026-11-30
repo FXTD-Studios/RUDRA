@@ -243,7 +243,14 @@ say "Disk image"
 cp docs/READ_ME_FIRST.md "$OUT/Read me first.md" 2>/dev/null || true
 cp docs/PRIVACY.md "$OUT/Privacy.md"   # 1.2.5: what RUDRA sends over the network
 ln -s /Applications "$OUT/Applications"
-hdiutil create -volname "RUDRA $VERSION" -srcfolder "$OUT" -ov -format UDZO "dist/beta/$NAME.dmg" >/dev/null
+# 30 Nov 2026: hosted macOS runners sometimes answer "hdiutil: create failed - Resource busy" (the v1.3.3 tag
+# build); it clears on a retry.
+for try in 1 2 3 4 5; do
+  hdiutil create -volname "RUDRA $VERSION" -srcfolder "$OUT" -ov -format UDZO "dist/beta/$NAME.dmg" >/dev/null && break
+  if [ "$try" -eq 5 ]; then echo "hdiutil create failed 5 times" >&2; exit 1; fi
+  echo "hdiutil create failed (try $try of 5); retrying in $((try * 10))s"
+  sleep $((try * 10))
+done
 if [ -n "$IDENTITY" ]; then
   codesign --force --timestamp --sign "$IDENTITY" "dist/beta/$NAME.dmg"
   if [ ${#notary_args[@]} -gt 0 ]; then
