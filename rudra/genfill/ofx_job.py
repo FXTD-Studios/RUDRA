@@ -396,7 +396,7 @@ def _main(argv: list[str] | None, runner: list[str] | None) -> int:
             return 2
     shutil.rmtree(final, ignore_errors=True)
     os.replace(out, final)
-    stats = {k: result.get(k) for k in ("generated_fraction", "fill_flicker_p95_ev", "fallback_frames", "seconds")}
+    stats = {k: result.get(k) for k in ("generated_fraction", "fill_flicker_p95_ev", "fill_stripes_max_stops", "fallback_frames", "seconds")}
     status.set(state="done", done=n, of=n, message="done", stats=stats)
     return 0
 

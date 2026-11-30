@@ -599,6 +599,13 @@ bool sdr_display(const std::string& colourspace) {
     return c == "ofx_display_sdr" || c.find("rec1886_rec709") != std::string::npos || c.find("rec.1886 rec.709") != std::string::npos;
 }
 
+// sRGB display, by the native config's name or label (1.5: taken and converted, input_conversion).
+bool srgb_display(const std::string& colourspace) {
+    std::string c = colourspace;
+    for (char& ch : c) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    return c == "srgb_display" || c == "srgb - display";
+}
+
 // What to do about a picture that is not the SDR clip, in the host's terms.
 std::string host_advice(const std::string& host_label, bool is_managed) {
     if (host_label == "Resolve")
@@ -625,7 +632,32 @@ std::string flat_top_advice(int code, const std::string& host_label, bool is_man
 std::vector<std::string> colour_source_preferences(const std::string& style) {
     if (!managed(style)) return {};
     if (style == kStyleBasic) return {"ofx_display_sdr"};
-    return {"rec1886_rec709_display", "ofx_display_sdr"};   // Core, Full, OCIO (the studio config has the name as an alias)
+    // Core, Full, OCIO (the studio config has the names as aliases). 1.5: sRGB display second, which RUDRA converts
+    // (input_conversion), so a host that cannot make the first hands display codes rather than its working space.
+    return {"rec1886_rec709_display", "srgb_display", "ofx_display_sdr"};
+}
+
+std::string input_conversion(const Settings& s) {
+    return managed(s.colour_style) && srgb_display(s.input_colourspace) ? "srgb_to_bt1886" : "";
+}
+
+std::vector<float> srgb_display_to_bt1886(const float* rgba, std::ptrdiff_t row, int width, int height) {
+    std::vector<float> out(std::size_t(std::max(width, 0)) * std::size_t(std::max(height, 0)) * 4);
+    if (!rgba || width <= 0 || height <= 0) return out;
+    auto conv = [](float v) {
+        if (!(v > 0.0f)) return 0.0f;   // NaN and below black: black
+        const double lin = v <= 0.04045f ? double(v) / 12.92 : std::pow((double(v) + 0.055) / 1.055, 2.4);
+        return float(std::pow(lin, 1.0 / 2.4));   // above 1 (super-white) keeps going, as the codes did
+    };
+    for (int y = 0; y < height; ++y) {
+        const float* in = rgba + std::ptrdiff_t(y) * row;
+        float* o = out.data() + std::size_t(y) * std::size_t(width) * 4;
+        for (int x = 0; x < width; ++x) {
+            for (int c = 0; c < 3; ++c) o[4 * x + c] = conv(in[4 * x + c]);
+            o[4 * x + 3] = in[4 * x + 3];
+        }
+    }
+    return out;
 }
 
 std::string colour_output(const std::string& output, const std::string& style) {
@@ -638,7 +670,7 @@ std::string colour_output(const std::string& output, const std::string& style) {
 
 std::string input_problem(const Settings& s) {
     const bool is_managed = managed(s.colour_style);
-    if (is_managed && !s.input_colourspace.empty() && !sdr_display(s.input_colourspace))
+    if (is_managed && !s.input_colourspace.empty() && !sdr_display(s.input_colourspace) && !srgb_display(s.input_colourspace))
         return "the host hands RUDRA the picture as " + s.input_colourspace +
                ", not the SDR Rec.709 codes it reads, so RUDRA finds nothing clipped to recover. " + host_advice(s.host_label, true);
     if (s.flat_top > 0) return flat_top_advice(s.flat_top, s.host_label, is_managed);
@@ -667,6 +699,13 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
 
 Outcome render(const Settings& s, const float* src, std::ptrdiff_t src_row, float* dst, std::ptrdiff_t dst_row, int width, int height) {
     rudra::t_stood_in = false;
+    // 1.5: a host that handed sRGB display codes (colour management's second choice): BT.1886 codes first.
+    std::vector<float> converted;
+    if (input_conversion(s) == "srgb_to_bt1886" && src && width > 0 && height > 0) {
+        converted = srgb_display_to_bt1886(src, src_row, width, height);
+        src = converted.data();
+        src_row = std::ptrdiff_t(width) * 4;
+    }
     Outcome out = render_frame(s, src, src_row, dst, dst_row, width, height);
     if (rudra::t_stood_in && out.error.empty() && out.note.empty())
         out.note = "AI fill is drawing on the GPU: the learned route shows the analytic master until it is done.";

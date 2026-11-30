@@ -776,6 +776,8 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     t0 = time.time()
     pending = None                                   # RUDRA 1.1: the frame waiting for the next one
     flicker = FlickerMeter()                         # 1.3.1: flicker inside the fill, for the QC report
+    from rudra.genfill.stripes import StripeMeter
+    stripes = StripeMeter()                          # 1.3.3 (from 1.5): horizontal stripes inside the fill, for the QC report
 
     def commit(e, spike_reason, nxt_small=None):
         """Write one frame: its fill, or the master's own frame when it falls back (whole, or per region)."""
@@ -798,6 +800,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'])
         if e.get('codes') is not None:
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
+        stripes.add(e['i'], out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.3.3: the picture as written
         write_review(out, name, view, fr['ap1'], out_ap1, alpha)
         gen_frac = float((alpha > 0).mean())
         temporal = e['temporal']
@@ -1023,6 +1026,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     stats['flagged_frames'] = sum(1 for f in per_frame if f['flagged'])
     stats['fallback_frames'] = sum(1 for f in per_frame if f['fell_back'])
     stats.update(flicker.report())
+    stats.update(stripes.report())
     stats['region_fallback_frames'] = sum(1 for f in per_frame if f.get('regions_fell_back') and not f['fell_back'])
     stats.setdefault('fallback_regions', 0)
     stats['generated_fraction'] = stats['generated_pixels'] / float(max(1, len(frames) * H * W))
