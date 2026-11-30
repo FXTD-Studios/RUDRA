@@ -112,8 +112,12 @@ TEST(AppSourceInspection, SuggestsASourceCurveFromTheTags) {
     colour.tag = "srgb";
     panel.inspect_source(true, false, {}, colour);
     EXPECT_TRUE(label->text().contains("Suggested Source: sRGB")) << label->text().toStdString();
-    panel.inspect_source(true, false, {}, std::nullopt);
+    rudra::StillColour untagged;   // read, and carrying no colour tag: video frames
+    panel.inspect_source(true, false, {}, untagged);
     EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
+    panel.inspect_source(true, false, {}, std::nullopt);   // not read yet: nothing suggested (PR #112 review)
+    EXPECT_TRUE(label->text().contains("not available for this frame yet"));
+    EXPECT_FALSE(label->text().contains("Suggested Source")) << label->text().toStdString();
 }
 
 // 1.3 (23 Nov 2026): the Source panel says whether a limited-range movie actually holds detail above
