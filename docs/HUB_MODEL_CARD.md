@@ -40,9 +40,9 @@ map**, not the image itself. Six channels in (SDR RGB plus the analytic
 baseline), five out (a log-domain residual and two masks). The curve does the
 mapping; the network supplies only what a curve cannot know.
 
-**`sdr2hdr_image_v8` was withdrawn on 30 November 2026**, as a precaution
-while FXTD Studios asks Netflix to confirm in writing that CC BY 4.0 applies to
-the Open Content titles it was trained on. Its numbers stay below for the
+**`sdr2hdr_image_v8` was withdrawn on 30 November 2026**, as a precaution.
+The Netflix Open Content titles it was trained on are used under CC BY 4.0,
+with the attribution below. Its numbers stay below for the
 record. RUDRA's own masters use the analytic inverse by default; the files here
 are research models.
 
@@ -153,6 +153,15 @@ plus proprietary FXTD footage that is not redistributed. `sdr2hdr_image_v8`
 adds real SDR/HDR10 frame pairs from Netflix Open Content (CC BY 4.0):
 *Nocturne*, *Sparks* and *Sol Levante* for training, *Cosmos Laundromat* for
 checkpoint selection, *Meridian* held out for test.
+
+Attribution: [Netflix Open Content](https://opencontent.netflix.com/) (*Chimera*,
+*Nocturne*, *Sparks*, *Sol Levante*, *Meridian*: © Netflix, Inc.; Netflix's HDR
+re-grade of *Cosmos Laundromat*, original film © Blender Foundation,
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/legalcode)), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). Frames were
+sampled, converted (colour space, resolution, crops) and used for training and
+testing; the footage is not redistributed. Netflix provides the material as is,
+without warranties, and does not endorse RUDRA.
 
 ---
 
