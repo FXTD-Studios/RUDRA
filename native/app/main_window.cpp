@@ -4088,6 +4088,13 @@ int MainWindow::batch_add_media(const QStringList& paths, QString* why) {
             shot.kind = "sequence";
             shot.sources = seq->frames;
             ranges.push_back(shot);
+        } else if (const NumberedSequence seq = numbered_sequence(to_path(p)); seq.numbered()) {
+            // 1.3.3 (PR #110 review): a sequence's Media clip is its first file; the batch renders the whole sequence,
+            // its gaps holding the nearest frame, as the viewer opens it.
+            shot.kind = "sequence";
+            shot.title = QString::fromStdString(seq.pattern);
+            shot.sources = seq.frames;
+            ranges.push_back(shot);
         } else {
             shot.kind = "still";
             shot.sources = {to_path(p)};
