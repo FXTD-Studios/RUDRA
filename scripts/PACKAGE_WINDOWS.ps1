@@ -420,7 +420,8 @@ Copy-Item LICENSE, NOTICE $Out
 $OutPy = Join-Path $Out "python"
 New-Item -ItemType Directory -Force -Path $OutPy | Out-Null
 foreach ($d in "rudra", "config") {
-    robocopy $d (Join-Path $OutPy $d) *.py /S /XD __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
+    # model_manifest.json too (29 Nov 2026): without it the AI fill setup refuses to download Wan ("does not pin").
+    robocopy $d (Join-Path $OutPy $d) *.py model_manifest.json /S /XD __pycache__ /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { Fail "copying $d into the package" }
 }
 $global:LASTEXITCODE = 0
@@ -429,6 +430,7 @@ Copy-Item scripts\genfill_bootstrap.ps1, scripts\genfill_bootstrap.sh, scripts\g
 # it); release.yml has SignPath sign it (.signpath/artifact-configurations/app.xml), a local -Sign run signtool.
 Invoke-Sign @((Join-Path $OutPy "genfill_bootstrap.ps1"))
 if (-not (Test-Path (Join-Path $OutPy "rudra\genfill\run.py"))) { Fail "the package has no python\rudra\genfill" }
+if (-not (Test-Path (Join-Path $OutPy "rudra\genfill\model_manifest.json"))) { Fail "the package has no python\rudra\genfill\model_manifest.json" }
 # The package has only rudra and config: a rudra module that imports tools\ fails in the app (1.3.1, AI fill).
 $outside = Get-ChildItem (Join-Path $OutPy "rudra") -Recurse -Filter *.py | Select-String -Pattern "^\s*(from|import)\s+(tools|scripts|tests)\b"
 if ($outside) { Fail ("python\rudra imports outside the package: " + (($outside | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ", ")) }

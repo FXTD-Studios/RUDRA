@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "rudra/media/exr_input.hpp"
 #include "rudra/core/image.hpp"
 #include "rudra/media/aces_frames.hpp"
 #include "rudra/platform/result.hpp"
@@ -54,6 +55,8 @@ public:
     double fps() const;
     // Only frames first .. last (inclusive) of a single video (a shot's in and out).
     Result<void> set_range(int first, int last);
+    // 1.3.3: what an EXR still's values are (media/exr_input.hpp), the app's Source panel choice.
+    void set_exr_input(ExrInput e) noexcept { exr_ = e; }
     // The next frame; call total() times.
     Result<AcesFrameIn> next();
 
@@ -69,11 +72,13 @@ private:
     std::size_t total_ = 0, item_ = 0;
     int frame_ = 0;
     int first_ = 0, count_ = -1;   // a range of the one video (-1: every frame)
+    ExrInput exr_ = ExrInput::LinearRec709;
     std::unique_ptr<VideoDecoder> decoder_;
 };
 
 // One frame of a still (frame ignored) or a video, for the preview.
-Result<AcesFrameIn> aces_read_one(const std::filesystem::path& source, int frame, const std::filesystem::path& decode_log);
+Result<AcesFrameIn> aces_read_one(const std::filesystem::path& source, int frame, const std::filesystem::path& decode_log,
+                                  ExrInput exr = ExrInput::LinearRec709);
 
 // One frame at a time for the viewer and its playback cache (8 Nov 2026). It keeps the movie's
 // probe and a running decoder: asking for the next frame reads on from it, where aces_read_one
@@ -86,7 +91,7 @@ public:
     ~AcesFrameReader();
     AcesFrameReader(const AcesFrameReader&) = delete;
     AcesFrameReader& operator=(const AcesFrameReader&) = delete;
-    Result<AcesFrameIn> read(const std::filesystem::path& source, int frame);
+    Result<AcesFrameIn> read(const std::filesystem::path& source, int frame, ExrInput exr = ExrInput::LinearRec709);
 
 private:
     std::filesystem::path log_, path_;

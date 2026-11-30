@@ -27,12 +27,26 @@ using nlohmann::json;
 
 namespace {
 
+// 1.3.3 (30 Nov 2026): the plug-in runs in the host's process, in the host's code page (RUDRA's own programs run in
+// UTF-8, cmake/utf8.manifest; Nuke and Resolve do not). A narrow getenv or path::string() there mangles, or throws for,
+// a name outside that code page: a Windows user name in Arabic put LOCALAPPDATA out of reach and stopped the learned
+// route. The environment is read wide and paths go out as UTF-8, which Process and run_process read.
 fs::path env_path(const char* name) {
+#ifdef _WIN32
+    const std::wstring wname(name, name + std::strlen(name));
+    const wchar_t* v = _wgetenv(wname.c_str());
+#else
     const char* v = std::getenv(name);
+#endif
     return v && *v ? fs::path(v) : fs::path();
 }
 
 fs::path utf8_path(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
+std::string utf8(const fs::path& p) {
+    const std::u8string u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
 
 std::string path_list(const std::vector<fs::path>& dirs) {
 #ifdef _WIN32
@@ -43,7 +57,7 @@ std::string path_list(const std::vector<fs::path>& dirs) {
     std::string s;
     for (const auto& d : dirs) {
         if (!s.empty()) s.push_back(sep);
-        s += d.string();
+        s += utf8(d);
     }
     return s;
 }
@@ -159,8 +173,8 @@ private:
 
     // <temp>, or RUDRA_OFX_LOG_DIR when set (1.3.2: the tests keep their lines out of the user's log).
     static fs::path log_dir(std::error_code& ec) {
-        const char* aside = std::getenv("RUDRA_OFX_LOG_DIR");
-        return aside && *aside ? fs::path(aside) : fs::temp_directory_path(ec);
+        const fs::path aside = env_path("RUDRA_OFX_LOG_DIR");
+        return !aside.empty() ? aside : fs::temp_directory_path(ec);
     }
 
     static void log_line(const std::string& text) {
@@ -179,10 +193,10 @@ private:
         if (!cfg) return cfg.error();
         std::error_code ec;
         const fs::path log = log_dir(ec) / "rudra_ofx_engine.log";
-        auto p = Process::start_duplex({cfg->cli.string(), "aces-v2-serve", cfg->package.string(), "--runtime", cfg->runtime,
+        auto p = Process::start_duplex({utf8(cfg->cli), "aces-v2-serve", utf8(cfg->package), "--runtime", cfg->runtime,
                                         "--device", cfg->device},
                                        log, path_list(cfg->path_prepend));
-        if (!p) return make_error(ErrorCode::NotFound, "RUDRA's learned engine did not start.", cfg->cli.string());
+        if (!p) return make_error(ErrorCode::NotFound, "RUDRA's learned engine did not start.", utf8(cfg->cli));
         proc_ = std::move(*p);
         buffer_.clear();
         // The model loads, then the engine says ready (or why not).
@@ -194,14 +208,14 @@ private:
                 give_up();
                 if (got == Read::Stopped) return make_error(ErrorCode::Cancelled, "RUDRA's learned engine was stopped.");
                 return make_error(ErrorCode::IoError, "RUDRA's learned engine did not finish loading in " + seconds(timeout(kLoadTimeout)) +
-                                                          "; it was stopped" + log_tail(log) + "; see " + log.string());
+                                                          "; it was stopped" + log_tail(log) + "; see " + utf8(log));
             }
             const std::optional<std::string> line = got == Read::Line ? std::optional<std::string>(text) : std::nullopt;
             if (!line) {
                 const int code = proc_->wait();
                 proc_.reset();
                 return make_error(ErrorCode::IoError, "RUDRA's learned engine stopped while loading (" + exit_text(code) + ")" +
-                                                          log_tail(log) + "; see " + log.string());
+                                                          log_tail(log) + "; see " + utf8(log));
             }
             json j = json::parse(*line, nullptr, false);
             if (j.is_discarded()) continue;
@@ -228,8 +242,8 @@ private:
             }
         } cleanup{still, planes};
         if (auto ok = write_tiff16(still, codes); !ok) return ok.error();
-        json req = {{"id", id}, {"op", "preview"}, {"source", still.string()}, {"frame", 0}, {"keep", false},
-                    {"guard", true}, {"model_out", planes.string()}, {"trims", {{"strength", strength}}}};
+        json req = {{"id", id}, {"op", "preview"}, {"source", utf8(still)}, {"frame", 0}, {"keep", false},
+                    {"guard", true}, {"model_out", utf8(planes)}, {"trims", {{"strength", strength}}}};
         if (!region_json.empty()) {   // 26 Nov 2026: the luminance limit (aces_v2_serve's reconstruction_region)
             json rr = json::parse(region_json, nullptr, false);
             if (rr.is_discarded() || !rr.is_object()) return make_error(ErrorCode::InvalidArgument, "The luminance limit is not valid JSON.");
@@ -251,7 +265,7 @@ private:
                 std::error_code lec;
                 return make_error(ErrorCode::IoError, "RUDRA's learned engine did not answer in " + seconds(timeout(kFrameTimeout)) +
                                                           "; it was stopped and starts again with the next frame (see " +
-                                                          (log_dir(lec) / "rudra_ofx_engine.log").string() + ").");
+                                                          utf8((log_dir(lec) / "rudra_ofx_engine.log")) + ").");
             }
             if (got == Read::End) return make_error(ErrorCode::IoError, "RUDRA's learned engine stopped.");
             json j = json::parse(ans, nullptr, false);
@@ -267,7 +281,7 @@ private:
         PlanarBuffer out(3, h, w);
         std::ifstream f(planes, std::ios::binary);
         for (int c = 0; c < 3; ++c) f.read(reinterpret_cast<char*>(out.plane(c)), std::streamsize(n * sizeof(float)));
-        if (!f) return make_error(ErrorCode::IoError, "Could not read the learned master.", planes.string());
+        if (!f) return make_error(ErrorCode::IoError, "Could not read the learned master.", utf8(planes));
         return out;
     }
 
@@ -351,11 +365,11 @@ Result<json> read_config_json(fs::path* at_out = nullptr) {
     if (at_out) *at_out = at;
     std::error_code ec;
     if (at.empty() || !fs::is_regular_file(at, ec))
-        return make_error(ErrorCode::NotFound, "no " + (at.empty() ? std::string("ofx_engine.json") : at.string()) +
+        return make_error(ErrorCode::NotFound, "no " + (at.empty() ? std::string("ofx_engine.json") : utf8(at)) +
                                                    " (install RUDRA, or run tmp\\BUILD_OFX.ps1 -Install).");
     std::ifstream f(at);
     json j = json::parse(f, nullptr, false);
-    if (j.is_discarded() || !j.is_object()) return make_error(ErrorCode::InvalidArgument, "Could not read the engine settings.", at.string());
+    if (j.is_discarded() || !j.is_object()) return make_error(ErrorCode::InvalidArgument, "Could not read the engine settings.", utf8(at));
     return j;
 }
 
@@ -399,10 +413,10 @@ Result<EngineConfig> load_engine_config() {
                      utf8_path(g.value("base", std::string())), utf8_path(g.value("lora", std::string()))};
     }
     if (c.cli.empty() || !fs::is_regular_file(c.cli, ec))
-        return make_error(ErrorCode::NotFound, "RUDRA's learned engine is not where the settings say.", c.cli.string());
+        return make_error(ErrorCode::NotFound, "RUDRA's learned engine is not where the settings say.", utf8(c.cli));
     if (c.package.empty() || !fs::is_regular_file(c.package / "manifest.json", ec))
         return make_error(ErrorCode::NotFound, "The learned ACES 2.0 model is not where the settings say (File > Model packages in RUDRA).",
-                          c.package.string());
+                          utf8(c.package));
     return c;
 }
 
@@ -442,7 +456,7 @@ Result<void> write_tiff16(const fs::path& path, const SdrImage& codes) {
     put32(b, 0);
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     f.write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
-    if (!f) return make_error(ErrorCode::IoError, "Could not write the frame for the engine.", path.string());
+    if (!f) return make_error(ErrorCode::IoError, "Could not write the frame for the engine.", utf8(path));
     return {};
 }
 
@@ -461,13 +475,13 @@ Result<GenFillConfig> load_genfill_config() {
                     utf8_path(g.value("base", std::string())), utf8_path(g.value("lora", std::string()))};
     std::error_code ec;
     if (c.python.empty() || !fs::is_regular_file(c.python, ec))
-        return make_error(ErrorCode::NotFound, "AI fill: no Python with PyTorch where the settings say.", c.python.string());
+        return make_error(ErrorCode::NotFound, "AI fill: no Python with PyTorch where the settings say.", utf8(c.python));
     if (c.repo.empty() || !fs::is_regular_file(c.repo / "rudra" / "genfill" / "ofx_job.py", ec))
-        return make_error(ErrorCode::NotFound, "AI fill: RUDRA's Python source (rudra/genfill/ofx_job.py) is not where the settings say.", c.repo.string());
+        return make_error(ErrorCode::NotFound, "AI fill: RUDRA's Python source (rudra/genfill/ofx_job.py) is not where the settings say.", utf8(c.repo));
     if (c.base.empty() || !fs::is_regular_file(c.base / "transformer" / "config.json", ec))
-        return make_error(ErrorCode::NotFound, "AI fill: the Wan2.1-VACE-1.3B base model is not where the settings say.", c.base.string());
+        return make_error(ErrorCode::NotFound, "AI fill: the Wan2.1-VACE-1.3B base model is not where the settings say.", utf8(c.base));
     if (c.lora.empty() || !fs::is_regular_file(c.lora, ec))
-        return make_error(ErrorCode::NotFound, "AI fill v5 is not installed (File > Model packages in RUDRA).", c.lora.string());
+        return make_error(ErrorCode::NotFound, "AI fill v5 is not installed (File > Model packages in RUDRA).", utf8(c.lora));
     const auto florence_at = [&ec](const fs::path& d) { return !d.empty() && fs::is_regular_file(d / "config.json", ec); };
     if (const fs::path f = utf8_path(g.value("florence", std::string())); florence_at(f))
         c.florence = f;

@@ -323,7 +323,13 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                 const fs::path src = req.at("source").get<std::string>();
                 const int frame_index = req.value("frame", 0);
                 const auto t = Clock::now();
-                auto still = preview_reader.read(src, frame_index);   // 8 Nov 2026: reads on, no re-decode
+                // 1.3.3: "exr_input", the app's EXR colourspace for EXR stills (media/exr_input.hpp ids)
+                const auto exr = exr_input_from_id(req.value("exr_input", std::string("linear_rec709")));
+                if (!exr) {
+                    send(err(id, make_error(ErrorCode::InvalidArgument, "exr_input is linear_rec709, acescg, aces2065_1 or srgb.")));
+                    continue;
+                }
+                auto still = preview_reader.read(src, frame_index, *exr);   // 8 Nov 2026: reads on, no re-decode
                 if (!still) {
                     send(err(id, still.error()));
                     continue;
@@ -483,7 +489,8 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                     send(err(id, opts.error()));
                     continue;
                 }
-                auto frames = AcesFrameFeed::open(sources, opts->frames, fs::temp_directory_path() / "rudra_aces_serve_decode.log", opts->range_first, opts->range_last);
+                auto frames = AcesFrameFeed::open(sources, opts->frames, fs::temp_directory_path() / "rudra_aces_serve_decode.log", opts->range_first, opts->range_last,
+                                          exr_input_from_id(opts->exr_input).value_or(ExrInput::LinearRec709));
                 if (!frames) {
                     send(err(id, frames.error()));
                     continue;

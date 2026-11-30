@@ -15,6 +15,15 @@ namespace rudra {
 namespace fs = std::filesystem;
 namespace {
 
+// 1.3.3 (30 Nov 2026): names and paths as UTF-8 on every platform. std::filesystem's string() is the ANSI code page on
+// Windows and throws for a name that code page cannot spell (an Arabic file name on an English Windows), which a drop
+// of such a frame turned into a crash; run_process takes UTF-8, and the app hands paths in as UTF-8.
+std::string utf8_of(const fs::path& p) {
+    const auto s = p.u8string();
+    return std::string(s.begin(), s.end());
+}
+fs::path path_from_utf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
 // natural_key: re.split(r"(\d+)") gives text at even positions, digits at odd.
 std::vector<std::string> split_digits(const std::string& s) {
     std::vector<std::string> parts{""};
@@ -45,7 +54,7 @@ std::string lower(std::string s) {
 
 // Path.suffix: the last dot-part, but a name that is only a leading dot has none.
 std::string suffix_of(const fs::path& p) {
-    const std::string n = p.filename().string();
+    const std::string n = utf8_of(p.filename());
     const auto dot = n.rfind('.');
     if (dot == std::string::npos || dot == 0 || dot == n.size() - 1) return {};
     return n.substr(dot);
@@ -83,53 +92,199 @@ fs::path pathlib_clean(const std::string& s) {
     if (absolute) out += sep;
     for (std::size_t i = 0; i < parts.size(); ++i) out += (i ? std::string(1, sep) : std::string()) + parts[i];
     if (out.empty()) out = ".";
-    return fs::path(out);
+    return path_from_utf8(out);
+}
+
+}  // namespace
+
+namespace {
+
+// The last run of digits in a name without its extension: the text before it and after it.
+bool split_last_number(const std::string& stem, std::string& pre, std::string& post, std::size_t& digits) {
+    std::size_t end = stem.size();
+    while (end > 0 && !std::isdigit(static_cast<unsigned char>(stem[end - 1]))) --end;
+    std::size_t begin = end;
+    while (begin > 0 && std::isdigit(static_cast<unsigned char>(stem[begin - 1]))) --begin;
+    if (begin == end) return false;
+    pre = stem.substr(0, begin), post = stem.substr(end), digits = end - begin;
+    return true;
+}
+
+struct Numbered {
+    long long number = 0;
+    fs::path path;
+    std::size_t width = 0;   // the digits as written: 4 for 0998
+};
+
+// A frame's name split at its last run of digits: what the files of one sequence share (pre, post, extension in any
+// case) and its own number. False for a name without digits.
+struct NameParts {
+    std::string pre, post, ext;
+    long long number = 0;
+    std::size_t width = 0;
+    std::string key() const { return pre + '\x01' + post + '\x01' + ext; }
+};
+bool name_parts(const fs::path& p, NameParts& out) {
+    const std::string stem = utf8_of(p.stem());
+    if (!split_last_number(stem, out.pre, out.post, out.width)) return false;
+    // The whole digit run (PR review: capped at 10^9 before, so shot.10000000000 and shot.10000000001 were one frame);
+    // past 18 significant digits a long long would overflow: such a name is not a frame number, it stays apart.
+    long long n = 0;
+    std::size_t significant = 0;
+    for (std::size_t i = out.pre.size(); i < out.pre.size() + out.width; ++i) {
+        if (n == 0 && stem[i] == '0') continue;
+        if (++significant > 18) return false;
+        n = n * 10 + (stem[i] - '0');
+    }
+    out.number = n;
+    out.ext = lower(utf8_of(p.extension()));
+    return true;
+}
+std::string pattern_of(const NameParts& n, const fs::path& p) {
+    return n.pre + std::string(n.width, '#') + n.post + utf8_of(p.extension());
+}
+void sort_numbered(std::vector<Numbered>& found) {
+    std::stable_sort(found.begin(), found.end(), [](const Numbered& a, const Numbered& b) {
+        return a.number != b.number ? a.number < b.number
+                                    : natural_less(utf8_of(a.path.filename()), utf8_of(b.path.filename()));
+    });
+}
+
+// The files beside `frame` that differ from it only in that run of digits, with their numbers, in number order.
+// Empty for a name without digits.
+std::vector<Numbered> numbered_siblings(const fs::path& frame, std::string* pattern) {
+    NameParts key;
+    if (!name_parts(frame, key)) return {};
+    std::vector<Numbered> found;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(frame.parent_path().empty() ? fs::path(".") : frame.parent_path(), ec)) {
+        NameParts o;
+        if (!e.is_regular_file(ec) || !name_parts(e.path(), o) || o.pre != key.pre || o.post != key.post || o.ext != key.ext)
+            continue;
+        found.push_back({o.number, e.path(), o.width});
+    }
+    sort_numbered(found);
+    if (pattern) *pattern = pattern_of(key, frame);
+    return found;
+}
+
+// The sequence `frame` belongs to, from its numbered siblings `found` (in number order; empty for a still).
+NumberedSequence sequence_from(const fs::path& frame, const std::vector<Numbered>& found, std::string pattern, bool asked = false) {
+    NumberedSequence s;
+    s.pattern = found.empty() ? utf8_of(frame.filename()) : std::move(pattern);
+    // One file per number: SH010.1000.exr and SH010.01000.exr are the same frame; the first in natural order is kept.
+    std::vector<const Numbered*> unique;
+    for (const auto& f : found)
+        if (unique.empty() || unique.back()->number != f.number) unique.push_back(&f);
+    // Frames, not variants that happen to differ in a number (png8_rgb.png and png16_rgb.png, tiff8 and tiff16): the
+    // numbers are padded to one width of 2 digits or more (0001, 1001), or there are 3 or more of them that fill at
+    // least half of their range (frame1 ... frame12).
+    bool frames = unique.size() >= 2;
+    if (frames) {
+        const std::size_t w = unique.front()->width;
+        const bool padded = w >= 2 && std::all_of(unique.begin(), unique.end(), [w](const Numbered* f) { return f->width == w; });
+        const long long range = unique.back()->number - unique.front()->number + 1;
+        frames = asked || padded || (unique.size() >= 3 && static_cast<long long>(unique.size()) * 2 >= range);
+    }
+    if (!frames) {   // a still, a numbered frame alone, or variants: this file by itself
+        s.files = s.frames = {frame};
+        for (const auto* f : unique)
+            if (f->path.filename() == frame.filename()) s.first = s.last = f->number;
+        return s;
+    }
+    for (const auto* f : unique) s.files.push_back(f->path);
+    s.first = unique.front()->number;
+    s.last = unique.back()->number;
+    const long long span = s.last - s.first + 1;
+    // Frame numbers run in steps of one with the odd gap; numbers ten times sparser than that are not frames.
+    if (span > static_cast<long long>(unique.size()) * 10 + 100) {
+        s.frames = s.files;
+        return s;
+    }
+    s.frames.reserve(static_cast<std::size_t>(span));
+    std::size_t at = 0;   // the first file whose number is >= n
+    for (long long n = s.first; n <= s.last; ++n) {
+        while (unique[at]->number < n) ++at;
+        if (unique[at]->number == n) {
+            s.frames.push_back(unique[at]->path);
+            continue;
+        }
+        s.missing.push_back(n);
+        const Numbered& before = *unique[at - 1];   // at > 0: first is a file
+        const Numbered& after = *unique[at];
+        s.frames.push_back(n - before.number <= after.number - n ? before.path : after.path);
+    }
+    return s;
 }
 
 }  // namespace
 
 std::vector<fs::path> numbered_sequence_of(const fs::path& frame) {
-    // The last run of digits in the name without its extension: prefix, digits, the rest.
-    const auto split = [](const std::string& stem, std::string& pre, std::string& post) {
-        std::size_t end = stem.size();
-        while (end > 0 && !std::isdigit(static_cast<unsigned char>(stem[end - 1]))) --end;
-        std::size_t begin = end;
-        while (begin > 0 && std::isdigit(static_cast<unsigned char>(stem[begin - 1]))) --begin;
-        if (begin == end) return false;
-        pre = stem.substr(0, begin), post = stem.substr(end);
-        return true;
-    };
-    const auto number_of = [](const std::string& stem, std::size_t from, std::size_t to) {
-        long long n = 0;
-        for (std::size_t i = from; i < to && n < 1000000000LL; ++i) n = n * 10 + (stem[i] - '0');
-        return n;
-    };
-    std::string pre, post;
-    const std::string stem = frame.stem().string(), ext = lower(frame.extension().string());
-    if (!split(stem, pre, post)) return {frame};
-    std::vector<std::pair<long long, fs::path>> found;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(frame.parent_path().empty() ? fs::path(".") : frame.parent_path(), ec)) {
-        if (!e.is_regular_file(ec) || lower(e.path().extension().string()) != ext) continue;
-        const std::string other = e.path().stem().string();
-        if (other.size() <= pre.size() + post.size() || other.compare(0, pre.size(), pre) != 0 ||
-            other.compare(other.size() - post.size(), post.size(), post) != 0)
-            continue;
-        const std::size_t from = pre.size(), to = other.size() - post.size();
-        bool digits = true;
-        for (std::size_t i = from; i < to; ++i) digits = digits && std::isdigit(static_cast<unsigned char>(other[i]));
-        if (digits) found.emplace_back(number_of(other, from, to), e.path());
-    }
+    auto found = numbered_siblings(frame, nullptr);
     if (found.empty()) return {frame};
-    std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<fs::path> out;
-    for (auto& f : found) out.push_back(std::move(f.second));
+    for (auto& f : found) out.push_back(std::move(f.path));
+    return out;
+}
+
+NumberedSequence numbered_sequence(const fs::path& frame, bool asked) {
+    std::string pattern;
+    const auto found = numbered_siblings(frame, &pattern);
+    return sequence_from(frame, found, std::move(pattern), asked);
+}
+
+std::vector<NumberedSequence> numbered_sequences_in(const fs::path& folder) {
+    std::vector<fs::path> stills;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(folder, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const std::string suf = lower(suffix_of(e.path()));
+        if (std::find(frame_suffixes().begin(), frame_suffixes().end(), suf) != frame_suffixes().end())
+            stills.push_back(e.path());
+    }
+    std::stable_sort(stills.begin(), stills.end(), [](const fs::path& x, const fs::path& y) {
+        return natural_less(utf8_of(x.filename()), utf8_of(y.filename()));
+    });
+    // 1.3.3: one listing, grouped in memory (a folder of a thousand stills was a thousand listings).
+    std::map<std::string, std::vector<Numbered>> groups;
+    for (const auto& p : stills)
+        if (NameParts n; name_parts(p, n)) groups[n.key()].push_back({n.number, p, n.width});
+    for (auto& g : groups) sort_numbered(g.second);
+    std::vector<NumberedSequence> out;
+    std::map<std::string, bool> sequence_of;   // a group seen: whether it is one sequence (then already in `out`)
+    for (const auto& p : stills) {
+        NameParts n;
+        if (!name_parts(p, n)) {   // no digits: a still
+            out.push_back(sequence_from(p, {}, {}));
+            continue;
+        }
+        const std::string key = n.key();
+        if (const auto it = sequence_of.find(key); it != sequence_of.end() && it->second) continue;
+        NumberedSequence s = sequence_from(p, groups[key], pattern_of(n, p));
+        sequence_of[key] = s.numbered();
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+std::string missing_frames_text(const std::vector<long long>& missing, std::size_t max_ranges) {
+    std::vector<std::pair<long long, long long>> ranges;
+    for (long long n : missing) {
+        if (!ranges.empty() && ranges.back().second + 1 == n) ranges.back().second = n;
+        else ranges.emplace_back(n, n);
+    }
+    std::string out;
+    for (std::size_t i = 0; i < ranges.size() && i < max_ranges; ++i) {
+        out += (i ? ", " : "") + std::to_string(ranges[i].first);
+        if (ranges[i].second != ranges[i].first) out += "-" + std::to_string(ranges[i].second);
+    }
+    if (ranges.size() > max_ranges) out += " and " + std::to_string(ranges.size() - max_ranges) + " more";
     return out;
 }
 
 const std::vector<std::string>& frame_suffixes() {
-    // 1.3.2: .exr (linear Rec.709 SDR, read by still.cpp as BT.1886 codes)
-    static const std::vector<std::string> s{".bmp", ".exr", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"};
+    // 1.3.2: .exr (linear Rec.709 SDR, read by still.cpp as BT.1886 codes); 1.3.3: .dpx (through ffmpeg)
+    static const std::vector<std::string> s{".bmp", ".dpx", ".exr", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"};
     return s;
 }
 const std::vector<std::string>& video_suffixes() {
@@ -192,7 +347,7 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
     }
     const fs::path path = pathlib_clean(s);
     std::error_code ec;
-    if (!fs::exists(path, ec)) return make_error(ErrorCode::NotFound, "Nothing at " + path.string());
+    if (!fs::exists(path, ec)) return make_error(ErrorCode::NotFound, "Nothing at " + utf8_of(path));
     FrameSequence seq;
     seq.path = path;
     if (fs::is_directory(path, ec)) {
@@ -203,12 +358,12 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
                 seq.frames.push_back(e.path());
         }
         std::stable_sort(seq.frames.begin(), seq.frames.end(), [](const fs::path& x, const fs::path& y) {
-            return natural_less(x.filename().string(), y.filename().string());
+            return natural_less(utf8_of(x.filename()), utf8_of(y.filename()));
         });
         if (seq.frames.empty()) {
             std::string looked;
             for (const auto& f : frame_suffixes()) looked += (looked.empty() ? "" : " ") + f;
-            return make_error(ErrorCode::NotFound, "No frames in " + path.filename().string() + ". Looked for " + looked);
+            return make_error(ErrorCode::NotFound, "No frames in " + utf8_of(path.filename()) + ". Looked for " + looked);
         }
         return seq;
     }
@@ -216,7 +371,7 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
     if (std::find(video_suffixes().begin(), video_suffixes().end(), suf) == video_suffixes().end()) {
         std::string list;
         for (const auto& v : video_suffixes()) list += (list.empty() ? "" : "/") + v.substr(1);
-        return make_error(ErrorCode::Unsupported, path.filename().string() +
+        return make_error(ErrorCode::Unsupported, utf8_of(path.filename()) +
                                                       " is not a folder or a video RUDRA can read. Point at a folder of "
                                                       "frames, or a " + list + " file.");
     }
@@ -227,7 +382,7 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
     seq.kind = "video";
     // Inspect stream headers only; do not scan every frame a second time.
     auto headers = run_process({"ffprobe", "-v", "error", "-select_streams", "v:0",
-                                "-show_streams", "-of", "json", path.string()});
+                                "-show_streams", "-of", "json", utf8_of(path)});
     if (headers && headers->exit_code == 0) {
         auto parsed = parse_video_probe(headers->out);
         if (parsed && !parsed->video_streams.empty()) seq.stream = parsed->video_streams.front();
@@ -235,7 +390,7 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
     auto first_line = [&](std::vector<std::string> extra) -> std::string {
         std::vector<std::string> argv = {"ffprobe", "-v", "error", "-select_streams", "v:0"};
         argv.insert(argv.end(), extra.begin(), extra.end());
-        argv.insert(argv.end(), {"-of", "default=nokey=1:noprint_wrappers=1", path.string()});
+        argv.insert(argv.end(), {"-of", "default=nokey=1:noprint_wrappers=1", utf8_of(path)});
         auto r = run_process(argv);
         if (!r) return {};
         const std::string out = strip(r->out, " \t\r\n");
@@ -258,9 +413,9 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
         const long n = std::strtol(counted.c_str(), &e, 10);
         if (!counted.empty() && e && *e == '\0') count = int(n);
     }
-    if (!count) return make_error(ErrorCode::NotFound, "ffprobe found no video frames in " + path.filename().string());
+    if (!count) return make_error(ErrorCode::NotFound, "ffprobe found no video frames in " + utf8_of(path.filename()));
     seq.fps = fps;
-    const std::string resolved = fs::weakly_canonical(fs::absolute(path, ec), ec).string();
+    const std::string resolved = utf8_of(fs::weakly_canonical(fs::absolute(path, ec), ec));
     const std::string token = sha1_hex(std::as_bytes(std::span(resolved.data(), resolved.size()))).substr(0, 12);
     seq.cache = fs::temp_directory_path() / "rudra_seq" / token;
     fs::create_directories(seq.cache, ec);
@@ -274,10 +429,10 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
 }
 
 std::string FrameSequence::name_of(int index) const {
-    if (kind == "frames") return frames.at(std::size_t(index)).filename().string();
+    if (kind == "frames") return utf8_of(frames.at(std::size_t(index)).filename());
     char n[16];
     std::snprintf(n, sizeof n, "_%06d", index + 1);
-    return path.stem().string() + n;
+    return utf8_of(path.stem()) + n;
 }
 
 Result<fs::path> sequence_frame_file(const FrameSequence& seq, int index) {
@@ -294,8 +449,8 @@ Result<fs::path> sequence_frame_file(const FrameSequence& seq, int index) {
     std::snprintf(ss, sizeof ss, "%.6f", when);
     fs::path partial = cached;
     partial.replace_extension(".tmp.png");
-    auto r = run_process({"ffmpeg", "-v", "error", "-y", "-accurate_seek", "-ss", ss, "-i", seq.path.string(),
-                          "-frames:v", "1", partial.string()});
+    auto r = run_process({"ffmpeg", "-v", "error", "-y", "-accurate_seek", "-ss", ss, "-i", utf8_of(seq.path),
+                          "-frames:v", "1", utf8_of(partial)});
     if (!r || r->exit_code != 0 || !fs::is_regular_file(partial, ec)) {
         fs::remove(partial, ec);
         std::string last = "unknown error";
@@ -316,7 +471,7 @@ Result<fs::path> ensure_frame_file(const fs::path& frame) {
     if (fs::is_regular_file(frame, ec)) return frame;
     if (auto v = video_of(frame)) {
         int index = 0;
-        std::sscanf(frame.stem().string().c_str(), "%d", &index);
+        std::sscanf(utf8_of(frame.stem()).c_str(), "%d", &index);
         return sequence_frame_file(*v, index);
     }
     return frame;   // the decoder reports what is wrong with it

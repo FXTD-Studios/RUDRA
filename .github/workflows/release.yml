@@ -18,6 +18,12 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # 1.5 (29 Nov 2026): a pull request labelled "release" builds and checks the three packages too, nothing published
+  # (the publish job runs on a v* tag only). v1.3.2's tag run failed on Linux and macOS where PR CI had passed
+  # (static OpenCV + OpenEXR link, the macOS app tests' Metal crash): the packages are checked before the tag now.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, edited]   # edited: retargeted to main with the label already on
   workflow_dispatch:
     inputs:
       app_test_runs:
@@ -36,6 +42,7 @@ permissions:
 jobs:
   macos:
     name: macOS (Apple silicon)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: macos-15   # macos-14 images retire on 2 Nov 2026
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
@@ -53,6 +60,9 @@ jobs:
       - name: Signing certificate and notary key (when the secrets are set)
         # docs/MACOS_SIGNING.md. Without MACOS_CERT_P12 the app is signed ad
         # hoc, as before, and the release still goes out.
+        # 1.3.3 (PR #110 review): never for a pull request. The package script that runs next is the PR's own code,
+        # and it would find the certificate in the keychain and the notary key on disk; a PR build is signed ad hoc.
+        if: github.event_name != 'pull_request'
         env:
           MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
           MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -109,6 +119,7 @@ jobs:
 
   windows:
     name: Windows x64
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: windows-2022
     permissions:
       contents: read
@@ -137,6 +148,7 @@ jobs:
       # configurations are .signpath/artifact-configurations/app.xml and installer.xml.
       - name: Signing (SignPath)
         id: signing
+        if: github.event_name != 'pull_request'   # 1.3.3: no token near a PR's code (signing is for v* tags anyway)
         shell: bash
         env:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -251,6 +263,7 @@ jobs:
     # every newer distribution. gcc-toolset-13 compiles C++20 and links the libstdc++ parts newer than
     # RHEL 8's in statically; scripts/package_linux.sh refuses anything needing more than glibc 2.28.
     name: Linux x86-64 (glibc 2.28)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'release')
     runs-on: ubuntu-24.04
     container: almalinux:8
     steps:

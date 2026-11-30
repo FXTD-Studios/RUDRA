@@ -71,6 +71,8 @@ struct AcesDeliverOptions {
     // 1.3 (23 Nov 2026): Deliver's Output size, core/resample.hpp: "source", "2x", "uhd" or "hd".
     // Every file of the run (EXR, DPX, movie) is written at it; the model runs at the source's.
     std::string output_size = "source";
+    // 1.3.3: what EXR stills' values are ("exr_input", media/exr_input.hpp ids), the app's Source panel choice.
+    std::string exr_input = "linear_rec709";
     bool writes_exr() const { return exr != "none"; }
 };
 
@@ -190,7 +192,7 @@ public:
     static Result<std::unique_ptr<AcesFrameFeed>> open(const std::vector<std::filesystem::path>& sources,
                                                        const std::vector<int>& frames,
                                                        const std::filesystem::path& decode_log, int range_first = -1,
-                                                       int range_last = -1);
+                                                       int range_last = -1, ExrInput exr = ExrInput::LinearRec709);
     std::size_t total() const noexcept;
     double fps() const noexcept { return fps_; }
     Result<AcesFrameIn> next();
