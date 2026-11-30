@@ -148,6 +148,7 @@ done
 cp scripts/genfill_bootstrap.sh scripts/genfill_bootstrap.ps1 scripts/genfill_constraints.txt "$PYDIR/"
 chmod +x "$PYDIR/genfill_bootstrap.sh"
 [ -f "$PYDIR/rudra/genfill/run.py" ] || fail "the package has no python/rudra/genfill"
+[ -f "$PYDIR/rudra/genfill/model_manifest.json" ] || fail "the package has no python/rudra/genfill/model_manifest.json"
 [ -f docs/USER_GUIDE.md ] && cp docs/USER_GUIDE.md "$OUT/User guide.md"
 cp docs/READ_ME_FIRST.md "$OUT/Read me first.md" 2>/dev/null || true
 cp docs/PRIVACY.md "$OUT/Privacy.md" 2>/dev/null || true

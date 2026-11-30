@@ -3,6 +3,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -12,6 +14,7 @@
 #include "rudra/deliver/exr.hpp"
 #include "rudra/media/still.hpp"
 #include "rudra/platform/npy.hpp"
+#include "rudra/platform/process.hpp"
 
 using namespace rudra;
 namespace fs = std::filesystem;
@@ -204,4 +207,82 @@ TEST(Decode, AnExrFrameIsLinearRec709ReadAsBt1886Codes) {
         EXPECT_NEAR(r->rgb.buffer().at(c, 1, 0), 1.0f, 1e-6f);
         EXPECT_NEAR(r->rgb.buffer().at(c, 1, 1), 1.0f, 1e-6f);   // above white: clipped, as the SDR was
     }
+}
+
+namespace {
+// An EXR's displayWindow (box2i: xmin ymin xmax ymax) set to `box`, its data window left as written: what a Nuke
+// render with a bounding box is. The scanline offsets follow the data window, so the file stays valid.
+bool set_display_window(std::vector<std::uint8_t>& bytes, const std::array<std::int32_t, 4>& box) {
+    static const char key[] = "displayWindow\0box2i\0";
+    const auto at = std::search(bytes.begin(), bytes.end(), key, key + sizeof key - 1);
+    if (at == bytes.end()) return false;
+    const auto value = (at - bytes.begin()) + std::ptrdiff_t(sizeof key - 1) + 4;   // the name, the type, the size
+    std::memcpy(bytes.data() + value, box.data(), sizeof box);   // little-endian, as EXR is
+    return true;
+}
+}  // namespace
+
+// 30 Nov 2026 (Nuke renders): the picture is the display window. A bounding box is placed in it, black around it;
+// overscan past it is cropped.
+TEST(Decode, AnExrBoundingBoxIsPlacedInItsDisplayWindow) {
+    PlanarBuffer lin(3, 2, 2);
+    for (int c = 0; c < 3; ++c)
+        for (int i = 0; i < 4; ++i) lin.at(c, i / 2, i % 2) = 1.0f;   // a white 2 x 2 data window at (0, 0)
+    auto bytes = exr_bytes(lin, false);
+    ASSERT_TRUE(bytes) << bytes.error().message;
+    const fs::path path = fs::temp_directory_path() / "rudra_decode_bbox.exr";
+    auto write = [&](const std::vector<std::uint8_t>& b) {
+        std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(b.data()), std::streamsize(b.size()));
+    };
+    auto framed = *bytes;   // the format: (-1, -1) to (2, 2), 4 x 4, the data in its middle
+    ASSERT_TRUE(set_display_window(framed, {-1, -1, 2, 2}));
+    write(framed);
+    auto r = decode_sdr_file(path);
+    ASSERT_TRUE(r) << r.error().message;
+    if (r->source.rfind("openexr", 0) != 0) GTEST_SKIP() << "OpenCV's EXR reader: no display window";
+    ASSERT_EQ(r->rgb.width(), 4);
+    ASSERT_EQ(r->rgb.height(), 4);
+    for (int y = 0; y < 4; ++y)
+        for (int x = 0; x < 4; ++x) {
+            const bool inside = x >= 1 && x <= 2 && y >= 1 && y <= 2;
+            EXPECT_FLOAT_EQ(r->rgb.buffer().at(1, y, x), inside ? 1.0f : 0.0f) << x << "," << y;
+        }
+    auto cropped = *bytes;   // overscan: a 1 x 1 format at (1, 1) keeps that pixel only
+    ASSERT_TRUE(set_display_window(cropped, {1, 1, 1, 1}));
+    write(cropped);
+    r = decode_sdr_file(path);
+    ASSERT_TRUE(r) << r.error().message;
+    EXPECT_EQ(r->rgb.width(), 1);
+    EXPECT_EQ(r->rgb.height(), 1);
+    fs::remove(path);
+}
+
+// 30 Nov 2026: an EXR that says it is ACEScg (its chromaticities) is suggested as ACEScg, and read as it.
+TEST(Decode, AnAcesCgExrIsSuggestedAndConverted) {
+    PlanarBuffer lin(3, 1, 1);
+    lin.at(0, 0, 0) = 0.18f, lin.at(1, 0, 0) = 0.18f, lin.at(2, 0, 0) = 0.18f;
+    const fs::path path = fs::temp_directory_path() / "rudra_decode_acescg.exr";
+    ASSERT_TRUE(write_exr(path, lin, false, kAp1Chromaticities));
+    const auto s = exr_suggested_input(path);
+    if (s) EXPECT_EQ(*s, ExrInput::ACEScg);   // none in a build without OpenEXR (OpenCV reads no header)
+    auto r = decode_sdr_file(path, ExrInput::ACEScg);
+    ASSERT_TRUE(r) << r.error().message;
+    EXPECT_NEAR(r->rgb.buffer().at(0, 0, 0), std::pow(0.18f, 1.0f / 2.4f), 1e-4f);   // grey stays grey
+    fs::remove(path);
+}
+
+// 30 Nov 2026 (Nuke and Resolve renders): a DPX is read through ffmpeg, its codes as display values, 10-bit too.
+TEST(Decode, ADpxFrameIsRead) {
+    if (!find_executable("ffmpeg")) GTEST_SKIP() << "no ffmpeg";
+    const fs::path path = fs::temp_directory_path() / "rudra_decode_test.dpx";
+    auto made = run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x808080:s=16x8", "-frames:v", "1",
+                             "-pix_fmt", "gbrp10le", path.string()});
+    ASSERT_TRUE(made && made->exit_code == 0) << (made ? made->err : made.error().message);
+    auto r = decode_sdr_file(path);
+    ASSERT_TRUE(r) << r.error().message;
+    EXPECT_EQ(r->rgb.width(), 16);
+    EXPECT_EQ(r->rgb.height(), 8);
+    EXPECT_NE(r->source.find("DPX"), std::string::npos) << r->source;
+    for (int c = 0; c < 3; ++c) EXPECT_NEAR(r->rgb.buffer().at(c, 4, 8), 128.0f / 255.0f, 2e-3f);
+    fs::remove(path);
 }

@@ -81,9 +81,12 @@ Result<AcesDeliverOptions> aces_deliver_from_json(const nlohmann::json& req) {
         o.reel = req.value("reel", std::string());
         o.source_display = req.value("source_display", std::string("bt1886"));
         o.output_size = req.value("output_size", std::string("source"));
+        o.exr_input = req.value("exr_input", std::string("linear_rec709"));
     } catch (const std::exception& e) {
         return make_error(ErrorCode::InvalidArgument, "Bad delivery options.", e.what());
     }
+    if (!exr_input_from_id(o.exr_input))
+        return make_error(ErrorCode::InvalidArgument, "exr_input is linear_rec709, acescg, aces2065_1 or srgb.", o.exr_input);
     if (!valid_output_size(o.output_size))
         return make_error(ErrorCode::InvalidArgument, "output_size is source, 2x, uhd or hd.", o.output_size);
     if (!aces_valid_source_display(o.source_display))
@@ -510,7 +513,8 @@ nlohmann::json aces_trims_json(const aces_v2::AcesTrims& t) {
 }
 
 Result<std::unique_ptr<AcesFrameFeed>> AcesFrameFeed::open(const std::vector<fs::path>& sources, const std::vector<int>& frames,
-                                                           const fs::path& decode_log, int range_first, int range_last) {
+                                                           const fs::path& decode_log, int range_first, int range_last,
+                                                           ExrInput exr) {
     std::unique_ptr<AcesFrameFeed> f(new AcesFrameFeed());
     f->log_ = decode_log;
     if (range_first >= 0) {
@@ -518,6 +522,7 @@ Result<std::unique_ptr<AcesFrameFeed>> AcesFrameFeed::open(const std::vector<fs:
             return make_error(ErrorCode::InvalidArgument, "A frame range is for one video.");
         auto all = AcesInputs::open(sources, decode_log);
         if (!all) return all.error();
+        (*all)->set_exr_input(exr);
         if (auto r = (*all)->set_range(range_first, range_last); !r) return r.error();
         f->fps_ = (*all)->fps();
         f->all_ = std::move(*all);
@@ -526,6 +531,7 @@ Result<std::unique_ptr<AcesFrameFeed>> AcesFrameFeed::open(const std::vector<fs:
     if (frames.empty() || (sources.size() == 1 && !aces_is_video(sources.front()))) {
         auto all = AcesInputs::open(sources, decode_log);
         if (!all) return all.error();
+        (*all)->set_exr_input(exr);
         f->fps_ = (*all)->fps();
         f->all_ = std::move(*all);
         return f;
