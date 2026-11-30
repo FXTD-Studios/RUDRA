@@ -14,5 +14,6 @@
     "faces": 0.02,
     "night": 0.1
   },
-  "min_commercial_record_share": 1.0
+  "min_commercial_record_share": 1.0,
+  "_note_2026_11_30_netflix": "Later on 30 Nov 2026 (Ahmed): Netflix Open Content is used under CC BY 4.0 with attribution (docs/LEGAL_QUESTIONS.md Q1); netflix_open_manifest.jsonl is commercial_ok, Meridian = test, Nocturne = train (reports/data_report_1_5_with_netflix.md). HdM stays excluded."
 }

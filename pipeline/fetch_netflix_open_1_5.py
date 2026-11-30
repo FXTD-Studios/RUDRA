@@ -18,9 +18,11 @@ finished or restarted. Standard library only (urllib), so it runs with any Pytho
     python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --titles nocturne meridian
     python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --dry-run   (sizes only)
 
-Licence status in this repo: Netflix sources are still "pending counsel" (docs/LEGAL_QUESTIONS.md Q1: an old NC-ND
-README against the CC BY 4.0 now published). Download is fine; do not ship weights trained on them until Q1 is
-answered. Attribution (CC BY 4.0): "Nocturne / Meridian, (c) Netflix, Inc., CC BY 4.0".
+Licence status in this repo: used under CC BY 4.0, as the Open Content site states (docs/LEGAL_QUESTIONS.md Q1,
+decided 30 Nov 2026). Anything RUDRA shares that is made from these frames carries the Section 3(a)(1) attribution:
+"<Title>, (c) Netflix, Inc., Netflix Open Content (https://opencontent.netflix.com/), CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/legalcode); frames sampled and converted by FXTD Studios; provided as is,
+without warranties", and nothing implying Netflix's endorsement (Section 2(a)(6)).
 """
 from __future__ import annotations
 
@@ -47,7 +49,7 @@ TITLES = {
 }
 LICENCE = {"licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
            "source": "https://opencontent.netflix.com/", "checked": "2026-11-29",
-           "status": "pending counsel (LEGAL_QUESTIONS Q1) before shipping weights"}
+           "status": "used under CC BY 4.0 with attribution (LEGAL_QUESTIONS Q1, decided 2026-11-30)"}
 
 
 def list_keys(prefix: str, opener=urllib.request.urlopen):
@@ -132,7 +134,9 @@ def main(argv=None) -> int:
         (dest / "PROVENANCE.json").write_text(json.dumps({
             "title": t, **LICENCE, "bucket": BUCKET, "prefix": cfg["prefix"], "stride": stride, "fps": cfg["fps"],
             "encoding": cfg["encoding"], "frames": [k for k, _ in frames],
-            "attribution": f"{t.capitalize()}, (c) Netflix, Inc., Netflix Open Content, CC BY 4.0",
+            "attribution": f"{t.capitalize()}, (c) Netflix, Inc., Netflix Open Content (https://opencontent.netflix.com/), "
+                           "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode); frames sampled and converted "
+                           "by FXTD Studios; provided as is, without warranties",
             "tool": "pipeline/fetch_netflix_open_1_5.py"}, indent=1), encoding="utf-8")
         done = 0
         for i, (k, s) in enumerate(todo):
