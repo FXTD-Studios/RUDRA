@@ -89,6 +89,8 @@ A **Batch** tab renders a list of shots, on either route.
 
 ## Credits
 
-Netflix Open Content (*Meridian*, *Nocturne*), CC BY 4.0, was used to train and score the 1.5 experiments above.
-Neither is redistributed, and no model in this release was trained on it. See [NOTICE](../NOTICE) and the README's
-Credits. <!-- TODO: confirm the last claim against checkpoints/models.json at release (v8 withdrawn). -->
+[Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, © Netflix, Inc.), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
+above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
+provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full
+notices: [NOTICE](../NOTICE). <!-- TODO: confirm "no model trained on it" against checkpoints/models.json at release. -->
