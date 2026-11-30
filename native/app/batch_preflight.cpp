@@ -32,7 +32,8 @@ QString display_words(const QString& d) {
 double batch_item_need_bytes(const BatchPreflightItem& it) {
     if (it.frames < 0 || it.width <= 0 || it.height <= 0) return -1.0;
     const double px = double(it.frames) * it.width * it.height;
-    return px * it.bytes_per_pixel * 1.1 + (it.ai_fill ? px * kGenFillBytesPerPixel * 1.1 + 0.5 * 1024.0 * 1024.0 * 1024.0 : 0.0);
+    return px * it.bytes_per_pixel * 1.1 +
+           (it.ai_fill ? px * (kGenFillBytesPerPixel + it.master_layer_bytes_per_pixel) * 1.1 + 0.5 * 1024.0 * 1024.0 * 1024.0 : 0.0);
 }
 
 BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, const std::vector<BatchPreflightDrive>& drives,
@@ -42,12 +43,13 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
     BatchPreflight p;
     p.jobs = int(items.size());
     std::map<QString, double> need;   // bytes per drive
-    QStringList unknown, taken;
+    QStringList unknown, taken, as_still;
     bool any_fill = false;
     for (const auto& it : items) {
         if (it.missing_source)
             p.issues.push_back({"missing", false, QStringLiteral("%1: a source file is missing; it will fail on its own.").arg(it.title)});
         if (it.name_taken) taken << it.name;
+        if (it.movie_as_still) as_still << it.title;
         if (!it.suggested_display.isEmpty() && !it.source_display.isEmpty() && it.suggested_display != it.source_display)
             p.issues.push_back({"display", false,
                                 QStringLiteral("%1: Source display is %2, its tags suggest %3.")
@@ -75,6 +77,14 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
                                     .arg(QDir::toNativeSeparators(drive))
                                     .arg(double(d->free_bytes) / GiB, 0, 'f', 1)
                                     .arg(bytes / GiB, 0, 'f', 1)});
+    }
+    if (!as_still.isEmpty()) {   // 1.5: said before the run, not only on each row
+        QStringList shown = as_still.mid(0, 5);
+        if (as_still.size() > 5) shown << QStringLiteral("and %1 more").arg(as_still.size() - 5);
+        p.issues.push_back({"still", false,
+                            QStringLiteral("%1 shot(s) are single stills: they render as EXR stills, not MOV (%2).")
+                                .arg(as_still.size())
+                                .arg(shown.join(QStringLiteral(", ")))});
     }
     if (!taken.isEmpty())
         p.issues.push_back({"name", false,
@@ -146,6 +156,9 @@ void batch_preflight_gather(const std::vector<const BatchJob*>& jobs, std::vecto
             if (!fs::exists(s, ec)) it.missing_source = true;
         const DeliverChoice c = batch_effective(*j);
         it.ai_fill = c.ai_fill;
+        if (c.ai_fill && c.ai.keep_master_layer && c.gamut != "ap0")   // 1.5: a second RGB in each filled frame
+            it.master_layer_bytes_per_pixel = (c.image == "exr16" ? 6.0 : 12.0) * 0.7;
+        it.movie_as_still = j->choice.output == "movie" && c.output != "movie";
         it.bytes_per_pixel = batch_output_bytes_per_pixel(*j);
         it.source_display = j->source_display.isEmpty() ? QStringLiteral("bt1886") : j->source_display;
         if (j->shot.kind == "movie") {

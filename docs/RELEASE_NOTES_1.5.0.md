@@ -57,12 +57,15 @@ A **Batch** tab renders a list of shots, on either route.
 - Exports queued in RUDRA 1.3 are read and kept.
 - **The Batch folder is kept, and Ctrl+B uses it** (in 1.3.3 Ctrl+B always rendered to the Deliver tab's folder).
   Changing the folder offers to move the shots still waiting; each shot's folder is in its tooltip.
+- **The check before a batch** also lists single stills in a MOV batch (they render as EXR stills) and counts the
+  AI fill's unfilled-picture layer in the disk total.
 - **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Batch tab
   says so and **Use the Deliver tab's** updates the waiting shots. A movie asked of a single still says it renders
   an EXR still.
 
 ## AI fill
 
+- **A MOV for a single still is refused** with a message on both routes (the learned route wrote an EXR still).
 - **A MOV is only a MOV.** With the AI fill, a movie is made from filled EXR frames; without **Keep the EXR masters**
   those working frames (and their masters) are now removed once the movie is made. They stay if it fails or is stopped.
 - **Keep the unfilled picture as a layer** (Deliver > AI fill, ACEScg, off by default): each filled EXR also holds the

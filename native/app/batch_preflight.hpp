@@ -20,6 +20,8 @@ struct BatchPreflightItem {
     int width = -1, height = -1;    // the output's size; -1: not known
     double bytes_per_pixel = 0.0;   // what the output writes per pixel and frame
     bool ai_fill = false;           // then the AI fill of the master too (GPU, kGenFillBytesPerPixel)
+    double master_layer_bytes_per_pixel = 0.0;   // 1.5: the fill's master.R/G/B layer, when kept (ACEScg)
+    bool movie_as_still = false;    // 1.5: a MOV was asked of one still: it renders an EXR still
     bool name_taken = false;        // <render folder>/<name> is already there
     bool missing_source = false;
     QString source_display;         // the job's: bt1886, srgb or gamma22
@@ -32,7 +34,7 @@ struct BatchPreflightDrive {
 };
 
 struct BatchPreflightIssue {
-    QString kind;                   // "disk", "missing", "name", "display", "gpu", "unknown"
+    QString kind;                   // "disk", "missing", "name", "display", "gpu", "unknown", "still"
     bool blocking = false;          // the batch must not start
     QString text;
 };
