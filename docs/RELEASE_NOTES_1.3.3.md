@@ -39,6 +39,20 @@ Download it only from this GitHub page; the checksums are listed with each relea
 - **A movie that could not be opened did nothing.** The reason was only in the Log panel. RUDRA now says it in a
   message and in the status bar.
 
+## New default Source curve: BT.1886 shoulder
+
+- **A new session starts on BT.1886 shoulder** (Reconstruct › Source), not plain BT.1886. On FXTD's camera footage
+  in five everyday looks it missed the true HDR by 0.331 stop on average against plain BT.1886's 0.371, and by
+  0.144 against 0.166 on ACES 2.1 renders. Plain BT.1886 is still a click away, and still the better choice for
+  hard-clipped video (phone and broadcast clips with a flat top).
+- **Saved projects keep their curve.** Only new sessions change; the learned ACES 2.0 route does not use the Source
+  curve. The OFX plug-in keeps BT.1886 as its default, so Nuke scripts and Resolve projects that use the default
+  look the same as before.
+- **Suggested Source.** The Source panel suggests a curve from the file's tags and says why: BT.1886 shoulder for
+  video, sRGB for stills tagged sRGB, and nothing for a source that says it is already HDR (PQ or HLG).
+- **Keep super-whites** (experimental) works with plain BT.1886 only, as before: the app says so and asks you to
+  choose it first.
+
 ## Image sequences, the way Nuke opens them
 
 - **One frame opens the sequence.** Drop or open any frame, for example `SH010.1001.exr`, and the whole numbered

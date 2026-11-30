@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -87,5 +88,23 @@ bool reads_video_codes(SourceCurve c) noexcept;
 // the model's params unchanged when the source adds nothing, so a frame with
 // Unknown is the same bytes as before 3.1.
 std::vector<float> effective_curve_params(std::span<const float> model_params, SourceCurve source, bool own_codes = false);
+
+// 1.5 Step 5 (28 Nov 2026): the Source curve a file's own tags point to, and why, for the Source panel to suggest.
+// Tags cannot tell how a grade was made (an ACES 2.0 render and a camera LUT both come out as BT.709 video), so
+// this reads only what they can say: the transfer a movie reports, and a still's colour tag. Video, tagged or not,
+// gets kSuggestedVideoCurve: on FXTD's camera frames graded in five everyday looks (tools/shoulder_rule_study.py,
+// reports/shoulder_rule_1_5_camera.md) BT.1886 shoulder beat plain BT.1886 on four of them (mean 0.331 against
+// 0.371 stop on 79 held-out shot-looks), and a rule reading the SDR's codes to choose per shot did not beat it.
+// A still that says sRGB gets Clip (sRGB, plain clip); PQ and HLG are flagged as HDR, not SDR.
+inline constexpr SourceCurve kSuggestedVideoCurve = SourceCurve::Bt1886Shoulder;
+struct SourceCurveSuggestion {
+    SourceCurve curve = kSuggestedVideoCurve;
+    bool hdr = false;     // the source says it is already HDR (PQ or HLG): not an SDR source
+    std::string reason;   // one sentence for the Source panel
+};
+// movie: a video file (transfer = its color_transfer tag, "" when not reported); otherwise a still or a frame
+// sequence (still_tag = StillColour::tag: "icc", "cicp", "srgb", "chrm" or ""; still_profile = the ICC description).
+SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer, std::string_view still_tag = {},
+                                           std::string_view still_profile = {});
 
 }  // namespace rudra
