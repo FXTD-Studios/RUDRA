@@ -235,6 +235,15 @@ void MainWindow::open_shot(const std::string& kind, const std::vector<std::files
     } else {
         close_frames();
         add_files(present);
+        // 1.3.3: a numbered sequence saved as its frames comes back as one clip, as open_image_sequence opened it.
+        if (present.size() > 1) {
+            const NumberedSequence seq = numbered_sequence(present.front());
+            const auto in_seq = [&seq](const std::filesystem::path& f) {
+                return std::any_of(seq.files.begin(), seq.files.end(), [&f](const auto& s) { return s.lexically_normal() == f.lexically_normal(); });
+            };
+            if (seq.numbered() && std::all_of(present.begin(), present.end(), in_seq))
+                sequence_clip_ = MediaLibrary::clean(from_path(seq.files.front()));
+        }
     }
     if (frame > 0 && frame < int(frames_.size())) step_to(frame);
 }

@@ -49,11 +49,29 @@ class DecodedFrame:
         return self.bits <= 8
 
 
+def _dpx_to_png(data: bytes) -> bytes:
+    import shutil
+    import subprocess
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ValueError("DPX is read with ffmpeg, which is not on PATH")
+    r = subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-f", "dpx_pipe", "-i", "pipe:0", "-frames:v", "1",
+                        "-f", "image2pipe", "-vcodec", "png", "-pix_fmt", "rgb48be", "pipe:1"],
+                       input=data, capture_output=True, check=False)
+    if r.returncode != 0 or not r.stdout:
+        raise ValueError("This DPX could not be read: " + r.stderr.decode("utf-8", "replace").strip()[-300:])
+    return r.stdout
+
+
 def decode_sdr(data: bytes | np.ndarray) -> DecodedFrame:
     """Decode an SDR frame at full precision."""
     if isinstance(data, np.ndarray):
         arr, source = data, "array"
     else:
+        if data[:4] in (b"SDPX", b"XPDS"):
+            # 1.3.3: DPX (ui/sequence.py lists it) through ffmpeg as a 16-bit PNG, as the native app reads it; OpenCV
+            # and Pillow read no DPX. The PNG keeps the DPX's codes.
+            data = _dpx_to_png(data)
         buf = np.frombuffer(data, dtype=np.uint8)
         # IMREAD_UNCHANGED is the whole point: IMREAD_COLOR converts to 8-bit.
         arr = cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)

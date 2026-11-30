@@ -1225,6 +1225,8 @@ QJsonObject MainWindow::aces_request_json(int index, const QString& source, bool
     // The monitoring transform, the Invented layer's codes, and a proxy while playing (28 Oct 2026).
     if (aces_monitor_ != "scene") req["display"] = aces_monitor_;
     if (aces_source_display_ != "bt1886") req["source_display"] = aces_source_display_;   // an sRGB / 2.2 master
+    // 1.3.3: the shot's EXR colourspace, for the engine's own read of EXR stills
+    if (exr_input_ != ExrInput::LinearRec709) req["exr_input"] = QString::fromUtf8(exr_input_id(exr_input_).data(), int(exr_input_id(exr_input_).size()));
     req["codes_out"] = aces_tmp_->filePath(QStringLiteral("%1codes_%2.f32").arg(prefix).arg(index % 2));
     req["sdr_out"] = aces_tmp_->filePath(QStringLiteral("%1sdr_%2.f32").arg(prefix).arg(index % 2));   // view revision 6
     {   // the tau bands, as the Learned ACES dialog set them (aces/bandOn, aces/tauHigh, aces/tauLow)
@@ -1476,7 +1478,8 @@ QString MainWindow::aces_cache_key() const {
     const QString clean = st.value("aces/cleanShadows", false).toBool() ? QStringLiteral("|clean") : QString();
     return shot_trim_key() + "|" + QString::fromStdString(aces_v2::trims_text(aces_trims_)) + "|" + aces_monitor_ + "|" +
            aces_source_display_ + "|" + QString::number(play_state_->side.load()) + "|" + band + clean + "|" +
-           QString::fromUtf8(QJsonDocument(aces_region_field()).toJson(QJsonDocument::Compact));
+           QString::fromUtf8(QJsonDocument(aces_region_field()).toJson(QJsonDocument::Compact)) + "|" +
+           QString::fromUtf8(exr_input_id(exr_input_).data(), int(exr_input_id(exr_input_).size()));   // 1.3.3
 }
 
 int MainWindow::aces_cached_frames() const {

@@ -231,8 +231,9 @@ static Result<DecodedStill> decode_exr_openexr(const std::filesystem::path& path
         file.readPixels(dw.min.y, dw.max.y);
 
         // 30 Nov 2026 (Nuke renders): the picture is the display window, as Nuke's format is. A render with a
-        // bounding box (a data window smaller than the format, or moved) is placed where it belongs, black and
-        // transparent around it; overscan past the format is cropped. Every frame of a sequence is then one size.
+        // bounding box (a data window smaller than the format, or moved) is placed where it belongs, black around it
+        // (and transparent, when the file has alpha; an RGB file gets none); overscan past the format is cropped.
+        // Every frame of a sequence is then one size.
         const Imath::Box2i disp = file.header().displayWindow();
         const long long dw64 = static_cast<long long>(disp.max.x) - disp.min.x + 1,
                         dh64 = static_cast<long long>(disp.max.y) - disp.min.y + 1;
