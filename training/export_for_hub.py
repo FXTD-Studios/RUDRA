@@ -45,6 +45,23 @@ MODELS = [
 ]
 
 
+def remove_unlisted(folder: Path) -> list:
+    """Delete files in an earlier export that MODELS no longer lists.
+
+    A reused output folder (dist/hub) can still hold a withdrawn model, such as
+    sdr2hdr_image_v8 (30 Nov 2026), and the printed command uploads the whole
+    folder. Only index.json, SHA256SUMS and the listed models' files stay.
+    """
+    keep = {name for name, _ in MODELS}
+    removed = []
+    for f in sorted(folder.iterdir()):
+        if f.is_file() and f.name not in ("index.json", "SHA256SUMS") \
+                and f.name.split(".", 1)[0] not in keep:
+            f.unlink()
+            removed.append(f.name)
+    return removed
+
+
 def convert(src: Path, dest: Path) -> dict:
     """.pt payload dict -> .safetensors with the config in its metadata."""
     import torch
@@ -105,10 +122,13 @@ def main() -> int:
 
     src_root, out = Path(args.checkpoints), Path(args.out)
     (out / "sdr2hdr").mkdir(parents=True, exist_ok=True)
+    removed = remove_unlisted(out / "sdr2hdr")
 
     print("\n" + "=" * 72)
     print("   preparing the SDR->HDR models for the Hub")
     print("=" * 72)
+    for name in removed:
+        print(f"   {name:<22} removed (not a listed model; left from an earlier export)")
     index = []
     for name, note in MODELS:
         src = src_root / f"{name}.pt"
