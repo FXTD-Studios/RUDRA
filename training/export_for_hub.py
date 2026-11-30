@@ -34,8 +34,7 @@ if str(REPO) not in sys.path:
 
 # The SDR->HDR models, in the order the card lists them.
 MODELS = [
-    ("sdr2hdr_image_v8", "the optional model since 9 Oct 2026: level with the analytic "
-                         "inverse on real SDR; masters use the inverse by default"),
+    # sdr2hdr_image_v8 withdrawn 30 Nov 2026 (precaution; Netflix asked to confirm CC BY 4.0, docs/LEGAL_QUESTIONS.md Q1).
     ("sdr2hdr_shadow_v1", "retired 9 Oct 2026 (was the shipped model): v5 backbone + "
                           "trained shadow gate"),
     ("sdr2hdr_shadow_s2", "same recipe, seed 2"),
@@ -44,6 +43,23 @@ MODELS = [
     ("sdr2hdr_image_v6", "4x capacity ablation, 64 base channels"),
     ("sdr2hdr_temporal_v1", "temporal refiner -- NOT an SDR2HDRNet"),
 ]
+
+
+def remove_unlisted(folder: Path) -> list:
+    """Delete files in an earlier export that MODELS no longer lists.
+
+    A reused output folder (dist/hub) can still hold a withdrawn model, such as
+    sdr2hdr_image_v8 (30 Nov 2026), and the printed command uploads the whole
+    folder. Only index.json, SHA256SUMS and the listed models' files stay.
+    """
+    keep = {name for name, _ in MODELS}
+    removed = []
+    for f in sorted(folder.iterdir()):
+        if f.is_file() and f.name not in ("index.json", "SHA256SUMS") \
+                and f.name.split(".", 1)[0] not in keep:
+            f.unlink()
+            removed.append(f.name)
+    return removed
 
 
 def convert(src: Path, dest: Path) -> dict:
@@ -106,10 +122,13 @@ def main() -> int:
 
     src_root, out = Path(args.checkpoints), Path(args.out)
     (out / "sdr2hdr").mkdir(parents=True, exist_ok=True)
+    removed = remove_unlisted(out / "sdr2hdr")
 
     print("\n" + "=" * 72)
     print("   preparing the SDR->HDR models for the Hub")
     print("=" * 72)
+    for name in removed:
+        print(f"   {name:<22} removed (not a listed model; left from an earlier export)")
     index = []
     for name, note in MODELS:
         src = src_root / f"{name}.pt"
