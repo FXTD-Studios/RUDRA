@@ -4014,7 +4014,7 @@ void MainWindow::open_media_list(const QStringList& paths) {
         restore_clip_settings(there.front());   // the first still opens with its own settings
         return;
     }
-    open_media(there.front());
+    open_media_clip(there.front());
     if (there.size() > 1 && media_panel_) {
         media_panel_->select(there);
         const QString s = QStringLiteral("Opened %1. A folder or a movie is a shot of its own: the other %2 stay selected in Media "
@@ -4382,6 +4382,25 @@ void MainWindow::fill_settings_menu(QMenu* m, const QStringList& paths) {
                      mark_dirty();
                      if (media_panel_) media_panel_->refresh();
                  });
+}
+
+void MainWindow::open_media_clip(const QString& path) {
+    // 1.3.3: a clip from the Media panel (double-click, or dragged to the picture) opens as a drop does: a frame of a
+    // numbered sequence (the clip a dropped sequence leaves there is its first file) opens the whole sequence, and a
+    // folder of several sequences asks which. open_media below stays as it was, for Clean compression's copies.
+    const QFileInfo fi(path);
+    if (fi.exists() && fi.isDir()) {
+        if (!open_folder_sequences(path)) open_source(path, true);
+        return;
+    }
+    if (fi.exists() && MediaLibrary::kind_of(path) == QStringLiteral("still")) {
+        const NumberedSequence seq = numbered_sequence(to_path(path));
+        if (seq.numbered()) {
+            open_image_sequence(seq, path);
+            return;
+        }
+    }
+    open_media(path);
 }
 
 void MainWindow::open_media(const QString& path) {
