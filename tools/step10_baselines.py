@@ -75,8 +75,14 @@ def analytic(codes: np.ndarray, shoulder: bool) -> np.ndarray:
     return (disp @ M709_2020.T) * 203.0
 
 
+def file_id(it) -> str:
+    """The frame's file name stem: the moves' asset_id is their whole SDR path (G:\\...\\moves\\sdr\\tif_...), which as a
+    file name under bench/ pointed back at the corpus itself (1 Dec 2026: their inputs were never written)."""
+    return Path(str(it["asset_id"]).replace("\\", "/")).name
+
+
 def learned(it, folder: Path, size) -> np.ndarray | None:
-    hits = sorted(p for p in folder.rglob("*.exr") if p.stem.startswith(it["asset_id"]))
+    hits = sorted(p for p in folder.rglob("*.exr") if p.stem.startswith(file_id(it)))
     if not hits:
         return None
     from rudra.delivery.exr import read_exr
@@ -145,6 +151,8 @@ def score_one(it, args, jod):
         lp = learned(it, Path(args.learned), (codes.shape[1], codes.shape[0]))
         if lp is not None:
             preds["learned_aces2"] = lp
+        else:   # recorded, so a resumed run does not ask for it again (and the report says it is missing)
+            out["methods"]["learned_aces2"] = {"skipped": "no learned render for this frame"}
     if args.checkpoint:
         preds["step10"] = step10_pred(it, codes, args)
     for name, p in preds.items():
@@ -166,7 +174,7 @@ def cmd_inputs(args):
     n = 0
     for it in items():
         src = Path(b9.remap(it["sdr_path"], MAPS))
-        dst = out / f"{it['asset_id']}.png"
+        dst = out / f"{file_id(it)}.png"
         if not dst.exists():
             dst.write_bytes(src.read_bytes())   # the SDR as the corpus stores it: 8-bit BT.709 display codes
         n += 1
@@ -187,8 +195,14 @@ def cmd_score(args):
             if line.strip():
                 e = json.loads(line)
                 done[e["asset_id"]] = e
+    rendered = {p.stem for p in Path(args.learned).rglob("*.exr")} if args.learned else set()
+
+    def wants_learned(it) -> bool:   # not scored yet, or skipped earlier and rendered since
+        m = done[it["asset_id"]].get("methods", {}).get("learned_aces2")
+        return m is None or ("skipped" in m and any(r.startswith(file_id(it)) for r in rendered))
+
     want = [it for it in items() if it["asset_id"] not in done or
-            (args.learned and "learned_aces2" not in done[it["asset_id"]].get("methods", {})) or
+            (args.learned and wants_learned(it)) or
             (args.checkpoint and "step10" not in done[it["asset_id"]].get("methods", {})) or
             (args.cvvdp and not all("cvvdp" in v for v in done[it["asset_id"]].get("methods", {}).values() if "skipped" not in v))]
     t0, n = time.monotonic(), 0
