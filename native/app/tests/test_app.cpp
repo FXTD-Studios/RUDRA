@@ -92,7 +92,7 @@ TEST(AppSourceInspection, ReportsTagsAndClearsWarningsWhenSourceChanges) {
     EXPECT_TRUE(label->text().contains("Open a source"));
 }
 
-// 1.5 Step 5 (28 Nov 2026): the Source panel suggests a curve from what the tags can say, and why.
+// 1.3.3 (from 1.5 Step 5): the Source panel suggests a curve from what the tags can say, and why.
 TEST(AppSourceInspection, SuggestsASourceCurveFromTheTags) {
     rudra::app::SourcePanel panel;
     auto* label = panel.findChild<QLabel*>("sourceInspection");
@@ -112,8 +112,12 @@ TEST(AppSourceInspection, SuggestsASourceCurveFromTheTags) {
     colour.tag = "srgb";
     panel.inspect_source(true, false, {}, colour);
     EXPECT_TRUE(label->text().contains("Suggested Source: sRGB")) << label->text().toStdString();
-    panel.inspect_source(true, false, {}, std::nullopt);
+    rudra::StillColour untagged;   // read, and carrying no colour tag: video frames
+    panel.inspect_source(true, false, {}, untagged);
     EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
+    panel.inspect_source(true, false, {}, std::nullopt);   // not read yet: nothing suggested (PR #112 review)
+    EXPECT_TRUE(label->text().contains("not available for this frame yet"));
+    EXPECT_FALSE(label->text().contains("Suggested Source")) << label->text().toStdString();
 }
 
 // 1.3 (23 Nov 2026): the Source panel says whether a limited-range movie actually holds detail above
@@ -651,7 +655,7 @@ const std::map<std::string, std::string> kProWords = {
     {"wsSimple title", "Look, Check, Deliver: the controls most shots need"},   // Simple, 29 Oct 2026
     // The pipeline strip says what the input is read as (Source display, 28 Oct 2026 review) and what the
     // analytic master is (32-bit float EXR, not half).
-    {"pipeIn text", "Rec.709 \u00b7 BT.1886"},
+    {"pipeIn text", "Rec.709 \u00b7 BT.1886 shoulder"},   // 1.3.3: the default Source
     {"pipeMaster text", "ACES 2065-1 EXR, float32"},
 };
 // The Signal card's rows the 28 Oct 2026 review reworded: RUDRA's white convention said as such.
@@ -2471,6 +2475,13 @@ TEST(AppOpen, RecentShotsNewestFirstAndClearable) {
     EXPECT_TRUE(w.recent_sources().isEmpty());
     EXPECT_FALSE(w.action("recent-clear")->isEnabled());
 }
+// 1.3.3: a new session starts on BT.1886 shoulder (Ahmed's decision, engine kDefaultSource), the curve the Source panel suggests for video.
+TEST(AppSourceInspection, ANewSessionStartsOnBt1886Shoulder) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    EXPECT_EQ(w.session().grade.source, "bt1886_shoulder");
+}
+
 // 1.3.3 (30 Nov 2026, user feedback: "make it easier, like Nuke"): one dropped frame opens its numbered sequence, a gap
 // holds the nearest frame, a folder of two sequences opens the longer when no window is up to ask, and the shot's EXR
 // colourspace is the project's.
@@ -3840,6 +3851,7 @@ void headroom_ready_controls(app::MainWindow& w) {
     if (w.session().anchor) w.session().toggle_anchor();
     if (w.session().carry_chroma) w.session().toggle_carry_chroma();
     if (w.session().grade.clip_fill) w.session().toggle_clip_fill();
+    w.session().set_source("bt1886");   // headroom v1 is BT.1886 only; a new session starts on the shoulder (1.3.3)
 }
 }  // namespace
 
@@ -9613,7 +9625,7 @@ TEST(QcReport, FlickerInsideTheFillAndRegionFallbacksAreReported) {
     EXPECT_TRUE(app::qc_html(r, app::qc_verdict(r)).contains("not measured"));
 }
 
-// 1.5 (29 Nov 2026): horizontal stripes inside the fill reach the report.
+// 1.3.3 (from 1.5): horizontal stripes inside the fill reach the report.
 TEST(QcReport, StripesInsideTheFillAreReported) {
     app::QcReport r;
     r.title = "09V";
@@ -10316,11 +10328,17 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     EXPECT_EQ(btn->text(), "Check compression");
     EXPECT_TRUE(line->text().isEmpty());   // not checked yet
     btn->click();
-    EXPECT_TRUE(line->text().startsWith("OK")) << line->text().toStdString();
-    EXPECT_TRUE(line->text().contains("no compression artifacts"));
-    EXPECT_EQ(line->property("state").toString(), "ok");
-    w.sync_compression_status();   // the same shot: the line stays
-    EXPECT_TRUE(line->text().startsWith("OK"));
+    if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) {   // the check's own lookup: the picture is measured (30 Nov 2026), and
+        // without ffmpeg the card says so, never a false OK
+        EXPECT_EQ(line->text(), "Not checked: ffmpeg is not on the PATH");
+        EXPECT_EQ(line->property("state").toString(), "warn");
+    } else {
+        EXPECT_TRUE(line->text().startsWith("OK")) << line->text().toStdString();
+        EXPECT_TRUE(line->text().contains("no compression artifacts"));
+        EXPECT_EQ(line->property("state").toString(), "ok");
+        w.sync_compression_status();   // the same shot: the line stays
+        EXPECT_TRUE(line->text().startsWith("OK"));
+    }
     w.open_media(b);   // another shot: not checked yet
     ASSERT_TRUE(wait_for([&] { return !w.frames().empty() && QFileInfo(app::from_path(w.frames()[0])) == QFileInfo(b); }));
     w.sync_compression_status();

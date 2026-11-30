@@ -11,7 +11,7 @@
 namespace rudra {
 namespace {
 
-// The picker's order: BT.1886, the app's default since 13 Oct 2026, beside
+// The picker's order: BT.1886, the app's default from 13 Oct 2026 (BT.1886 shoulder since 1.3.3), beside
 // Unknown; its measured-shadows variant (opt-in) right after it.
 constexpr std::array<SourceCurve, 9> kAll = {SourceCurve::Unknown,   SourceCurve::Bt1886, SourceCurve::Bt1886Shadows,
                                              SourceCurve::Bt1886Shoulder, SourceCurve::Aces, SourceCurve::Hable,

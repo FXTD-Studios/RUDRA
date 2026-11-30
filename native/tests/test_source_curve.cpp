@@ -140,10 +140,10 @@ TEST(SourceCurve, CompositeUnknownIsBitIdentical) {
 TEST(SourceCurve, SessionOwnsTheChoice) {
     Session s;
     const std::string before = s.params_json();
-    // A session starts on BT.1886 (13 Oct 2026), and says so in params().
-    EXPECT_EQ(s.grade.source, "bt1886");
-    EXPECT_NE(before.find("\"source_curve\":\"bt1886\""), std::string::npos);
-    EXPECT_EQ(s.composite_params().source, SourceCurve::Bt1886);
+    // A session starts on BT.1886 shoulder (1.3.3; BT.1886 from 13 Oct 2026), and says so in params().
+    EXPECT_EQ(s.grade.source, "bt1886_shoulder");
+    EXPECT_NE(before.find("\"source_curve\":\"bt1886_shoulder\""), std::string::npos);
+    EXPECT_EQ(s.composite_params().source, SourceCurve::Bt1886Shoulder);
     EXPECT_TRUE(Session::owns("source-hable"));
     EXPECT_FALSE(Session::owns("source-narkowicz"));
     EXPECT_TRUE(s.run("source-hable"));
@@ -156,7 +156,7 @@ TEST(SourceCurve, SessionOwnsTheChoice) {
     s.set_source("not-a-curve");
     EXPECT_EQ(s.grade.source, "hable");
     s.undo();
-    EXPECT_EQ(s.grade.source, "bt1886");
+    EXPECT_EQ(s.grade.source, "bt1886_shoulder");
     EXPECT_EQ(s.params_json(), before);
     s.redo();
     EXPECT_EQ(s.grade.source, "hable");

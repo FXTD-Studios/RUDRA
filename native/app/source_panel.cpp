@@ -187,12 +187,13 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
         if (still) {
             text = "Still / frame sequence: " + QString::fromStdString(still->note());
             text += "\nProfile primaries and orientation are inspected; this does not identify the original tone mapper.";
+            // 1.5 Step 5 (28 Nov 2026): what the tags point to, and why. Only once the frame's colour has been read
+            // (PR #112 review): before that, "no colour tag" would be a guess.
+            const auto sug = suggest_source_curve(false, {}, still->tag, still->profile);
+            const auto lab = source_curve_label(sug.curve);
+            text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())),
+                                                                     QString::fromStdString(sug.reason));
         }
-        // 1.5 Step 5 (28 Nov 2026): what the tags point to, and why.
-        const auto sug = suggest_source_curve(false, {}, still ? still->tag : std::string(), still ? still->profile : std::string());
-        const auto lab = source_curve_label(sug.curve);
-        text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())),
-                                                                 QString::fromStdString(sug.reason));
     }
     if (loaded && movie) {
         text = "Movie color tags unavailable. Verify the source before delivery.";
