@@ -10000,11 +10000,17 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     EXPECT_EQ(btn->text(), "Check compression");
     EXPECT_TRUE(line->text().isEmpty());   // not checked yet
     btn->click();
-    EXPECT_TRUE(line->text().startsWith("OK")) << line->text().toStdString();
-    EXPECT_TRUE(line->text().contains("no compression artifacts"));
-    EXPECT_EQ(line->property("state").toString(), "ok");
-    w.sync_compression_status();   // the same shot: the line stays
-    EXPECT_TRUE(line->text().startsWith("OK"));
+    if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) {   // the check's own lookup: the picture is measured (30 Nov 2026), and
+        // without ffmpeg the card says so, never a false OK
+        EXPECT_EQ(line->text(), "Not checked: ffmpeg is not on the PATH");
+        EXPECT_EQ(line->property("state").toString(), "warn");
+    } else {
+        EXPECT_TRUE(line->text().startsWith("OK")) << line->text().toStdString();
+        EXPECT_TRUE(line->text().contains("no compression artifacts"));
+        EXPECT_EQ(line->property("state").toString(), "ok");
+        w.sync_compression_status();   // the same shot: the line stays
+        EXPECT_TRUE(line->text().startsWith("OK"));
+    }
     w.open_media(b);   // another shot: not checked yet
     ASSERT_TRUE(wait_for([&] { return !w.frames().empty() && QFileInfo(app::from_path(w.frames()[0])) == QFileInfo(b); }));
     w.sync_compression_status();
