@@ -383,6 +383,7 @@ public:
     // The shot's EXR colourspace: what its first EXR says, for a new shot (not while a project is restored).
     void pick_exr_input(const std::vector<std::filesystem::path>& frames);
     void set_exr_input(ExrInput e);
+    bool shot_has_exr() const;   // 1.3.3: any EXR among the frames (the Source panel's EXR row)
     // Open recent: the shots opened last, newest first, kept between runs.
     QStringList recent_sources() const;
     void forget_source(const QString& path);   // off the list on the left; nothing on disk touched
@@ -677,6 +678,12 @@ private:
     // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. A new shot takes
     // what its first EXR's chromaticities say (Linear Rec.709 when they say nothing); a project brings its own.
     ExrInput exr_input_ = ExrInput::LinearRec709;
+    mutable std::size_t exr_frames_for_ = 0;   // shot_has_exr's cache: the frame list it was counted on
+    mutable std::filesystem::path exr_frames_first_;
+    mutable bool has_exr_ = false;
+    // 1.3.3 (PR review): a numbered sequence opened as one shot is one clip, its first file (MediaLibrary::clean); empty
+    // for anything else. Stills opened together stay a clip each.
+    QString sequence_clip_;
     bool frame_proxy_ = false;
     struct PlayState {
         std::atomic<bool> playing{false};

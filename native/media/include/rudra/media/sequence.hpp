@@ -62,7 +62,8 @@ struct NumberedSequence {
     std::string pattern;                         // "SH010.####.exr" (the first file's padding); a still's own name
     bool numbered() const noexcept { return files.size() > 1; }
 };
-NumberedSequence numbered_sequence(const std::filesystem::path& frame);
+// `asked` (File > Import image sequence: the user says it is one): any two or more numbered siblings are a sequence.
+NumberedSequence numbered_sequence(const std::filesystem::path& frame, bool asked = false);
 // Every sequence (and every still that is not one) among a folder's frames, in the natural order of their first
 // files: a folder holding SH010.####.exr and SH020.####.exr is two shots, as it is two Reads in Nuke.
 std::vector<NumberedSequence> numbered_sequences_in(const std::filesystem::path& folder);

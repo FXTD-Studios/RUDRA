@@ -162,7 +162,7 @@ std::vector<Numbered> numbered_siblings(const fs::path& frame, std::string* patt
 }
 
 // The sequence `frame` belongs to, from its numbered siblings `found` (in number order; empty for a still).
-NumberedSequence sequence_from(const fs::path& frame, const std::vector<Numbered>& found, std::string pattern) {
+NumberedSequence sequence_from(const fs::path& frame, const std::vector<Numbered>& found, std::string pattern, bool asked = false) {
     NumberedSequence s;
     s.pattern = found.empty() ? utf8_of(frame.filename()) : std::move(pattern);
     // One file per number: SH010.1000.exr and SH010.01000.exr are the same frame; the first in natural order is kept.
@@ -177,7 +177,7 @@ NumberedSequence sequence_from(const fs::path& frame, const std::vector<Numbered
         const std::size_t w = unique.front()->width;
         const bool padded = w >= 2 && std::all_of(unique.begin(), unique.end(), [w](const Numbered* f) { return f->width == w; });
         const long long range = unique.back()->number - unique.front()->number + 1;
-        frames = padded || (unique.size() >= 3 && static_cast<long long>(unique.size()) * 2 >= range);
+        frames = asked || padded || (unique.size() >= 3 && static_cast<long long>(unique.size()) * 2 >= range);
     }
     if (!frames) {   // a still, a numbered frame alone, or variants: this file by itself
         s.files = s.frames = {frame};
@@ -220,10 +220,10 @@ std::vector<fs::path> numbered_sequence_of(const fs::path& frame) {
     return out;
 }
 
-NumberedSequence numbered_sequence(const fs::path& frame) {
+NumberedSequence numbered_sequence(const fs::path& frame, bool asked) {
     std::string pattern;
     const auto found = numbered_siblings(frame, &pattern);
-    return sequence_from(frame, found, std::move(pattern));
+    return sequence_from(frame, found, std::move(pattern), asked);
 }
 
 std::vector<NumberedSequence> numbered_sequences_in(const fs::path& folder) {

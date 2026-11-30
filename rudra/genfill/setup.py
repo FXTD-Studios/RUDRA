@@ -559,8 +559,13 @@ def _main(argv=None) -> int:
             # A missing manifest is a broken install, not an unpinned model (29 Nov 2026: the Windows and Mac
             # packages shipped without it and every fresh setup stopped here with a misleading message).
             if not Path(a.manifest).is_file():
-                error = (f'{a.manifest} is missing from this install, so {REPO_ID} cannot be checked and was not '
-                         'downloaded: reinstall RUDRA, or put model_manifest.json from the release back there')
+                if Path(a.manifest).resolve() == MANIFEST.resolve():
+                    error = (f'{a.manifest} is missing from this install, so {REPO_ID} cannot be checked and was not '
+                             'downloaded: reinstall RUDRA, or put model_manifest.json from the release back there')
+                else:   # --manifest elsewhere (PR review): reinstalling does not make that file
+                    error = (f'{a.manifest} (--manifest) does not exist, so {REPO_ID} cannot be checked and was not '
+                             'downloaded: put a manifest there (--make-manifest on a known-good model), or leave '
+                             '--manifest out to use the one shipped with RUDRA')
             else:
                 error = (f'{a.manifest} does not pin {REPO_ID} (a revision and its files\' SHA-256): not downloaded '
                          'unchecked (run --make-manifest on a known-good model, or pass --allow-unverified)')
