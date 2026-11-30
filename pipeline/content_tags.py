@@ -25,6 +25,7 @@ model labels these here: each tag is a rule on the 8-bit SDR, measured at
 """
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -61,9 +62,9 @@ def _components(mask: np.ndarray, y: np.ndarray, min_area: float):
 @lru_cache(maxsize=1)
 def _face_cascade():
     import cv2
-    base = getattr(getattr(cv2, "data", None), "haarcascades", "") or ""
+    base = os.environ.get("RUDRA_HAAR_DIR") or getattr(getattr(cv2, "data", None), "haarcascades", "") or ""
     path = Path(base) / "haarcascade_frontalface_default.xml"
-    if not path.is_file():
+    if not path.is_file() or not hasattr(cv2, "CascadeClassifier"):
         return None
     c = cv2.CascadeClassifier(str(path))
     return None if c.empty() else c

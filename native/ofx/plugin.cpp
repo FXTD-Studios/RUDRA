@@ -619,10 +619,14 @@ private:
 
 // The factory (mDeclarePluginFactory, written out): its entry point answers OpenFX colour management (1.3.2), which the
 // support library predates, and hands every other action to the support library.
-class RudraFactory : public OFX::PluginFactoryHelper<RudraFactory> {
+// One C++ type per effect (30 Nov 2026): the support library keeps a factory's plug-in ID in a static of
+// FactoryMainEntryHelper<FACTORY>, so two effects made from one type shared the last ID, and every call to the main
+// effect reached the Mask variant (OfxHost.TheBundleLoadsAndDescribesItself crashed on Windows).
+template <bool kMaskVariant>
+class RudraFactoryT : public OFX::PluginFactoryHelper<RudraFactoryT<kMaskVariant>> {
 public:
-    RudraFactory(const std::string& id, unsigned int verMaj, unsigned int verMin, bool mask_variant = false)
-        : OFX::PluginFactoryHelper<RudraFactory>(id, verMaj, verMin), mask_variant_(mask_variant) {}
+    RudraFactoryT(const std::string& id, unsigned int verMaj, unsigned int verMin)
+        : OFX::PluginFactoryHelper<RudraFactoryT>(id, verMaj, verMin) {}
     void load() override {}
     void unload() override { rudra_ofx::stop_engine(); }
     void describe(OFX::ImageEffectDescriptor& desc) override;
@@ -631,7 +635,7 @@ public:
     OfxPluginEntryPoint* getMainEntry() override { return &entry; }
 
 private:
-    bool mask_variant_ = false;   // kMaskPluginId: the general context only, a Mask input Resolve shows
+    static constexpr bool mask_variant_ = kMaskVariant;   // kMaskPluginId: the general context only, a Mask input Resolve shows
     static RudraEffect* effect_of(const void* handle) {
         try {
             return dynamic_cast<RudraEffect*>(OFX::Private::retrieveImageEffectPointer(static_cast<OfxImageEffectHandle>(const_cast<void*>(handle))));
@@ -649,7 +653,7 @@ private:
                 return kOfxStatFailed;
             }
         }
-        const OfxStatus st = FactoryMainEntryHelper<RudraFactory>::mainEntry(action, handle, in, out);
+        const OfxStatus st = OFX::FactoryMainEntryHelper<RudraFactoryT>::mainEntry(action, handle, in, out);
         if (action && std::strcmp(action, kOfxImageEffectActionGetClipPreferences) == 0 && (st == kOfxStatOK || st == kOfxStatReplyDefault)) {
             try {
                 if (RudraEffect* fx = effect_of(handle); fx && fx->prefer_colourspaces(out)) return kOfxStatOK;
@@ -660,7 +664,8 @@ private:
     }
 };
 
-void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
+template <bool kMaskVariant>
+void RudraFactoryT<kMaskVariant>::describe(OFX::ImageEffectDescriptor& desc) {
     if (mask_variant_) desc.setLabels("RUDRA SDR to HDR (Mask)", "RUDRA SDR to HDR (Mask)", "RUDRA SDR to HDR (Mask input)");
     else desc.setLabels("RUDRA SDR to HDR", "RUDRA SDR to HDR", "RUDRA SDR to HDR");
     desc.setPluginGrouping("RUDRA");
@@ -689,7 +694,8 @@ void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
     desc.getPropertySet().propSetString(kOfxImageEffectPropColourManagementAvailableConfigs, kOfxConfigIdentifier, 0, false);
 }
 
-void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::ContextEnum context) {
+template <bool kMaskVariant>
+void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::ContextEnum context) {
     OFX::ClipDescriptor* src = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
     src->addSupportedComponent(OFX::ePixelComponentRGBA);
     src->setTemporalClipAccess(false);
@@ -926,7 +932,8 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
     }
 }
 
-OFX::ImageEffect* RudraFactory::createInstance(OfxImageEffectHandle handle, OFX::ContextEnum) {
+template <bool kMaskVariant>
+OFX::ImageEffect* RudraFactoryT<kMaskVariant>::createInstance(OfxImageEffectHandle handle, OFX::ContextEnum) {
     return new RudraEffect(handle, mask_variant_);
 }
 
@@ -935,8 +942,8 @@ OFX::ImageEffect* RudraFactory::createInstance(OfxImageEffectHandle handle, OFX:
 namespace OFX {
 namespace Plugin {
 void getPluginIDs(OFX::PluginFactoryArray& ids) {
-    static RudraFactory factory(kPluginId, 1, 0);
-    static RudraFactory mask_factory(kMaskPluginId, 1, 0, true);   // 1.5: the same effect with a Mask input for Resolve
+    static RudraFactoryT<false> factory(kPluginId, 1, 0);
+    static RudraFactoryT<true> mask_factory(kMaskPluginId, 1, 0);   // 1.5: the same effect with a Mask input for Resolve
     ids.push_back(&factory);
     ids.push_back(&mask_factory);
 }

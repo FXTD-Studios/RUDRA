@@ -245,13 +245,20 @@ def main() -> int:
             if path.suffix.lower() not in (".exr", ".tif", ".tiff"):
                 unsupported += 1
                 continue
-            if args.append and (meta_dir / f"{position:07d}_{path.stem}.json").exists():
+            done_stem = f"{position:07d}_{path.stem}"
+            if args.append and ((meta_dir / f"{done_stem}.json").exists()
+                                or (args.crops > 1 and (meta_dir / f"{done_stem}_c{args.crops - 1}.json").exists())):
+                # a source cut into crops writes <stem>_c0.._c{n-1}; it is done when its last crop is
                 skipped += 1
                 continue
             linear = load_scene_linear(path, source["encoding_guess"])
             if linear is None:
                 skipped += 1
                 continue
+            if source.get("primaries") and source["primaries"] != "rec2020":
+                # 1.5: a PQ master graded in P3-D65 (Netflix's Meridian, Nocturne, Chimera) holds P3 values; the PQ
+                # decode reads them as Rec.2020 (the corpus convention), so convert them to Rec.2020 first.
+                linear = np.maximum(linear @ sdr_paths.rgb_to_rgb(source["primaries"], "rec2020").T, 0.0).astype(np.float32)
 
             if source.get("is_sequence_member"):
                 scene = source["scene_id"]
@@ -276,14 +283,19 @@ def main() -> int:
                 frame = resize_frame(crop)
                 recipe = None
                 if args.sdr_render == "mix2":
-                    key = (source["scene_id"] if source.get("is_sequence_member")
+                    # A shot is graded once: the inventory's `shot` (pipeline/detect_shots.py) when a title holds many.
+                    key = ((source.get("shot") or source["scene_id"]) if source.get("is_sequence_member")
                            else f"{position}:{crop_idx}")
                     rrng = np.random.default_rng(
                         [args.seed, int(hashlib.sha256(str(key).encode()).hexdigest()[:8], 16)])
                     recipe = sdr_paths.draw_render(
                         rrng, luts=luts, ev_jitter=args.ev_jitter,
                         codec_probability=args.codec_probability)
-                    sdr = sdr_paths.apply_render(frame, recipe, float(args.tonemap_ev))
+                    # 1.5: the primaries the frame decoded into (training.prepare_training_data: PQ and ACES land in
+                    # Rec.2020; the rest keep their own, taken as Rec.709 here), so the SDR path starts right.
+                    prim = "rec2020" if source["encoding_guess"] in ("pq", "aces") else "rec709"
+                    recipe["input_primaries"] = prim
+                    sdr = sdr_paths.apply_render(frame, recipe, float(args.tonemap_ev), primaries=prim)
                 elif args.sdr_render == "mix":
                     # One grade per shot: every frame (and crop) of a sequence
                     # shares a recipe, as a real clip would. Stills draw per crop.
@@ -334,7 +346,7 @@ def main() -> int:
                 index.write(json.dumps({
                     "asset_id": stem,
                     "scene_id": source["scene_id"],
-                    "source_take": path.parent.name if source.get("is_sequence_member") else None,
+                    "source_take": (source.get("shot") or path.parent.name) if source.get("is_sequence_member") else None,
                     "is_video": bool(source.get("is_sequence_member")),
                     "frame_index": _frame_index(path) if source.get("is_sequence_member") else None,
                     "sdr_path": str((sdr_dir / f"{stem}.png").resolve()),

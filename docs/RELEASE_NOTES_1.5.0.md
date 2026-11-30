@@ -1,0 +1,94 @@
+<!-- DRAFT for v1.5.0, 30 Nov 2026. Scope (Ahmed, 30 Nov): Part A of docs/PLAN_1_5.md plus the steps that passed.
+     Steps 10 (time-aware residual) and 11 (AI fill v6) are not in 1.5. Before release, check every line against the
+     Windows build and the release run, and settle the items marked TODO. -->
+# RUDRA 1.5
+
+RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
+AI fill and a master for the shot and says why. The new **Batch** tab renders a list of shots with presets and
+checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
+stripes. In Resolve, a second effect takes its mask from the picture.
+
+The learned models are the same as in 1.3: a new learned shoulder and a time-aware model were trained and scored
+for 1.5, and they are not in it (see [What is not in 1.5](#what-is-not-in-15)).
+
+## Opening it the first time
+
+- **Windows**: if Windows asks, choose **More info** › **Run anyway**. <!-- TODO: SignPath status at release. -->
+- **macOS**: right-click RUDRA.app › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**).
+- **Linux**: unpack `RUDRA-1.5.0-linux-x86_64.tar.gz` and run `RUDRA` inside it.
+
+Download it only from this GitHub page; the checksums are listed with each release.
+
+## Auto
+
+**Deliver › Auto** sets the shot up in one click and writes the reason in one line under the button:
+
+- **Source curve** from the file's tags (an ACES source stays ACES).
+- **Route**: the analytic route, or the learned ACES 2.0 route when the source was made through ACES and the model
+  is loaded.
+- **AI fill**: on when the largest blown-out area (max of R, G, B at code 250 or above) covers at least 0.25 % of
+  the frame and AI generation is on and set up. Otherwise Auto says why it left AI fill off.
+- **Master**: an ACES 2065-1 EXR sequence for grading.
+- An HDR source is left as it is.
+
+Everything Auto sets can be changed afterwards.
+
+## Source
+
+- The Source panel suggests a source curve from the file's tags (**Suggested Source: …**) and says why.
+  <!-- TODO: if Ahmed approves the BT.1886 shoulder as the default Source (Step 5 proposal), say so here. -->
+- **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
+  sets the region from it, for the reconstruction and the fill.
+
+## Batch
+
+A **Batch** tab renders a list of shots, on either route.
+
+- **Presets**: seven built-in (ACES 2065-1 EXR half, ACEScg EXR float and half, ACES 2065-1 EXR half + AI fill,
+  ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ 1,000 nits, DPX 10-bit LogC4) and your own, saved by name.
+- **A check before it starts**: shots, frames, about how long and how much disk. A drive without enough room stops
+  the batch. The check also mentions, without stopping the batch: a missing source file, a source curve that its
+  tags contradict, files already in the render folder (the new ones are written beside them as _2, _3 …), another
+  program keeping the GPU busy, and shots it could not measure.
+- **The GPU is shared politely**: a shot waits while another program holds 6 GB or more of GPU memory or keeps the
+  GPU at 50 % or more, and a shot that cannot fit fails with the reason. A model export and a batch shot never use
+  the GPU at the same time. A batch on the CPU never waits.
+- Exports queued in RUDRA 1.3 are read and kept.
+
+## AI fill
+
+- **Steadier on slow pumping.** A fill whose brightness drifts slowly over a shot is now settled over time. On the
+  check shot 04 the flicker fell from 0.226 to 0.098 stop (p95); the other check shots did not change.
+- **Stripe check.** The QC report flags horizontal stripes in a fill (limit 0.03 stop).
+<!-- TODO: fewer steps / FP8 from Step 7, only if tmp\STEPS_TEST_1_5.ps1 has run and a faster setting passed. -->
+
+## Resolve and Nuke (OFX)
+
+- **RUDRA SDR to HDR (Mask)**: a second effect for hosts that give an effect only one input, such as Resolve. It
+  takes its mask from the input picture's luminance. <!-- TODO: confirm in Resolve (Ahmed). -->
+- **Colour management (OpenFX 1.5)**: the plug-in now also accepts sRGB display input and reads it as the same
+  light in BT.1886 codes before anything else sees it. Wide-gamut SDR (P3, Rec.2020) is still flagged, not
+  converted. Details: [OFX_PLUGIN.md](OFX_PLUGIN.md).
+
+## What is not in 1.5
+
+- **A learned shoulder.** A small network that sets the BT.1886 shoulder per shot was trained and scored on held-out
+  footage, including 143 shots of Netflix's *Meridian*. On real camera footage it was level with the fixed shoulder
+  RUDRA already uses (33.97 against 33.80 dB PU21-PSNR at -3 EV, inside the noise), so the fixed shoulder stays.
+  The experiment is in `configs/experiments/step9_learned_shoulder_1_5.json`.
+- **The time-aware residual model and AI fill v6** (plan Steps 10 and 11) come in a later release, with the
+  head-to-head against other tools.
+- **Super-whites** stay experimental here. They are being finished for 1.3.4.
+
+## For developers
+
+- Training-data tools for later releases: SDR paths through OCIO, a damage stage, camera moves through HDRIs, a pair
+  generator and a data report (`reports/data_report_1_5_*.md`).
+- CI runs the release workflow on every pull request into main labelled `release`. Publishing still happens only
+  from a tag.
+
+## Credits
+
+Netflix Open Content (*Meridian*, *Nocturne*), CC BY 4.0, was used to train and score the 1.5 experiments above.
+Neither is redistributed, and no model in this release was trained on it. See [NOTICE](../NOTICE) and the README's
+Credits. <!-- TODO: confirm the last claim against checkpoints/models.json at release (v8 withdrawn). -->

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""1.5 Step 8: fetch more real camera footage that may be used commercially: Netflix Open Content.
+
+Every Netflix Open Content title is published under CC BY 4.0 (opencontent.netflix.com, checked 29 Nov 2026; the
+Nocturne folder carries creative-commons-attribution-4-intl-public-license.txt). FXTD already holds Sparks (ACES,
+1.4 TB) and Chimera; this adds the two live-action titles it does not have, as graded HDR display masters:
+
+  nocturne   Nocturne (2018), 120 fps, 3840x2160, P3-D65 PQ (Dolby Vision 4000-nit grade), EXR per frame,
+             79,744 frames / 4.0 TB in the bucket
+  meridian   Meridian (2016), 59.94 fps, UHD, P3-D65 PQ TIFF per frame, 43,093 frames / 2.1 TB
+
+Whole titles do not fit, and neighbouring frames teach little, so each title is taken every --stride frames
+(defaults: Nocturne every 60th = 0.5 s, about 1,330 frames / 66 GB; Meridian every 30th = 0.5 s, about 1,440
+frames / 72 GB), which still covers every shot. Plus each title's licence and checksum files, and a provenance
+record (source URL, licence, the frames taken). Resumable: a file whose size matches is skipped; a part file is
+finished or restarted. Standard library only (urllib), so it runs with any Python on the PC.
+
+    python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --titles nocturne meridian
+    python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --dry-run   (sizes only)
+
+Licence status in this repo: Netflix sources are still "pending counsel" (docs/LEGAL_QUESTIONS.md Q1: an old NC-ND
+README against the CC BY 4.0 now published). Download is fine; do not ship weights trained on them until Q1 is
+answered. Attribution (CC BY 4.0): "Nocturne / Meridian, (c) Netflix, Inc., CC BY 4.0".
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+BUCKET = "https://s3.amazonaws.com/download.opencontent.netflix.com"
+NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
+TITLES = {
+    "nocturne": {"prefix": "Nocturne/nocturne_120fps/s01e04/vdm/hdr/p3d65_pq/20180307_02/3840x2160/",
+                 "frame_re": r"_(\d{7})\.exr$", "stride": 60,
+                 "extras": ["Nocturne/creative-commons-attribution-4-intl-public-license.txt"],
+                 "fps": 120.0, "encoding": "P3-D65 PQ (ST 2084), Dolby Vision 4000-nit grade", "kind": "exr"},
+    "meridian": {"prefix": "Meridian/tiffs/", "frame_re": r"_(\d{5})\.tif$", "stride": 30, "extras": [],
+                 "fps": 59.94, "encoding": "P3-D65 PQ (ST 2084), UHD", "kind": "tiff"},
+}
+LICENCE = {"licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+           "source": "https://opencontent.netflix.com/", "checked": "2026-11-29",
+           "status": "pending counsel (LEGAL_QUESTIONS Q1) before shipping weights"}
+
+
+def list_keys(prefix: str, opener=urllib.request.urlopen):
+    """(key, size) of every object under prefix (S3 ListObjectsV2, paginated)."""
+    token = None
+    while True:
+        q = {"list-type": "2", "prefix": prefix}
+        if token:
+            q["continuation-token"] = token
+        with opener(f"{BUCKET}/?{urllib.parse.urlencode(q)}", timeout=60) as r:
+            root = ET.fromstring(r.read())
+        for c in root.iter(f"{NS}Contents"):
+            yield c.find(f"{NS}Key").text, int(c.find(f"{NS}Size").text)
+        trunc = root.find(f"{NS}IsTruncated")
+        if trunc is None or trunc.text != "true":
+            return
+        token = root.find(f"{NS}NextContinuationToken").text
+
+
+def pick(keys, frame_re: str, stride: int):
+    """Every stride-th frame by frame number (and the frames that are not numbered, e.g. checksum files)."""
+    rx = re.compile(frame_re)
+    frames, other = [], []
+    for k, s in keys:
+        m = rx.search(k)
+        (frames if m else other).append((int(m.group(1)) if m else -1, k, s))
+    frames.sort()
+    if not frames:
+        return [], other
+    first = frames[0][0]
+    return [(k, s) for n, k, s in frames if (n - first) % stride == 0], [(k, s) for _, k, s in other]
+
+
+def fetch(key: str, size: int, dest: Path, opener=urllib.request.urlopen, retries: int = 4) -> bool:
+    out = dest / key
+    if out.is_file() and out.stat().st_size == size:
+        return False
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_name(out.name + ".part")
+    url = f"{BUCKET}/{urllib.parse.quote(key)}"
+    for attempt in range(retries):
+        try:
+            have = part.stat().st_size if part.is_file() else 0
+            req = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+            with opener(req, timeout=120) as r, open(part, "ab" if have and r.status == 206 else "wb") as f:
+                while chunk := r.read(1 << 22):
+                    f.write(chunk)
+            if part.stat().st_size == size:
+                os.replace(part, out)
+                return True
+        except OSError as e:
+            print(f"   retry {attempt + 1} {key}: {e}", flush=True)
+            time.sleep(5 * (attempt + 1))
+    raise SystemExit(f"could not fetch {key}")
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--dest", required=True, type=Path)
+    ap.add_argument("--titles", nargs="+", default=list(TITLES), choices=list(TITLES))
+    ap.add_argument("--stride", type=int, default=None, help="override every title's frame stride")
+    ap.add_argument("--max-gb", type=float, default=200.0, help="stop before going over this many GB in total")
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    total = 0
+    for t in a.titles:
+        cfg = TITLES[t]
+        stride = a.stride or cfg["stride"]
+        keys = list(list_keys(cfg["prefix"]))
+        frames, other = pick(keys, cfg["frame_re"], stride)
+        extras = [(k, s) for k, s in list_keys(cfg["extras"][0])] if cfg["extras"] else []
+        todo = frames + other + extras
+        gb = sum(s for _, s in todo) / 1e9
+        print(f"{t}: {len(frames)} of {len(keys)} frames (every {stride}th), {gb:.1f} GB", flush=True)
+        if a.dry_run:
+            total += gb
+            continue
+        if total + gb > a.max_gb:
+            raise SystemExit(f"{t} would take the total to {total + gb:.0f} GB (over --max-gb {a.max_gb:.0f})")
+        dest = a.dest / t
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "PROVENANCE.json").write_text(json.dumps({
+            "title": t, **LICENCE, "bucket": BUCKET, "prefix": cfg["prefix"], "stride": stride, "fps": cfg["fps"],
+            "encoding": cfg["encoding"], "frames": [k for k, _ in frames],
+            "attribution": f"{t.capitalize()}, (c) Netflix, Inc., Netflix Open Content, CC BY 4.0",
+            "tool": "pipeline/fetch_netflix_open_1_5.py"}, indent=1), encoding="utf-8")
+        done = 0
+        for i, (k, s) in enumerate(todo):
+            done += fetch(k, s, dest)
+            if (i + 1) % 50 == 0:
+                print(f"   {i + 1}/{len(todo)} ({done} new)", flush=True)
+        total += gb
+        print(f"{t}: done, {done} new files", flush=True)
+    print(f"total {total:.1f} GB")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

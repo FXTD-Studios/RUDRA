@@ -1078,7 +1078,8 @@ TEST(AppDeliver, AutoChoosesForTheShotAndSaysWhy) {
     autob->click();
     auto* note = w.findChild<QLabel*>("deliverAutoNote");
     ASSERT_NE(note, nullptr);
-    EXPECT_TRUE(note->isVisibleTo(&w));
+    // Shown by Auto; the Deliver page itself is not the current page here, so isVisibleTo(&w) would be false.
+    EXPECT_FALSE(note->isHidden());
     EXPECT_TRUE(note->text().startsWith("Auto: ")) << note->text().toStdString();
     // AI generation is off (the default): the fill is said to help, not switched on.
     EXPECT_TRUE(note->text().contains("AI generation is off")) << note->text().toStdString();

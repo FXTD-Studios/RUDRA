@@ -7,7 +7,7 @@ curve (the *baseline*), fills what the SDR clipped, and can add a learned
 model's reconstruction on top (optional, off by default), and it shows you
 where it made something up.
 
-This guide is for the desktop app, RUDRA 1.3.2. The illustrated guide is at
+This guide is for the desktop app, RUDRA 1.5 (draft; sections marked 1.5 are new). The illustrated guide is at
 https://www.fxtdstudios.com/rudra-docs/. Help > Getting started shows the short
 version inside the app; F1 opens this page.
 
@@ -240,6 +240,11 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
 - **Mode** (1 2 3 4): what the model may change: *All*, *Highlights*,
   *Shadows*, or *Off* (the baseline alone).
 - **Strength** ([ and ]): how much of the model's residual is added.
+- **Pick from the picture** (1.5): Reconstruct › Limit to a luminance
+  region › **Pick from the picture**, then click a highlight on the viewer.
+  RUDRA turns the region on and sets it from the brightness you clicked:
+  *Highlights + shadows* starts the highlights 0.03 below it; *Band* spans
+  0.06 either side of it. Adjust the sliders afterwards as usual.
 - **Limit to a luminance region** (1.1): confine the reconstruction to a
   range of the SDR's brightness. *Highlights + shadows* gives each its own
   threshold (Highlights from, Shadows below, as SDR luma 0 to 1), softness
@@ -381,6 +386,24 @@ The AI fill is in three places, each with one job:
 
 ### Deliver
 
+- **Auto** (1.5): sets the shot up in one click and writes why in one
+  line under the button. It takes the source curve from the file's tags
+  (an ACES source stays ACES); the analytic route, or the learned ACES 2.0
+  route when the source was made through ACES and the model is loaded; AI
+  fill when the largest fully clipped area (R, G or B at code 250 or above)
+  covers at least 0.25 % of the frame and AI generation is set up (otherwise
+  it says why not); and an ACES 2065-1 EXR sequence. An HDR source is left as
+  it is. Change anything afterwards.
+- **Batch tab** (1.5): renders a list of shots on either route. Pick a
+  preset (seven built in: ACES 2065-1 EXR half, ACEScg EXR float and half,
+  ACES 2065-1 EXR half + AI fill, ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ
+  1,000 nits, DPX 10-bit LogC4) or save your own. Before it starts, a check
+  lists the shots, frames, time and disk it needs; only a drive without
+  room stops it. It also notes missing sources, a source curve the tags
+  disagree with, names already in the render folder (new files get _2, _3
+  …), and another program using the GPU. A shot waits while another program
+  holds 6 GB or more of GPU memory or keeps the GPU 50 % busy; a model export
+  and a batch shot never share the GPU. Queues from 1.3 are read and kept.
 - **AI fill** (experimental; Deliver's box starts unticked; set up in Reconstruct › AI
   generation, put in the export with Deliver › AI Fill Generation) draws detail inside fully
   clipped areas. Optional **Highlight / Shadow prompts** steer what it draws
@@ -577,6 +600,11 @@ routes, the luminance limit with its matte, and AI fill (Generate, then play
 the clip once). It downloads no model: it uses the RUDRA installed on the
 same computer: **Help › Install the OFX plug-in for Resolve and Nuke…** puts it in both hosts. Setup, the controls and AI fill's steps are in
 [OFX_PLUGIN.md](OFX_PLUGIN.md).
+
+For hosts that give an effect one input, such as Resolve, a second effect,
+**RUDRA SDR to HDR (Mask)** (1.5), takes its mask from the input picture's
+luminance. The plug-in also accepts sRGB display input (1.5) and reads it as
+the same light in BT.1886 codes.
 
 ## 6. When something goes wrong
 
