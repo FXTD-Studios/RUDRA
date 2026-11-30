@@ -374,7 +374,8 @@ void MainWindow::bind_handlers() {
             this, "Import an image sequence: choose one of its frames", {},
             QStringLiteral("Image sequences (*.exr *.dpx *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;All files (*)"));
         if (f.isEmpty()) return;
-        open_image_sequence(numbered_sequence(to_path(f)), f);   // 29 Nov 2026: its range, gaps held (as a drop)
+        // 29 Nov 2026: its range, gaps held (as a drop); asked for, so two numbered frames are a sequence too
+        open_image_sequence(numbered_sequence(to_path(f), true), f);
     };
     h["open-package"] = [this] { open_package(); };
     h["models"] = [this] { open_model_manager(); };
@@ -1309,6 +1310,7 @@ void MainWindow::open_source(const QString& preset, bool folder) {
     }
     remember_source(path);
     if (!restoring_) restore_clip_settings(path);   // 1.2.6: a clip with its own settings brings them back
+    sequence_clip_.clear();   // a movie or a folder is a clip by its own path
     if (!video) pick_exr_input(frames);   // 29 Nov 2026: the shot's EXR colourspace, from its first EXR
     shot_kind_ = video ? "movie" : QFileInfo(path).isDir() ? "folder" : "files";
     shot_sources_ = {to_path(QFileInfo(path).absoluteFilePath())};
@@ -1328,6 +1330,7 @@ void MainWindow::close_frames() {
     // The clip being closed keeps what is on screen, while it is still known which one it is (code
     // review, 19 Nov 2026: remember_source ran after this, found no clip open, and the grade was lost).
     if (!restoring_) store_clip_settings(current_media_path());
+    sequence_clip_.clear();
     halt_playback();
     stop_headroom();
     engine_.reset();
@@ -1462,7 +1465,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
 void MainWindow::step_to(int i) {
     // Stills opened together are a clip each (code review, 19 Nov 2026): the one being left keeps its
     // settings and the one coming up brings its own back (one with none keeps the grade on screen).
-    if (shot_kind_ == "files" && frames_.size() > 1 && !restoring_) {
+    if (shot_kind_ == "files" && sequence_clip_.isEmpty() && frames_.size() > 1 && !restoring_) {
         const int n = int(frames_.size()), to = ((i % n) + n) % n;
         if (to != current_) {
             store_clip_settings(current_media_path());
@@ -1850,14 +1853,7 @@ void MainWindow::inspect_source() {
                                   shot_video_ ? shot_video_->stream : std::nullopt, still,
                                   shot_video_ && shot_video_->path == source_whites_for_ ? source_whites_ : std::nullopt);
     // 29 Nov 2026: the EXR colourspace row, with a shot that has EXR frames.
-    // The first and last frames only: this runs with every frame shown, and a sequence is one format.
-    const auto is_exr = [](const std::filesystem::path& f) {
-        auto e = f.extension().string();
-        std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-        return e == ".exr";
-    };
-    const bool exr = !shot_video_ && !frames_.empty() && (is_exr(frames_.front()) || is_exr(frames_.back()));
-    source_panel_->set_exr_input(exr, exr_input_);
+    source_panel_->set_exr_input(shot_has_exr(), exr_input_);
 }
 
 void MainWindow::start_source_whites_probe() {
@@ -2787,12 +2783,15 @@ std::string MainWindow::delivery_text() const {
 void MainWindow::add_files(const std::vector<std::filesystem::path>& files) {
     if (files.empty()) return;
     if (waits_for_model()) return;
-    if (frames_.empty()) pick_exr_input(files);   // 29 Nov 2026: a new shot's EXR colourspace
+    // The shot's EXR colourspace: a new shot's, or the first EXR added to a shot that had none (1.3.3, PR review: an
+    // Alt-dropped EXR on a PNG shot kept Linear Rec.709 whatever its file said). An EXR shot keeps its choice.
+    if (!shot_has_exr()) pick_exr_input(files);
     auto all = frames_;
     const std::size_t start = all.size();
     all.insert(all.end(), files.begin(), files.end());
     log(QStringLiteral("added %1 frame%2").arg(files.size()).arg(files.size() == 1 ? "" : "s"));
     for (const auto& f : files) remember_source(from_path(f));
+    sequence_clip_.clear();   // stills added: the frames are stills now, each its own clip
     // The project's shot: stills are kept by name. A movie stays the shot
     // (stills added to one are not saved with it); a folder becomes its frames.
     if (shot_kind_ != "movie") {
@@ -2871,9 +2870,11 @@ void MainWindow::open_paths(const QStringList& paths) {
     // the files dropped, as before.
     if (!files.empty() && !(QGuiApplication::keyboardModifiers() & Qt::AltModifier)) {
         const NumberedSequence seq = numbered_sequence(files.front());
-        const auto in_seq = [&seq](const std::filesystem::path& f) {
+        // Every sibling counts, a duplicate of a number too (frame01 and frame001: one frame, one of them opened).
+        const std::vector<std::filesystem::path> siblings = numbered_sequence_of(files.front());
+        const auto in_seq = [&siblings](const std::filesystem::path& f) {
             const auto n = f.lexically_normal();
-            return std::any_of(seq.files.begin(), seq.files.end(), [&n](const auto& s) { return s.lexically_normal() == n; });
+            return std::any_of(siblings.begin(), siblings.end(), [&n](const auto& s) { return s.lexically_normal() == n; });
         };
         if (seq.numbered() && std::all_of(files.begin(), files.end(), in_seq)) {
             open_image_sequence(seq, from_path(files.front()));
@@ -2946,10 +2947,14 @@ void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString&
     if (!seq.missing.empty())
         line += QStringLiteral("; %1 missing (%2): the nearest frame is held there")
                     .arg(seq.missing.size()).arg(QString::fromStdString(missing_frames_text(seq.missing)));
-    say(line + (seq.numbered() && seq.missing.empty() ? QStringLiteral(" (Alt while dropping adds only the files dropped)")
-                                                       : QString()));
-    // A shot of its own, as open_source opens one: these frames, kept by name in the project.
-    remember_source(picked);
+    line += seq.numbered() && seq.missing.empty() ? QStringLiteral(" (Alt while dropping adds only the files dropped)") : QString();
+    // A shot of its own, as open_source opens one: these frames, kept by name in the project. The sequence is one clip
+    // (1.3.3, PR review): its first file stands for it in the Media panel and its settings, whichever frame was
+    // dropped, and stepping through it never swaps the grade frame by frame as stills opened together do.
+    const QString clip = seq.numbered() ? from_path(seq.files.front()) : picked;
+    remember_source(clip);
+    if (!restoring_) restore_clip_settings(clip);
+    sequence_clip_ = seq.numbered() ? MediaLibrary::clean(clip) : QString();
     shot_kind_ = "files";
     shot_sources_.clear();
     for (const auto& p : seq.frames) shot_sources_.push_back(std::filesystem::absolute(p));
@@ -2957,6 +2962,7 @@ void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString&
     pick_exr_input(seq.frames);
     start_engine(seq.frames);
     mark_dirty();
+    say(line);   // after start_engine: stopping a shot that played clears the status bar (PR review)
 }
 
 bool MainWindow::open_folder_sequences(const QString& folder) {
@@ -2966,8 +2972,11 @@ bool MainWindow::open_folder_sequences(const QString& folder) {
         if (s.numbered()) seqs.push_back(&s);
     if (seqs.empty()) return false;   // stills only: the folder, as before
     const std::size_t others = all.size() - seqs.size();
-    // One sequence and nothing else, without gaps: the folder, as before (the project keeps the folder).
-    if (seqs.size() == 1 && others == 0 && seqs.front()->missing.empty()) return false;
+    // One sequence and nothing else, without gaps or a duplicated number: the folder, as before (the project keeps the
+    // folder). frame01 and frame001 are one frame: the folder would show it twice (1.3.3, PR review).
+    if (seqs.size() == 1 && others == 0 && seqs.front()->missing.empty() &&
+        seqs.front()->files.size() == numbered_sequence_of(seqs.front()->files.front()).size())
+        return false;
     const NumberedSequence* pick = seqs.front();
     for (const auto* s : seqs)
         if (s->frames.size() > pick->frames.size()) pick = s;
@@ -3017,6 +3026,21 @@ void MainWindow::pick_exr_input(const std::vector<std::filesystem::path>& frames
         break;
     }
     exr_input_ = e;
+}
+
+bool MainWindow::shot_has_exr() const {
+    // Any EXR frame, counted once per frame list (1.3.3, PR review: a.png b.exr c.png hid the row when only the first
+    // and last frames were looked at). inspect_source asks with every frame shown.
+    if (exr_frames_for_ != frames_.size() || exr_frames_first_ != (frames_.empty() ? std::filesystem::path() : frames_.front())) {
+        exr_frames_for_ = frames_.size();
+        exr_frames_first_ = frames_.empty() ? std::filesystem::path() : frames_.front();
+        has_exr_ = !shot_video_ && std::any_of(frames_.begin(), frames_.end(), [](const std::filesystem::path& f) {
+            auto e = f.extension().string();
+            std::transform(e.begin(), e.end(), e.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            return e == ".exr";
+        });
+    }
+    return has_exr_;
 }
 
 void MainWindow::set_exr_input(ExrInput e) {
@@ -3857,6 +3881,7 @@ void MainWindow::build_media_panel(QVBoxLayout* v, int at) {
 }
 
 QString MainWindow::current_media_path() const {
+    if (!sequence_clip_.isEmpty()) return sequence_clip_;   // 1.3.3: a numbered sequence is one clip
     if (shot_kind_ == "files" && !frames_.empty() && current_ >= 0 && current_ < int(frames_.size()))
         return from_path(frames_[std::size_t(current_)]);
     if (shot_sources_.size() == 1) return from_path(shot_sources_.front());
