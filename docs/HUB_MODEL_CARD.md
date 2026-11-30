@@ -25,7 +25,7 @@ Two independent families live in this repository.
 
 | family | what it does | files |
 |---|---|---|
-| **`sdr2hdr/`** | takes an ordinary 8-bit frame and reconstructs scene-linear HDR | 7 |
+| **`sdr2hdr/`** | takes an ordinary 8-bit frame and reconstructs scene-linear HDR | 6 |
 | **decoders (root)** | decode diffusion latents straight to scene-linear HDR, skipping the tone-mapped VAE | 14 |
 
 They share a name and a radiometric convention and nothing else. Pick the one
