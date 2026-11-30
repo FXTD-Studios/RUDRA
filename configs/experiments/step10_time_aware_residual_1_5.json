@@ -15,7 +15,14 @@
     "analytic": "the analytic route with the fixed BT.1886 shoulder (the 1.5 default Source)",
     "learned_aces2": "today's learned ACES 2.0 route (RUDRA_ACES_2), on the same frames",
     "hdrtvdm": "HDRTVDM (Guo et al. 2023, paper/evidence/hdrtv1k_hdrtvdm_run.json weights) on HDRTV1K only",
-    "how": "measured before the first training run and written into this file under baselines_measured, with the frame lists (HDRTV1K's 39 frames of paper/, the ten check shots by name) so the gate cannot move afterwards"
+    "how": "measured before the first training run and written into this file under baselines_measured, with the frame lists (HDRTV1K's 39 frames of paper/, the ten check shots by name) so the gate cannot move afterwards",
+    "frozen_frames": {
+      "file": "configs/compare_set_step10.json",
+      "sha256": "99d60ab3b11356d01b5ce179eb66c17806ffdce600b6cbef3c5775e8ee80d20c",
+      "what": "323 frames frozen 30 Nov 2026 by tools/freeze_step10_set.py: 223 Meridian (up to 2 per test shot) and 100 moves (the middle frame of each test clip), every SDR and HDR file hashed; scored with training/compare_market.py (PU21-PSNR at -3 / +3 EV, CVVDP, paired bootstrap)"
+    },
+    "check_shots": "every movie (.mov, .mp4, .mxf) in D:\\video: the ten check shots of the 1.3 AI fill registrations (research_genfill_v5_learned_20261123.json); the baseline run writes their names and SHA-256 here",
+    "analytic_method": "training/compare_market.py method rudra_bt1886_shoulder (added 30 Nov 2026; same curve as core/source_curve.cpp forward_bt1886_shoulder)"
   },
   "model": {
     "output": "a per-pixel gain in log2 space applied to the analytic master above the shoulder's knee only (code 165 / 255 of max(R,G,B)); exactly zero below it",
