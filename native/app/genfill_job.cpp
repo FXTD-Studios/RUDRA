@@ -267,6 +267,7 @@ QStringList genfill_arguments(const GenFillSetup& s, const GenFillOptions& o, co
         // more on 09V and moved the horizon a little more; kept for the v5 checks.
         if (o.source_start > 0) a << "--source-start" << QString::number(o.source_start);
         if (o.rerender_keep_detail) a << "--rerender-keep-detail";   // 1.2.7
+        if (o.keep_master_layer) a << "--keep-master-layer";   // 1.5
         // The highlight prompt is sent when there is one (12 Nov 2026): the 09V reference
         // (fill_v4_finish5) was rendered with a prompt naming the scene; the held-out gate ran with none.
         // The shadow prompt is not: v4 does not fill shadows.
@@ -297,6 +298,7 @@ QStringList genfill_arguments(const GenFillSetup& s, const GenFillOptions& o, co
     if (o.shape_gain != 1.0) a << "--shape-gain" << QString::number(o.shape_gain, 'g', 6);
     if (!o.region_json.isEmpty()) a << "--region" << o.region_json;
     if (o.fallback) a << "--fallback" << "regions";   // 1.3.1: one fill region at a time (was "spikes", whole frames)
+    if (o.keep_master_layer) a << "--keep-master-layer";   // 1.5
     if (o.focus_region) a << "--focus" << "areas";   // 8 Nov 2026: a box per group of areas (one area: as region)
     if (!o.glob.isEmpty()) a << "--glob" << o.glob;
     return a;

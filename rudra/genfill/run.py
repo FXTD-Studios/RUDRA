@@ -191,6 +191,14 @@ MASK = 'rudra.reconstructed'
 GENERATED = 'rudra.generated'
 # RUDRA 1.1 (5 Nov 2026): rudra.generated split by region; the two always sum to it exactly.
 GENERATED_PARTS = ('rudra.generated.highlight', 'rudra.generated.shadow')
+# 1.5: the master's picture before the fill, kept as a layer of the filled ACEScg frame when asked (--keep-master-layer)
+MASTER_LAYER = ('master.R', 'master.G', 'master.B')
+
+
+def mask_file(frame: Path) -> Path:
+    """ACES 2065-1 (ST 2065-4) frames are RGB only: their mask, and the fill's channels, are in mask/<frame>.exr
+    (as native/cli/aces_v2_deliver.cpp aces_mask_file writes the master's: R = G = B = rudra.reconstructed)."""
+    return Path(frame).parent / 'mask' / Path(frame).name
 
 
 # -------------------------------------------------------------------------------- EXR I/O
@@ -204,6 +212,16 @@ def read_frame(path: Path) -> dict:
             raise ValueError(f'{path}: no {c} channel')
     chroma = header.get('chromaticities')
     gamut = 'ap0' if chroma is not None and abs(float(chroma[0]) - AP0_RED_X) < 1e-3 else 'ap1'
+    sidecar = []
+    if gamut == 'ap0' and mask_file(path).is_file():   # 1.5: the AP0 frame's mask and fill channels, read in beside it
+        with OpenEXR.File(str(mask_file(path)), separate_channels=True) as f:
+            side = {k: np.array(c.pixels) for k, c in f.channels().items()}
+        if MASK not in side and 'R' in side:
+            side[MASK] = side['R']
+        for k, v in side.items():
+            if k not in 'RGB' and k not in ch:
+                ch[k] = v
+                sidecar.append(k)
     rgb = np.stack([ch['R'], ch['G'], ch['B']], -1).astype(np.float32)
     if gamut == 'ap0':
         from rudra.delivery.colorspace import convert
@@ -211,16 +229,21 @@ def read_frame(path: Path) -> dict:
     else:
         rgb_ap1 = rgb
     return {'path': path, 'header': header, 'channels': ch, 'gamut': gamut, 'ap1': rgb_ap1,
-            'dtype': ch['R'].dtype}
+            'dtype': ch['R'].dtype, 'sidecar': sidecar}
 
 
 def write_frame(path: Path, fr: dict, out_ap1: np.ndarray, alpha: np.ndarray, attrs: dict,
-                highlight: np.ndarray | None = None):
+                highlight: np.ndarray | None = None, keep_master_layer: bool = False):
     """Writes the frame with the filled pixels replaced; every other pixel bit-identical.
     highlight: the frame's highlight fill region (bool); then rudra.generated.highlight / .shadow
-    split rudra.generated between the regions (one of them is it, the other 0, per pixel)."""
+    split rudra.generated between the regions (one of them is it, the other 0, per pixel).
+    1.5: an ACES 2065-1 frame stays RGB only (ST 2065-4); its mask and the fill's channels go to mask/<frame>.exr.
+    keep_master_layer (1.5, ACEScg only): the picture before the fill as master.R/G/B."""
     import OpenEXR
     ch = {k: v.copy() for k, v in fr['channels'].items()}
+    if keep_master_layer and fr['gamut'] != 'ap0':
+        for c, m in zip('RGB', MASTER_LAYER):
+            ch.setdefault(m, fr['channels'][c].copy())
     idx = alpha > 0
     if idx.any():
         rgb = out_ap1[idx]
@@ -246,9 +269,22 @@ def write_frame(path: Path, fr: dict, out_ap1: np.ndarray, alpha: np.ndarray, at
         header[k] = str(v)
     # Written as <name>.part and renamed when whole (28 Oct 2026): a stop or a crash
     # never leaves a short frame under a finished name.
+    side = {}
+    if fr['gamut'] == 'ap0':
+        side = {k: ch.pop(k) for k in list(ch) if k not in ('R', 'G', 'B', 'A')}
     part = path.with_name(path.name + '.part')
     OpenEXR.File(header, ch).write(str(part))
     os.replace(part, path)
+    if side:
+        m = side[MASK]
+        side.update({'R': m, 'G': m, 'B': m})
+        mf = mask_file(path)
+        mf.parent.mkdir(parents=True, exist_ok=True)
+        mh = {'compression': OpenEXR.ZIP_COMPRESSION, 'type': OpenEXR.scanlineimage,
+              'rudra:mask': f'{MASK} and the fill channels of {path.name} (ACES 2065-1 is RGB only)'}
+        mpart = mf.with_name(mf.name + '.part')
+        OpenEXR.File(mh, side).write(str(mpart))
+        os.replace(mpart, mf)
 
 
 # ------------------------------------------------------------------------------ planning
@@ -671,7 +707,7 @@ class Emitter:
 def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, window=33, overlap=8,
                 max_area=832 * 480, emit=None, cancel=None, pattern='*.exr', brightness=None,
                 region=None, fallback: str = 'none', focus: str = 'frame', rerender: Rerender | None = None,
-                save_raw: Path | None = None, settle_alpha: float = 0.0) -> dict:
+                save_raw: Path | None = None, settle_alpha: float = 0.0, keep_master_layer: bool = False) -> dict:
     """brightness: a brightness.BrightnessSettings for the v3 split (shape from the model, brightness
     from the estimator plus the artist's offset); None keeps the model's own brightness (v1-v2).
     region: a rudra.delivery.region.ReconstructionRegion (RUDRA 1.1). On, the fill (and its prompts)
@@ -806,7 +842,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             out_ap1, alpha = settler.apply(e.get('codes'), fr['ap1'], out_ap1, alpha,
                                            view=view if rerender is None else None)
         name = frames[e['i']].name
-        write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'])
+        write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'], keep_master_layer=keep_master_layer)
         if e.get('codes') is not None:
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
         stripes.add(e['i'], out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
@@ -1255,6 +1291,7 @@ def serve(model, view, a, emit, FillSettings) -> int:
                                                              checked_shape_gain(r.get('shape_gain', a.shape_gain))),
                               region=request_region(r, a), fallback=str(r.get('fallback', a.fallback)),
                               settle_alpha=float(r.get('settle_alpha', a.settle_alpha)),
+                              keep_master_layer=bool(r.get('keep_master_layer', a.keep_master_layer)),
                               focus=str(r.get('focus', a.focus)),
                               rerender=Rerender(str(r.get('source', a.source)), str(r.get('condition', a.condition)),
                                                 str(r.get('rerender_hue', a.rerender_hue)), float(r.get('rerender_colour', a.rerender_colour)),
@@ -1335,6 +1372,8 @@ def main(argv=None):
     ap.add_argument('--region', default='',
                     help='RUDRA 1.1: the reconstruction region as JSON (native reconstruction_region_json); '
                          'the fill acts only inside it')
+    ap.add_argument('--keep-master-layer', action='store_true',
+                    help='1.5: keep the picture before the fill as master.R/G/B in each filled ACEScg frame')
     ap.add_argument('--glob', default='*.exr', help="the master folder's frames to fill (fnmatch, e.g. 'SH010.*.exr')")
     ap.add_argument('--region-rerender', action='store_true',
                     help='v4: re-render the whole mask from the source\'s codes; the SDR codes inside it are NOT kept (needs --source)')
@@ -1454,6 +1493,7 @@ def main(argv=None):
         rep = fill_master(Path(a.master), out, model, view, s, ms, a.window, a.overlap, a.max_area, emit,
                           cancel=stop.is_set, pattern=a.glob, brightness=brightness, region=region,
                           fallback=a.fallback, focus=a.focus, settle_alpha=a.settle_alpha,
+                          keep_master_layer=a.keep_master_layer,
                           rerender=Rerender(a.source, a.condition, a.rerender_hue, a.rerender_colour, a.rerender_level, a.rerender_smooth,
                                             a.source_start, a.rerender_dip, a.rerender_still, a.rerender_independent,
                                             a.rerender_rise, a.rerender_calm, a.rerender_keep_detail, a.rerender_align,

@@ -106,6 +106,7 @@ struct GenFillOptions {
     // (a floor grating, a railing, a practical lamp) to the master (--rerender-keep-detail,
     // composite.detail_keep_weight). Off = v4.3 as its checks ran.
     bool rerender_keep_detail = false;
+    bool keep_master_layer = false;  // 1.5: the picture before the fill as master.R/G/B (ACEScg frames)
     bool operator==(const GenFillOptions&) const = default;
 };
 

@@ -1265,6 +1265,11 @@ QWidget* MainWindow::build_right_rail() {
                                "being redrawn. Off is the region fill as its checks ran. \"Where it fills\" follows it.");
                 kd->clicked = [this] { set_deliver("ai_keep_detail", deliver_.ai.rerender_keep_detail ? "0" : "1"); };
                 bv->addWidget(kd);
+                // 1.5: one file with the fill, the picture before it and the masks (ACEScg; off by default)
+                auto* km = new CheckRow("deliverAiKeepMaster", "Keep the unfilled picture as a layer", "deliverAiKeepMasterHint",
+                                        "master.R/G/B in each filled EXR", box);
+                km->clicked = [this] { set_deliver("ai_keep_master", deliver_.ai.keep_master_layer ? "0" : "1"); };
+                bv->addWidget(km);
             }
             {   // 6 Nov 2026: the suggested prompts first, one click each (Suggest fills them in)
                 auto* chips = new QWidget(box);
@@ -1771,7 +1776,8 @@ QWidget* MainWindow::build_right_rail() {
         }
         auto* keep = new CheckRow("deliverKeepExr", "Keep the EXR masters", "deliverKeepExrHint", "beside the movie", kc);
         keep->setToolTip("Also write the EXR master of every frame: ACEScg float32 with the mask channel, or ACES 2065-1 "
-                         "half (ST 2065-4) with the mask in mask/");
+                         "half (ST 2065-4) with the mask in mask/. With the AI fill the movie is made from EXR frames: "
+                         "on, the filled frames stay; off, they are removed once the movie is made (1.5)");
         keep->clicked = [this] { set_deliver("keep_exr", deliver_.keep_exr ? "0" : "1"); };
         kcv->addWidget(keep);
         {   // what it writes, in one line, under the choices that decide it

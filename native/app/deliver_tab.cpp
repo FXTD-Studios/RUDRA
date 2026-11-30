@@ -147,6 +147,7 @@ void MainWindow::load_deliver_settings() {
     // fill card; v4 runs where its LoRA is found (the setup line says when it is not).
     c.ai.rerender = st.value("deliver/aiRerender", false).toBool();
     c.ai.rerender_keep_detail = st.value("deliver/aiKeepDetail", false).toBool();   // 1.2.7
+    c.ai.keep_master_layer = st.value("deliver/aiKeepMasterLayer", false).toBool();   // 1.5
     c.ai.prompt_highlight = st.value("deliver/aiPromptHighlight").toString();
     c.ai.prompt_shadow = st.value("deliver/aiPromptShadow").toString();
     // 21 Nov 2026: Reconstruct > AI generation, which the viewer's AI fill button is. 24 Nov 2026 (Ahmed): at launch
@@ -319,6 +320,9 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
     } else if (key == "ai_keep_detail") {   // 1.2.7: v4.3 leaves thin and small bright parts to the master
         deliver_.ai.rerender_keep_detail = value == "1" || value == "true";
         st.setValue("deliver/aiKeepDetail", deliver_.ai.rerender_keep_detail);
+    } else if (key == "ai_keep_master") {   // 1.5: the picture before the fill as a layer (ACEScg)
+        deliver_.ai.keep_master_layer = value == "1" || value == "true";
+        st.setValue("deliver/aiKeepMasterLayer", deliver_.ai.keep_master_layer);
     } else if (key == "ai_fallback") {   // RUDRA 1.1 priority 5
         deliver_.ai.fallback = value == "1" || value == "true";
         st.setValue("deliver/aiFallback", deliver_.ai.fallback);
@@ -536,6 +540,15 @@ void MainWindow::sync_deliver() {
     if (auto* v = dynamic_cast<Seg*>(findChild<QWidget*>("deliverAiVersion"))) {
         v->set_on(c.ai.rerender ? "v4" : "v3");
         if (auto* b = v->button("v4")) b->setText(genfill_region_name() + QStringLiteral(" region"));   // 1.3: v5 where installed
+    }
+    if (auto* km = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiKeepMaster"))) {   // 1.5: ACEScg EXR only
+        km->set_on(c.ai.keep_master_layer);
+        km->setEnabled(c.gamut != "ap0");
+        km->setToolTip(c.gamut == "ap0"
+                           ? QStringLiteral("ACES 2065-1 files are RGB only (ST 2065-4): choose ACEScg to keep the picture before the fill")
+                           : QStringLiteral("Each filled frame also holds the picture before the fill, as the layer master (master.R/G/B), "
+                                            "beside rudra.reconstructed and rudra.generated: switch or undo the fill in Nuke or Resolve. "
+                                            "About 1.5 to 2 times the disk."));
     }
     if (auto* kd = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiKeepDetail"))) {   // 1.2.7: v4.3 only
         kd->set_on(c.ai.rerender_keep_detail);
@@ -943,6 +956,8 @@ void MainWindow::aces_deliver() {
         enc["fps"] = req.contains("fps") ? req.value("fps").toDouble() : rate;
         for (const char* k : {"timecode", "reel"})
             if (req.contains(k)) enc[k] = req.value(k);
+        // 1.5: the EXR frames are the fill's working files; without Keep the EXR masters only the movie stays
+        enc["drop_working_exr"] = !c.keep_exr;
         aifill_movie_req_ = enc;
         req["exr"] = c.gamut == "ap0" ? "half" : "float";
         req["exr_gamut"] = c.gamut == "ap0" ? "ap0" : "acescg";
@@ -1098,11 +1113,20 @@ bool MainWindow::start_genfill(const QString& master_dir, QString* why, std::fun
     return start_genfill_with(master_dir, o, base, std::move(finished), why);
 }
 
+namespace {
+QStringList exrs_to_strings(const QJsonArray& a) {
+    QStringList out;
+    for (const auto& v : a) out << v.toString();
+    return out;
+}
+}  // namespace
+
 void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& fill_dir) {
     auto* status = findChild<QLabel*>("renderStatus");
     QJsonObject req = aifill_movie_req_;
     aifill_movie_req_ = {};
     if (req.isEmpty()) return;
+    const bool drop_exr = req.take("drop_working_exr").toBool();   // the app's, not the engine's
     // This render's filled frames, in order: the fill folder's, or the master's once fixed in place.
     const QString prefix = req.value("name").toString() + render_separator_;
     QJsonArray exrs;
@@ -1124,9 +1148,10 @@ void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& f
     btn_master_->setToolTip("Click to stop the movie (the filled EXR frames stay)");
     const QPointer<MainWindow> self(this);
     aces_deliver_id_ = -1;
+    const QStringList working = exrs_to_strings(exrs);
     const int id = aces_engine_->request(
         req,
-        [self, master_dir](const QJsonObject& o) {
+        [self, master_dir, fill_dir, drop_exr, working](const QJsonObject& o) {
             if (!self) return;
             self->aces_deliver_id_ = 0;
             self->btn_master_->setToolTip({});
@@ -1138,9 +1163,12 @@ void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& f
             else if (o.value("cancelled").toBool())
                 t = QStringLiteral("Movie stopped; the filled EXR frames are in %1").arg(QDir::toNativeSeparators(master_dir));
             else
-                t = QStringLiteral("AI-filled movie: %1 (%2 frames; the filled EXR frames are beside it)")
+                t = QStringLiteral("AI-filled movie: %1 (%2 frames%3)")
                         .arg(QDir::toNativeSeparators(o.value("movie").toString()))
-                        .arg(o.value("frames").toInt()) +
+                        .arg(o.value("frames").toInt())
+                        .arg(drop_exr ? QStringLiteral("; %1 working EXR files removed")
+                                            .arg(genfill_drop_working_exr(master_dir, fill_dir, working))
+                                      : QStringLiteral("; the filled EXR frames are beside it")) +
                     (o.value("hdr10").toString().isEmpty()
                          ? QString()
                          : QStringLiteral(" · HDR10 MaxCLL %1 / MaxFALL %2 nits")
