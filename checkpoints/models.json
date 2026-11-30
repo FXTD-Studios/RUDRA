@@ -1,14 +1,8 @@
 {
   "_comment": "The registry ui/server.py reads. Without it, discovery falls back to newest-file, which picks whatever was copied last -- including the temporal refiner, which is not an SDR2HDRNet and will not load as one.",
-  "default": "sdr2hdr_image_v8.pt",
+  "_withdrawn": "sdr2hdr_image_v8 withdrawn 30 Nov 2026 as a precaution while Netflix is asked to confirm in writing that CC BY 4.0 applies to the Open Content titles it was trained on. Masters use the analytic inverse; this registry only serves the Python web UI.",
+  "default": "sdr2hdr_shadow_v1.pt",
   "models": [
-    {
-      "file": "sdr2hdr_image_v8.pt",
-      "kind": "sdr2hdr",
-      "title": "v8, region focus (optional)",
-      "note": "Optional since 9 Oct 2026 (replaces shadow_v1); the master path is the analytic inverse. Step 48,000 of 50,000, region focus 0.5, 5,494 real Netflix train frames. Measured vs the inverse (paired, 95% CI): real SDR (Meridian, 287) +0.02 dB [-0.03, +0.08] / +0.020 JOD [+0.003, +0.036]; aces -11.2 dB / -0.87 JOD; oog -0.29 dB / -0.09 JOD; mix -0.03 dB / -0.12 JOD. Inside clipped pixels no better than the inverse; lifts black under 2 nits. Over shadow_v1 on real: +4.14 dB, 287/287.",
-      "params": null
-    },
     {
       "file": "sdr2hdr_shadow_v1.pt",
       "kind": "sdr2hdr",
