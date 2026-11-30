@@ -55,6 +55,11 @@ A **Batch** tab renders a list of shots, on either route.
   GPU at 50 % or more, and a shot that cannot fit fails with the reason. A model export and a batch shot never use
   the GPU at the same time. A batch on the CPU never waits.
 - Exports queued in RUDRA 1.3 are read and kept.
+- **The Batch folder is kept, and Ctrl+B uses it** (in 1.3.3 Ctrl+B always rendered to the Deliver tab's folder).
+  Changing the folder offers to move the shots still waiting; each shot's folder is in its tooltip.
+- **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Batch tab
+  says so and **Use the Deliver tab's** updates the waiting shots. A movie asked of a single still says it renders
+  an EXR still.
 
 ## AI fill
 

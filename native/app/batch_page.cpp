@@ -20,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
 #include <QPointer>
@@ -207,19 +208,45 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     auto* wh = new QHBoxLayout(where);
     wh->setContentsMargins(0, 0, 0, 0);
     wh->setSpacing(8);
-    wh->addWidget(label("New shots render to", {}, "note", where));
+    wh->addWidget(label("Shots render to", {}, "note", where));
     dir_ = new QLineEdit(where);
     dir_->setObjectName("batchDir");
     dir_->setPlaceholderText("C:\\Renders");
-    dir_->setToolTip("Where shots added from now on render: a new folder per shot, named after it");
+    dir_->setToolTip("Where shots render: a new folder per shot, named after it. Ctrl+B adds to this folder too; "
+                     "changing it offers to move the shots still waiting");
+    dir_->setText(QSettings().value("batch/renderDir").toString());   // 1.5: kept (empty: the Deliver tab's folder)
     wh->addWidget(dir_, 1);
+    connect(dir_, &QLineEdit::editingFinished, this, [this] { folder_chosen(); });
     auto* browse = button("Change\u2026", "batchBrowse", "Choose the render folder", where);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString d = QFileDialog::getExistingDirectory(this, "Render folder", dir_->text());
-        if (!d.isEmpty()) dir_->setText(QDir::toNativeSeparators(d));
+        if (d.isEmpty()) return;
+        dir_->setText(QDir::toNativeSeparators(d));
+        folder_chosen();
     });
     wh->addWidget(browse);
     v->addWidget(where);
+
+    // 1.5: queued shots keep the settings they were added with; say so when the Deliver tab has changed since.
+    stale_ = new QWidget(main);
+    stale_->setObjectName("batchStale");
+    auto* sth = new QHBoxLayout(stale_);
+    sth->setContentsMargins(0, 0, 0, 0);
+    sth->setSpacing(8);
+    stale_text_ = label("", "batchStaleText", "note", stale_);
+    stale_text_->setWordWrap(true);
+    sth->addWidget(stale_text_, 1);
+    auto* stale_apply = button("Use the Deliver tab's", "batchStaleApply",
+                               "The Deliver tab's output, format, colour, encoding and bit depth on the waiting shots "
+                               "(their folders, start frames and trims stay)", stale_);
+    connect(stale_apply, &QPushButton::clicked, this, [this] {
+        const auto ids = stale_ids();
+        if (!ids.empty()) w_->batch_queue().apply(ids, w_->deliver_choice(), QString(), -1);
+        status_->setText(QStringLiteral("%1 waiting shot(s) now use the Deliver tab's settings").arg(ids.size()));
+    });
+    sth->addWidget(stale_apply);
+    stale_->hide();
+    v->addWidget(stale_);
 
     list_ = new QTreeWidget(main);
     list_->setObjectName("batchList");
@@ -512,6 +539,30 @@ void BatchPage::add_paths(const QStringList& paths) {
     status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots.size()));
 }
 
+void BatchPage::folder_chosen() {
+    const QString d = dir_->text().trimmed();
+    QSettings().setValue("batch/renderDir", d);
+    if (d.isEmpty()) return;
+    int n = 0;
+    for (const auto& j : w_->batch_queue().jobs()) n += j.status == "pending" && j.render_dir != d;
+    if (!n) return;
+    const auto a = QMessageBox::question(this, "Render folder",
+                                         QStringLiteral("%1 waiting shot(s) render to another folder. Render them to %2 too?")
+                                             .arg(n)
+                                             .arg(QDir::toNativeSeparators(d)),
+                                         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    if (a == QMessageBox::Yes)
+        status_->setText(QStringLiteral("%1 waiting shot(s) now render to %2").arg(w_->batch_queue().set_render_dir(d)).arg(d));
+}
+
+std::vector<QString> BatchPage::stale_ids() const {
+    std::vector<QString> ids;
+    const DeliverChoice& now = w_->deliver_choice();
+    for (const auto& j : w_->batch_queue().jobs())
+        if (j.status == "pending" && batch_format_differs(j.choice, now)) ids.push_back(j.id);
+    return ids;
+}
+
 void BatchPage::set_filter(const QString& key) {
     filter_ = key == "attention" || key == "done" ? key : QStringLiteral("all");
     filters_->set_on(filter_);
@@ -577,6 +628,14 @@ void BatchPage::refresh() {
     auto& r = w_->batch_runner();
     auto& vq = w_->video_queues();
     if (dir_->text().isEmpty()) dir_->setText(w_->render_dir());
+    if (const auto stale = stale_ids(); !stale.empty()) {
+        stale_text_->setText(QStringLiteral("%1 waiting shot(s) were added with other Deliver settings than the tab has now "
+                                            "(each shot keeps what it was added with).")
+                                 .arg(stale.size()));
+        stale_->show();
+    } else {
+        stale_->hide();
+    }
     std::vector<double> clls;
     for (const auto& j : q.jobs())
         if (j.maxcll > 0) clls.push_back(j.maxcll);
@@ -617,7 +676,8 @@ void BatchPage::refresh() {
         it->setData(0, kId, j.id);
         it->setData(0, kKind, QStringLiteral("job"));
         it->setText(0, (j.name.isEmpty() ? j.shot.title : j.name) + "\n" + line);
-        it->setToolTip(0, j.shot.sources.empty() ? QString() : from_path(j.shot.sources.front()));
+        it->setToolTip(0, (j.shot.sources.empty() ? QString() : from_path(j.shot.sources.front()) + "\n") +
+                              QStringLiteral("Renders to ") + QDir::toNativeSeparators(j.render_dir));
         it->setData(0, kSrc, j.shot.sources.empty() ? QString() : from_path(j.shot.sources.front()));
         it->setText(1, st);
         it->setForeground(1, theme_colour(colour));

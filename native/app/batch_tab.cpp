@@ -122,7 +122,10 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir) {
         return false;
     };
     if (frames_.empty()) return refuse(QStringLiteral("Open a shot first."));
-    const QString folder = dir.isEmpty() ? render_dir() : dir;
+    // 1.5: Ctrl+B (no folder given) uses the Batch tab's folder when one was chosen there, else the Deliver tab's.
+    QString folder = dir;
+    if (folder.isEmpty()) folder = QSettings().value("batch/renderDir").toString().trimmed();
+    if (folder.isEmpty()) folder = render_dir();
     if (folder.isEmpty()) return refuse(QStringLiteral("Choose a render folder first (Deliver tab)."));
     BatchShot shot;
     shot.title = shot_title();

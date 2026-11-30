@@ -343,6 +343,7 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
         return;
     }
     sync_deliver();
+    batch_changed();   // 1.5: the Batch tab says when waiting shots were added with other settings
 }
 
 void MainWindow::sync_deliver() {

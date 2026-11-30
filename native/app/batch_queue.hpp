@@ -93,6 +93,8 @@ std::vector<QueueEntry> batch_export_entries(const QStringList& lines, QStringLi
 DeliverChoice batch_effective(const BatchJob& j);
 // What a job writes, in a few words ("ACES 2065-1 EXR, float32", "RGB 16-bit MOV, PQ").
 QString batch_output_text(const BatchJob& j);
+// 1.5: whether two choices write different files (output, format, colour, encoding, bits, codec, kept EXR, size).
+bool batch_format_differs(const DeliverChoice& a, const DeliverChoice& b);
 // The engine's `master` request for the job, with a new folder <render_dir>/<name>
 // (else _2, _3 ...); empty with the reason when it cannot run.
 QJsonObject batch_request(const BatchJob& j, QString* why = nullptr);
@@ -121,6 +123,8 @@ public:
     void apply(const std::vector<QString>& ids, const DeliverChoice& choice, const QString& render_dir, int start,
                std::optional<BatchTrims> trims = std::nullopt);
     void rename(const QString& id, const QString& name);
+    // 1.5: the waiting jobs (all when none given) render to this folder; returns how many changed.
+    int set_render_dir(const QString& render_dir, const std::vector<QString>& ids = {});
     // A movie's frames first..last (inclusive); -1, -1 for all. False when it is not a movie or not a range.
     bool set_range(const QString& id, int first, int last);
     void retry(const std::vector<QString>& ids);

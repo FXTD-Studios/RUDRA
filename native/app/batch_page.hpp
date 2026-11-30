@@ -51,6 +51,8 @@ private:
     QWidget* build_panel();
     void show_selected();
     void context_menu(const QPoint& at);
+    void folder_chosen();                   // 1.5: kept for Ctrl+B, and offered to the shots still waiting
+    std::vector<QString> stale_ids() const; // 1.5: waiting shots whose files differ from the Deliver tab's choice
     QPixmap thumb_for(const BatchJob& j);   // the cached one, or a placeholder while a worker reads it
     void thumb_ready(const QString& src, const QImage& img);   // a worker's thumbnail, back on the UI thread
     MainWindow* w_;
@@ -58,6 +60,8 @@ private:
     Seg* filters_ = nullptr;
     QLabel *sub_ = nullptr, *status_ = nullptr;
     QLineEdit* dir_ = nullptr;
+    QWidget* stale_ = nullptr;              // 1.5: "N waiting shots use other Deliver settings" + Apply
+    QLabel* stale_text_ = nullptr;
     QProgressBar* progress_ = nullptr;
     QPushButton *start_ = nullptr, *stop_now_ = nullptr;
     QToolButton* add_ = nullptr;
