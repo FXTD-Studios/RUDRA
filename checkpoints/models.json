@@ -1,6 +1,6 @@
 {
   "_comment": "The registry ui/server.py reads. Without it, discovery falls back to newest-file, which picks whatever was copied last -- including the temporal refiner, which is not an SDR2HDRNet and will not load as one.",
-  "_withdrawn": "sdr2hdr_image_v8 withdrawn 30 Nov 2026 as a precaution while Netflix is asked to confirm in writing that CC BY 4.0 applies to the Open Content titles it was trained on. Masters use the analytic inverse; this registry only serves the Python web UI.",
+  "_withdrawn": "sdr2hdr_image_v8 withdrawn 30 Nov 2026 as a precaution (its Netflix Open Content titles are used under CC BY 4.0 with attribution: checkpoints/LICENSE section 4). Masters use the analytic inverse; this registry only serves the Python web UI.",
   "default": "sdr2hdr_shadow_v1.pt",
   "models": [
     {

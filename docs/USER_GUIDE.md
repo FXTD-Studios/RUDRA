@@ -148,7 +148,7 @@ grade and does not identify the original tone mapper.
     as sRGB the mid-tones come out about a third of a stop darker.
   - *BT.1886 shadows* (opt-in): BT.1886 from SDR code 40 up, with the blacks
     real HDR masters keep below it. Measured on five Netflix Open Content
-    titles, real graded HDR sits 2–7 stops above code^2.4 in deep shadow.
+    titles (© Netflix, Inc., CC BY 4.0; credits in NOTICE), real graded HDR sits 2–7 stops above code^2.4 in deep shadow.
     Try it when the default looks crushed in the darks. On held-out real SDR
     it scored +0.04 to +1.3 dB PU21 over BT.1886, but on very dark scenes it
     can lift blacks about half a stop above some grades, so judge it on an

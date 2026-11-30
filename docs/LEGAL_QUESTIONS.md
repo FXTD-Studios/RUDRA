@@ -16,7 +16,24 @@ audits (docs/ai/).
    - May we rely on CC BY 4.0 for training, and for shipping values measured
      from these titles? The app's "BT.1886 shadows" curve holds per-code
      medians measured on Nocturne, Sol Levante and Cosmos Laundromat.
-   - Should we ask Netflix for written confirmation?
+   - Should we ask Netflix for written confirmation? No (decided 30 Nov 2026, below).
+   - **FXTD's position (30 Nov 2026):** RUDRA relies on the CC BY 4.0 licence
+     Netflix offers today. Everything was downloaded in 2026, when the
+     Open Content site, the CC BY 4.0 file beside the archives (27 May 2021)
+     and the licence file inside the Nocturne download all said CC BY 4.0;
+     the 2020 README was never updated and its NC-ND licence links no
+     longer resolve. A CC BY grant cannot be revoked for material received
+     under it, and of two licences offered the broader one may be used.
+     Evidence: reports/fxtd_only_20261018/license_evidence/ and
+     reports/license_evidence_20261130/ (same file hashes on both dates).
+     Decided (Ahmed, 30 Nov 2026): FXTD uses the content under CC BY 4.0,
+     as the Open Content site states, and gives the attribution that
+     licence asks for wherever RUDRA shares material made from it: Section
+     3(a)(1) — the creator (Netflix, Inc.) and any copyright notice
+     supplied, a notice that the material is under CC BY 4.0 with a link to
+     the licence, a note of its disclaimer of warranties, a link to the
+     material, and what was changed; and, per Section 2(a)(6), nothing that
+     implies Netflix endorses RUDRA. Netflix is not contacted.
 2. **Cosmos Laundromat.** The original film is CC BY 3.0 (Blender
    Foundation) and the HDR re-grade is Netflix-provided. Is the attribution
    in NOTICE sufficient for both layers?

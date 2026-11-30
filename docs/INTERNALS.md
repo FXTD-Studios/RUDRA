@@ -19,7 +19,7 @@ whatever you point it at.
 | [Poly Haven HDRIs](https://polyhaven.com/hdris) | 963 scene-referred panoramas, real suns above 100,000 nits | none, scene-referred | [CC0](https://polyhaven.com/license) |
 | [HdM-HDR-2014](https://hdm-stuttgart.de/vmlab/hdm-hdr-2014/) | 9 cinematic scenes: fireworks, forge sparks, fire, stage lights | 4,000 nits, Rec.2020 | free for academic use; commercial needs a licence from HdM |
 | HdM-HFR-2017 | Bar and Fire scenes, 192 fps, same FTP host | 1,000 nits (PQ-1K) | as above |
-| [Netflix Chimera](https://opencontent.netflix.com/) | 4K live action, P3-PQ | 10,000 nits | [CC BY 4.0](http://download.opencontent.netflix.com/) |
+| [Netflix Chimera](https://opencontent.netflix.com/) | 4K live action, P3-PQ | 10,000 nits | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), © Netflix, Inc. (credits in [NOTICE](../NOTICE)) |
 
 Both HdM sets come off the same plain-FTP host, `hdr-2014.hdm-stuttgart.de`
 (user `HdM-HDR-2014`). `pipeline/fetch_stuttgart.py` handles the download and
