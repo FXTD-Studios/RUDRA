@@ -45,8 +45,8 @@ Result<AcesFrameIn> from_raw(const RawFrame16& raw, const fs::path& video, const
     f.reel = tc.reel.empty() ? video.stem().string() : tc.reel;
     return f;
 }
-Result<AcesFrameIn> from_still(const fs::path& p) {
-    auto still = decode_sdr_file(p);
+Result<AcesFrameIn> from_still(const fs::path& p, ExrInput exr) {
+    auto still = decode_sdr_file(p, exr);
     if (!still) return still.error();
     AcesFrameIn f;
     f.codes = still->rgb.buffer();
@@ -170,7 +170,7 @@ Result<AcesFrameIn> AcesInputs::next() {
         const Item& it = items_[item_];
         if (!it.video) {
             ++item_;
-            return from_still(it.path);
+            return from_still(it.path, exr_);
         }
         if (!decoder_) {
             auto d = count_ >= 0 ? aces_open_video_decoder_range(it.path, it.source, first_, count_, log_)
@@ -192,8 +192,8 @@ Result<AcesFrameIn> AcesInputs::next() {
     return make_error(ErrorCode::InvalidArgument, "No more frames.");
 }
 
-Result<AcesFrameIn> aces_read_one(const fs::path& source, int frame, const fs::path& decode_log) {
-    if (!aces_is_video(source)) return from_still(source);
+Result<AcesFrameIn> aces_read_one(const fs::path& source, int frame, const fs::path& decode_log, ExrInput exr) {
+    if (!aces_is_video(source)) return from_still(source, exr);
     auto vs = aces_open_video(source);
     if (!vs) return vs.error();
     auto raw = aces_read_video_frame(source, *vs, frame, decode_log);
@@ -207,8 +207,8 @@ AcesFrameReader::~AcesFrameReader() {
     if (decoder_) decoder_->close();
 }
 
-Result<AcesFrameIn> AcesFrameReader::read(const fs::path& source, int frame) {
-    if (!aces_is_video(source)) return from_still(source);
+Result<AcesFrameIn> AcesFrameReader::read(const fs::path& source, int frame, ExrInput exr) {
+    if (!aces_is_video(source)) return from_still(source, exr);
     if (source != path_ || !video_) {   // another file: probe it once
         if (decoder_) decoder_->close();
         decoder_.reset();

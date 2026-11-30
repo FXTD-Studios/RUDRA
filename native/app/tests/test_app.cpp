@@ -2470,6 +2470,82 @@ TEST(AppOpen, RecentShotsNewestFirstAndClearable) {
     EXPECT_TRUE(w.recent_sources().isEmpty());
     EXPECT_FALSE(w.action("recent-clear")->isEnabled());
 }
+// 1.3.3 (30 Nov 2026, user feedback: "make it easier, like Nuke"): one dropped frame opens its numbered sequence, a gap
+// holds the nearest frame, a folder of two sequences opens the longer when no window is up to ask, and the shot's EXR
+// colourspace is the project's.
+TEST(AppOpen, AFrameOpensItsSequenceLikeANukeRead) {
+    QSettings().clear();
+    auto save = [](const std::filesystem::path& p) {
+        QImage img(32, 16, QImage::Format_RGB888);
+        img.fill(qRgb(90, 120, 150));
+        return img.save(QString::fromStdString(p.string()));
+    };
+    const auto dir = fresh_dir("nuke-sequence");
+    std::filesystem::create_directories(dir);
+    for (int f : {1001, 1002, 1004, 1005}) ASSERT_TRUE(save(dir / ("SH010." + std::to_string(f) + ".png")));
+    app::MainWindow w(false);
+    auto log_text = [&w] { return w.findChild<QPlainTextEdit*>("log")->toPlainText(); };
+    w.open_paths({QString::fromStdString((dir / "SH010.1002.png").string())});
+    EXPECT_EQ(w.frame_count(), 5u);   // 1001 to 1005, 1003 holding 1002
+    EXPECT_TRUE(log_text().contains("SH010.####.png: frames 1001-1005, 5 frames; 1 missing (1003)")) << log_text().toStdString();
+    EXPECT_EQ(w.current_project().source_kind, "files");
+    EXPECT_EQ(w.current_project().sources.size(), 5u);
+
+    // A folder with two sequences: the longer, said in the log.
+    const auto two = fresh_dir("nuke-two");
+    std::filesystem::create_directories(two);
+    for (int f = 1; f <= 3; ++f) ASSERT_TRUE(save(two / ("SH020.000" + std::to_string(f) + ".png")));
+    for (int f = 1; f <= 5; ++f) ASSERT_TRUE(save(two / ("SH030.000" + std::to_string(f) + ".png")));
+    w.open_paths({QString::fromStdString(two.string())});
+    EXPECT_EQ(w.frame_count(), 5u);
+    EXPECT_TRUE(log_text().contains("SH030.####.png: 1 other sequence or still in the folder was not opened")) << log_text().toStdString();
+
+    // Variants that differ in a number are stills, added as before.
+    w.open_paths({png("png8_rgb.png"), png("png16_rgb.png")});
+    EXPECT_EQ(w.frame_count(), 7u);
+
+    // The Media panel's clip for the sequence (its first file), dragged to the picture or double-clicked: the sequence.
+    w.open_media_list({QString::fromStdString((dir / "SH010.1001.png").string())});
+    EXPECT_EQ(w.frame_count(), 5u);
+    // ... and added to the batch from Media, the whole sequence, its gap held (PR #110 review).
+    const auto out = fresh_dir("nuke-sequence-out");
+    std::filesystem::create_directories(out);
+    w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString(out.string()));
+    const auto before = w.batch_queue().jobs().size();
+    EXPECT_EQ(w.batch_add_media({QString::fromStdString((dir / "SH010.1001.png").string())}), 1);
+    ASSERT_EQ(w.batch_queue().jobs().size(), before + 1);
+    const auto& job = w.batch_queue().jobs().back();
+    EXPECT_EQ(job.shot.kind, "sequence");
+    EXPECT_EQ(job.shot.title, "SH010.####.png");
+    EXPECT_EQ(job.shot.sources.size(), 5u);
+    w.batch_queue().remove({job.id});
+
+    // An EXR shot: the colourspace row is shown, a pick is the project's and comes back with it.
+    PlanarBuffer lin(3, 8, 8);
+    for (float& v : lin.span()) v = 0.18f;
+    const auto exr = fresh_dir("nuke-exr") / "plate.exr";
+    std::filesystem::create_directories(exr.parent_path());
+    ASSERT_TRUE(write_exr(exr, lin, false));
+    app::MainWindow e(false);
+    e.open_paths({QString::fromStdString(exr.string())});
+    ASSERT_EQ(e.frame_count(), 1u);
+    auto* row = e.findChild<QWidget*>("sourceExrInput");
+    ASSERT_NE(row, nullptr);
+    ASSERT_TRUE(wait_for([&] { return row->isVisibleTo(e.window()); })) << "the EXR colourspace row is not shown";
+    EXPECT_EQ(e.current_project().exr_input, "linear_rec709");
+    e.set_exr_input(ExrInput::ACEScg);
+    EXPECT_EQ(e.current_project().exr_input, "acescg");
+    auto* combo = e.findChild<QComboBox*>("sourceExrInputCombo");
+    ASSERT_NE(combo, nullptr);
+    ASSERT_TRUE(wait_for([&] { return combo->currentData().toString() == "acescg"; }));
+    const auto project = exr.parent_path() / "plate.rudra";
+    ASSERT_TRUE(save_project(project, e.current_project()));
+    app::MainWindow back(false);
+    ASSERT_TRUE(back.open_project(project));
+    EXPECT_EQ(back.current_project().exr_input, "acescg");
+    EXPECT_EQ(back.frame_count(), 1u);
+}
+
 #endif
 
 TEST(AppSettings, TheWindowComesBackAsItWasLeft) {

@@ -42,6 +42,7 @@
 #include "rudra/engine/project.hpp"
 #include "rudra/infer/self_test.hpp"
 #include "rudra/engine/session.hpp"
+#include "rudra/media/exr_input.hpp"
 #include "rudra/media/sequence.hpp"
 #include "rudra/media/still_metadata.hpp"
 #include "batch_preflight.hpp"
@@ -379,6 +380,16 @@ public:
     // What a drop brings (step 11): a model package folder is used, a folder
     // is opened as a shot, image files are added.
     void open_paths(const QStringList& paths);
+    // 29 Nov 2026: a numbered image sequence as one shot, as a Nuke Read opens it: from any one of its frames, its
+    // range, with a missing frame holding the nearest one (said in the log and the status bar).
+    void open_image_sequence(const NumberedSequence& seq, const QString& picked);
+    // A folder holding several sequences: which one (asked when the window is up; the longest otherwise). False when
+    // the folder holds one sequence or none, so the caller opens it as before.
+    bool open_folder_sequences(const QString& folder);
+    // The shot's EXR colourspace: what its first EXR says, for a new shot (not while a project is restored).
+    void pick_exr_input(const std::vector<std::filesystem::path>& frames);
+    void set_exr_input(ExrInput e);
+    bool shot_has_exr() const;   // 1.3.3: any EXR among the frames (the Source panel's EXR row)
     // Open recent: the shots opened last, newest first, kept between runs.
     QStringList recent_sources() const;
     void forget_source(const QString& path);   // off the list on the left; nothing on disk touched
@@ -674,6 +685,15 @@ private:
     bool clip_pick_armed_ = false;
     bool region_pick_armed_ = false;   // 1.5: the next click on the picture sets the luminance region
     ClipFillOptions engine_clip_;   // what start_engine gave the frames
+    // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. A new shot takes
+    // what its first EXR's chromaticities say (Linear Rec.709 when they say nothing); a project brings its own.
+    ExrInput exr_input_ = ExrInput::LinearRec709;
+    mutable std::size_t exr_frames_for_ = 0;   // shot_has_exr's cache: the frame list it was counted on
+    mutable std::filesystem::path exr_frames_first_;
+    mutable bool has_exr_ = false;
+    // 1.3.3 (PR review): a numbered sequence opened as one shot is one clip, its first file (MediaLibrary::clean); empty
+    // for anything else. Stills opened together stay a clip each.
+    QString sequence_clip_;
     bool frame_proxy_ = false;
     struct PlayState {
         std::atomic<bool> playing{false};
@@ -748,6 +768,7 @@ private:
     std::optional<QJsonObject> settings_clipboard_;
 public:
     void open_media(const QString& path);   // as a shot of its own, replacing the one on screen
+    void open_media_clip(const QString& path);   // 1.3.3: a Media clip as a drop opens it (a sequence whole)
     bool drop_media(const QStringList& clips, QPoint at);   // dropped at `at` (window coordinates): opens over the picture
     bool apply_clip_settings(const QJsonObject& settings);   // 1.2.6: a clip's settings to the session (one undo step)
     QJsonObject clip_settings_now() const;                  // the grade, view peak and Deliver settings of the moment
