@@ -38,5 +38,29 @@
     "reported_not_gated": "the learned ACES 2.0 route on the same frames, so the notes can say where the new route stands against it"
   },
   "after_pass": "export to the C++ engine; speed on a mid-range GPU; app and OFX route for everyday SDR with the per-region fallback; tried in Resolve and Nuke (Ahmed)",
-  "compute": "GPU runs only at night or when Ahmed says the GPU is free; never alongside another GPU job"
+  "compute": "GPU runs only at night or when Ahmed says the GPU is free; never alongside another GPU job",
+  "baselines_measured": {
+    "hdrtv1k_39": {
+      "source": "paper/evidence/hdrtv1k_summary.json (paper/gen/tv_macros.tex), the paper's 39 HDRTV1K test frames (frame lists paper/evidence/hdrtv1k_frames_*.json), PSNR on PQ code / 65535 as the literature reports",
+      "hdrtvdm_psnr_pq": 34.66,
+      "rudra_v8_psnr_pq": 19.99,
+      "analytic_psnr_pq": 19.97,
+      "gap_db": 14.66,
+      "gate_threshold_psnr_pq": 27.33,
+      "rule": "the candidate passes part (3) with psnr_pq >= 27.33 dB on the same 39 frames, scored by training/bench_hdrtv1k.py score"
+    }
+  },
+  "model_v1": {
+    "registered": "2026-11-30, before the smoke run",
+    "code": "training/step10_model.py (Step10Net), training/step10_data.py (Step10Windows), training/train_step10.py; tests/test_step10_1_5.py",
+    "output": "hdr = analytic_shoulder(codes[t]) * 2^(gain), gain = 4 stops * tanh(head) * smoothstep above code 165 of max(R,G,B) of frame t; one gain for R, G and B; exactly 0 at and below the knee; the head starts at zero, so the untrained model IS the analytic route",
+    "network": "a U-Net (width 32, three halvings, ~0.85 M parameters); one shared encoder per frame, the 5-frame window fused by a 1x1 convolution in frame order; a source-curve input (one class in v1: BT.1886 shoulder, the 1.5 default)",
+    "window": "5 frames, the rebuilt one in the middle, mirrored at a shot's ends; a still (Nocturne, Poly Haven stills, a Meridian test frame) is one frame repeated",
+    "data": "training split of moves (832 clips x 9 frames), fxtd (119 shots), nocturne (1,290 frames, stills), polyhaven stills (2,355), drawn 0.4 / 0.3 / 0.15 / 0.15; 256 px crops, 3 in 4 holding highlights above the knee; flips; the truth put on the analytic route's exposure by the mid-tone (codes 40-110) median, the scorer's rule; validation: a fixed set from the val split",
+    "losses": "PU21 L1 on luminance at -3, 0 and +3 EV over the pixels above the knee; F2F (weight 4): on still pixels above the knee, the change of gain between frames t and t+1 follows the truth's change of log2 ratio. Stand-ins recorded: HDR-VDP (no Python version) and t-LPIPS (needs a network download) are not in v1",
+    "optimiser": "AdamW lr 2e-4 cosine to 0, weight decay 1e-4, grad clip 1, bf16 autocast on CUDA",
+    "smoke": "300 steps, batch 4, val every 100: proves the loop, the losses, saving and the gate scoring; its numbers decide nothing",
+    "full": "60,000 steps, batch 8, val every 2,000 (32 batches), stops at 10 h; checkpoint chosen by the validation PU21 gain over the analytic route only (never by the test sets)",
+    "gate_scoring": "tools/step10_baselines.py score --checkpoint (method step10) on the 323 frozen frames, ColorVideoVDP added as for the baselines; tools/step10_flicker.py on D:\\video; tools/step10_hdrtv1k.py then training/bench_hdrtv1k.py score --every 3 on the paper's 39 HDRTV1K frames"
+  }
 }

@@ -22,5 +22,10 @@
     "fallback": "if the gate fails, 1.5 ships AI fill v5 at Step 7's speed"
   },
   "after_pass": "app, OFX and Radiance use v6; the LoRA on Hugging Face with its card and licence (Ahmed publishes)",
-  "compute": "GPU runs only at night or when Ahmed says the GPU is free"
+  "compute": "GPU runs only at night or when Ahmed says the GPU is free",
+  "note_2026_11_30": {
+    "finding": "AI fill already paints in ACEScct: rudra/genfill/encoding.py maps scene-linear ACEScg to the Wan VAE's range through ACEScct (M = 2^14) since v1. 'v6 in ACEScct' is therefore not a change; v6's changes are the rest of model: the mix:v2 camera moves in the clip store, a mirrored pre-roll for frame 1, saturated regions covered, the region re-render (v4) replaced, distillation to about 8 steps.",
+    "trainer": "training/genfill_train.py (Wan2.1-VACE LoRA, rectified flow), --init-lora the v5 LoRA, as v5 was trained from v4.2",
+    "before_training": "(1) the Step 7 steps test and FP8 (tmp/STEPS_TEST_1_5.ps1) fix the step count distillation aims for; (2) the camera moves' training clips added to the v5 store with tools/build_genfill_clips.py; (3) an amendment with the exact arguments, registered before the run"
+  }
 }
