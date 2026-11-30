@@ -150,3 +150,19 @@ def test_new_renders_of_held_out_scenes_keep_their_split(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
         assign_splits.held_out(ref + [{"scene_id": "x::lakeside_night_1k", "split": "val"}])
+
+
+def test_netflix_fetch_takes_every_nth_frame_and_the_rest():
+    from pipeline import fetch_netflix_open_1_5 as f
+    keys = [(f"N/x_dovi_4000nit_{i:07d}.exr", 10) for i in range(0, 130)] + [("N/checksum.txt", 1)]
+    frames, other = f.pick(keys, f.TITLES["nocturne"]["frame_re"], 60)
+    assert [k[-11:-4] for k, _ in frames] == ["0000000", "0000060", "0000120"]
+    assert other == [("N/checksum.txt", 1)]
+    xml = (b'<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated>'
+           b'<Contents><Key>a/b.tif</Key><Size>5</Size></Contents></ListBucketResult>')
+
+    class R:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return xml
+    assert list(f.list_keys("a/", opener=lambda *a, **k: R())) == [("a/b.tif", 5)]

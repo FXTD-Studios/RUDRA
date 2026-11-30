@@ -16,6 +16,13 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 | Published evidence | Internal gates and paper | Head-to-head against the four competitors, blind viewing at 1,000 nits |
 | Ease of use | Manual route and settings | One Auto button |
 
+## Decisions, 30 Nov 2026 (Ahmed)
+
+- **Step 9 closed as level with the fixed roll-off.** The learned shoulder ties the fixed BT.1886 shoulder on real camera footage (Meridian test, 143 shots: 33.97 / 23.94 dB against 33.80 / 23.97 at -3 / +3 EV; FXTD val slightly worse). Its gains are inside the noise and come from the Poly Haven camera moves only. Source: Auto keeps the fixed shoulder, and the learned model stays on file (`configs/models/shoulder_1_5.json`, `configs/experiments/step9_learned_shoulder_1_5.json` `decision_2026_11_30`).
+- **1.5 scope: Part A plus the steps that passed.** Steps 10 (time-aware residual) and 11 (AI fill v6) move to a later release. Step 12 for 1.5 means: Auto from Step 7 (BT.1886 shoulder, routes as in 1.3.2, v5 at Step 7's speed), release notes, user guide, a branch release run and the tag. The competitor head-to-head, blind viewing and paper update go with Steps 10 and 11.
+- **Super-whites go out as 1.3.4.** Finish them on `fix/1.3.4-super-whites` off main after 1.3.3: Windows validation on a real Rec.709 clip with codes 236 to 254, still and log exports, the switched-off controls, then drop the experimental label. This needs a qualifying clip from Ahmed. It is not part of 1.5's work list.
+- **The repo stays public.**
+
 ## Scorecard: 1.3.2 against 1.5
 
 1.5 moves RUDRA from 51 to 67 out of 70 if every gate passes, and to 63 if the residual model (Phase 3) fails. Scores are FXTD's own, 1 to 5, on the criteria of the 24 Nov LTX comparison plus new rows; 1.5 is projected.
@@ -288,11 +295,11 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 
 ### Step 9: learned shoulder and Source: Auto (weeks 8 to 10)
 
-- [ ] Register the experiment in `configs/experiments/` before training
-- [ ] Baselines on the held-out set: analytic BT.1886, the fixed shoulder, Step 5's rule-based shoulder
-- [ ] Train the small network: knee, slope, peak and the source curve, one answer per shot
-- [ ] Gate: beats Step 5's rule-based shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee
-- [ ] Engine (C++) and app: the learned shoulder replaces the rule in Source: Auto; the rule stays as the fallback
+- [x] Register the experiment in `configs/experiments/` before training
+- [x] Baselines on the held-out set: analytic BT.1886, the fixed shoulder, Step 5's rule-based shoulder
+- [x] Train the small network: knee, slope, peak and the source curve, one answer per shot
+- [x] Gate: beats Step 5's rule-based shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee (passes by its letter; level on real footage, closed 30 Nov)
+- [ ] ~~Engine (C++) and app: the learned shoulder replaces the rule in Source: Auto; the rule stays as the fallback~~ Dropped 30 Nov: the fixed shoulder stays
 
 ### Step 10: the time-aware residual model (weeks 10 to 15)
 
