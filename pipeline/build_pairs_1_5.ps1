@@ -123,11 +123,13 @@ try {
         } else {
             New-Item -ItemType Directory -Force -Path (Join-Path $Repo "reports") | Out-Null
             $report = Join-Path $Repo "reports\data_report_1_5_mix2_$stamp.md"
-            & $Python pipeline\data_report.py @forReport --gate configs\data_gate_1_5.json `
+            # The gate judges the training split (PR #109 review): held-out shots must not make up its numbers.
+            & $Python pipeline\data_report.py @forReport --gate configs\data_gate_1_5.json --split train `
                 --tags-cache reports\content_tags_1_5.jsonl --report $report --json ($report -replace "\.md$", ".json") `
                 --sheet ($report -replace "\.md$", "_sheet.png")
-            # exit 1 = the gate is not met yet: a result, not a failure of the build
-            if ($LASTEXITCODE -gt 1) { $failed += "report" }
+            # exit 3 = the gate is not met yet: a result, not a failure of the build; any other non-zero is a crash
+            if ($LASTEXITCODE -eq 3) { Write-Host "report: the gate is not met yet" }
+            elseif ($LASTEXITCODE -ne 0) { $failed += "report (exit $LASTEXITCODE)" }
             Write-Host "report: $report"
         }
     }

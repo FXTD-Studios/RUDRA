@@ -169,6 +169,8 @@ def load_camera_shots(a):
 
 
 def shoulder(m, knee, stops):
+    if stops == 0 or knee >= 255.0:   # no shoulder: never 0/0 on a clipped pixel (PR #109 review)
+        return np.zeros_like(np.asarray(m, np.float32))
     t = np.clip((m - knee / 255.0) / (1.0 - knee / 255.0), 0.0, 1.0)
     return stops * t ** 3
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import zlib
 import sys
 import time
 from collections import defaultdict
@@ -61,6 +62,13 @@ def cuts(thumbs: list[np.ndarray], threshold: float) -> list[int]:
     return out
 
 
+def cache_file(cache: Path, r: dict) -> Path:
+    """A thumbnail's cache file: the frame's name plus a hash of its full path and encoding (PR #109 review: two
+    sequences with frame_000001.exr shared one file, and the second read the first's thumbnail)."""
+    key = zlib.crc32(f"{r['path']}|{r.get('encoding_guess', '')}".encode("utf-8")) & 0xFFFFFFFF
+    return cache / f"{Path(r['path']).stem}_{key:08x}.npy"
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("inventory")
@@ -76,10 +84,10 @@ def main(argv=None) -> int:
     k, n = (int(v) for v in a.part.split("/"))
     for i, r in enumerate(recs):
         if i % n != k:
-            if not (a.cache / (Path(r["path"]).stem + ".npy")).is_file():
+            if not cache_file(a.cache, r).is_file():
                 missing += 1
             continue
-        c = a.cache / (Path(r["path"]).stem + ".npy")
+        c = cache_file(a.cache, r)
         if c.is_file():
             continue
         if a.budget and time.monotonic() - t0 > a.budget:
@@ -94,7 +102,7 @@ def main(argv=None) -> int:
         by_scene[r["scene_id"]].append(r)
     for scene, rs in by_scene.items():
         rs.sort(key=lambda r: r["path"])
-        shots = cuts([np.load(a.cache / (Path(r["path"]).stem + ".npy")) for r in rs], a.threshold)
+        shots = cuts([np.load(cache_file(a.cache, r)) for r in rs], a.threshold)
         title = scene.rsplit("::", 1)[-1]
         for r, s in zip(rs, shots):
             r["shot"] = f"{title}:{s:04d}"

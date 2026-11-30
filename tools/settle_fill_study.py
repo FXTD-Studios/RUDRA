@@ -26,8 +26,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tmp" / "09V_test" / "v4_gates"))
-from shot_gates import LUMA, read_exr  # noqa: E402
+# The 1.3 shot gates (tmp/09V_test/v4_gates/shot_gates.py) are a working copy outside git (PR #109 review): this
+# study ran on 28 Nov 2026 (reports/settle_fill_04_analytic.md) and needs that copy to run again.
+_GATES = Path(__file__).resolve().parents[1] / "tmp" / "09V_test" / "v4_gates"
+sys.path.insert(0, str(_GATES))
+try:
+    from shot_gates import LUMA, read_exr  # noqa: E402
+except ImportError:
+    sys.exit(f"tools/settle_fill_study.py needs {_GATES / 'shot_gates.py'} (the 1.3 gate tools, not in git); "
+             "rudra/genfill/settle.py and tools/settle_fill.py do not")
 
 
 def codes(p: Path) -> np.ndarray:
@@ -38,13 +45,23 @@ def codes(p: Path) -> np.ndarray:
 def cache(a) -> None:
     out = Path(a.cache)
     out.mkdir(parents=True, exist_ok=True)
-    pngs = sorted(Path(a.frames).glob("*.png"))
-    ms = sorted(Path(a.master).glob("*.exr"))
-    fs = sorted(Path(a.fill).glob("*.exr"))
-    n = min(len(pngs), len(ms), len(fs))
+    # Frames paired by number, never by list position; a fill frame without its source or master stops here
+    # (PR #109 review).
+    import re
+    def num(p):
+        d = re.findall(r"\d+", p.stem)
+        return int(d[-1]) if d else None
+    by_png = {num(p): p for p in Path(a.frames).glob("*.png")}
+    by_m = {num(p): p for p in Path(a.master).glob("*.exr")}
+    fs = sorted(Path(a.fill).glob("*.exr"), key=num)
+    missing = [f.name for f in fs if num(f) not in by_png or num(f) not in by_m]
+    if missing or not fs:
+        sys.exit(f"no matching source PNG / master EXR for: {', '.join(missing[:5]) or 'any fill frame'}")
+    pngs, ms = [by_png[num(f)] for f in fs], [by_m[num(f)] for f in fs]
+    n = len(fs)
     t0 = time.monotonic()
     sel_p = out / "pixels.npy"
-    if not sel_p.exists():
+    if not (sel_p.exists() and (out / "meta.json").exists()):   # both, or the set is made again
         union = None
         for p in pngs[:n]:
             top = codes(p).max(-1) >= 245 / 255

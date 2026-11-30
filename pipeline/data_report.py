@@ -46,6 +46,18 @@ def _meta_of(sdr_path: str) -> dict:
         return {}
 
 
+GATE_NOT_MET = 3
+
+
+def take_of(clip_id: str) -> str:
+    """A clip's take, without its frame window (PR #109 review): "room:0-8:1" and "room:1-9:1" are windows of one
+    sequence, so both give "room". The last field (the clip's own number) and any "a-b" frame range are dropped."""
+    parts = str(clip_id or "").split(":")
+    if len(parts) > 1:
+        parts = parts[:-1]
+    return ":".join(x for x in parts if not re.fullmatch(r"\d+-\d+", x))
+
+
 def load(paths: list[str], maps=()) -> list[dict]:
     """Pair manifests (one record per pair) and video manifests (one per clip: its frames become records, each
     with the recipe from its meta JSON when there is one); a frame shared by overlapping clips counts once."""
@@ -66,7 +78,7 @@ def load(paths: list[str], maps=()) -> list[dict]:
                         meta = _meta_of(remap(sdr, list(maps)))
                         rows.append({"asset_id": Path(sdr).stem, "scene_id": r["scene_id"], "split": r.get("split", "train"),
                                      "sdr_path": sdr, "is_video": True, "frame_index": int(num),
-                                     "source_take": str(r.get("clip_id", "")).rsplit(":", 1)[0] if meta.get("clip") is None
+                                     "source_take": take_of(r.get("clip_id", "")) if meta.get("clip") is None
                                      else f"clip{meta['clip']}",
                                      "sdr_render": meta.get("sdr_render"), "peak_nits": meta.get("peak_nits", 0.0),
                                      "source_path": meta.get("source", ""), "_manifest": Path(p).parent.name})
@@ -157,8 +169,8 @@ def tag_rows(rows: list[dict], cache_path: Path | None, maps, frames_per_shot: i
         for line in cache_path.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 e = json.loads(line)
-                if e.get("version") == content_tags.TAGS_VERSION:
-                    cache[e["sdr_path"]] = e["tags"]
+                if e.get("version") == content_tags.TAGS_VERSION and "error" not in (e.get("tags") or {}):
+                    cache[e["sdr_path"]] = e["tags"]   # a failed read is tried again (PR #109 review)
     by_shot: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         by_shot[shot_key(r)].append(r)
@@ -271,9 +283,16 @@ def gate(s: dict, g: dict) -> list[tuple[str, bool, str]]:
     if g.get("min_commercial_record_share", 0) > 0:
         check("commercial share", s["commercial_share"] >= g["min_commercial_record_share"],
               f"{100 * s['commercial_share']:.1f} %")
+    # PR #109 review: a content share means something only when (nearly) every shot was tagged: with one tagged
+    # night shot out of 500, the night share would be 100 %. Below the coverage, every content check fails.
+    need_cov = float(g.get("min_tag_shot_coverage", 0.9))
+    coverage = s["tagged_shots"] / s["shots"] if s["shots"] else 0.0
     for tag, need in (g.get("min_content_shot_share") or {}).items():
         c = s["content"].get(tag, {})
-        if not c.get("measured"):
+        if (g.get("min_content_shot_share") or {}) and coverage < need_cov:
+            check(f"content: {tag}", False, f"only {s['tagged_shots']} of {s['shots']} shots tagged "
+                                           f"({100 * coverage:.0f} %, need {100 * need_cov:.0f} %): not judged")
+        elif not c.get("measured"):
             check(f"content: {tag}", False, "not measured here (no detector in this OpenCV build)" if tag == "faces" else "not measured")
         else:
             check(f"content: {tag}", c["shot_share"] >= need,
@@ -379,7 +398,8 @@ def main(argv=None) -> int:
         Path(a.report).write_text(text, encoding="utf-8")
     if a.json:
         Path(a.json).write_text(json.dumps({"summary": s, "gate": checks}, indent=1, default=str), encoding="utf-8")
-    return 0 if all(ok for _, ok, _ in checks) else 1
+    # PR #109 review: a gate not met is exit 3, so a crash (Python's exit 1) is never read as a gate result.
+    return 0 if all(ok for _, ok, _ in checks) else GATE_NOT_MET
 
 
 if __name__ == "__main__":
