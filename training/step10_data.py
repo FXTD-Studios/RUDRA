@@ -1,6 +1,7 @@
 """1.5 Step 10: training windows from the mix:v2 corpus (G:/datasets/corpora/rudra_1_5_mix2), training split only.
 
 Sources and what they give a time-aware model (30 Nov 2026):
+  netflix_clips/video_manifest.jsonl Chimera + Sparks clips of 9 consecutive frames (P3 PQ masters -> 2020)
   moves/video_manifest_split.jsonl   832 train clips of 9 consecutive frames (Poly Haven camera moves) - temporal
   fxtd_camera/sdr_hdr_manifest.jsonl 10 frames per shot, 2-6 frames apart - temporal (irregular stride)
   netflix_open_manifest.jsonl        Nocturne train, sampled every 60th frame - stills (CC BY 4.0, LEGAL_QUESTIONS Q1)
@@ -34,7 +35,7 @@ from training.step10_common import KNEE, WINDOW, window_of  # noqa: E402
 M709_2020 = np.array([[0.6274, 0.3293, 0.0433], [0.0691, 0.9195, 0.0114], [0.0164, 0.0880, 0.8956]], np.float32)
 W2020 = np.array([0.2627, 0.6780, 0.0593], np.float32)
 MID = (40 / 255.0, 110 / 255.0)
-SOURCE_WEIGHTS = {"moves": 0.4, "fxtd": 0.3, "nocturne": 0.15, "stills": 0.15}
+SOURCE_WEIGHTS = {"moves": 0.35, "fxtd": 0.25, "netflix_clips": 0.15, "nocturne": 0.1, "stills": 0.15}  # amendment 2026-11-30
 
 
 def remap(p: str, maps) -> str:
@@ -84,6 +85,13 @@ def sequences(root: Path, maps=(), split: str = "train") -> dict[str, list[list[
             if r.get("split") == split:
                 out["nocturne" if r.get("title") == "nocturne" else "netflix_other"].append(
                     [fr(r["sdr_path"], r["hdr_path"], True, r.get("metadata_path"))])
+    clips = root / "netflix_clips" / "video_manifest.jsonl"   # Chimera + Sparks, 9 consecutive frames (amendment 2026-11-30)
+    if clips.is_file():
+        for line in clips.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                c = json.loads(line)
+                if c.get("split") == split:
+                    out["netflix_clips"].append([fr(s, h, True) for s, h in zip(c["sdr_frames"], c["hdr_frames"])])
     for line in (root / "polyhaven_stills_manifest.jsonl").read_text(encoding="utf-8").splitlines():
         if line.strip():
             r = json.loads(line)
