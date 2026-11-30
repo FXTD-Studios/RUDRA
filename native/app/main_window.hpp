@@ -768,6 +768,7 @@ private:
     std::optional<QJsonObject> settings_clipboard_;
 public:
     void open_media(const QString& path);   // as a shot of its own, replacing the one on screen
+    void open_media_clip(const QString& path);   // 1.3.3: a Media clip as a drop opens it (a sequence whole)
     bool drop_media(const QStringList& clips, QPoint at);   // dropped at `at` (window coordinates): opens over the picture
     bool apply_clip_settings(const QJsonObject& settings);   // 1.2.6: a clip's settings to the session (one undo step)
     QJsonObject clip_settings_now() const;                  // the grade, view peak and Deliver settings of the moment

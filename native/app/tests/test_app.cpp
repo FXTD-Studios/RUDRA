@@ -2504,6 +2504,10 @@ TEST(AppOpen, AFrameOpensItsSequenceLikeANukeRead) {
     w.open_paths({png("png8_rgb.png"), png("png16_rgb.png")});
     EXPECT_EQ(w.frame_count(), 7u);
 
+    // The Media panel's clip for the sequence (its first file), dragged to the picture or double-clicked: the sequence.
+    w.open_media_list({QString::fromStdString((dir / "SH010.1001.png").string())});
+    EXPECT_EQ(w.frame_count(), 5u);
+
     // An EXR shot: the colourspace row is shown, a pick is the project's and comes back with it.
     PlanarBuffer lin(3, 8, 8);
     for (float& v : lin.span()) v = 0.18f;
