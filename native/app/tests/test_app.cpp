@@ -9964,8 +9964,9 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     EXPECT_EQ(btn->text(), "Check compression");
     EXPECT_TRUE(line->text().isEmpty());   // not checked yet
     btn->click();
-    if (!have_ffmpeg()) {   // the picture is measured (30 Nov 2026); without ffmpeg the card says so, never a false OK
-        EXPECT_TRUE(line->text().startsWith("Not checked: ffmpeg")) << line->text().toStdString();
+    if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) {   // the check's own lookup: the picture is measured (30 Nov 2026), and
+        // without ffmpeg the card says so, never a false OK
+        EXPECT_EQ(line->text(), "Not checked: ffmpeg is not on the PATH");
         EXPECT_EQ(line->property("state").toString(), "warn");
     } else {
         EXPECT_TRUE(line->text().startsWith("OK")) << line->text().toStdString();
