@@ -81,6 +81,18 @@ def main(argv=None) -> int:
     ap.add_argument("--cli", default=str(REPO / "build" / "native_gate_b" / "cli" / "Release" / "rudra-native.exe"))
     ap.add_argument("--out", default=str(REPO / "bench" / "specks_09v"))
     a = ap.parse_args(argv)
+    # rudra-native in a test build has no DLLs beside it (0xC0000135, DLL not found): the PATH NATIVE_TESTS.ps1 gives
+    # its tests: the build's tests\Release (OpenColorIO) and the OpenCV the build was configured with.
+    import os
+    import re
+    build = Path(a.cli).resolve().parents[2]
+    extra = [build / "tests" / "Release"]
+    cache = build / "CMakeCache.txt"
+    if cache.is_file():
+        m = re.search(r"^OpenCV_DIR:\w+=(.*)$", cache.read_text(encoding="utf-8", errors="replace"), re.M)
+        if m:
+            extra.append(Path(m.group(1).strip()).parent / "bin")
+    os.environ["PATH"] = os.pathsep.join(str(p) for p in extra if p.is_dir()) + os.pathsep + os.environ.get("PATH", "")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     frames = [int(x) for x in a.frames.split(",") if x.strip()]
@@ -100,7 +112,11 @@ def main(argv=None) -> int:
                 r = subprocess.run([a.cli, "master", "analytic", str(png), "--out", str(exr), "--params", json.dumps(params)],
                                    capture_output=True, text=True)
                 if r.returncode != 0:
-                    print(f"frame {fr}, {name}: rudra-native failed ({r.returncode}): {(r.stderr or r.stdout).strip()[:300]}")
+                    why = (r.stderr or r.stdout).strip()[:300] or ("a DLL it needs is not on the PATH"
+                                                                    if r.returncode in (3221225781, -1073741515) else "")
+                    print(f"frame {fr}, {name}: rudra-native failed ({r.returncode}): {why}")
+                    if r.returncode in (3221225781, -1073741515):
+                        sys.exit("stopped: rudra-native cannot start (DLL not found); pass --cli to a build that runs")
                     table[name][fr] = -1
                     continue
             m = specks(src, read_exr(exr))
