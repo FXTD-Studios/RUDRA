@@ -184,7 +184,11 @@ def main(argv=None) -> int:
     t0 = time.time()
     log = (out / "log.jsonl").open("a", encoding="utf-8")
     amp = device.type == "cuda"
+    # 1 Dec 2026: where a step's time goes: waiting for the loader, or the GPU's work (synchronised each step)
+    t_last, wait_s, work_s, timed = time.time(), 0.0, 0.0, 0
     for batch in loader:
+        t_got = time.time()
+        wait_s += t_got - t_last
         if step >= a.steps or (a.budget_hours and time.time() - t0 > a.budget_hours * 3600):
             break
         for g in opt.param_groups:
@@ -195,10 +199,16 @@ def main(argv=None) -> int:
         L["total"].float().backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
+        if amp:
+            torch.cuda.synchronize()
+        work_s += time.time() - t_got
+        timed += 1
         step += 1
         if step % 20 == 0:
             rec = {"step": step, **{k: round(float(v), 5) for k, v in L.items()}, "lr": sched(step),
-                   "s_per_step": round((time.time() - t0) / max(step, 1), 3)}
+                   "s_per_step": round((time.time() - t0) / max(step, 1), 3),
+                   "wait_s": round(wait_s / max(timed, 1), 3), "gpu_s": round(work_s / max(timed, 1), 3)}
+            wait_s, work_s, timed = 0.0, 0.0, 0
             log.write(json.dumps(rec) + "\n"); log.flush()
             print(rec, flush=True)
         if step % a.val_every == 0 or step >= a.steps:
@@ -212,6 +222,7 @@ def main(argv=None) -> int:
                 best = v["val_pu_gain_db"]
                 torch.save({"model": model.state_dict(), "step": step, "val": v,
                             "config": {"width": a.width, "window": WINDOW, "knee": KNEE}}, out / "best.pt")
+        t_last = time.time()   # validation and saving are not loader waiting
     log.close()
     print(f"stopped at step {step}; best validation PU21 gain over analytic {best:+.3f} dB")
     return 0
