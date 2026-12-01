@@ -109,7 +109,13 @@ A **Batch** tab renders a list of shots, on either route.
   footage, including 143 shots of Netflix's *Meridian*. On real camera footage it was level with the fixed shoulder
   RUDRA already uses (33.97 against 33.80 dB PU21-PSNR at -3 EV, inside the noise), so the fixed shoulder stays.
   The experiment is in `configs/experiments/step9_learned_shoulder_1_5.json`.
-<!-- TODO: Steps 10 (time-aware residual) and 11 (AI fill v6), super-whites (finished, no longer experimental)
+- **A time-aware highlight model.** A small network that reads five frames and lifts highlights above the shoulder
+  was trained (60,000 steps, on Poly Haven camera moves, FXTD footage and Netflix's *Chimera*, *Sparks* and
+  *Nocturne*) and scored against tests frozen before training. On *Meridian* it improved PU21-PSNR (+0.85 dB at
+  -3 EV, +0.38 dB at +3 EV) but not ColorVideoVDP, and on the camera moves it did not improve at all, so it failed
+  its gate and the fixed shoulder stays. The experiment and its result are in
+  `configs/experiments/step10_time_aware_residual_1_5.json`.
+<!-- TODO: Step 11 (AI fill v6), super-whites (finished, no longer experimental)
      and the head-to-head go in their own sections once they pass; a step that fails goes here with its fallback. -->
 
 ## For developers
