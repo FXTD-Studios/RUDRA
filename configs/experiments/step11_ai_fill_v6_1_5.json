@@ -3,7 +3,7 @@
   "purpose": "RUDRA 1.5 Step 11 (docs/PLAN_1_5.md Phase 4): AI fill v6 for regions with nothing left to recover (a blown sky, a lamp core), painted in ACEScct so it draws light levels, distilled from 30 steps to about 8.",
   "registered": "2026-11-30, before any v6 training",
   "registered_before_training": true,
-  "status": "registered; v6 = the v5 LoRA distilled to 8 Euler steps (amendment_2026_12_01_distill); smoke run next",
+  "status": "registered; smoke run passed; full run (1000 steps) next",
   "base": "AI fill v5 (the shipped LoRA), its training recipe and provenance; v6 changes only what is listed under model",
   "data": {
     "train": "as v5 (CC0 Poly Haven and FXTD's own footage, every evaluation scene excluded), plus the 1.5 mix:v2 camera moves' train split; no Netflix footage in v6's training unless an amendment says so before training",
@@ -53,7 +53,18 @@
     "monitor": "dev gap: on 8 dev clips spread through the dev set, fixed noise, the student's whole 8-step Euler sample against the teacher's whole 20-step sample (weighted mean squared latent difference); step 0 is the v5 LoRA itself at 8 Euler steps. Reported, not used to pick a save: the last save is the result. Tiny-model check (cloud, CPU): the gap fell from 0.0116 to 0.0033 in 150 steps on a held-out dev clip.",
     "smoke": "tmp/V6_DISTILL.ps1 -Smoke: 30 optimiser steps, saves at 15 and 30, 4 dev clips. It must show (a) the dev gap at 30 below step 0's and (b) the seconds per step, from which the full run's step count is set in the arguments amendment before the full run. If (a) fails, stop: Claude and Ahmed decide (lr, or v5 at 20 steps ships).",
     "full": "tmp/V6_DISTILL.ps1 -Full: until --steps or 10 hours, saves every 100 steps; resumable with -InitStudent <last save> (the optimiser starts afresh, recorded in the report).",
-    "gate": "unchanged (parts 1 to 5), run on the student at 8 Euler steps with preroll 8 and fast_low on (the arguments amendment fixes these before scoring). No other step count is tried after the gate is seen; if the student fails, the registered fallback holds (1.5 ships v5, now at 20 steps)."
+    "gate": "unchanged (parts 1 to 5), run on the student at 8 Euler steps with preroll 8 and fast_low on (the arguments amendment fixes these before scoring). No other step count is tried after the gate is seen; if the student fails, the registered fallback holds (1.5 ships v5, now at 20 steps).",
+    "smoke_result": {
+      "run": "G:/rudra_training/v6_distill_smoke_20261201_2307 (30 steps, 4 dev clips)",
+      "dev_gap": {
+        "0": 0.003258,
+        "15": 0.001215,
+        "30": 0.001755
+      },
+      "rule_a": "pass: at 30 the gap is 46 % under step 0's (it was 63 % under at 15; 4 dev clips, one noise each, so the monitor is noisy)",
+      "seconds_per_step": "32 (teacher 11.9, student 20.2 for its 8 segments), plus about 2 minutes per save for the 8-clip dev gap",
+      "lr": "kept at 5e-5 as registered"
+    }
   },
   "amendment_2026_12_01_gate4": {
     "registered_before": "any v6 fill was scored (the v5 reference may be scored first; it decides nothing)",
@@ -73,6 +84,6 @@
     "auto_mask": "Step 10 failed, so the fill's mask is today's clipped areas: the fill's own temporal mask at tau-high 240, as the app sends on the re-render route (the 'code 250' in model.auto_mask is GenFillOptions.tau_high, used off the re-render route). No new code.",
     "check_shots": "the ten in D:\\video (Step 10's frozen list: 01V 02V 03V 04V 07V 09V fire Porch testwindow water) and D:\\v02\\04.mp4 (the '04' the gate names, which failed T in 1.3.1), analytic route, tmp/V6_CHECK_SHOTS.ps1. Part (1) is the median fill time (genfill.json seconds, model loaded, no master or stills) over the ten in D:\\video; parts (2) and (3) on all eleven.",
     "part_5": "the R contract does not apply: the re-render route blends plainly and does not keep the codes inside the mask (as v4 and v5); the settle runs on every gated fill (0.25) and its tests pass",
-    "full_run_steps": "set from the smoke run's seconds a step, before the full run"
+    "full_run_steps": "1000 (32 s a step: about 9 hours, plus about 2 minutes per save every 100 steps); --max-hours 10 stays as the guard. Set from the smoke run, before the full run."
   }
 }
