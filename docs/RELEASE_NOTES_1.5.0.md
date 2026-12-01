@@ -93,7 +93,10 @@ A **Batch** tab renders a list of shots, on either route.
 - **Steadier on slow pumping.** A fill whose brightness drifts slowly over a shot is now settled over time. On the
   check shot 04 the flicker fell from 0.226 to 0.098 stop (p95); the other check shots did not change.
 - **Stripe check.** The QC report flags horizontal stripes in a fill (limit 0.03 stop).
-<!-- TODO: fewer steps / FP8 from Step 7, only if tmp\STEPS_TEST_1_5.ps1 has run and a faster setting passed. -->
+- **20 steps instead of 30 by default** (Deliver › AI fill › Advanced): about a quarter faster on 09V (22 against
+  29 minutes) with the same flicker and stripe checks passing. 15 passed only just and 12 showed stripes. A shot
+  whose time goes into writing frames rather than the model (04) gains little. Your own saved setting is kept.
+<!-- TODO: FP8, only if tested and it passes. -->
 
 ## Resolve and Nuke (OFX)
 

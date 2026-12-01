@@ -77,7 +77,7 @@ struct GenFillOptions {
     int tau_high = 250;   // 8-bit code: >= is a clipped highlight to fill (256 = none)
     int tau_low = -1;     // 8-bit code: <= is a crushed shadow to fill (-1 = none; v1.1 default off)
     int seed = 0;
-    int steps = 30;
+    int steps = 20;       // 1.5 (steps test, 1 Dec 2026): 30 before; 15 passed only just, 12 showed stripes
     double brightness = 0.0;  // v3: the artist's offset in stops over the estimated brightness (-3..+3)
     QString prompt_highlight, prompt_shadow;
     // RUDRA 1.1 (5 Nov 2026), priority 2. Each is sent only when not its default, so a fill
