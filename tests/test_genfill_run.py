@@ -377,3 +377,61 @@ def test_a_mirrored_preroll_is_drawn_but_never_written(tmp_path):
     assert rep['stats']['frames'] == len(names) and rep['stats']['preroll'] == 3
     assert [e['index'] for e in events if e['event'] == 'frame'] == list(range(1, len(names) + 1))
     assert len(rep['frames']) == len(names) and [f['name'] for f in rep['frames']] == names
+
+
+@pytest.mark.parametrize('route', ['rerender', 'analytic'])
+def test_the_pipelined_fill_is_the_serial_fill_bit_for_bit(tmp_path, route):
+    """1.5 (v6 speed): the finish on a worker thread while the GPU draws the next window, and the writes on
+    another, change nothing: every channel of every EXR, every review picture, the per-frame report and the
+    frame events are the serial run's (the v5 app route with the v6 additions, and the analytic route)."""
+    import threading
+
+    import cv2
+    from genfill_tiny import tiny_fill
+    from rudra.aces_view import ACES2View
+    from rudra.genfill.run import Rerender
+    view = ACES2View()
+    master = tmp_path / 'master'
+    write_master(master)
+    names = sorted(p.name for p in master.glob('*.exr'))
+    kw = dict(window=5, overlap=2, max_area=48 * 64)
+    if route == 'rerender':
+        src = tmp_path / 'source'
+        src.mkdir()
+        for k, name in enumerate(names):
+            c = np.rint(np.clip(view.forward(read_frame(master / name)['ap1']), 0, 1) * 255).astype(np.uint8)
+            cv2.imwrite(str(src / f'f_{k:04d}.png'), c[..., ::-1])
+        kw.update(rerender=Rerender(str(src), 'bt1886', independent=True, follow=0.5, level=1.0, calm=0.5,
+                                    hold_clipped='thin', steady=3, blend_still=0.5, hold_calm=0.5, fast_low=True),
+                  fallback='regions', settle_alpha=0.25, preroll=2)
+        ms = MaskSettings(dilate=2, feather=3, tau_high=240, tau_low=-1)
+    else:
+        kw.update(fallback='spikes')
+        ms = MaskSettings(dilate=2, feather=3)
+    reps, events = {}, {}
+    for pipe in (False, True):
+        ev = events[pipe] = []
+        reps[pipe] = fill_master(master, tmp_path / f'out_{pipe}', tiny_fill(), view, FillSettings(steps=2, seed=3), ms,
+                                 emit=lambda **o: ev.append((threading.current_thread().name, o)), pipeline=pipe, **kw)
+    assert reps[True]['stats']['pipeline'] is True and reps[False]['stats']['pipeline'] is False
+    assert reps[True]['stats']['windows'] >= 2
+    for name in names:
+        a, b = read_frame(tmp_path / 'out_False' / name), read_frame(tmp_path / 'out_True' / name)
+        assert a['channels'].keys() == b['channels'].keys()
+        for c in a['channels']:
+            assert np.array_equal(a['channels'][c].view(np.uint8), b['channels'][c].view(np.uint8)), (name, c)
+    pics = sorted(p.relative_to(tmp_path / 'out_False') for p in (tmp_path / 'out_False' / 'review').rglob('*.png'))
+    assert pics and pics == sorted(p.relative_to(tmp_path / 'out_True') for p in (tmp_path / 'out_True' / 'review').rglob('*.png'))
+    for p in pics:
+        assert (tmp_path / 'out_False' / p).read_bytes() == (tmp_path / 'out_True' / p).read_bytes()
+    assert reps[False]['frames'] == reps[True]['frames']
+    drop = {'seconds', 'timing_seconds', 'pipeline'}
+    assert {k: v for k, v in reps[False]['stats'].items() if k not in drop} == \
+        {k: v for k, v in reps[True]['stats'].items() if k not in drop}
+
+    def frame_events(pipe):
+        return [{k: v for k, v in o.items() if k not in ('seconds', 'file')} for _, o in events[pipe] if o['event'] == 'frame']
+    assert frame_events(False) == frame_events(True)
+    assert [o['index'] for o in frame_events(True)] == list(range(1, len(names) + 1))
+    assert {t for t, o in events[True] if o['event'] == 'frame'} == {'rudra-write_0'}     # written off the main thread
+    assert {t for t, o in events[False] if o['event'] == 'frame'} == {threading.current_thread().name}
