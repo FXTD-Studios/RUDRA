@@ -163,12 +163,13 @@ class Step10Windows:
     def draw(self, tries: int = 20) -> dict:
         return self.draw_many(1, tries)[0]
 
-    def draw_many(self, k: int = 4, tries: int = 20) -> list[dict]:
+    def draw_many(self, k: int = 4, tries: int = 20, codes_u8: bool = False) -> list[dict]:
         """k crops from one window of frames (amendment 2026-12-01, after the smoke run: 3.4 s a step at batch 4 was
         the loader decoding whole 4K frames, 8 per sample, in float64). Each file is read once per window; the HDR is
         decoded only inside each crop (then brought to the SDR's size); the exposure is fitted on the frame at a
         quarter of the SDR's size (nearest samples of the HDR codes, the same mid-tone median rule). The crops follow
-        the same rules as before (3 in 4 holding highlights above the knee when there are any; a flip each)."""
+        the same rules as before (3 in 4 holding highlights above the knee when there are any; a flip each).
+        codes_u8: the codes as the 8-bit values they are (uint8), for a caller that buffers many crops."""
         for _ in range(tries):
             src = self.rng.choices(list(self.weights), weights=list(self.weights.values()))[0]
             seq = self.rng.choice(self.seqs[src])
@@ -218,7 +219,8 @@ class Step10Windows:
                         break
                 flip = self.rng.random() < 0.5
                 cut = lambda a: (a[:, ::-1] if flip else a).copy()
-                codes = np.stack([cut(a[y0:y0 + s, x0:x0 + s].astype(np.float32) / 255.0) for a in u8])
+                codes = np.stack([cut(a[y0:y0 + s, x0:x0 + s]) if codes_u8 else
+                                  cut(a[y0:y0 + s, x0:x0 + s].astype(np.float32) / 255.0) for a in u8])
                 true = []
                 for f in (frames[c0], frames[c1]):
                     raw = hdr[f["hdr"]]
