@@ -12,7 +12,7 @@
   },
   "model": {
     "space": "ACEScct",
-    "mask": "limited to the mask; the per-region fallback kept; mirrored pre-roll for frame 1; saturated regions covered",
+    "mask": "limited to the mask; the per-region fallback kept; mirrored pre-roll for frame 1 (saturated regions: out of v6, amendment_2026_12_01_data)",
     "auto_mask": "fill only where Step 10's model has nothing to work with; if Step 10 fails, today's clipped areas (max(R,G,B) at the fill's threshold, code 250 by default)",
     "speed": "distil 30 steps to about 8, on top of Step 7's FP8",
     "replaces": "v4's region re-render"
@@ -41,7 +41,7 @@
     "leakage_found": "The v5 store holds 563 clips (94 scenes) rendered from panoramas the mix:v2 moves hold out (test 50 scenes, val 44): the scenes Step 10 and v6's gate part (4) measure on. tools/genfill_v6_weights.py writes sampling_v6.json: v5's weights with those clips at 0 and out of the dev monitor (8,116 train clips drawn).",
     "gate_4_correction": "v6 starts from the v5 LoRA (--init-lora), which was trained on those 563 clips, so the moves test is not held out from v6 whatever v6's own data. Gate part (4) is therefore decided on Meridian test alone (never in any AI fill training); the moves test is reported, not gated. The other parts are unchanged.",
     "netflix": "no Netflix footage in v6's training (as registered; no amendment adds it)",
-    "saturated_regions": "kept in scope as registered: designed and registered in a further amendment before training",
+    "saturated_regions": "taken out of v6 (Ahmed, 1 Dec 2026): saturated highlights stay the master's (composite.neutral_weight, as v5); covering them needs new clips, a gradient-continuing level and its own check on 07V, and becomes its own experiment after 1.5",
     "preroll": "mirrored pre-roll: an inference change (fill_master preroll / --preroll), no training change; v6 is run and gated with preroll 8 (its value fixed in the arguments amendment)"
   }
 }
