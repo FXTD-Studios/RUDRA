@@ -80,9 +80,10 @@ class Stream(torch.utils.data.IterableDataset):
         while True:
             # kept small while buffered: the codes as the exact 8-bit values they are (the truth stays float32: a sun in a
             # Poly Haven HDRI passes half float's 65,504); about 2.8 MB a crop, 0.35 GB a worker at 32 crops a read
-            buf.extend(ds.draw_many(k, codes_u8=True))
-            if k > 1 and len(buf) < 4 * k:   # 4 windows deep (8 ran a worker out of memory on 1 Dec)
-                continue
+            # Read only when the buffer runs low (1 Dec: it read a whole window for every crop handed out, so the
+            # buffer grew by k - 1 crops a sample: the waits of 5-8 s a step and the workers' MemoryError)
+            while len(buf) < (4 * k if k > 1 else 1):
+                buf.extend(ds.draw_many(k, codes_u8=True))
             s = buf.pop(rng.randrange(len(buf))) if k > 1 else buf.pop()
             # the codes cross to the main process as the 8-bit values they are (a quarter of the bytes: on Windows the
             # workers hand batches over through shared memory); codes_float() makes them 0-1 on the GPU
