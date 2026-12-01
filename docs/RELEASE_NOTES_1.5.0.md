@@ -41,6 +41,12 @@ Everything Auto sets can be changed afterwards.
 - **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
   sets the region from it, for the reconstruction and the fill.
 
+## Deliver
+
+- **A MOV for a single still is refused** with a message, on both routes. The learned route used to write an EXR
+  still instead without saying so.
+- **MOV only means MOV**: see [AI fill](#ai-fill) for the one case that wrote EXRs beside a movie.
+
 ## Batch
 
 A **Batch** tab renders a list of shots, on either route.
@@ -77,7 +83,6 @@ A **Batch** tab renders a list of shots, on either route.
 
 ## AI fill
 
-- **A MOV for a single still is refused** with a message on both routes (the learned route wrote an EXR still).
 - **A MOV is only a MOV.** With the AI fill, a movie is made from filled EXR frames; without **Keep the EXR masters**
   those working frames (and their masters) are now removed once the movie is made. They stay if it fails or is stopped.
 - **Keep the unfilled picture as a layer** (Deliver > AI fill, ACEScg, off by default): each filled EXR also holds the
@@ -85,7 +90,6 @@ A **Batch** tab renders a list of shots, on either route.
   or undo the fill in Nuke or Resolve. About 1.5 to 2 times the disk.
 - **ACES 2065-1 fills stay RGB only** (ST 2065-4). Until 1.5 the fill wrote its mask channels into the ACES 2065-1
   frame; they now go to `mask/<frame>.exr`, where the master's mask already is.
-
 - **Steadier on slow pumping.** A fill whose brightness drifts slowly over a shot is now settled over time. On the
   check shot 04 the flicker fell from 0.226 to 0.098 stop (p95); the other check shots did not change.
 - **Stripe check.** The QC report flags horizontal stripes in a fill (limit 0.03 stop).

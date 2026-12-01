@@ -135,11 +135,23 @@ grade and does not identify the original tone mapper.
   check the colours. The EXIF orientation of a phone or camera photo is
   applied, so portrait shots come out upright. The viewer still shows the
   picture as Rec.709; the master converts correctly.
-- **Limited-range video above white** (codes 236–254, "super-whites") is
-  clipped at decode in 1.0, and Fill clipped highlights rebuilds it. If that
-  detail matters, keep the original and validate a preprocessing workflow
-  that maps headroom into the supported range. Merely switching the range
-  tag to full does not guarantee preservation (docs/SUPER_WHITES_DESIGN.md).
+- **Limited-range video above white** (codes 236–254, "super-whites"). By
+  default they are clipped at decode and Fill clipped highlights rebuilds
+  them. **Reconstruct › Keep super-whites** (1.5; <!-- TODO: drop "experimental"
+  once the Windows check on a real Rec.709 clip with codes 236–254 passes -->
+  experimental) instead reads the movie with the detail recorded above white
+  and carries it into the HDR. It is for limited-range BT.709 movies with
+  Source *BT.1886*; stills, folders of frames, other sources and a shot with
+  clipped peaks, a calibration or a reference match are refused with the
+  reason. While it is on, what it cannot work with stays off and greyed, and
+  says why: the model, Fill clipped highlights, Hold steady within a shot,
+  Anchor to source exposure and Carry source chroma. Exports: HDR10, HLG,
+  ProRes and FFV1 RGB16 movies, and **Master EXR** (the frame on screen, or
+  every frame) as float linear Rec.2020 with diffuse white at 1.0 (203 nits),
+  no display shoulder, and a provenance sidecar. Log movies (ProRes LogC4,
+  ACEScct) are refused; take the EXR into your grading app for those.
+  Merely switching the range tag to full does not preserve the headroom
+  (docs/SUPER_WHITES_DESIGN.md).
 - **Reconstruct > Source** says how the SDR was made. This matters more than
   anything else: the baseline is the inverse of that curve.
   - *BT.1886* (the default): SDR as a display shows it, each code to the
@@ -406,12 +418,32 @@ The AI fill is in three places, each with one job:
   …), and another program using the GPU. A shot waits while another program
   holds 6 GB or more of GPU memory or keeps the GPU 50 % busy; a model export
   and a batch shot never share the GPU. Queues from 1.3 are read and kept.
+  - **Where shots render**: each in its own folder, `<Batch folder>\<shot
+    name>` (`_2`, `_3` … when that is taken). The Batch tab's folder is
+    remembered, and **Ctrl+B** (Add current shot) renders there too.
+    Changing the folder offers to move the shots still waiting; a shot's
+    folder is in its tooltip.
+  - **Each shot keeps the settings it was added with.** When the Deliver tab
+    has changed since, a line says how many waiting shots differ, and **Use
+    the Deliver tab's** gives them the Deliver tab's output, format, colour,
+    encoding and bit depth (their folders, start frames and trims stay).
+  - A movie preset on a single still renders an EXR still (one frame cannot
+    make a movie): the shot says so, and the check before the run lists them.
+  - Adding a folder of thousands of frames, the check before a run and the
+    GPU check before each shot run in the background: the window never
+    freezes. Start waits for the check.
 - **AI fill** (experimental; Deliver's box starts unticked; set up in Reconstruct › AI
   generation, put in the export with Deliver › AI Fill Generation) draws detail inside fully
   clipped areas. Optional **Highlight / Shadow prompts** steer what it draws
   in each region (only there). **Prompt strength** (1.1, 0 to 2) sets how
   strongly the prompts steer: 1 is how AI fill v3 was tested, 0 ignores them,
-  above 1 is experimental. **Detail strength** (0 to 2) sets how much the
+  above 1 is experimental. **Keep the unfilled picture as a layer** (1.5, off
+  by default, ACEScg only) also writes the picture before the fill into each
+  filled EXR as the layer `master` (`master.R/G/B`), beside
+  `rudra.reconstructed` and `rudra.generated`: switch or undo the fill in Nuke
+  or Resolve from one file, at about 1.5 to 2 times the disk. An ACES 2065-1
+  file stays RGB only (SMPTE ST 2065-4): its mask and the fill's channels go
+  to `mask/<frame>.exr`, as the master's mask does. **Detail strength** (0 to 2) sets how much the
   drawn shape varies the brightness; 0 is a flat fill. **Suggest a prompt**
   (1.1) looks at the frame on screen: the size, place and shape of its fully
   clipped areas and the colour just around them (and, on a moving shot, how
@@ -457,6 +489,12 @@ The AI fill is in three places, each with one job:
   fast-moving water it can flicker slightly.
 - **Master EXR** (M): ACES 2065-1 (or linear Rec.2020) EXR, a frame, all
   frames or a range, with a JSON sidecar describing exactly how it was made.
+- **A MOV is only a MOV** (1.5). On the learned route, **Keep the EXR
+  masters** adds the EXR of every frame beside the movie; off (the default),
+  only the movie is written. With AI fill on, the movie is made from filled
+  EXR frames; with Keep the EXR masters off they are removed once the movie
+  is made (kept if it fails or you stop it), and the fill's report stays.
+  A MOV needs a movie or a folder of frames: for a single still, choose Still.
 - **The render's progress bar** (1.3.2), under the Render card: what is
   being written, frames done of all, the share and the time left; **Stop**
   stops after the frame being written and keeps what was written. At the end:
