@@ -78,11 +78,14 @@ class Stream(torch.utils.data.IterableDataset):
         rng = random.Random(seed + jitter + 7)
         buf: list = []
         while True:
-            buf.extend(ds.draw_many(k))
+            # kept small while buffered: the codes as the exact 8-bit values they are (the truth stays float32: a sun in a
+            # Poly Haven HDRI passes half float's 65,504); about 2.8 MB a crop, 0.7 GB a worker at 32 crops a read
+            buf.extend({"codes": np.rint(x["codes"] * 255.0).astype(np.uint8), "true": x["true"],
+                        "moving": x["moving"]} for x in ds.draw_many(k))
             if k > 1 and len(buf) < 8 * k:
                 continue
             s = buf.pop(rng.randrange(len(buf))) if k > 1 else buf.pop()
-            yield {"codes": torch.from_numpy(s["codes"]).permute(0, 3, 1, 2).contiguous(),
+            yield {"codes": torch.from_numpy(s["codes"].astype(np.float32) / 255.0).permute(0, 3, 1, 2).contiguous(),
                    "true": torch.from_numpy(s["true"]).permute(0, 3, 1, 2).contiguous(),
                    "moving": torch.tensor(float(s["moving"]))}
 
