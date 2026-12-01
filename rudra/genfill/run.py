@@ -85,6 +85,8 @@ import os
 import sys
 import threading
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -119,6 +121,7 @@ class Rerender:
     cap_master: bool = False   # 1.3 (24 Nov 2026), the learned route: the master's share never over the fill's own value (finish_rerender cap)
     blend_still: float = 0.0   # 1.3 (24 Nov 2026): the crossfade's mix keeps this share of the previous frame's where its code holds still (finish_rerender blend_still)
     hold_calm: float = 0.0     # 1.3 (24 Nov 2026): with hold_clipped, the share a held pixel keeps for a jump instead of calm (finish_rerender hold_calm)
+    fast_low: bool = False     # 1.5 (v6): finish_rerender's 64-px blur at a quarter of the size (at most 0.007 stop; off for v5)
     CONDITIONS = ('bt1886', 'aces')
 
 
@@ -704,11 +707,75 @@ class Emitter:
             print({k: v for k, v in o.items() if k != 'event'} | {'_': o.get('event')}, flush=True)
 
 
+class _Finisher:
+    """1.5 (v6 speed, 1 Dec 2026): window k's per-frame finish (composite, fallbacks, settle, meters) on one worker
+    thread while the GPU draws window k+1. At most one window in flight and its frames in order, so the output is
+    the serial run's bit for bit (tests/test_genfill_run.py). threaded False: each window finished on the spot."""
+
+    def __init__(self, fn, threaded: bool):
+        self.fn, self.fut = fn, None
+        self.pool = ThreadPoolExecutor(1, thread_name_prefix='rudra-finish') if threaded else None
+
+    def _run(self, jobs):
+        for j in jobs:
+            self.fn(*j)
+
+    def submit(self, jobs):
+        self.wait()                                  # the previous window first: frames stay in order
+        if self.pool is None:
+            self._run(jobs)
+        else:
+            self.fut = self.pool.submit(self._run, jobs)
+
+    def wait(self):
+        f, self.fut = self.fut, None
+        if f is not None:
+            f.result()
+
+    def close(self, swallow: bool = False):
+        try:
+            self.wait()
+        except BaseException:                        # noqa: BLE001 - an error already on its way wins
+            if not swallow:
+                raise
+        finally:
+            if self.pool is not None:
+                self.pool.shutdown(wait=True)
+
+
+class _Writer:
+    """1.5 (v6 speed): each frame's EXR and review pictures written on one worker thread, in order, at most
+    `depth` frames behind; the frame's 'frame' event goes out once its files are on disk. threaded False: at once."""
+
+    def __init__(self, threaded: bool, depth: int = 4):
+        self.pool = ThreadPoolExecutor(1, thread_name_prefix='rudra-write') if threaded else None
+        self.depth, self.q = depth, deque()
+
+    def __call__(self, fn):
+        if self.pool is None:
+            fn()
+            return
+        while len(self.q) >= self.depth:
+            self.q.popleft().result()
+        self.q.append(self.pool.submit(fn))
+
+    def close(self, swallow: bool = False):
+        try:
+            while self.q:
+                self.q.popleft().result()
+        except BaseException:                        # noqa: BLE001
+            if not swallow:
+                raise
+        finally:
+            if self.pool is not None:
+                self.pool.shutdown(wait=True)
+
+
 def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, window=33, overlap=8,
                 max_area=832 * 480, emit=None, cancel=None, pattern='*.exr', brightness=None,
                 region=None, fallback: str = 'none', focus: str = 'frame', rerender: Rerender | None = None,
                 save_raw: Path | None = None, settle_alpha: float = 0.0, keep_master_layer: bool = False,
-                preroll: int = 0) -> dict:
+                preroll: int = 0, pipeline: bool = True) -> dict:
     """brightness: a brightness.BrightnessSettings for the v3 split (shape from the model, brightness
     from the estimator plus the artist's offset); None keeps the model's own brightness (v1-v2).
     region: a rudra.delivery.region.ReconstructionRegion (RUDRA 1.1). On, the fill (and its prompts)
@@ -727,7 +794,10 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     detail. One box for the whole shot (a first pass over the masks), so the fill stays one moving
     picture; outside the box nothing is generated and every pixel stays the master's.
     'areas' (8 Nov 2026): one box per group of areas (focus_boxes), each drawn on its own, so far-apart
-    highlights in a 4K frame are each drawn at up to the working size; one model run per box and window."""
+    highlights in a 4K frame are each drawn at up to the working size; one model run per box and window.
+    pipeline (1.5, v6 speed): each window's per-frame finish runs on a worker thread while the GPU draws the next
+    window, and the EXR and review writes on another (_Finisher, _Writer); the output is the serial run's, bit for
+    bit. False (--serial): everything on this thread, as before 1.5."""
     if fallback not in FALLBACKS:
         raise ValueError(f'fallback must be one of {", ".join(FALLBACKS)}')
     if focus not in FOCUS:
@@ -736,7 +806,12 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     recon_region = region      # `region` is reused below for each frame's fill mask
     import cv2
     import torch
-    emit = emit or (lambda **o: None)
+    emit_raw = emit or (lambda **o: None)
+    emit_lock = threading.Lock()
+
+    def emit(**o):                                   # 1.5: events come from up to three threads
+        with emit_lock:
+            emit_raw(**o)
     frames = list_frames(master, pattern)
     # 1.5 (v6): a mirrored pre-roll. Frame 1 was the weakest on every shot (the window starts on it, the VAE's
     # causal first frame); with `preroll` P the fill first sees frames P..1 of the shot reversed, so the shot's
@@ -864,23 +939,29 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                                            view=view if rerender is None else None)
         tc = _lap('settle', tc)
         name = frames[e['i']].name
-        write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'], keep_master_layer=keep_master_layer)
-        tc = _lap('write_exr', tc)
+        gen_frac = float((alpha > 0).mean())
+        temporal = e['temporal']
+
+        def write(fr=fr, out_ap1=out_ap1, alpha=alpha, name=name, hl=e['highlight'], index=e['i'] + 1 - P,
+                  gen_frac=gen_frac, temporal=temporal, reason=reason):
+            tw = time.time()
+            write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=hl, keep_master_layer=keep_master_layer)
+            tw = _lap('write_exr', tw)
+            write_review(out, name, view, fr['ap1'], out_ap1, alpha)
+            _lap('review', tw)
+            emit(event='frame', index=index, of=n_real, file=str(out / name), generated_fraction=gen_frac,
+                 temporal_excess_stops=temporal, fell_back=reason, seconds=round(time.time() - t0, 1))
+        writer(write)
+        tc = time.time()
         if e.get('codes') is not None:
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
         stripes.add(e['i'] - P, out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
         tc = _lap('meters', tc)
-        write_review(out, name, view, fr['ap1'], out_ap1, alpha)
-        tc = _lap('review', tc)
-        gen_frac = float((alpha > 0).mean())
-        temporal = e['temporal']
         per_frame.append({'name': name, 'generated_fraction': gen_frac, 'temporal_excess_stops': temporal,
                           'flagged': _over(temporal), 'fell_back': reason, 'regions': regions_n,
                           'regions_fell_back': regions_back})
         stats['generated_pixels'] += int((alpha > 0).sum())
         stats['region_pixels'] += e['region_px']
-        emit(event='frame', index=e['i'] + 1 - P, of=n_real, file=str(out / name), generated_fraction=gen_frac,
-             temporal_excess_stops=temporal, fell_back=reason, seconds=round(time.time() - t0, 1))
 
     stats = {'frames': n_real, 'preroll': P, 'windows': len(plan), 'generated_pixels': 0, 'region_pixels': 0,
              'windows_generated': 0, 'working_size': [h, w], 'size': [H, W],
@@ -913,192 +994,207 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     # (carry) and crossfaded, the later window's share rising across the overlap.
     indep = rerender is not None and rerender.independent
     carry: dict[int, dict] = {}
-    for wi, (start, new, end) in enumerate(plan):
-        if cancel and cancel():
-            stats['cancelled'] = True
-            break
-        idxs = list(range(start, end))
+    def finish_frame(i, dk, fr, code_i, hl, rw_i):
+        """One frame's finish, in frame order (on the finisher's thread when pipelined): the fill composited
+        into the master, then the frame before it committed now that this one shows whether it spiked."""
+        nonlocal prev_b, prev_small, pending
+        need = bool(dk)
         tw = time.time()
-        frs = {i: (first if i == 0 else read_frame(frames[i])) for i in idxs
-               if i >= new or any(i not in L['gen_work'] for L in lanes)}
-        tw = _lap('read', tw)
-        codes = {}
-        for i in idxs:
-            if i in frs:
-                if frs[i]['ap1'].shape[:2] != (H, W):
-                    raise ValueError(f'{frames[i]}: size differs from the first frame')
-                codes[i] = codes_of(i, frs[i])
-                if i not in masks:
-                    hi, lo = tmask(codes[i])
-                    if inside is not None:                # --focus region: nothing is drawn outside the box
-                        hi, lo = hi & inside, lo & inside
-                    if region_on:
-                        rw = fill_region_weight(codes[i], recon_region)
-                        rweights[i] = rw
-                        hi, lo = hi & (rw > 0), lo & (rw > 0)
-                    masks[i] = (hi, lo)
-        tw = _lap('codes_masks', tw)
-        n_pad = pad_len(len(idxs))
-        padded = idxs + [idxs[-1]] * (n_pad - len(idxs))
-        decs = {}                                        # lane -> decoded fill (n_pad, h, w, 3), encoded
-        for li, L in enumerate(lanes):
-            lcrop, lh, lw, lgen = L['crop'], L['h'], L['w'], L['gen_work']
-            if not any(masks[i][0][lcrop].any() or masks[i][1][lcrop].any() for i in range(new, end)):
-                continue
-            vid = np.zeros((n_pad, lh, lw, 3), np.float32)
-            msk = np.zeros((n_pad, lh, lw), np.float32)
-            for k, i in enumerate(padded):
-                if i < new and i in lgen and not indep:    # kept frame from the previous window
-                    vid[k] = lgen[i]
-                    continue
-                analytic = condition_of(codes[i], rerender.condition if rerender else 'aces', view)
-                vid[k] = cv2.resize(encoding.encode(analytic[lcrop]).astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
-                region = (masks[i][0] | masks[i][1])[lcrop].astype(np.float32)
-                msk[k] = cv2.resize(region, (lw, lh), interpolation=cv2.INTER_AREA) > 0
-            tw = _lap('model_input', tw)
-            video = torch.from_numpy(vid).permute(3, 0, 1, 2)[None]
-            mt = torch.from_numpy(msk)[None, None]
-            regions = {}
-            for key, j in (('highlight', 0), ('shadow', 1)):
-                r = np.zeros((n_pad, lh, lw), np.float32)
-                for k, i in enumerate(padded):
-                    if indep or not (i < new and i in lgen):
-                        r[k] = cv2.resize(masks[i][j][lcrop].astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA) > 0
-                regions[key] = torch.from_numpy(r)[None, None]
+        region = hl[0] | hl[1]
+        if need and region.any():
+            fill_lin = fr['ap1'].astype(np.float32).copy()   # outside every box the master itself
+            for li, dki in dk.items():
+                L = lanes[li]
+                (a0, a1, b0, b1), lcrop = L['box'], L['crop']
+                part = cv2.resize(dki, (b1 - b0, a1 - a0), interpolation=cv2.INTER_CUBIC)
+                fill_lin[lcrop] = encoding.decode(part.astype(np.float32)).astype(np.float32)
+            if brightness is not None:                         # v3: shape from the model, brightness from the estimator
+                from .brightness import compose, excess_map
+                b_map, lab = excess_map(code_i, fr['ap1'], brightness.estimator, brightness.offset)
+                if prev_b is not None and prev_b.shape == b_map.shape and brightness.ema > 0:
+                    both = np.isfinite(b_map) & np.isfinite(prev_b)
+                    b_map[both] = brightness.ema * prev_b[both] + (1 - brightness.ema) * b_map[both]
+                prev_b = b_map
+                fill_lin = compose(fr['ap1'], fill_lin, b_map, lab, brightness.shape_gain)
+            if ms.max_gain_stops > 0:                         # v2: never more than N stops over the master
+                lum = lambda x: np.maximum(x @ np.array([.2722287168, .6740817658, .0536895174], np.float32), 1e-6)
+                lim = lum(fr['ap1']) * np.float32(2.0 ** ms.max_gain_stops)
+                yf = lum(fill_lin)
+                fill_lin = fill_lin * np.where(yf > lim, lim / yf, 1.0)[..., None].astype(np.float32)
+            core = blend_core(code_i, ms) & region          # v1.1: only where the source knows nothing
+            weight = feather(core, ms.feather) if ms.feather > 0 else core.astype(np.float32)
+            if region_on:                                     # RUDRA 1.1: only inside the region
+                weight = (weight * rw_i).astype(np.float32)
+            if rerender is not None:                          # v4: the whole mask, the codes inside it not kept
+                # The dilated, feathered mask reaches dark pixels beside the region (a figure against
+                # the sky): the weight follows the source's codes, a ramp of 8 below tau_high.
+                top = code_i.max(-1).astype(np.float32)
+                ramp = np.clip((top - (ms.tau_high - 8)) / 8.0, 0.0, 1.0)
+                w_plain = (weight * ramp * ramp * (3 - 2 * ramp)).astype(np.float32)
+                if rerender.level > 0:                     # only where the source is near white in every channel
+                    w_plain = (w_plain * neutral_weight(code_i)).astype(np.float32)
+                if rerender.keep_detail:                   # 1.2.7: a grating, a railing, a lamp keep their picture
+                    w_plain = (w_plain * detail_keep_weight(code_i, ms.tau_high)).astype(np.float32)
+                if save_raw is not None and i >= P:        # 1.3: the fill before the finish, for finishes tried offline
+                    if not (save_raw / 'finish.json').exists():
+                        (save_raw / 'finish.json').write_text(json.dumps({'white': float(finish_white), 'tau_high': int(ms.tau_high),
+                                                                          'rerender': asdict(rerender)}, indent=1))
+                    np.save(save_raw / f'{frames[i].stem}.fill.npy', fill_lin.astype(np.float16))
+                    np.save(save_raw / f'{frames[i].stem}.weight.npy', w_plain.astype(np.float16))
+                if (rerender.hue != 'model' or rerender.level > 0 or rerender.smooth > 0 or rerender.still > 0 or rerender.calm > 0
+                        or rerender.steady > 1):
+                    fill_lin = finish_rerender(fill_lin, fr['ap1'], condition_of(code_i, 'bt1886', view), code_i, w_plain,
+                                               rerender.hue, rerender.colour, rerender.level, rerender.smooth,
+                                               finish_white, ms.tau_high, finish_state, dip=rerender.dip, still=rerender.still,
+                                               rise=rerender.rise, calm=rerender.calm, hold=rerender.hold_clipped,
+                                               steady=rerender.steady, cap=rerender.cap_master, blend_still=rerender.blend_still,
+                                               hold_calm=rerender.hold_calm, fast_low=rerender.fast_low)
+                out_ap1, alpha = plain_blend(fr['ap1'], fill_lin, w_plain)
+            else:
+                out_ap1, alpha = r_safe_blend(fr['ap1'], fill_lin, weight, view)
+        else:
+            out_ap1, alpha = fr['ap1'], np.zeros((H, W), np.float32)
+        reason = None if np.isfinite(out_ap1).all() else 'non_finite'
+        if reason:                                     # RUDRA 1.1: never write a broken fill
+            out_ap1, alpha = fr['ap1'], np.zeros((H, W), np.float32)
+        tw = _lap('composite', tw)
+        cur_small = (small(fr['ap1']), small(out_ap1), small(alpha.astype(np.float32)))
+        temporal = temporal_excess(prev_small, cur_small)   # measured along the fills as made
+        prev_for_entry, prev_small = prev_small, cur_small
+        entry = {'i': i, 'fr': fr, 'out': out_ap1, 'alpha': alpha, 'highlight': hl[0],
+                 'region_px': int(region.sum()), 'temporal': temporal, 'reason': reason,
+                 'small': cur_small, 'prev_small': prev_for_entry, 'codes': code_i}
+        if pending is not None:
+            spike = (fallback == 'spikes' and pending['alpha'].any() and _over(pending['temporal'])
+                     and _over(temporal))
+            commit(pending, 'flicker' if spike else None, nxt_small=cur_small)
+        pending = entry
 
-            def step(a, b, li=li):
-                if cancel and cancel():
-                    raise Stopped()
-                # one bar per window: every lane's steps in turn
-                emit(event='progress', window=wi + 1, windows=len(plan), step=li * b + a, steps=b * len(lanes))
-            ctx = model.context(video, mt)
-            known, pin = None, 0.0
-            if indep and rerender.follow > 0 and carry:  # 1.2.9: continue the previous window
-                known = follow_latents(model, carry, start, new, li)
-                if known is not None:
-                    pin = float(rerender.follow)
-                    stats.setdefault('window_follow', []).append({'window': wi + 1, 'lane': li, 'latent_frames': int(known.shape[2]),
-                                                                  'pixel_frames': 1 + 4 * (int(known.shape[2]) - 1), 'pin': pin})
-            try:
-                z = (model.denoise(ctx, s, regions, progress=step, known=known, pin=pin) if known is not None
-                     else model.denoise(ctx, s, regions, progress=step))
-            except Stopped:
+    finisher, writer = _Finisher(finish_frame, pipeline), _Writer(pipeline)
+    stats['pipeline'] = bool(pipeline)
+    try:
+        for wi, (start, new, end) in enumerate(plan):
+            if cancel and cancel():
                 stats['cancelled'] = True
                 break
-            decs[li] = model.decode_latents(z)[0].permute(1, 2, 3, 0).cpu().numpy()
-            tw = _lap('model', tw)
-            stats['windows_generated'] += 1
-        if stats.get('cancelled'):
-            break
-        if indep and rerender.align and carry:           # 1.2.8: line the window up with the previous one
-            for li in list(decs):
-                lcrop, lh, lw = lanes[li]['crop'], lanes[li]['h'], lanes[li]['w']
-                shared = [i for i in range(start, new) if i in carry and li in carry[i]]
-                if not shared:
-                    continue
-                regions = [cv2.resize((masks[i][0] | masks[i][1])[lcrop].astype(np.float32), (lw, lh),
-                                      interpolation=cv2.INTER_AREA) > 0 for i in shared]
-                warp, how = window_alignment([carry[i][li] for i in shared], [decs[li][i - start] for i in shared], regions)
-                if warp is not None:
-                    decs[li] = align_frames(decs[li], warp)
-                stats.setdefault('window_align', []).append({'window': wi + 1, 'lane': li, **how})
-        for k, i in enumerate(idxs):
-            if i < new and not (indep and i in carry):
-                continue
-            dk = {li: dec[k] for li, dec in decs.items()}
-            if indep:
-                if i in carry:                           # shared with the previous window: crossfade
-                    t = np.float32((i - start + 1) / float(new - start + 1))
-                    for li, c in carry.pop(i).items():
-                        dk[li] = c if li not in dk else ((1.0 - t) * c + t * dk[li]).astype(np.float32)
-                if wi < len(plan) - 1 and i >= plan[wi + 1][0]:   # the next window shares it (full_last: from its start)
-                    carry[i] = dk                        # the next window shares it: written then
-                    continue
-            need = bool(dk)
+            idxs = list(range(start, end))
             tw = time.time()
-            fr = frs[i]
-            region = masks[i][0] | masks[i][1]
-            if need and region.any():
-                fill_lin = fr['ap1'].astype(np.float32).copy()   # outside every box the master itself
-                for li, dki in dk.items():
-                    L = lanes[li]
-                    L['gen_work'][i] = dki
-                    (a0, a1, b0, b1), lcrop = L['box'], L['crop']
-                    part = cv2.resize(dki, (b1 - b0, a1 - a0), interpolation=cv2.INTER_CUBIC)
-                    fill_lin[lcrop] = encoding.decode(part.astype(np.float32)).astype(np.float32)
-                if brightness is not None:                         # v3: shape from the model, brightness from the estimator
-                    from .brightness import compose, excess_map
-                    b_map, lab = excess_map(codes[i], fr['ap1'], brightness.estimator, brightness.offset)
-                    if prev_b is not None and prev_b.shape == b_map.shape and brightness.ema > 0:
-                        both = np.isfinite(b_map) & np.isfinite(prev_b)
-                        b_map[both] = brightness.ema * prev_b[both] + (1 - brightness.ema) * b_map[both]
-                    prev_b = b_map
-                    fill_lin = compose(fr['ap1'], fill_lin, b_map, lab, brightness.shape_gain)
-                if ms.max_gain_stops > 0:                         # v2: never more than N stops over the master
-                    lum = lambda x: np.maximum(x @ np.array([.2722287168, .6740817658, .0536895174], np.float32), 1e-6)
-                    lim = lum(fr['ap1']) * np.float32(2.0 ** ms.max_gain_stops)
-                    yf = lum(fill_lin)
-                    fill_lin = fill_lin * np.where(yf > lim, lim / yf, 1.0)[..., None].astype(np.float32)
-                core = blend_core(codes[i], ms) & region          # v1.1: only where the source knows nothing
-                weight = feather(core, ms.feather) if ms.feather > 0 else core.astype(np.float32)
-                if region_on:                                     # RUDRA 1.1: only inside the region
-                    weight = (weight * rweights[i]).astype(np.float32)
-                if rerender is not None:                          # v4: the whole mask, the codes inside it not kept
-                    # The dilated, feathered mask reaches dark pixels beside the region (a figure against
-                    # the sky): the weight follows the source's codes, a ramp of 8 below tau_high.
-                    top = codes[i].max(-1).astype(np.float32)
-                    ramp = np.clip((top - (ms.tau_high - 8)) / 8.0, 0.0, 1.0)
-                    w_plain = (weight * ramp * ramp * (3 - 2 * ramp)).astype(np.float32)
-                    if rerender.level > 0:                     # only where the source is near white in every channel
-                        w_plain = (w_plain * neutral_weight(codes[i])).astype(np.float32)
-                    if rerender.keep_detail:                   # 1.2.7: a grating, a railing, a lamp keep their picture
-                        w_plain = (w_plain * detail_keep_weight(codes[i], ms.tau_high)).astype(np.float32)
-                    if save_raw is not None and i >= P:        # 1.3: the fill before the finish, for finishes tried offline
-                        if not (save_raw / 'finish.json').exists():
-                            (save_raw / 'finish.json').write_text(json.dumps({'white': float(finish_white), 'tau_high': int(ms.tau_high),
-                                                                              'rerender': asdict(rerender)}, indent=1))
-                        np.save(save_raw / f'{frames[i].stem}.fill.npy', fill_lin.astype(np.float16))
-                        np.save(save_raw / f'{frames[i].stem}.weight.npy', w_plain.astype(np.float16))
-                    if (rerender.hue != 'model' or rerender.level > 0 or rerender.smooth > 0 or rerender.still > 0 or rerender.calm > 0
-                            or rerender.steady > 1):
-                        fill_lin = finish_rerender(fill_lin, fr['ap1'], condition_of(codes[i], 'bt1886', view), codes[i], w_plain,
-                                                   rerender.hue, rerender.colour, rerender.level, rerender.smooth,
-                                                   finish_white, ms.tau_high, finish_state, dip=rerender.dip, still=rerender.still,
-                                                   rise=rerender.rise, calm=rerender.calm, hold=rerender.hold_clipped,
-                                                   steady=rerender.steady, cap=rerender.cap_master, blend_still=rerender.blend_still,
-                                                   hold_calm=rerender.hold_calm)
-                    out_ap1, alpha = plain_blend(fr['ap1'], fill_lin, w_plain)
-                else:
-                    out_ap1, alpha = r_safe_blend(fr['ap1'], fill_lin, weight, view)
-            else:
-                for li, dki in dk.items():
+            frs = {i: (first if i == 0 else read_frame(frames[i])) for i in idxs
+                   if i >= new or any(i not in L['gen_work'] for L in lanes)}
+            tw = _lap('read', tw)
+            codes = {}
+            for i in idxs:
+                if i in frs:
+                    if frs[i]['ap1'].shape[:2] != (H, W):
+                        raise ValueError(f'{frames[i]}: size differs from the first frame')
+                    codes[i] = codes_of(i, frs[i])
+                    if i not in masks:
+                        hi, lo = tmask(codes[i])
+                        if inside is not None:                # --focus region: nothing is drawn outside the box
+                            hi, lo = hi & inside, lo & inside
+                        if region_on:
+                            rw = fill_region_weight(codes[i], recon_region)
+                            rweights[i] = rw
+                            hi, lo = hi & (rw > 0), lo & (rw > 0)
+                        masks[i] = (hi, lo)
+            tw = _lap('codes_masks', tw)
+            n_pad = pad_len(len(idxs))
+            padded = idxs + [idxs[-1]] * (n_pad - len(idxs))
+            decs = {}                                        # lane -> decoded fill (n_pad, h, w, 3), encoded
+            for li, L in enumerate(lanes):
+                lcrop, lh, lw, lgen = L['crop'], L['h'], L['w'], L['gen_work']
+                if not any(masks[i][0][lcrop].any() or masks[i][1][lcrop].any() for i in range(new, end)):
+                    continue
+                vid = np.zeros((n_pad, lh, lw, 3), np.float32)
+                msk = np.zeros((n_pad, lh, lw), np.float32)
+                for k, i in enumerate(padded):
+                    if i < new and i in lgen and not indep:    # kept frame from the previous window
+                        vid[k] = lgen[i]
+                        continue
+                    analytic = condition_of(codes[i], rerender.condition if rerender else 'aces', view)
+                    vid[k] = cv2.resize(encoding.encode(analytic[lcrop]).astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
+                    region = (masks[i][0] | masks[i][1])[lcrop].astype(np.float32)
+                    msk[k] = cv2.resize(region, (lw, lh), interpolation=cv2.INTER_AREA) > 0
+                tw = _lap('model_input', tw)
+                video = torch.from_numpy(vid).permute(3, 0, 1, 2)[None]
+                mt = torch.from_numpy(msk)[None, None]
+                regions = {}
+                for key, j in (('highlight', 0), ('shadow', 1)):
+                    r = np.zeros((n_pad, lh, lw), np.float32)
+                    for k, i in enumerate(padded):
+                        if indep or not (i < new and i in lgen):
+                            r[k] = cv2.resize(masks[i][j][lcrop].astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA) > 0
+                    regions[key] = torch.from_numpy(r)[None, None]
+
+                def step(a, b, li=li):
+                    if cancel and cancel():
+                        raise Stopped()
+                    # one bar per window: every lane's steps in turn
+                    emit(event='progress', window=wi + 1, windows=len(plan), step=li * b + a, steps=b * len(lanes))
+                ctx = model.context(video, mt)
+                known, pin = None, 0.0
+                if indep and rerender.follow > 0 and carry:  # 1.2.9: continue the previous window
+                    known = follow_latents(model, carry, start, new, li)
+                    if known is not None:
+                        pin = float(rerender.follow)
+                        stats.setdefault('window_follow', []).append({'window': wi + 1, 'lane': li, 'latent_frames': int(known.shape[2]),
+                                                                      'pixel_frames': 1 + 4 * (int(known.shape[2]) - 1), 'pin': pin})
+                try:
+                    z = (model.denoise(ctx, s, regions, progress=step, known=known, pin=pin) if known is not None
+                         else model.denoise(ctx, s, regions, progress=step))
+                except Stopped:
+                    stats['cancelled'] = True
+                    break
+                decs[li] = model.decode_latents(z)[0].permute(1, 2, 3, 0).cpu().numpy()
+                tw = _lap('model', tw)
+                stats['windows_generated'] += 1
+            if stats.get('cancelled'):
+                break
+            if indep and rerender.align and carry:           # 1.2.8: line the window up with the previous one
+                for li in list(decs):
+                    lcrop, lh, lw = lanes[li]['crop'], lanes[li]['h'], lanes[li]['w']
+                    shared = [i for i in range(start, new) if i in carry and li in carry[i]]
+                    if not shared:
+                        continue
+                    regions = [cv2.resize((masks[i][0] | masks[i][1])[lcrop].astype(np.float32), (lw, lh),
+                                          interpolation=cv2.INTER_AREA) > 0 for i in shared]
+                    warp, how = window_alignment([carry[i][li] for i in shared], [decs[li][i - start] for i in shared], regions)
+                    if warp is not None:
+                        decs[li] = align_frames(decs[li], warp)
+                    stats.setdefault('window_align', []).append({'window': wi + 1, 'lane': li, **how})
+            jobs = []                                        # this window's frames for the finish, in order
+            for k, i in enumerate(idxs):
+                if i < new and not (indep and i in carry):
+                    continue
+                dk = {li: dec[k] for li, dec in decs.items()}
+                if indep:
+                    if i in carry:                           # shared with the previous window: crossfade
+                        t = np.float32((i - start + 1) / float(new - start + 1))
+                        for li, c in carry.pop(i).items():
+                            dk[li] = c if li not in dk else ((1.0 - t) * c + t * dk[li]).astype(np.float32)
+                    if wi < len(plan) - 1 and i >= plan[wi + 1][0]:   # the next window shares it (full_last: from its start)
+                        carry[i] = dk                        # the next window shares it: written then
+                        continue
+                for li, dki in dk.items():                   # what the next window reads: kept here, before the finish
                     lanes[li]['gen_work'][i] = dki
-                out_ap1, alpha = fr['ap1'], np.zeros((H, W), np.float32)
-            reason = None if np.isfinite(out_ap1).all() else 'non_finite'
-            if reason:                                     # RUDRA 1.1: never write a broken fill
-                out_ap1, alpha = fr['ap1'], np.zeros((H, W), np.float32)
-            tw = _lap('composite', tw)
-            cur_small = (small(fr['ap1']), small(out_ap1), small(alpha.astype(np.float32)))
-            temporal = temporal_excess(prev_small, cur_small)   # measured along the fills as made
-            prev_for_entry, prev_small = prev_small, cur_small
-            entry = {'i': i, 'fr': fr, 'out': out_ap1, 'alpha': alpha, 'highlight': masks[i][0],
-                     'region_px': int(region.sum()), 'temporal': temporal, 'reason': reason,
-                     'small': cur_small, 'prev_small': prev_for_entry, 'codes': codes.get(i)}
-            if pending is not None:
-                spike = (fallback == 'spikes' and pending['alpha'].any() and _over(pending['temporal'])
-                         and _over(temporal))
-                commit(pending, 'flicker' if spike else None, nxt_small=cur_small)
-            pending = entry
-        for L in lanes:                                  # keep only what the next window reads
-            for i in list(L['gen_work']):
-                if i < (plan[wi + 1][0] if wi < len(plan) - 1 else end - overlap):
-                    del L['gen_work'][i]
-        for i in list(masks):
-            if i < start:
-                del masks[i]
-                rweights.pop(i, None)
-    if pending is not None:                              # the last frame: nothing after it to spike against
-        commit(pending, None)
+                jobs.append((i, dk, frs[i], codes.get(i), masks[i], rweights.get(i)))
+            finisher.submit(jobs)
+            for L in lanes:                                  # keep only what the next window reads
+                for i in list(L['gen_work']):
+                    if i < (plan[wi + 1][0] if wi < len(plan) - 1 else end - overlap):
+                        del L['gen_work'][i]
+            for i in list(masks):
+                if i < start:
+                    del masks[i]
+                    rweights.pop(i, None)
+        finisher.close()                             # every window's frames finished
+        if pending is not None:                          # the last frame: nothing after it to spike against
+            commit(pending, None)
+    except BaseException:                            # noqa: BLE001 - the workers stopped, the error goes on
+        finisher.close(swallow=True)
+        writer.close(swallow=True)
+        raise
+    writer.close()                                   # every frame on disk before the report
     stats['seconds'] = round(time.time() - t0, 1)
     stats['timing_seconds'] = {k: round(v, 1) for k, v in tm.items()}
     stats['flagged_frames'] = sum(1 for f in per_frame if f['flagged'])
@@ -1308,7 +1404,8 @@ def serve(model, view, a, emit, FillSettings) -> int:
                              prompt_highlight=str(r.get('prompt_highlight', a.prompt_highlight)),
                              prompt_shadow=str(r.get('prompt_shadow', a.prompt_shadow)),
                              prompt_strength=checked_prompt_strength(r.get('prompt_strength', a.prompt_strength)),
-                             prompt_pass=checked_prompt_pass(r.get('prompt_pass', a.prompt_pass)))
+                             prompt_pass=checked_prompt_pass(r.get('prompt_pass', a.prompt_pass)),
+                             solver=str(r.get('solver', a.solver)))
             prepare_prompts(model.prompts, [s.prompt, s.prompt_highlight, s.prompt_shadow, s.negative], tagged)
             ms = MaskSettings(tau_high=int(r.get('tau_high', a.tau_high)), tau_low=int(r.get('tau_low', a.tau_low)),
                               blend_high=a.blend_high, blend_low=a.blend_low, feather=a.feather,
@@ -1325,7 +1422,7 @@ def serve(model, view, a, emit, FillSettings) -> int:
                               region=request_region(r, a), fallback=str(r.get('fallback', a.fallback)),
                               settle_alpha=float(r.get('settle_alpha', a.settle_alpha)),
                               keep_master_layer=bool(r.get('keep_master_layer', a.keep_master_layer)),
-                              preroll=int(r.get('preroll', a.preroll)),
+                              preroll=int(r.get('preroll', a.preroll)), pipeline=not bool(r.get('serial', a.serial)),
                               focus=str(r.get('focus', a.focus)),
                               rerender=Rerender(str(r.get('source', a.source)), str(r.get('condition', a.condition)),
                                                 str(r.get('rerender_hue', a.rerender_hue)), float(r.get('rerender_colour', a.rerender_colour)),
@@ -1345,7 +1442,8 @@ def serve(model, view, a, emit, FillSettings) -> int:
                                                 int(r.get('rerender_steady', a.rerender_steady)),
                                                 bool(r.get('rerender_cap_master', a.rerender_cap_master)),
                                                 float(r.get('rerender_blend_still', a.rerender_blend_still)),
-                                                float(r.get('rerender_hold_calm', a.rerender_hold_calm)))
+                                                float(r.get('rerender_hold_calm', a.rerender_hold_calm)),
+                                                bool(r.get('rerender_fast_low', a.rerender_fast_low)))
                               if r.get('region_rerender', a.region_rerender) and r.get('source', a.source) else None)
             tagged(event='done', ok=True, out=str(out), **rep['stats'])
         except Exception as e:  # noqa: BLE001 - one failed request does not end the server
@@ -1368,6 +1466,8 @@ def main(argv=None):
     ap.add_argument('--prompt-shadow', default='')
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--steps', type=int, default=30)
+    ap.add_argument('--solver', choices=('unipc', 'euler'), default='unipc',
+                    help="1.5: 'euler' for a distilled LoRA (v6); 'unipc' for every LoRA before it")
     ap.add_argument('--guidance', type=float, default=1.0)
     ap.add_argument('--negative', default='', help='with --guidance above 1: the prompt guided away from ("" the empty prompt)')
     ap.add_argument('--prompt-pass', default=PROMPT_PASS, choices=('blend', 'single'),
@@ -1406,6 +1506,11 @@ def main(argv=None):
     ap.add_argument('--region', default='',
                     help='RUDRA 1.1: the reconstruction region as JSON (native reconstruction_region_json); '
                          'the fill acts only inside it')
+    ap.add_argument('--serial', action='store_true',
+                    help='1.5: finish and write each frame on the main thread, not while the GPU draws the next window '
+                         '(the same output; slower)')
+    ap.add_argument('--rerender-fast-low', action='store_true',
+                    help="1.5 (v6): finish_rerender's 64-px blur at a quarter of the size (at most 0.007 stop; off for v5)")
     ap.add_argument('--preroll', type=int, default=0,
                     help='1.5 (v6): fill a mirrored pre-roll of this many frames first (never written), so frame 1 is not a window start')
     ap.add_argument('--keep-master-layer', action='store_true',
@@ -1504,7 +1609,7 @@ def main(argv=None):
         s = FillSettings(steps=a.steps, seed=a.seed, guidance=a.guidance, negative=a.negative,
                          prompt_highlight=a.prompt_highlight, prompt_shadow=a.prompt_shadow,
                          prompt_strength=checked_prompt_strength(a.prompt_strength),
-                         prompt_pass=checked_prompt_pass(a.prompt_pass))
+                         prompt_pass=checked_prompt_pass(a.prompt_pass), solver=a.solver)
         # The prompts before the model (1.3.2), on the CPU. Reading only the prompt's own tokens took a new prompt
         # from 516.6 s to 1.2 s on the CPU (the same embedding, cosine 1.0); on the GPU it took longer (8 s in a
         # fill, most of it moving the 11 GB encoder there), so the GPU (PromptBank 'auto') is not used.
@@ -1529,12 +1634,13 @@ def main(argv=None):
         rep = fill_master(Path(a.master), out, model, view, s, ms, a.window, a.overlap, a.max_area, emit,
                           cancel=stop.is_set, pattern=a.glob, brightness=brightness, region=region,
                           fallback=a.fallback, focus=a.focus, settle_alpha=a.settle_alpha,
-                          keep_master_layer=a.keep_master_layer, preroll=a.preroll,
+                          keep_master_layer=a.keep_master_layer, preroll=a.preroll, pipeline=not a.serial,
                           rerender=Rerender(a.source, a.condition, a.rerender_hue, a.rerender_colour, a.rerender_level, a.rerender_smooth,
                                             a.source_start, a.rerender_dip, a.rerender_still, a.rerender_independent,
                                             a.rerender_rise, a.rerender_calm, a.rerender_keep_detail, a.rerender_align,
                                             a.rerender_follow, a.rerender_full_last, hold_mode(a.rerender_hold_clipped), a.rerender_steady,
-                                            a.rerender_cap_master, a.rerender_blend_still, a.rerender_hold_calm)
+                                            a.rerender_cap_master, a.rerender_blend_still, a.rerender_hold_calm,
+                                            a.rerender_fast_low)
                           if a.region_rerender else None, save_raw=Path(a.save_raw) if a.save_raw else None)
         emit(event='done', ok=True, out=str(out), memory=memory_report(device) | {'mode': model.memory_mode},
              **rep['stats'])

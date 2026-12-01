@@ -36,6 +36,7 @@ import torch
 import torch.nn.functional as F
 
 PROMPT_PASSES = ('blend', 'single')
+SOLVERS = ('unipc', 'euler')   # 1.5 (v6): FillSettings.solver
 BASE_PROMPT = ('scene-referred high dynamic range footage, natural light, physically plausible '
                'highlights and shadow detail')
 MAX_SEQUENCE_LENGTH = 512
@@ -236,6 +237,9 @@ class FillSettings:
     # prompts, or a strength other than 1, always blend. The default here stays 'blend'; run.py runs 'single'.
     prompt_pass: str = 'blend'
     extra: dict = field(default_factory=dict)
+    # 1.5 (v6, 1 Dec 2026): 'unipc' (the scheduler's own multistep solver, every LoRA before v6) or 'euler' (one
+    # velocity a step on the same shifted sigmas: what a distilled LoRA is trained for, training/genfill_distill.py)
+    solver: str = 'unipc'
 
 
 class WanFill:
@@ -402,6 +406,8 @@ class WanFill:
         drive = base
         if s.prompt_pass == 'single' and len(regions) == 1 and s.prompt_strength == 1.0:
             drive, regions = regions[0][1], []     # one pass a step: the region prompt drives the window
+        if s.solver not in SOLVERS:
+            raise ValueError(f"solver must be one of {', '.join(SOLVERS)} (got {s.solver!r})")
         self.scheduler.set_timesteps(s.steps, device=self.device)
         steps = len(self.scheduler.timesteps)
         held = 0 if known is None or pin <= 0 else max(1, min(steps, int(round(float(pin) * steps))))
@@ -426,7 +432,11 @@ class WanFill:
             if neg is not None:
                 un = self._predict(x, t, neg, ctx, scale)
                 eps = un + s.guidance * (eps - un)
-            x = self.scheduler.step(eps, t, x, return_dict=False)[0]
+            if s.solver == 'euler':                  # 1.5 (v6): x(sigma_next) = x + (sigma_next - sigma) v
+                sg = self.scheduler.sigmas
+                x = x + (float(sg[i + 1]) - float(sg[i])) * eps
+            else:
+                x = self.scheduler.step(eps, t, x, return_dict=False)[0]
             if i < held:
                 hold(sig[i + 1])
             if progress:
