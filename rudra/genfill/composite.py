@@ -117,7 +117,8 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
                     hue: str = 'model', colour: float = 0.0, level: float = 0.0, smooth: float = 0.0,
                     white: float = 1.0, tau_high: int = 240, state: dict | None = None, dip: float = 0.0,
                     still: float = 0.0, rise: float = 0.0, calm: float = 0.0, hold: bool | str = False,
-                    steady: int = 0, cap: bool = False, blend_still: float = 0.0, hold_calm: float = 0.0) -> np.ndarray:
+                    steady: int = 0, cap: bool = False, blend_still: float = 0.0, hold_calm: float = 0.0,
+                    fast_low: bool = False) -> np.ndarray:
     """The region re-render's fill, finished before the blend (10 Nov 2026, after the v4 gates on 09V:
     the v4 LoRA drew the structure, but too blue, at 1.2 x white where 2.5-4 was asked, its level
     drifting 0.85-1.72 x white along the shot with jumps at the window seams, and brighter where the
@@ -243,7 +244,10 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
     if level > 0:
         sigma = RERENDER_DETAIL_SIGMA * px
         inside = on.astype(np.float32)                  # the model's own neighbourhood: filled pixels only
-        low = cv2.GaussianBlur(log_y * inside, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(inside, (0, 0), sigma), 1e-3)
+        if fast_low:   # 1.5 (v6, gated with it): the 64-px blur at a quarter of the size; it holds no detail to lose
+            low = _blur_quarter(log_y * inside, sigma) / np.maximum(_blur_quarter(inside, sigma), 1e-3)
+        else:
+            low = cv2.GaussianBlur(log_y * inside, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(inside, (0, 0), sigma), 1e-3)
         k = int(round(RERENDER_REACH_PX * px))
         if k > 0:
             el = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
@@ -360,6 +364,17 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
     out = np.array(fill, np.float32, copy=True)
     out[on] = (np.exp2(log_y)[..., None] * chroma)[on]
     return out
+
+
+def _blur_quarter(x: np.ndarray, sigma: float) -> np.ndarray:
+    """A Gaussian blur of a large sigma done at a quarter of the size (area down, linear back up): 16 times fewer
+    pixels and a quarter of the kernel. For sigmas of tens of pixels the result differs from the full-size blur by
+    far less than the detail kept above it (measured on 04 and 09V, finish_rerender's `fast_low`)."""
+    import cv2
+    h, w = x.shape[:2]
+    q = cv2.resize(x, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
+    q = cv2.GaussianBlur(q, (0, 0), sigma / 4.0)
+    return cv2.resize(q, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
 
 
 def steady_median(own: np.ndarray, codes: np.ndarray, on: np.ndarray, state: dict, n: int) -> np.ndarray:

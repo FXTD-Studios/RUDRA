@@ -359,3 +359,21 @@ def test_independent_windows_write_every_frame_once_in_order(tmp_path):
     a = read_frame(tmp_path / 'filled_False' / first)['ap1']
     b = read_frame(tmp_path / 'filled_True' / first)['ap1']
     assert np.array_equal(a, b)
+
+
+def test_a_mirrored_preroll_is_drawn_but_never_written(tmp_path):
+    """1.5 (v6): --preroll P fills frames P..1 reversed before the shot; only the shot's own frames are written,
+    measured and reported, under their own names."""
+    from genfill_tiny import tiny_fill
+    from rudra.aces_view import ACES2View
+    master = tmp_path / 'master'
+    write_master(master)
+    names = sorted(p.name for p in master.glob('*.exr'))
+    events = []
+    rep = fill_master(master, tmp_path / 'filled', tiny_fill(), ACES2View(), FillSettings(steps=2, seed=3),
+                      MaskSettings(dilate=2, feather=3), window=5, overlap=2, max_area=48 * 64, preroll=3,
+                      emit=lambda **o: events.append(o))
+    assert sorted(p.name for p in (tmp_path / 'filled').glob('*.exr')) == names
+    assert rep['stats']['frames'] == len(names) and rep['stats']['preroll'] == 3
+    assert [e['index'] for e in events if e['event'] == 'frame'] == list(range(1, len(names) + 1))
+    assert len(rep['frames']) == len(names) and [f['name'] for f in rep['frames']] == names
