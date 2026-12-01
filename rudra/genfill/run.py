@@ -810,6 +810,14 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     masks: dict[int, tuple[np.ndarray, np.ndarray]] = {}
     rweights: dict[int, np.ndarray] = {}             # the reconstruction region's weight, per frame (when on)
     t0 = time.time()
+    # 1.5 (1 Dec 2026): where a fill's time goes (the steps test: about 10 s a frame after the model on 04)
+    tm = {k: 0.0 for k in ('read', 'codes_masks', 'model_input', 'model', 'composite', 'fallback', 'settle',
+                           'write_exr', 'meters', 'review')}
+
+    def _lap(key, since):
+        now = time.time()
+        tm[key] += now - since
+        return now
     pending = None                                   # RUDRA 1.1: the frame waiting for the next one
     flicker = FlickerMeter()                         # 1.3.1: flicker inside the fill, for the QC report
     from rudra.genfill.stripes import StripeMeter
@@ -824,6 +832,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         fr, out_ap1, alpha = e['fr'], e['out'], e['alpha']
         reason = e['reason'] or spike_reason
         regions_back, regions_n = 0, 0
+        tc = time.time()
         if reason and alpha.any():
             out_ap1, alpha = fr['ap1'], np.zeros_like(alpha)
         elif fallback == 'regions' and alpha.any():
@@ -836,17 +845,22 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                 stats['fallback_regions'] = stats.get('fallback_regions', 0) + len(bad)
             regions_back = len(bad)
             stats['fill_regions'] = stats.get('fill_regions', 0) + regions_n
+        tc = _lap('fallback', tc)
         if settler is not None:                     # 1.5 (Step 6): after the fallbacks, in frame order
             # The R contract kept on the settled weight (r_safe_blend); not for the region re-render, which
             # changes the SDR view on purpose.
             out_ap1, alpha = settler.apply(e.get('codes'), fr['ap1'], out_ap1, alpha,
                                            view=view if rerender is None else None)
+        tc = _lap('settle', tc)
         name = frames[e['i']].name
         write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=e['highlight'], keep_master_layer=keep_master_layer)
+        tc = _lap('write_exr', tc)
         if e.get('codes') is not None:
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
         stripes.add(e['i'], out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
+        tc = _lap('meters', tc)
         write_review(out, name, view, fr['ap1'], out_ap1, alpha)
+        tc = _lap('review', tc)
         gen_frac = float((alpha > 0).mean())
         temporal = e['temporal']
         per_frame.append({'name': name, 'generated_fraction': gen_frac, 'temporal_excess_stops': temporal,
@@ -893,8 +907,10 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             stats['cancelled'] = True
             break
         idxs = list(range(start, end))
+        tw = time.time()
         frs = {i: (first if i == 0 else read_frame(frames[i])) for i in idxs
                if i >= new or any(i not in L['gen_work'] for L in lanes)}
+        tw = _lap('read', tw)
         codes = {}
         for i in idxs:
             if i in frs:
@@ -910,6 +926,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                         rweights[i] = rw
                         hi, lo = hi & (rw > 0), lo & (rw > 0)
                     masks[i] = (hi, lo)
+        tw = _lap('codes_masks', tw)
         n_pad = pad_len(len(idxs))
         padded = idxs + [idxs[-1]] * (n_pad - len(idxs))
         decs = {}                                        # lane -> decoded fill (n_pad, h, w, 3), encoded
@@ -927,6 +944,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                 vid[k] = cv2.resize(encoding.encode(analytic[lcrop]).astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
                 region = (masks[i][0] | masks[i][1])[lcrop].astype(np.float32)
                 msk[k] = cv2.resize(region, (lw, lh), interpolation=cv2.INTER_AREA) > 0
+            tw = _lap('model_input', tw)
             video = torch.from_numpy(vid).permute(3, 0, 1, 2)[None]
             mt = torch.from_numpy(msk)[None, None]
             regions = {}
@@ -957,6 +975,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                 stats['cancelled'] = True
                 break
             decs[li] = model.decode_latents(z)[0].permute(1, 2, 3, 0).cpu().numpy()
+            tw = _lap('model', tw)
             stats['windows_generated'] += 1
         if stats.get('cancelled'):
             break
@@ -985,6 +1004,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                     carry[i] = dk                        # the next window shares it: written then
                     continue
             need = bool(dk)
+            tw = time.time()
             fr = frs[i]
             region = masks[i][0] | masks[i][1]
             if need and region.any():
@@ -1046,6 +1066,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             reason = None if np.isfinite(out_ap1).all() else 'non_finite'
             if reason:                                     # RUDRA 1.1: never write a broken fill
                 out_ap1, alpha = fr['ap1'], np.zeros((H, W), np.float32)
+            tw = _lap('composite', tw)
             cur_small = (small(fr['ap1']), small(out_ap1), small(alpha.astype(np.float32)))
             temporal = temporal_excess(prev_small, cur_small)   # measured along the fills as made
             prev_for_entry, prev_small = prev_small, cur_small
@@ -1068,6 +1089,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     if pending is not None:                              # the last frame: nothing after it to spike against
         commit(pending, None)
     stats['seconds'] = round(time.time() - t0, 1)
+    stats['timing_seconds'] = {k: round(v, 1) for k, v in tm.items()}
     stats['flagged_frames'] = sum(1 for f in per_frame if f['flagged'])
     stats['fallback_frames'] = sum(1 for f in per_frame if f['fell_back'])
     if settler is not None:

@@ -27,5 +27,12 @@
     "finding": "AI fill already paints in ACEScct: rudra/genfill/encoding.py maps scene-linear ACEScg to the Wan VAE's range through ACEScct (M = 2^14) since v1. 'v6 in ACEScct' is therefore not a change; v6's changes are the rest of model: the mix:v2 camera moves in the clip store, a mirrored pre-roll for frame 1, saturated regions covered, the region re-render (v4) replaced, distillation to about 8 steps.",
     "trainer": "training/genfill_train.py (Wan2.1-VACE LoRA, rectified flow), --init-lora the v5 LoRA, as v5 was trained from v4.2",
     "before_training": "(1) the Step 7 steps test and FP8 (tmp/STEPS_TEST_1_5.ps1) fix the step count distillation aims for; (2) the camera moves' training clips added to the v5 store with tools/build_genfill_clips.py; (3) an amendment with the exact arguments, registered before the run"
+  },
+  "amendment_2026_12_01_steps": {
+    "registered_before": "any v6 training",
+    "steps_test": "tmp/STEPS_TEST_1_5.ps1, reports/steps_test_1_5_2026-12-01_1818.txt, fills in G:/rudra_training/steps_1_5: v5 on the analytic route, fallback regions, settle 0.25, on 09V and 04 at 30/20/15/12 steps. Flicker p95 0.030-0.036 (09V) and 0.094-0.095 (04) at every count; stripes on 09V 0.0215 / 0.0261 / 0.0299 / 0.0362 (limit 0.03; 04 has no stripe measurement); 04's L gate fails at every count (a v5 weakness on 04, not the step count).",
+    "decision": "Ahmed, 1 Dec 2026: 20 steps (15 is the lowest that passes but with no margin on stripes). The app's AI fill default goes from 30 to 20 (GenFillOptions.steps). v6's teacher for distillation runs at 20 steps; the distillation target stays about 8.",
+    "speed_finding": "on 04 the total time hardly moves with the step count (18.6 / 19.2 / 18.1 / 15.6 minutes): after the model each frame takes about 10 s to finish and write (09V: about 9.5 s). The 5-minute gate needs that per-frame work cut, not only fewer steps; it is profiled before the v6 run.",
+    "fp8": "not tested; decided separately if tested"
   }
 }
