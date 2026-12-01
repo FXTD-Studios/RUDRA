@@ -34,5 +34,14 @@
     "decision": "Ahmed, 1 Dec 2026: 20 steps (15 is the lowest that passes but with no margin on stripes). The app's AI fill default goes from 30 to 20 (GenFillOptions.steps). v6's teacher for distillation runs at 20 steps; the distillation target stays about 8.",
     "speed_finding": "on 04 the total time hardly moves with the step count (18.6 / 19.2 / 18.1 / 15.6 minutes): after the model each frame takes about 10 s to finish and write (09V: about 9.5 s). The 5-minute gate needs that per-frame work cut, not only fewer steps; it is profiled before the v6 run.",
     "fp8": "not tested; decided separately if tested"
+  },
+  "amendment_2026_12_01_data": {
+    "registered_before": "any v6 clip was built and any v6 training",
+    "moves": "The registration's 'plus the 1.5 mix:v2 camera moves' train split' cannot be taken as written: those clips are 9 frames (the fill trains on 33-frame windows) and they are renders of the same Poly Haven panoramas the v5 clip store already renders its own camera moves from (1,457 scenes, 8,982 clips). v6 therefore trains on the v5 store's renders of the moves' train-split panoramas, which it already holds, and on no mix:v2 file.",
+    "leakage_found": "The v5 store holds 563 clips (94 scenes) rendered from panoramas the mix:v2 moves hold out (test 50 scenes, val 44): the scenes Step 10 and v6's gate part (4) measure on. tools/genfill_v6_weights.py writes sampling_v6.json: v5's weights with those clips at 0 and out of the dev monitor (8,116 train clips drawn).",
+    "gate_4_correction": "v6 starts from the v5 LoRA (--init-lora), which was trained on those 563 clips, so the moves test is not held out from v6 whatever v6's own data. Gate part (4) is therefore decided on Meridian test alone (never in any AI fill training); the moves test is reported, not gated. The other parts are unchanged.",
+    "netflix": "no Netflix footage in v6's training (as registered; no amendment adds it)",
+    "saturated_regions": "kept in scope as registered: designed and registered in a further amendment before training",
+    "preroll": "mirrored pre-roll: an inference change (fill_master preroll / --preroll), no training change; v6 is run and gated with preroll 8 (its value fixed in the arguments amendment)"
   }
 }

@@ -707,7 +707,8 @@ class Emitter:
 def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, window=33, overlap=8,
                 max_area=832 * 480, emit=None, cancel=None, pattern='*.exr', brightness=None,
                 region=None, fallback: str = 'none', focus: str = 'frame', rerender: Rerender | None = None,
-                save_raw: Path | None = None, settle_alpha: float = 0.0, keep_master_layer: bool = False) -> dict:
+                save_raw: Path | None = None, settle_alpha: float = 0.0, keep_master_layer: bool = False,
+                preroll: int = 0) -> dict:
     """brightness: a brightness.BrightnessSettings for the v3 split (shape from the model, brightness
     from the estimator plus the artist's offset); None keeps the model's own brightness (v1-v2).
     region: a rudra.delivery.region.ReconstructionRegion (RUDRA 1.1). On, the fill (and its prompts)
@@ -737,6 +738,14 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     import torch
     emit = emit or (lambda **o: None)
     frames = list_frames(master, pattern)
+    # 1.5 (v6): a mirrored pre-roll. Frame 1 was the weakest on every shot (the window starts on it, the VAE's
+    # causal first frame); with `preroll` P the fill first sees frames P..1 of the shot reversed, so the shot's
+    # frame 1 is not a window's first. Those P frames are drawn and finished (the finish's state warms up on them)
+    # but never written, measured or reported: everything after reads the shot's own frames only.
+    n_real = len(frames)
+    P = max(0, min(int(preroll), n_real - 1))
+    order = list(range(P, 0, -1)) + list(range(n_real))
+    frames = [frames[j] for j in order]
     out.mkdir(parents=True, exist_ok=False)
     if save_raw is not None:                     # 1.3: the fill before the finish (--save-raw)
         save_raw = Path(save_raw)
@@ -749,7 +758,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     if rerender is not None:
         if rerender.condition not in Rerender.CONDITIONS:
             raise ValueError(f'condition must be one of {", ".join(Rerender.CONDITIONS)}')
-        source_codes = SourceCodes(Path(rerender.source), len(frames), (H, W), rerender.start)
+        source_codes = SourceCodes(Path(rerender.source), n_real, (H, W), rerender.start)
         ms = MaskSettings(**{**asdict(ms), 'blend_high': ms.tau_high, 'blend_low': ms.tau_low, 'max_gain_stops': 0.0,
                                      'min_core': 0.0})   # v4 blends its whole mask, specks too
         brightness = None
@@ -767,10 +776,10 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     finish_white = 1.0
     if rerender is not None and rerender.level > 0:  # the shot's SDR white: up to 9 frames along it
         picks = sorted({int(k) for k in np.linspace(0, len(frames) - 1, min(9, len(frames)))})
-        seen = [white_scale((first if k == 0 else read_frame(frames[k]))['ap1'], source_codes[k]) for k in picks]
+        seen = [white_scale((first if k == 0 else read_frame(frames[k]))['ap1'], source_codes[order[k]]) for k in picks]
         seen = [x for x in seen if x]
         finish_white = float(np.median(seen)) if seen else 1.0
-    codes_of = (lambda i, fr: source_codes[i]) if source_codes is not None else \
+    codes_of = (lambda i, fr: source_codes[order[i]]) if source_codes is not None else \
         (lambda i, fr: np.rint(np.clip(view.forward(fr['ap1']), 0, 1) * 255).astype(np.uint8))
     box, boxes, inside, outside_share = None, None, None, 0.0
     if focus in ('region', 'areas'):      # a first pass: the masks the fill will use, OR-ed over the shot
@@ -829,6 +838,8 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
 
     def commit(e, spike_reason, nxt_small=None):
         """Write one frame: its fill, or the master's own frame when it falls back (whole, or per region)."""
+        if e['i'] < P:                               # the mirrored pre-roll: drawn, never written
+            return
         fr, out_ap1, alpha = e['fr'], e['out'], e['alpha']
         reason = e['reason'] or spike_reason
         regions_back, regions_n = 0, 0
@@ -857,7 +868,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         tc = _lap('write_exr', tc)
         if e.get('codes') is not None:
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
-        stripes.add(e['i'], out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
+        stripes.add(e['i'] - P, out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
         tc = _lap('meters', tc)
         write_review(out, name, view, fr['ap1'], out_ap1, alpha)
         tc = _lap('review', tc)
@@ -868,10 +879,10 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                           'regions_fell_back': regions_back})
         stats['generated_pixels'] += int((alpha > 0).sum())
         stats['region_pixels'] += e['region_px']
-        emit(event='frame', index=e['i'] + 1, of=len(frames), file=str(out / name), generated_fraction=gen_frac,
+        emit(event='frame', index=e['i'] + 1 - P, of=n_real, file=str(out / name), generated_fraction=gen_frac,
              temporal_excess_stops=temporal, fell_back=reason, seconds=round(time.time() - t0, 1))
 
-    stats = {'frames': len(frames), 'windows': len(plan), 'generated_pixels': 0, 'region_pixels': 0,
+    stats = {'frames': n_real, 'preroll': P, 'windows': len(plan), 'generated_pixels': 0, 'region_pixels': 0,
              'windows_generated': 0, 'working_size': [h, w], 'size': [H, W],
              'focus': {'mode': focus, 'box': [y0, y1, x0, x1] if box else None,
                        'mask_outside_box': round(outside_share, 4),   # left to the master (specks far away)
@@ -1042,7 +1053,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                         w_plain = (w_plain * neutral_weight(codes[i])).astype(np.float32)
                     if rerender.keep_detail:                   # 1.2.7: a grating, a railing, a lamp keep their picture
                         w_plain = (w_plain * detail_keep_weight(codes[i], ms.tau_high)).astype(np.float32)
-                    if save_raw is not None:                   # 1.3: the fill before the finish, for finishes tried offline
+                    if save_raw is not None and i >= P:        # 1.3: the fill before the finish, for finishes tried offline
                         if not (save_raw / 'finish.json').exists():
                             (save_raw / 'finish.json').write_text(json.dumps({'white': float(finish_white), 'tau_high': int(ms.tau_high),
                                                                               'rerender': asdict(rerender)}, indent=1))
@@ -1099,7 +1110,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     stats.update(stripes.report())
     stats['region_fallback_frames'] = sum(1 for f in per_frame if f.get('regions_fell_back') and not f['fell_back'])
     stats.setdefault('fallback_regions', 0)
-    stats['generated_fraction'] = stats['generated_pixels'] / float(max(1, len(frames) * H * W))
+    stats['generated_fraction'] = stats['generated_pixels'] / float(max(1, n_real * H * W))
     report = {'master': str(master), 'out': str(out), 'model': model.identity, 'settings': asdict(s), 'brightness': bid,
               'mask': asdict(ms), 'region': asdict(recon_region) if region_on else None, 'fallback': fallback, 'window': window, 'overlap': overlap, 'max_area': max_area,
               'view': getattr(view, 'identity', None), 'stats': stats, 'frames': per_frame,
@@ -1314,6 +1325,7 @@ def serve(model, view, a, emit, FillSettings) -> int:
                               region=request_region(r, a), fallback=str(r.get('fallback', a.fallback)),
                               settle_alpha=float(r.get('settle_alpha', a.settle_alpha)),
                               keep_master_layer=bool(r.get('keep_master_layer', a.keep_master_layer)),
+                              preroll=int(r.get('preroll', a.preroll)),
                               focus=str(r.get('focus', a.focus)),
                               rerender=Rerender(str(r.get('source', a.source)), str(r.get('condition', a.condition)),
                                                 str(r.get('rerender_hue', a.rerender_hue)), float(r.get('rerender_colour', a.rerender_colour)),
@@ -1394,6 +1406,8 @@ def main(argv=None):
     ap.add_argument('--region', default='',
                     help='RUDRA 1.1: the reconstruction region as JSON (native reconstruction_region_json); '
                          'the fill acts only inside it')
+    ap.add_argument('--preroll', type=int, default=0,
+                    help='1.5 (v6): fill a mirrored pre-roll of this many frames first (never written), so frame 1 is not a window start')
     ap.add_argument('--keep-master-layer', action='store_true',
                     help='1.5: keep the picture before the fill as master.R/G/B in each filled ACEScg frame')
     ap.add_argument('--glob', default='*.exr', help="the master folder's frames to fill (fnmatch, e.g. 'SH010.*.exr')")
@@ -1515,7 +1529,7 @@ def main(argv=None):
         rep = fill_master(Path(a.master), out, model, view, s, ms, a.window, a.overlap, a.max_area, emit,
                           cancel=stop.is_set, pattern=a.glob, brightness=brightness, region=region,
                           fallback=a.fallback, focus=a.focus, settle_alpha=a.settle_alpha,
-                          keep_master_layer=a.keep_master_layer,
+                          keep_master_layer=a.keep_master_layer, preroll=a.preroll,
                           rerender=Rerender(a.source, a.condition, a.rerender_hue, a.rerender_colour, a.rerender_level, a.rerender_smooth,
                                             a.source_start, a.rerender_dip, a.rerender_still, a.rerender_independent,
                                             a.rerender_rise, a.rerender_calm, a.rerender_keep_detail, a.rerender_align,
