@@ -84,13 +84,20 @@ class Stream(torch.utils.data.IterableDataset):
             if k > 1 and len(buf) < 4 * k:   # 4 windows deep (8 ran a worker out of memory on 1 Dec)
                 continue
             s = buf.pop(rng.randrange(len(buf))) if k > 1 else buf.pop()
-            yield {"codes": torch.from_numpy(s["codes"].astype(np.float32) / 255.0).permute(0, 3, 1, 2).contiguous(),
+            # the codes cross to the main process as the 8-bit values they are (a quarter of the bytes: on Windows the
+            # workers hand batches over through shared memory); codes_float() makes them 0-1 on the GPU
+            yield {"codes": torch.from_numpy(np.ascontiguousarray(s["codes"])).permute(0, 3, 1, 2).contiguous(),
                    "true": torch.from_numpy(s["true"]).permute(0, 3, 1, 2).contiguous(),
                    "moving": torch.tensor(float(s["moving"]))}
 
 
+def codes_float(c: torch.Tensor) -> torch.Tensor:
+    """8-bit codes (uint8) to 0-1 float32, exactly as u8 / 255 in NumPy; float input is passed through."""
+    return c.float() / 255.0 if c.dtype == torch.uint8 else c
+
+
 def losses(model, batch, device):
-    codes = batch["codes"].to(device, non_blocking=True)            # (B, WINDOW + 1, 3, H, W)
+    codes = codes_float(batch["codes"].to(device, non_blocking=True))   # (B, WINDOW + 1, 3, H, W)
     true = batch["true"].to(device, non_blocking=True)              # (B, 2, 3, H, W), nits
     wa, wb = codes[:, :WINDOW], codes[:, 1:]
     ga, gb = model(wa), model(wb)
@@ -120,7 +127,7 @@ def validate(model, val, device):
     model.eval()
     gains = []
     for b in val:
-        codes = b["codes"].to(device)
+        codes = codes_float(b["codes"].to(device))
         wa = codes[:, :WINDOW]
         ca = wa[:, WINDOW // 2]
         base = luminance(analytic_shoulder(ca))
