@@ -101,7 +101,7 @@ def main(argv=None) -> int:
         return 0
     if frozen:   # a gate run measures the frozen shots, unchanged
         want = {r["shot"]: r["sha256"] for r in frozen["shots"]}
-        if sorted(want) != [p.name for p in shots_now]:
+        if set(want) != {p.name for p in shots_now}:   # as sets: Windows sorts paths without case ("fire" < "Porch")
             sys.exit(f"{a.video} does not hold the frozen check shots: {sorted(want)}")
     if not shutil.which("ffmpeg"):
         sys.exit("ffmpeg is not on the PATH")
