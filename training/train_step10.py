@@ -60,7 +60,7 @@ def pu_psnr(test: torch.Tensor, ref: torch.Tensor) -> torch.Tensor:
 
 class Stream(torch.utils.data.IterableDataset):
     """crops_per_read crops from each window read (amendment 2026-12-01); a worker's batch comes from its own stream, so
-    its crops go through a shuffle buffer (8 windows deep) before they are handed out."""
+    its crops go through a shuffle buffer (4 windows deep) before they are handed out."""
 
     def __init__(self, root, maps, crop, seed, split="train", crops_per_read=1):
         self.args = (root, maps, crop, seed, split, crops_per_read)
@@ -79,10 +79,9 @@ class Stream(torch.utils.data.IterableDataset):
         buf: list = []
         while True:
             # kept small while buffered: the codes as the exact 8-bit values they are (the truth stays float32: a sun in a
-            # Poly Haven HDRI passes half float's 65,504); about 2.8 MB a crop, 0.7 GB a worker at 32 crops a read
-            buf.extend({"codes": np.rint(x["codes"] * 255.0).astype(np.uint8), "true": x["true"],
-                        "moving": x["moving"]} for x in ds.draw_many(k))
-            if k > 1 and len(buf) < 8 * k:
+            # Poly Haven HDRI passes half float's 65,504); about 2.8 MB a crop, 0.35 GB a worker at 32 crops a read
+            buf.extend(ds.draw_many(k, codes_u8=True))
+            if k > 1 and len(buf) < 4 * k:   # 4 windows deep (8 ran a worker out of memory on 1 Dec)
                 continue
             s = buf.pop(rng.randrange(len(buf))) if k > 1 else buf.pop()
             yield {"codes": torch.from_numpy(s["codes"].astype(np.float32) / 255.0).permute(0, 3, 1, 2).contiguous(),
