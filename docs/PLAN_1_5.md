@@ -13,7 +13,7 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 | Source curve | Picked by hand | Detected per shot, with the reason shown |
 | Flicker, ten check shots, AI fill on | 04 analytic fails (0.227 EV); 02V learned 0.118 EV | Every shot at or under 0.10 EV (p95) |
 | AI fill time per shot | 10 to 25 min | 5 min or less |
-| Published evidence | Internal gates and paper | Head-to-head against the four competitors, blind viewing at 1,000 nits |
+| Published evidence | Internal gates and paper | Blind viewing at 1,000 nits against the SDR original (the head-to-head was dropped on 2 Dec 2026) |
 | Ease of use | Manual route and settings | One Auto button |
 
 ## Decisions, 30 Nov 2026 (Ahmed)
@@ -22,6 +22,15 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 - **1.5 scope (revised later on 30 Nov 2026): everything in the plan.** Steps 10 (time-aware residual) and 11 (AI fill v6), the head-to-head, blind viewing and the paper update are back in 1.5. If a Part B gate fails, its fallback ships (below). Signing and the email to Netflix stay out of 1.5.
 - **Super-whites ship in 1.5, no 1.3.4** (revised later on 30 Nov 2026). Finish them on feature/1.5: Windows validation on a real Rec.709 clip with codes 236 to 254, still and log exports, the switched-off controls, then drop the experimental label. This needs a qualifying clip from Ahmed.
 - **The repo stays public.**
+
+## Decisions, 2 Dec 2026 (Ahmed)
+
+- **No competitor comparison in 1.5.** The head-to-head and its uploads are dropped; the blind viewing compares RUDRA's
+  HDR with the SDR original only. RUDRA is judged on its own approach and its own gates.
+- **Part S, stunning HDR, joins 1.5** (Steps 13 to 18 below): lamps that glow while white surfaces stay where the grade
+  put them, colour kept in highlights, clean skies, the source curve detected and undone exactly, AI fill only where
+  nothing is left, and presets and a viewer that show it at its best. Steps 13 to 16 and 18 run on the CPU; Step 17
+  (AI fill) and any small model Steps 13 or 16 may need use the GPU. 1.5's release (Step 12) waits for Part S.
 
 ## Scorecard: 1.3.2 against 1.5
 
@@ -325,14 +334,72 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [ ] Gate: 5 min or less per shot, flicker under 0.10 EV (04 fixed), no pixels changed outside the mask, closer to the held-out truth than no fill
 - [ ] Publish the v6 LoRA on Hugging Face (Ahmed); app, OFX and Radiance use v6
 
+## Part S: stunning HDR (added 2 Dec 2026)
+
+RUDRA's own approach made stunning: keep the grade, rebuild the light the SDR threw away, show what changed. Each step
+is registered in `configs/experiments/` with its gate before it is built; the rules above hold (the lock below the knee,
+same input same output, steady over time). Held-out truth is the Step 10 frozen set (`configs/compare_set_step10.json`:
+Meridian gated, the camera moves reported); flicker is measured on the ten check shots and D:\v02\04. Rules and any
+model are tuned on the training pairs' train and val splits only. A step that fails its gate does not ship; 1.5 keeps
+what it had.
+
+### Step 13: lamps glow, white surfaces stay (CPU; a small model on the GPU only if rules miss the gate)
+
+- [ ] Register: the near-white areas sorted into light (lamps, sun, speculars) and surface (paper, walls, shirts); the
+      1.5 shoulder steered by that map, light lifted further and surfaces kept near the grade's white
+- [ ] Study: labels from the HDR truth (true level against the SDR white), rules first (size, falloff, contrast with the
+      surround, saturation); a tiny model only if the rules miss the gate
+- [ ] Engine: the class map and the steered shoulder in core, deterministic, smoothed over time; tests
+- [ ] Gate: PU21-PSNR at -3 EV inside the near-white areas better than the shoulder (Meridian, bootstrap over shots);
+      surfaces no further from the truth than with the shoulder; below the knee unchanged; flicker 0.10 EV or less
+
+### Step 14: colour kept in highlights (CPU)
+
+- [ ] Register: the lift keeps hue and saturation; bright saturated highlights (sunsets, neon, fire, tail lights) may
+      reach into P3, nothing else moves
+- [ ] Engine and tests
+- [ ] Gate: colour error against the truth inside the highlights (ICtCp) lower than the shoulder's; mid-tones and skin
+      unchanged; no pixel outside P3
+
+### Step 15: clean skies (CPU)
+
+- [ ] Register: debanding and compression clean-up before the expansion, steady over time, on by default when Check
+      compression finds a lossy source
+- [ ] Engine and tests
+- [ ] Gate: banding in the HDR (CAMBI) lower on the check shots and on compressed copies of truth clips; detail kept
+      (PU21 at -3 and +3 EV no more than 0.1 dB worse on the frozen frames); flicker unchanged
+
+### Step 16: the source curve detected and undone exactly (CPU; a small classifier on the GPU only if needed)
+
+- [ ] Licence check of each look's maths (ARRI, Sony, RED Rec.709 transforms, ACES SDR, Resolve's tone mapping)
+- [ ] Register: a library of exact inverses and a per-shot detector that shows its reason and falls back to the
+      shoulder when unsure
+- [ ] Engine, Source: Auto, tests
+- [ ] Gate: the right look found on held-out renders through each look (with codec damage); PU21 better than the
+      shoulder on those renders; never worse than the shoulder on real footage (Meridian)
+
+### Step 17: AI fill only where nothing is left (GPU)
+
+- [ ] Register: the fill limited to fully blown areas, adding detail on the analytic level, not brightness; Auto turns
+      it on per shot only when its own checks pass; the map of what it painted as today
+- [ ] Code and tests; fills on the check shots and the truth frames (Ahmed, GPU)
+- [ ] Gate: as AI fill v6's (flicker, nothing outside the mask, closer to the truth than no fill on Meridian)
+
+### Step 18: show it at its best (CPU)
+
+- [ ] Presets per screen: HDR TV at 1,000 nits (HDR10), iPhone and YouTube (HLG), the ACES master for the colourist
+- [ ] Viewer: side A can show the SDR at 100 nits, as it was graded
+- [ ] Showcase clips for the website (Ahmed picks, Claude renders and checks them)
+
 ## Part C: proof and release (weeks 16 to 18)
 
 ### Step 12: prove it and release 1.5
 
 - [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship
-- [ ] Budget and OK for uploads to the four competitors (Ahmed)
-- [ ] Head-to-head: the ten D:\video shots plus about 50 public clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics; compare with Step 4's numbers
-- [ ] Blind viewing at 1,000 nits
+- [x] ~~Budget and OK for uploads to the four competitors~~ dropped (Ahmed, 2 Dec 2026)
+- [x] ~~Head-to-head against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX~~ dropped (Ahmed, 2 Dec 2026)
+- [ ] Part S (Steps 13 to 18) done or its failed steps left out
+- [ ] Blind viewing at 1,000 nits: RUDRA's HDR against the SDR original
 - [ ] Update the paper with the results
 - [ ] Release notes, user guide, website, models on Hugging Face
 - [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)

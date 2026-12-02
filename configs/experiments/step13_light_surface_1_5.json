@@ -1,0 +1,26 @@
+{
+  "name": "step13_light_surface_1_5",
+  "purpose": "RUDRA 1.5 Step 13 (docs/PLAN_1_5.md Part S): lamps glow, white surfaces stay. The near-white areas of the SDR are sorted into light (lamps, the sun, speculars) and surface (paper, walls, shirts), and the 1.5 shoulder (BT.1886 x 2^(2 t^3) above code 165) is steered by that map: light lifted further, surfaces kept nearer the grade's white. Deterministic, CPU, the analytic route only; no pixel is invented.",
+  "registered": "2026-12-02, before any Step 13 study, rule or code",
+  "registered_before_training": true,
+  "status": "registered; study next",
+  "base": "the 1.5 analytic route with the fixed BT.1886 shoulder (core/source_curve.cpp; tools/step10_baselines.analytic(shoulder=True))",
+  "method": {
+    "near_white": "SDR max code >= 230 at the working size (960 wide for the study and the gate)",
+    "map": "per connected near-white area (and smoothed between areas): a class or a continuous score from features the SDR alone gives: size, share clipped (code >= 250), contrast with its surround, the falloff around it, saturation, shape. Rules first.",
+    "steer": "a gain in stops on top of the shoulder, above the knee only, from -1 to +2 stops, feathered in space; over time the area's gain follows its previous value where the area holds still (no flicker)",
+    "model": "only if the rules miss on the validation split (their val gain under +0.3 dB, or their val interval includes 0): a small model on the same features or a low-resolution picture, registered by amendment before it is trained (GPU, an hour or two). The app still runs it on the CPU."
+  },
+  "data": {
+    "development": "the training pairs' train and val splits only: G:/datasets/corpora/rudra_1_5_mix2 polyhaven_stills (train/val), netflix_open Nocturne (train), fxtd_camera (train/val), the camera moves (train/val clips). Labels come from the HDR truth: each near-white pixel's true level against the shoulder's, in stops, after the mid-tone exposure fit (step10_baselines.fit).",
+    "held_out": "configs/compare_set_step10.json: Meridian (gated) and the camera moves test (reported). Never used to choose a rule, a threshold or a model.",
+    "check_shots": "the ten in D:/video and D:/v02/04.mp4, for flicker"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) PU21-PSNR (luminance, step9_baselines.pu_psnr) at -3 EV inside the near-white area of each frozen Meridian frame that has at least 200 such pixels, after the shoulder's mid-tone exposure fit (one fit for both: the steering leaves the mid-tones alone): the steered result minus the shoulder, mean over frames, 95 % interval by bootstrap over shots (20,000 draws, seed 20261202) above 0; (2) surfaces: on near-white pixels whose truth is at most 1 stop over the SDR white's level (k x 203 nits), the median |log2 error| per frame no more than 0.05 stop worse than the shoulder's (the same bootstrap's upper end under 0.05); (3) below code 165 (max of R, G, B) every pixel equal to the shoulder's; (4) flicker: on each check shot, the analytic master without AI fill keeps T p95 at or under 0.10 EV (shot_gates.py's T)",
+    "reported": "the moves test the same way; PU21 at 0 and +3 EV; the median level against the truth for light and surface pixels; time per frame",
+    "fallback": "if the gate fails, 1.5 keeps the fixed shoulder"
+  },
+  "after_pass": "the steering in core (Source: BT.1886 shoulder and Auto), the app, OFX and the CLI; release notes and user guide",
+  "compute": "CPU; the GPU only for a model registered by amendment"
+}
