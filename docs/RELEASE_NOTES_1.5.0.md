@@ -10,7 +10,7 @@ checks the list before it starts. AI fill flickers less on slow, pumping highlig
 stripes. In Resolve, a second effect takes its mask from the picture.
 
 A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
-[What is not in 1.5](#what-is-not-in-15)). <!-- TODO: the time-aware model (Step 10) and AI fill v6 (Step 11), if they pass. -->
+[What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
 
 ## Opening it the first time
 
@@ -96,7 +96,8 @@ A **Batch** tab renders a list of shots, on either route.
 - **20 steps instead of 30 by default** (Deliver › AI fill › Advanced): about a quarter faster on 09V (22 against
   29 minutes) with the same flicker and stripe checks passing. 15 passed only just and 12 showed stripes. A shot
   whose time goes into writing frames rather than the model (04) gains little. Your own saved setting is kept.
-<!-- TODO: FP8, only if tested and it passes. -->
+- **Faster on long shots.** Each window's finishing work now runs while the GPU draws the next one, and frames are
+  written in the background. The result is the same, bit for bit.
 
 ## Resolve and Nuke (OFX)
 
@@ -118,8 +119,10 @@ A **Batch** tab renders a list of shots, on either route.
   -3 EV, +0.38 dB at +3 EV) but not ColorVideoVDP, and on the camera moves it did not improve at all, so it failed
   its gate and the fixed shoulder stays. The experiment and its result are in
   `configs/experiments/step10_time_aware_residual_1_5.json`.
-<!-- TODO: Step 11 (AI fill v6), super-whites (finished, no longer experimental)
-     and the head-to-head go in their own sections once they pass; a step that fails goes here with its fallback. -->
+- **AI fill v6.** The v5 model was distilled to draw in 8 steps instead of 20. After training it was no closer to
+  v5's own 20-step result than v5 run at 8 steps, so it was not shipped: AI fill stays v5 at 20 steps. The
+  experiment and its result are in `configs/experiments/step11_ai_fill_v6_1_5.json`.
+<!-- TODO: super-whites (finished, no longer experimental) and Part S go in their own sections once they pass. -->
 
 ## For developers
 
