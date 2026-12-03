@@ -3637,6 +3637,9 @@ int main(int argc, char** argv) {
     // 24 Nov 2026: the AI fill starts on where the computer can run it. The tests run as on one that cannot, so a
     // machine with a 16 GB GPU and the fill installed tests as any other (AppFillView.TheAiFillStartsOn... has both).
     app::set_aifill_here_for_tests(false);
+    // 1.5: Clean skies' compression check on opening runs ffmpeg and may swap the shot for a cleaned copy; off in the
+    // tests but the one that checks it (CleanCompression.CleanSkiesChecksACompressedShotOnceAsItOpens).
+    app::set_auto_clean_for_tests(false);
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
@@ -10545,6 +10548,43 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     w.sync_compression_status();
     EXPECT_TRUE(line->text().isEmpty());
     EXPECT_EQ(btn->text(), "Check compression");
+}
+#endif
+
+// ---- 1.5 (3 Dec 2026, Ahmed): with Clean skies on, a compressed shot is checked once as it opens ----
+#ifdef RUDRA_HAVE_STILL_DECODE
+TEST(CleanCompression, CleanSkiesChecksACompressedShotOnceAsItOpens) {
+    QSettings().clear();
+    struct On {
+        On() { app::set_auto_clean_for_tests(true); }
+        ~On() { app::set_auto_clean_for_tests(false); }
+    } on;
+    Window win("full");
+    auto& w = win.w;
+    auto log_text = [&w] { return w.findChild<QPlainTextEdit*>("log")->toPlainText(); };
+    ASSERT_TRUE(w.session().grade.clean_skies);   // on by default
+    ASSERT_NE(w.action("clean-skies"), nullptr);
+    EXPECT_TRUE(w.action("clean-skies")->isChecked());
+    w.open_media(png("png8_rgb.png"));   // lossless: nothing to check
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
+    QTest::qWait(100);
+    EXPECT_FALSE(log_text().contains("Clean skies: checking"));
+    w.open_media(png("jpeg_q92_420.jpg"));   // a JPEG: checked once
+    EXPECT_TRUE(wait_for([&] { return log_text().contains("Clean skies: checking"); })) << log_text().toStdString();
+    QTest::qWait(200);
+    w.sync_compression_status();
+    EXPECT_EQ(log_text().count("Clean skies: checking"), 1);
+    // Turned off, another compressed shot is left alone.
+    w.run("clean-skies");
+    EXPECT_FALSE(w.session().grade.clean_skies);
+    EXPECT_FALSE(w.master_request().clean_skies);
+    const auto copy = std::filesystem::temp_directory_path() / "rudra-clean-skies-off.jpg";
+    std::filesystem::copy_file(app::to_path(png("jpeg_q92_420.jpg")), copy, std::filesystem::copy_options::overwrite_existing);
+    w.open_media(app::from_path(copy));
+    ASSERT_TRUE(wait_for([&] { return !w.frames().empty() && w.frames()[0] == copy && w.presented_index() == 0; }));
+    QTest::qWait(200);
+    EXPECT_EQ(log_text().count("Clean skies: checking"), 1);
+    std::filesystem::remove(copy);
 }
 #endif
 

@@ -251,6 +251,21 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
   fill: off with it, and only on the analytic route. Where the source is
   truly flat (every pixel at the last two or three codes) there is nothing
   to amplify, and it changes nothing; that is the AI fill's territory.
+- **Clean skies** (1.5). An 8-bit source has only 256 steps, and the HDR
+  expansion stretches them into visible bands in a sky or a soft wall.
+  **Reconstruct > Clean skies (8-bit sources)** (on by default) smooths the
+  picture before the Source curve, only where it changes by less than 1.5
+  codes, so edges and texture stay; a compressed 8-bit movie also gets a
+  light frame-to-frame denoise that starts again at each cut; and a 10-bit
+  movie master is dithered so the encoder does not cut new bands. With it
+  on, a JPEG or a compressed movie is also checked for a codec block grid
+  as it opens, and Clean compression makes a cleaned copy if it finds one
+  (once per shot; Use the original goes back and stays there). A 10-bit
+  or deeper source has no 8-bit steps and is left as it is. It runs on the
+  analytic route only, not with the model or under Keep super-whites, and
+  the viewer shows the picture before it: check the master. Turn it off for
+  a shot where you want the source's own codes exactly (graphics, a test
+  chart). On the command line: `"clean_skies": false` in the parameters.
 - **Mode** (1 2 3 4): what the model may change: *All*, *Highlights*,
   *Shadows*, or *Off* (the baseline alone).
 - **Strength** ([ and ]): how much of the model's residual is added.

@@ -435,6 +435,7 @@ void MainWindow::bind_handlers() {
         if (!session_.grade.clip_fill && refuse_under_super_whites(QStringLiteral("Fill clipped highlights"))) return;
         session_.toggle_clip_fill();
     };
+    h["clean-skies"] = [this] { session_.toggle_clean_skies(); };   // 1.5 Step 15
     h["clip-peak"] = [this] { arm_clip_peak(!clip_pick_armed_); };
     h["clip-peaks-clear"] = [this] { session_.clear_clip_peaks(); };
     h["playback-side-0"] = [this] { set_playback_side(0); };
@@ -667,6 +668,7 @@ void MainWindow::sync_checks() {
     set("preserve", grade.preserve);
     set("use-model", use_model_);
     set("clip-fill", session_.grade.clip_fill);
+    set("clean-skies", session_.grade.clean_skies);
     set("playback-side-0", play_state_->side.load() == 0);
     set("playback-side-960", play_state_->side.load() == 960);
     set("playback-side-640", play_state_->side.load() == 640);
@@ -706,6 +708,7 @@ void MainWindow::sync_checks() {
     }
     set("clean-compression", shot_clean_sidecar().has_value());   // 1.3: a cleaned copy is the shot
     sync_compression_status();                                       // and the Source card's line says so
+    maybe_auto_clean_compression();                                  // 1.5: Clean skies checks a compressed shot once
     for (SourceCurve c : all_source_curves())
         set("source-" + std::string(source_curve_id(c)), grade.source == source_curve_id(c));
     set("container-aces", session_.container == "aces");
@@ -2197,6 +2200,7 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     sync_ai_frame_info();   // 1.2.6: the AI fill card's line (and "Where it fills") on this frame
     note_frame_in_strip(current_);
     run_stats();   // adopt(): computeStats at once for a new frame
+    maybe_auto_clean_compression();   // 1.5: the shot's size is known now
 }
 
 void MainWindow::schedule_stats() {
@@ -2599,6 +2603,7 @@ MasterRequest MainWindow::master_request() const {
     q.clip_peaks = session_.grade.clip_peaks;
     q.highlight_detail = session_.grade.highlight_detail;
     q.lossy_source = source_is_lossy();   // the same fill the viewer shows (1.2.6)
+    q.clean_skies = session_.grade.clean_skies;   // 1.5 Step 15
     q.preserve_outside = session_.grade.preserve;
     q.recovery_mode = session_.grade.mode;
     q.strength = session_.grade.strength;
@@ -2638,8 +2643,9 @@ PrepareMasterFrame MainWindow::master_prepare(std::vector<std::filesystem::path>
         auto d = decode_sdr_file(*file, exr);
         if (!d) return d.error();
         if (!backend) {   // the analytic reconstruction: no network, the clip fill unless it is off
-            Fields fields = analytic_fields_for(d->rgb, q);
-            return MasterFrame{std::move(d->rgb), d->bits, std::move(fields), FrameScalars{}, *file, false,
+            SdrImage sdr = clean_skies_frame(d->rgb, q, d->bits);   // Step 15 (1.5): an 8-bit still, debanded
+            Fields fields = analytic_fields_for(sdr, q);
+            return MasterFrame{std::move(sdr), d->bits, std::move(fields), FrameScalars{}, *file, false,
                                primaries_id(d->colour.primaries), std::move(d->alpha)};
         }
         std::lock_guard lock(*mu);

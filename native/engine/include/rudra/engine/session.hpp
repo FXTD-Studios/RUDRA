@@ -78,6 +78,9 @@ struct GradeSnapshot {
     // 9 Nov 2026: the clip fill's near-clip detail gain (ClipFillOptions::detail_gain),
     // 1 = off. Undone with the grade; in params() only when not 1.
     double highlight_detail = 1.0;
+    // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): an 8-bit source debanded before the Source curve
+    // in the analytic route, and its 10-bit movie master dithered. On by default; undone with the grade.
+    bool clean_skies = true;
     // 13 Oct 2026: the master exposure in stops (CompositeParams::exposure_ev,
     // MasterRequest::exposure_ev), -3 to +3. Undone with the grade; in
     // params() only when not 0 (the page has none).
@@ -228,6 +231,7 @@ public:
     // nits for the clipped region at a normalised point (a click within 2% of
     // an earlier peak replaces it); every peak cleared.
     void toggle_clip_fill();
+    void toggle_clean_skies();   // 1.5 Step 15, an undo step
     void set_clip_peak(double x, double y, double nits);
     void clear_clip_peaks();
     // A saved project's state (engine/project): the grade as one undo step,
