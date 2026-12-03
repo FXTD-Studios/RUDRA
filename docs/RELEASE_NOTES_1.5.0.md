@@ -1,13 +1,16 @@
-<!-- DRAFT for v1.5.0, 30 Nov 2026. Scope (Ahmed, revised 30 Nov): the whole of docs/PLAN_1_5.md, Steps 10 and 11,
-     super-whites (no 1.3.4) and Step 12's head-to-head included; a Part B step that fails ships its fallback. The
-     sections below cover Part A so far; add Steps 10/11, super-whites and the head-to-head as they pass. Before
-     release, check every line against the Windows build and the release run, and settle the items marked TODO. -->
+<!-- DRAFT for v1.5.0, updated 3 Dec 2026. Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
+     (2 Dec), the blind viewing compares RUDRA's HDR with the SDR original. Steps 9, 10, 11, 13/16 and 14 are closed;
+     Step 15 (clean skies) and Step 17 (AI fill only where nothing is left) are still open and get their lines when
+     they pass or are left out, as does the clip-fill -> composite fix. Before release, check every line against the
+     Windows build and the release run, and settle the items marked TODO. -->
 # RUDRA 1.5
 
 RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
 AI fill and a master for the shot and says why. The new **Batch** tab renders a list of shots with presets and
 checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
-stripes. In Resolve, a second effect takes its mask from the picture.
+stripes. In Resolve, a second effect takes its mask from the picture. **Deliver › For** sets every choice for an
+HDR TV, a phone or YouTube, or a colourist in one click; the viewer can show the SDR **as graded at 100 nits** beside
+RUDRA's HDR; and **Keep super-whites** is no longer experimental and reads ordinary 4:2:0 movies.
 
 A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
 [What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
@@ -24,7 +27,7 @@ Download it only from this GitHub page; the checksums are listed with each relea
 
 **Deliver › Auto** sets the shot up in one click and writes the reason in one line under the button:
 
-- **Source curve** from the file's tags (an ACES source stays ACES).
+- **Source curve** from the file's tags: **BT.1886 shoulder** for SDR video (an ACES source stays ACES).
 - **Route**: the analytic route, or the learned ACES 2.0 route when the source was made through ACES and the model
   is loaded.
 - **AI fill**: on when the largest blown-out area (max of R, G, B at code 250 or above) covers at least 0.25 % of
@@ -48,6 +51,10 @@ Everything Auto sets can be changed afterwards.
   0.1 degree or less). AI fill does not add to this: inside its mask it stays closer to the SDR's colour than the
   master does. The measurements are in `configs/experiments/step11_ai_fill_v6_1_5.json`
   (amendment_2026_12_02_shot_check).
+- **Fewer purple specks near white on compressed video.** **Fill clipped highlights** smooths a compressed
+  source's noise near white; it darkened each colour channel on its own, so a near-white with red a little under
+  the clip could turn purple. It now keeps the pixel's lowest channel: on a test movie the specks fell by 71 %
+  (by 70 % on the default Source). The rest have a second cause, being worked on.
 
 ## Deliver
 
@@ -142,7 +149,17 @@ A **Batch** tab renders a list of shots, on either route.
 - **AI fill v6.** The v5 model was distilled to draw in 8 steps instead of 20. After training it was no closer to
   v5's own 20-step result than v5 run at 8 steps, so it was not shipped: AI fill stays v5 at 20 steps. The
   experiment and its result are in `configs/experiments/step11_ai_fill_v6_1_5.json`.
-<!-- TODO: Part S goes in its own section once its steps pass. -->
+- **The source curve found from the picture.** A detector meant to tell from the SDR alone which curve made it (ACES
+  1 or 2, BT.2390, Hable, Reinhard, AgX-like, clip, camera log) and undo it exactly was built and scored. Overall
+  features could not tell the curves apart (macro score 0.29 on held-out renders), so it is not in 1.5; the exact
+  inverses stay manual in the Source menu, which gains **Reinhard**. Experiment:
+  `configs/experiments/step16_source_curve_1_5.json`.
+- **A colour rule for highlights.** Lifting each channel on its own shifts bright, saturated colours. A rule that
+  shares the lift between channels brought the colour error down inside highlights but not over the whole frame,
+  and flickered more, so it failed its gate and the shoulder stays as it is (see the known limit under
+  [Source](#source)). Experiment: `configs/experiments/step14_highlight_colour_1_5.json`.
+<!-- TODO: Step 15 (clean skies) and Step 17 (AI fill only where nothing is left): a line each when they pass or
+     are left out. -->
 
 ## For developers
 
