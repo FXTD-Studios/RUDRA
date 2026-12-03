@@ -45,6 +45,7 @@ VARIANTS = {
     "recovery off": {"recovery_mode": "off"},
     "lossy_source off": {"lossy_source": False},
     "source BT.1886 shoulder": {"source_curve": "bt1886_shoulder"},
+    "clean_skies off": {"clean_skies": False},   # 1.5 Step 15: on by default, debands an 8-bit still
 }
 
 
@@ -81,7 +82,14 @@ def main(argv=None) -> int:
     ap.add_argument("--cli", default=str(REPO / "build" / "native_gate_b" / "cli" / "Release" / "rudra-native.exe"))
     ap.add_argument("--out", default=str(REPO / "bench" / "specks_09v"))
     ap.add_argument("--report", default="specks_09v_bisect", help="reports/<this>.md and .json (1.5: a run after a fix keeps the first)")
+    ap.add_argument("--base-source", default="bt1886",
+                    help="1.5 item 5: the base's Source (bt1886_shoulder: every variant on the default Source, the "
+                         "'source' variant then switching to plain BT.1886). Use its own --out: renders are cached by variant")
     a = ap.parse_args(argv)
+    if a.base_source != "bt1886":
+        BASE["source_curve"] = a.base_source
+        VARIANTS.pop("source BT.1886 shoulder", None)
+        VARIANTS["source BT.1886 (plain)"] = {"source_curve": "bt1886"}
     # rudra-native in a test build has no DLLs beside it (0xC0000135, DLL not found): the PATH NATIVE_TESTS.ps1 gives
     # its tests: the build's tests\Release (OpenColorIO) and the OpenCV the build was configured with.
     import os
@@ -130,7 +138,7 @@ def main(argv=None) -> int:
         print(f"frame {fr}: " + ", ".join(f"{k}={table[k][fr]}" for k in VARIANTS), flush=True)
     base = table["base (the app's defaults)"]
     L = ["# 09V residual specks: which stage makes them", "",
-         f"Movie {a.movie}, frames {frames}; analytic master, BT.1886, linear Rec.709 float. A speck: source near white "
+         f"Movie {a.movie}, frames {frames}; analytic master, Source {BASE['source_curve']}, linear Rec.709 float. A speck: source near white "
          "with red under the clip (min(G, B) >= 253, R 240-253), master purple (G under R and B by 3 %, above 0.5 x "
          "white). Candidates per frame: " + ", ".join(f"{f}: {n}" for f, n in near_counts.items()) + ".", "",
          "| variant | " + " | ".join(f"frame {f}" for f in frames) + " | total | vs base |", "|---|" + "---|" * (len(frames) + 2)]
