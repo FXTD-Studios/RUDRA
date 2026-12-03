@@ -569,10 +569,21 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
     // touched neighbours, taken in by how near white the channel is: the core
     // smooth, the edge of the clipped area its own. Here the gain may go below
     // 0 (a noise peak over its neighbours), at most smooth_floor_ev.
+    // 1.5 (3 Dec 2026, 09V's purple specks, reports/specks_09v_bisect_fix.md): taken per channel, the part below 0
+    // pulled a near-white's clipped green and blue down to their neighbours while red, under the clip zone, stayed:
+    // (249, 254, 253) came out green lowest, purple. Each channel keeps its own lift and its own darkening, as
+    // before, unless that darkening would leave the pixel a lowest channel its own codes do not have (as
+    // lossy_denoised's rule); then the darkening is one amount for the pixel, the channels' mean weighted by how
+    // near white each is, given to all three, so it cannot reorder them. A flame whose clipped red is darkened
+    // alone keeps its lowest channel, and its smoothing.
     if (opt.smooth_px > 0.0) {
         std::vector<float> lt(n), wt(n);
+        std::vector<float> lift[3], dark[3], wsum[3];
         for (int c = 0; c < 3; ++c) {
             float* g = out.gain_log2.plane(c);
+            lift[c].assign(n, 0.0f);
+            dark[c].assign(n, 0.0f);
+            wsum[c].assign(n, 0.0f);
             for (std::size_t i = 0; i < n; ++i) {
                 const bool touched = work[i] && cls[i] != kClean;
                 wt[i] = touched ? (cls[i] == kFull ? 1.0f : wc[c][i]) : 0.0f;
@@ -581,12 +592,35 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
             std::vector<float> ls = lt;
             weighted_smooth(ls, wt, h, w, opt.smooth_px);
             for (std::size_t i = 0; i < n; ++i) {
-                if (wt[i] <= 0.0f) continue;
+                if (wt[i] <= 0.0f) {
+                    lift[c][i] = g[i];
+                    continue;
+                }
                 const float lb = std::log2(std::max(b[c][i], kTiny));
                 const float target = lt[i] + wt[i] * (ls[i] - lt[i]);
-                g[i] = std::max(target - lb, -float(kSmoothFloorEv));
+                const float gc = std::max(target - lb, -float(kSmoothFloorEv));
+                lift[c][i] = std::max(gc, 0.0f);
+                dark[c][i] = std::min(gc, 0.0f);
+                wsum[c][i] = wt[i];
             }
         }
+        // Judged as the master lights it, not on this fill's own steep baseline (where codes 249 and 254 are stops
+        // apart and nothing reorders): the pixel's codes read with a 2.4 gamma, the flattest near white of the
+        // Source curves, where 249 and 254 are 0.07 stop apart.
+        auto lowest = [](float a, float b2, float c2) { return a <= b2 && a <= c2 ? 0 : (b2 <= c2 ? 1 : 2); };
+        for_each_index(n, [&](std::size_t i) {
+            float lc[3], f[3];
+            for (int c = 0; c < 3; ++c) {
+                lc[c] = 2.4f * std::log2(std::max(classify.plane(c)[i], 1.0f / 4096.0f));
+                f[c] = lc[c] + lift[c][i] + dark[c][i];
+            }
+            const bool reorders = lowest(f[0], f[1], f[2]) != lowest(lc[0], lc[1], lc[2]);
+            const float wtot = wsum[0][i] + wsum[1][i] + wsum[2][i];
+            const float shared = reorders && wtot > 0.0f
+                                     ? (wsum[0][i] * dark[0][i] + wsum[1][i] * dark[1][i] + wsum[2][i] * dark[2][i]) / wtot
+                                     : 0.0f;
+            for (int c = 0; c < 3; ++c) out.gain_log2.plane(c)[i] = lift[c][i] + (reorders ? shared : dark[c][i]);
+        });
     }
     return out;
 }
@@ -656,12 +690,15 @@ PlanarBuffer near_clip_detail(const SdrImage& sdr, const ClipFillOptions& opt) {
 }
 
 namespace {
+// 0, 1 or 2: the smallest of r, g, b (the first on a tie).
+int lowest_channel(const float v[3]) noexcept { return v[0] <= v[1] && v[0] <= v[2] ? 0 : (v[1] <= v[2] ? 1 : 2); }
+}  // namespace
 
 // A lossy source's codes as the fill reads them (smooth_px > 0): the chroma
 // (Rec.709 Cb, Cr) over smooth_px, where JPEG's 4:2:0 and its quantiser put
 // most of their noise and where the fill reads hue from. Luma, and with it
 // the structure, is kept per pixel. Off: the frame itself.
-SdrImage denoised(const SdrImage& sdr, const ClipFillOptions& opt) {
+SdrImage lossy_denoised(const SdrImage& sdr, const ClipFillOptions& opt) {
     if (!(opt.smooth_px > 0.0)) return sdr;
     const int h = sdr.height(), w = sdr.width();
     const std::size_t n = std::size_t(h) * std::size_t(w);
@@ -677,16 +714,36 @@ SdrImage denoised(const SdrImage& sdr, const ClipFillOptions& opt) {
     gaussian_blur(cr, h, w, opt.smooth_px);
     PlanarBuffer out(3, h, w);
     for_each_index(n, [&](std::size_t i) {
-        const float r = y[i] + cr[i], b = y[i] + cb[i];
-        const float g = (y[i] - kLuma[0] * r - kLuma[2] * b) / kLuma[1];
+        float r = y[i] + cr[i], b = y[i] + cb[i];
+        float g = (y[i] - kLuma[0] * r - kLuma[2] * b) / kLuma[1];
+        // 1.5 (09V's specks, reports/specks_09v_bisect.md): where the smoothed chroma takes a channel past 1 (or
+        // under 0) and clamping it alone would leave the pixel a lowest channel its own codes do not have, the
+        // whole chroma comes down towards the pixel's luma until it fits instead (hue and luma kept). A near-white
+        // with red a little under the clip, beside a lavender sky, took the sky's chroma: red and blue ran past 1
+        // and, clamped alone, left green lowest, purple, which the fill carried above the clip. Where the clamp
+        // keeps the pixel's own lowest channel (a flame whose clipped red runs over), it stays: there the overflow
+        // is the codec's noise on a channel the fill rebuilds anyway, and the smoothing keeps green and blue calm.
+        const float yy = std::clamp(y[i], 0.0f, 1.0f);
+        float t = 1.0f;
+        for (const float c : {r, g, b}) {
+            if (c > 1.0f) t = std::min(t, (1.0f - yy) / (c - yy));
+            else if (c < 0.0f) t = std::min(t, yy / (yy - c));
+        }
+        if (t < 1.0f) {
+            const float own[3] = {s.plane(0)[i], s.plane(1)[i], s.plane(2)[i]};
+            const float clamped[3] = {std::clamp(r, 0.0f, 1.0f), std::clamp(g, 0.0f, 1.0f), std::clamp(b, 0.0f, 1.0f)};
+            if (lowest_channel(clamped) != lowest_channel(own)) {
+                r = yy + t * (r - yy);
+                g = yy + t * (g - yy);
+                b = yy + t * (b - yy);
+            }
+        }
         out.plane(0)[i] = std::clamp(r, 0.0f, 1.0f);
         out.plane(1)[i] = std::clamp(g, 0.0f, 1.0f);
         out.plane(2)[i] = std::clamp(b, 0.0f, 1.0f);
     });
     return SdrImage(std::move(out));
 }
-
-}  // namespace
 
 ClipFillOptions clip_fill_options_1_2_6(ClipFillOptions o) {
     o.partial_outlier_stops = 0.0;
@@ -755,11 +812,11 @@ ClipFill reconstruct_clipped(const SdrImage& sdr, float corpus_ev, const ClipFil
     const FrameRef frame{std::size_t(h) * std::size_t(w), x0, y0, w, h};
     const bool whole = x0 == 0 && y0 == 0 && x1 == w - 1 && y1 == h - 1;
     // Clipping is classified from the frame's own codes; the denoised copy is only estimated from.
-    if (whole) return reconstruct_crop(opt.smooth_px > 0.0 ? denoised(sdr, opt) : sdr, corpus_ev, opt, frame, &s);
+    if (whole) return reconstruct_crop(opt.smooth_px > 0.0 ? lossy_denoised(sdr, opt) : sdr, corpus_ev, opt, frame, &s);
 
     const int ch = y1 - y0 + 1, cw = x1 - x0 + 1;
     const SdrImage crop(s.crop(y0, x0, ch, cw));
-    ClipFill part = reconstruct_crop(denoised(crop, opt), corpus_ev, opt, frame, &crop.buffer());
+    ClipFill part = reconstruct_crop(lossy_denoised(crop, opt), corpus_ev, opt, frame, &crop.buffer());
     ClipFill out;
     out.partial_pct = part.partial_pct;
     out.full_pct = part.full_pct;

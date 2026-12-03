@@ -731,3 +731,75 @@ TEST(ClipFill, ASpeckCannotOutshineItsBand) {
     // Far from the rim the band is as it was.
     for (int y = 20; y < 26; ++y) EXPECT_NEAR(b.gain_log2.at(0, y, 4), a.gain_log2.at(0, y, 4), 1e-4);
 }
+
+// 1.5 (09V's residual specks, reports/specks_09v_bisect.md): a lossy source's smoothed chroma is never clamped one
+// channel at a time. A near-white whose red sits a little under the clip (09V's specks: G and B at 253-255, R
+// 240-253) in a lavender dusk sky took the sky's chroma; red and blue then ran past 1 and, clamped alone, left
+// green 2 % under both: purple, which the fill carried above the clip. Now, where the clamp would give the pixel
+// a lowest channel its own codes lack, the whole chroma comes towards the pixel's luma until it fits: the luma is
+// kept and the white stays white. (A flame's clipped red running over keeps the clamp: CompressionNoiseNearWhite.)
+TEST(ClipFill, ALossySourcesSmoothedChromaKeepsLumaAndDoesNotTurnAWhitePurple) {
+    const int h = 32, w = 32;
+    PlanarBuffer s(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            s.at(0, y, x) = 0.93f;   // the sky
+            s.at(1, y, x) = 0.90f;
+            s.at(2, y, x) = 1.00f;
+        }
+    const int specks[2][2] = {{16, 16}, {8, 24}};
+    for (const auto& p : specks) {
+        s.at(0, p[0], p[1]) = 0.97f;   // red under the clip
+        s.at(1, p[0], p[1]) = 1.0f;
+        s.at(2, p[0], p[1]) = 1.0f;
+    }
+    const SdrImage sdr(s);
+    const ClipFillOptions lossy = lossy_source_clip_options({});
+    ASSERT_GT(lossy.smooth_px, 0.0);
+    const PlanarBuffer d = lossy_denoised(sdr, lossy).buffer();
+    float worst = 0.0f;
+    for (std::size_t i = 0; i < s.plane_size(); ++i) {
+        for (int c = 0; c < 3; ++c) {
+            EXPECT_GE(d.plane(c)[i], 0.0f);
+            EXPECT_LE(d.plane(c)[i], 1.0f);
+        }
+        worst = std::max(worst, std::abs(luma(d, i) - luma(s, i)));
+    }
+    EXPECT_LT(worst, 1e-4f);                              // per-channel clamping lost 0.007 of luma here
+    for (const auto& p : specks) {
+        const float r = d.at(0, p[0], p[1]), g = d.at(1, p[0], p[1]), b = d.at(2, p[0], p[1]);
+        std::cout << "[ speck ] " << r << " " << g << " " << b << "\n";
+        EXPECT_GE(g, std::min(r, b) - 0.005f);           // was 0.019 under both: purple
+    }
+    // smooth_px 0: the frame itself, bit for bit.
+    ClipFillOptions off = lossy;
+    off.smooth_px = 0.0;
+    const PlanarBuffer same = lossy_denoised(sdr, off).buffer();
+    for (std::size_t i = 0; i < s.span().size(); ++i) EXPECT_EQ(same.span()[i], s.span()[i]);
+}
+
+// 1.5 (3 Dec 2026, 09V's specks, reports/specks_09v_bisect_fix.md): a lossy source's smoothing near white may darken
+// a noise peak, but not so as to leave a near-white a lowest channel its own codes do not have. Taken per channel it
+// pulled clipped green and blue down to their neighbours while red, under the clip zone, stayed: (249, 254, 253) came
+// out green lowest, purple. Judged as the master lights it under BT.1886 (code^2.4 x 2^gain): on this fill's own
+// steep baseline nothing reorders, which is how it went unseen.
+TEST(ClipFillLossy, TheSmoothingsDarkeningDoesNotTurnANearWhitePurple) {
+    const int h = 48, w = 48;
+    PlanarBuffer s(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {   // a JPEG's few codes of noise on a near-white, red a little under green and blue
+            s.at(0, y, x) = float(244 + (x * 7 + y * 3) % 9) / 255.0f;
+            s.at(1, y, x) = float(253 + (x + 2 * y) % 3) / 255.0f;
+            s.at(2, y, x) = float(253 + (2 * x + y) % 3) / 255.0f;
+        }
+    const SdrImage sdr(s);
+    const ClipFill f = reconstruct_clipped(sdr, kEv, lossy_source_clip_options({}));
+    ASSERT_FALSE(f.gain_log2.empty());
+    float worst = 2.0f;
+    for (std::size_t i = 0; i < s.plane_size(); ++i) {
+        const float r = std::pow(s.plane(0)[i], 2.4f) * std::exp2(f.gain_log2.plane(0)[i]);
+        const float g = std::pow(s.plane(1)[i], 2.4f) * std::exp2(f.gain_log2.plane(1)[i]);
+        worst = std::min(worst, g / r);
+    }
+    EXPECT_GE(worst, 0.97f);   // a speck's own test (G 3 % under R); per channel: 0.896, now 0.984
+}
