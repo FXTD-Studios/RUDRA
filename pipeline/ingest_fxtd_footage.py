@@ -149,6 +149,18 @@ SOURCES: dict[str, dict] = {
     },
 }
 # The sources a plain run ingests: the original four. The new ones are named explicitly.
+# 1.5 (3 Dec 2026, configs/experiments/shoulder_hue_kept_1_5.json amendment_2026_12_03_skin): HOLDOUT ONLY, into
+# its own folder. IRAH camera plates never used by any corpus, study or gate (the Manchale shots, which fxtd_camera
+# holds, and the display-referred R6_Young_Dunne plates excluded). Same RED Linear / REDWideGamutRGB plates as manchale.
+_IRAH_PLATES = {"kind": "exr", "shot_from": "grandparent", "encoding": "linear", "gamut": "rwg",
+                "camera": "RED EPIC-X Dragon 6K S35, anamorphic; Baselight RED Linear EXR"}
+SOURCES["irah_hold_0914"] = {"project": "IRAH plates 2023-09-14 (holdout)", "path": r"F:\CINEMA\IRAH\2023\2023_09_14",
+                             "glob": "*/4096x1716/*.exr", **_IRAH_PLATES}
+SOURCES["irah_hold_sam"] = {"project": "IRAH plates SAM (holdout)", "path": r"F:\CINEMA\IRAH\2023\SAM",
+                            "glob": "RL05_*/4096x1716/*.exr", **_IRAH_PLATES}
+SOURCES["irah_hold_in"] = {"project": "IRAH plates 2023-11-21 (holdout)", "path": r"F:\CINEMA\IRAH\21-11-2023\in",
+                           "glob": "RL05_*/4096x1716/*.exr", **_IRAH_PLATES}
+
 DEFAULT_SOURCES = ["manchale", "lab", "elmatareed", "mataha"]
 
 # Camera primaries (x, y for R, G, B; white). All three use D65.
