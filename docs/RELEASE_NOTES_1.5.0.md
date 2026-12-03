@@ -1,7 +1,7 @@
 <!-- DRAFT for v1.5.0, updated 3 Dec 2026. Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
      (2 Dec), the blind viewing compares RUDRA's HDR with the SDR original. Steps 9, 10, 11, 13/16 and 14 are closed;
-     Step 15 (clean skies) and Step 17 (AI fill only where nothing is left) are still open and get their lines when
-     they pass or are left out, as does the clip-fill -> composite fix. Before release, check every line against the
+     Step 15 (clean skies) and the clip-fill -> composite fix passed and are in; Step 17 (AI fill only where nothing is
+     left) is still open and gets its line when it passes or is left out. Before release, check every line against the
      Windows build and the release run, and settle the items marked TODO. -->
 # RUDRA 1.5
 
@@ -58,6 +58,19 @@ Everything Auto sets can be changed afterwards.
   on the default Source). Measured against Netflix's HDR (*Meridian*, 97 frames), the highlights inside clipped
   areas are closer to the truth (+0.13 dB PU21 at -3 EV on the default Source, +1.1 dB on BT.1886), and flicker is
   lower on all ten check shots. `configs/experiments/clipfill_composite_gain_1_5.json`.
+- **Clean skies: fewer bands in skies and soft gradients from 8-bit sources.** On the analytic route an 8-bit source
+  (JPEG, 8-bit PNG or TIFF, H.264 or HEVC) is smoothed before the Source curve, only where the picture changes by
+  less than 1.5 codes, so edges and texture stay. A compressed 8-bit movie also gets a light frame-to-frame denoise
+  that starts again at each cut, and a 10-bit movie master (HDR10, HLG, ProRes) is dithered. In the app, a JPEG or
+  a compressed movie is also checked for a codec block grid as it opens, and if it has one **Clean compression**
+  makes the cleaned copy without being asked (once per shot; **Use the original** goes back and stays there). The
+  command line does not run this check. On the ten check shots
+  the banding measure (Netflix CAMBI) fell from 0.8-5.1 to about 0.001, most of it from the dither; detail on
+  Netflix *Meridian* is unchanged; flicker is lower on all ten shots, though five are still above 0.10 stop (seven
+  were). On by default: **Reconstruct › Clean skies (8-bit sources)**, or `"clean_skies": false` in the command
+  line's parameters. The viewer shows the picture before it; the master carries it. It does not run on the AI
+  route, under **Keep super-whites**, or in the OFX plug-in, where the host decodes and encodes the picture.
+  `configs/experiments/step15_clean_skies_1_5.json`.
 
 ## Deliver
 
@@ -164,8 +177,7 @@ A **Batch** tab renders a list of shots, on either route.
   had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD's own camera plates, 42 shots): bright colour closer
   to the HDR (colour error -1.09), brightness the same or better and steadier, skin better on average but not
   certainly enough to pass, so it stays out of 1.5 (`configs/experiments/shoulder_hue_kept_1_5.json`).
-<!-- TODO: Step 15 (clean skies) and Step 17 (AI fill only where nothing is left): a line each when they pass or
-     are left out. -->
+<!-- TODO: Step 17 (AI fill only where nothing is left): a line when it passes or is left out. -->
 
 ## For developers
 

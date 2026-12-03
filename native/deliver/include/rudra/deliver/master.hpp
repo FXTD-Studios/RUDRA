@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "rudra/core/clean_skies.hpp"
 #include "rudra/core/clip_fill.hpp"
 #include "rudra/core/composite.hpp"
 #include "rudra/core/reference_fit.hpp"
@@ -122,6 +123,10 @@ struct MasterRequest {
     // 1.5 (3 Dec 2026), acceptance only: the clip fill handed over as a residual, as before (ClipFillOptions::
     // legacy_residual), for configs/experiments/clipfill_composite_gain_1_5.json's "before". Not set by the app.
     bool clip_fill_legacy_residual = false;
+    // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): the analytic route on an 8-bit source debands the
+    // SDR before the Source curve (a lossy 8-bit movie also gets the light temporal denoise), and its 10-bit movie
+    // master is dithered. On by default; in the JSON only when off ("clean_skies": false).
+    bool clean_skies = true;
     // 13 Oct 2026: the master exposure in stops, with the grade (after the
     // anchor, before the Region EV bands). In the JSON and the sidecar only
     // when not 0, so every master before reads the same.
@@ -143,6 +148,14 @@ ClipFillOptions clip_fill_options(const MasterRequest& q);
 // when it is on (clip_fill_fields at kAnalyticConstants), analytic_fields when
 // it is off. What every analytic path (master, movie, the app's view) uses.
 Fields analytic_fields_for(const SdrImage& sdr, const MasterRequest& q, ClipFill* detail = nullptr);
+
+// Step 15 (1.5): whether clean skies runs for this request on a source of `source_bits` per channel (the analytic
+// route, clean_skies on, an 8-bit source), and the SDR it then works from: debanded, and on a lossy movie denoised
+// over time by `temporal` (the caller's, reset at each cut). Not applying: the frame as it is. Every analytic path
+// (master, movie, OFX) takes the frame from here before analytic_fields_for, so the fill, the curve, the anchor and
+// the colour carry all read the same cleaned picture.
+bool clean_skies_applies(const MasterRequest& q, int source_bits);
+SdrImage clean_skies_frame(const SdrImage& sdr, const MasterRequest& q, int source_bits, TemporalClean* temporal = nullptr);
 
 struct MasterResult {
     int maxcll = 0, maxfall = 0;

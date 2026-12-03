@@ -611,6 +611,10 @@ public:
     // shot opens as the shot; on a cleaned copy it goes back to the original.
     void clean_compression();
     std::optional<CleanSidecar> shot_clean_sidecar() const;
+    // 1.5 (3 Dec 2026, Ahmed): with Clean skies on (Step 15's frozen "deblock auto"), a compressed shot is checked
+    // once as it opens, on the analytic route: a block grid gets the cleaned copy, a clean picture stays as it is.
+    // Once a shot per session: going back to the original is not undone.
+    void maybe_auto_clean_compression();
     // 1.3 (24 Nov 2026, Ahmed): the Source card's Check compression line: what the check found for this shot, kept
     // while the shot is the same one (a cleaned copy says so itself); a new shot starts unchecked.
     void compression_status(const QString& text, const QString& state, const QString& button = {});
@@ -1077,6 +1081,7 @@ private:
     std::vector<std::filesystem::path> frames_;
     bool cleaning_ = false;   // 1.3: Clean compression is making a copy
     QString compression_status_shot_;   // the shot the Source card's compression line speaks of
+    QStringList auto_clean_checked_;    // 1.5: the shots Clean skies has checked for compression this session
     std::unique_ptr<FrameEngine> engine_;         // declared after the backend: destroyed first
     int engine_gen_ = 0;                          // which engine a delivered frame came from
     // Each frame's size as decoded, before the preview downscale (the header's source_resolution).

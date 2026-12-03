@@ -29,6 +29,11 @@ std::vector<double> clean_stack_grids(const QByteArray& raw, int width, int heig
 // timecode and rate kept), a still into an 8-bit PNG.
 QStringList clean_movie_arguments(const QString& source, const QString& out, int qp);
 QStringList clean_still_arguments(const QString& source, const QString& out, int qp, bool deep = false);
+// 1.5 (3 Dec 2026): Clean skies checks a compressed shot as it opens (MainWindow::maybe_auto_clean_compression).
+// The app tests turn that off (it measures with ffmpeg and may open a cleaned copy as the shot); one test turns it on.
+void set_auto_clean_for_tests(bool on);
+bool auto_clean_compression_enabled();
+
 // The cleaned copies of `source` live here (the app's cache, one folder per source file and strength).
 QString clean_cache_dir(const QString& source, int qp);
 

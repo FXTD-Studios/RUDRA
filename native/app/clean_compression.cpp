@@ -14,6 +14,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStorageInfo>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -161,6 +162,38 @@ void MainWindow::sync_compression_status() {
         return;
     }
     source_panel_->set_compression_status({}, {}, QStringLiteral("Check compression"));   // a new shot: not checked
+}
+
+namespace {
+bool g_auto_clean = true;
+}  // namespace
+
+void set_auto_clean_for_tests(bool on) { g_auto_clean = on; }
+bool auto_clean_compression_enabled() { return g_auto_clean; }
+
+void MainWindow::maybe_auto_clean_compression() {
+    if (!g_auto_clean || cleaning_ || frames_.empty() || !session_.grade.clean_skies || use_model_ ||
+        session_.grade.headroom_policy != HeadroomPolicy::Disabled || play_state_->playing.load())
+        return;   // not while playing: the check holds the window for a few seconds
+    const QString shot = same_path(shot_source(shot_video_, frames_));
+    if (shot.isEmpty() || auto_clean_checked_.contains(shot)) return;
+    if (read_clean_sidecar(shot) || !source_is_lossy()) {   // a cleaned copy already, or nothing a codec blocked
+        auto_clean_checked_.push_back(shot);
+        return;
+    }
+    int w = 0, h = 0;   // clean_compression needs the size: wait for a frame
+    if (shot_video_ && shot_video_->stream) w = shot_video_->stream->width, h = shot_video_->stream->height;
+    if (const SdrImage* s = frame_sdr(); s && (w <= 0 || h <= 0)) w = s->width(), h = s->height();
+    if (w < 16 || h < 16) return;
+    auto_clean_checked_.push_back(shot);
+    QPointer<MainWindow> self(this);
+    QTimer::singleShot(0, this, [self, shot] {
+        if (!self || self->cleaning_ || self->frames_.empty() || same_path(shot_source(self->shot_video_, self->frames_)) != shot)
+            return;
+        self->log(QStringLiteral("Clean skies: checking %1 for compression artifacts (Reconstruct > Clean skies)")
+                      .arg(QDir::toNativeSeparators(shot)));
+        self->clean_compression();
+    });
 }
 
 void MainWindow::clean_compression() {

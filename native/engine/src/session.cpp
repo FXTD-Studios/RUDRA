@@ -553,6 +553,12 @@ void Session::toggle_clip_fill() {
     notify(Grade);
 }
 
+void Session::toggle_clean_skies() {
+    push_undo();
+    grade.clean_skies = !grade.clean_skies;
+    notify(Grade);
+}
+
 void Session::set_clip_peak(double x, double y, double nits) {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(nits)) return;
     x = std::clamp(x, 0.0, 1.0);
