@@ -330,6 +330,35 @@
     "gate_part4_below_knee_max_stops": 1e-06,
     "verdict": "FAILED: part (1) does not pass. Meridian PU21 gains are real (+0.85 dB at -3 EV, +0.38 dB at +3 EV, intervals above zero) but ColorVideoVDP does not improve there (-0.012 JOD, interval crosses zero), and on the camera moves nothing improves (PU21 +0.02 / +0.01 dB, intervals cross zero) and ColorVideoVDP is worse (-0.038 JOD, interval below zero). Parts (2) flicker and (3) HDRTV1K were not needed for the verdict; flicker is measured for the record.",
     "fallback": "as registered: 1.5 ships today's routes (analytic with the fixed BT.1886 shoulder; learned ACES 2.0 for ACES-made SDR). Reported, not gated: against the learned ACES 2.0 route Step 10 is level on Meridian and behind on the moves.",
-    "reports": "reports/step10_v4.md, reports/step10_v4.json"
+    "reports": "reports/step10_v4.md, reports/step10_v4.json",
+    "gate_part2_flicker": {
+      "report": "reports/step10_flicker_step10_v4.md / .json (tools/step10_flicker.py, 1 Dec 2026 18:22)",
+      "step10_t_p95": {
+        "01V": 0.122,
+        "02V": 0.124,
+        "03V": 0.165,
+        "04V": 0.077,
+        "07V": 0.072,
+        "09V": 0.09,
+        "fire": 0.118,
+        "Porch": 0.137,
+        "testwindow": 0.122,
+        "water": 0.315
+      },
+      "default_1_5_t_p95": {
+        "01V": 0.121,
+        "02V": 0.12,
+        "03V": 0.148,
+        "04V": 0.074,
+        "07V": 0.071,
+        "09V": 0.089,
+        "fire": 0.117,
+        "Porch": 0.136,
+        "testwindow": 0.121,
+        "water": 0.109
+      },
+      "pass": false,
+      "note": "recorded 2 Dec 2026 (it had been measured but not written here): Step 10 fails part (2) on 7 shots; the 1.5 default (BT.1886 shoulder, analytic) fails the same 7 itself, water worst for Step 10 (0.315 against 0.109)"
+    }
   }
 }
