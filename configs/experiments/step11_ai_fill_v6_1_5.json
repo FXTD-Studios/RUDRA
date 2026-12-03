@@ -99,5 +99,32 @@
     "finding": "the student ends level with v5 run at 8 Euler steps (0.0133 vs 0.0131) and swings on the way: the distillation as registered did not bring the 8-step sample closer to the 20-step teacher",
     "decision": "Ahmed, 2 Dec 2026: v6 is not gated and not shipped; the registered fallback ships (AI fill v5 at 20 steps), with the pipelined fill (same output, faster). No save was chosen by the monitor.",
     "note_for_later": "v5 itself at 8 Euler steps matched the trained student: a fast v5 mode is worth its own registration and gates after 1.5"
+  },
+  "amendment_2026_12_02_shot_check": {
+    "registered_before": "the shot check's gate C is changed or any fill is scored with the change; registered after the fresh v5 fills (fallback v5 at 20 steps, tmp/V5_FRESH_FILLS_1_5.ps1) were scored with the old C, so this is a change made after seeing results and is disclosed as one",
+    "seen_first": "G:/rudra_training/v5_fresh_1_5/{v02_04,01V,03V}/analytic/gates_15.json: O 0 px and T 0.079 / 0.073 / 0.070 on all three; old C (master against the SDR read as BT.1886) passes on 01V and fails on 04 (bright saturation +40 %, hue median 3.7 deg) and 03V (+75 %, 7.5 deg). The 1.3.1 BT.1886 master of 04 measured bright -0 % / 0.04 deg with the same tool (tmp/shot_check_1_3_0/04_1_3_1_verdict.json), so the failure is the 1.5 default Source (BT.1886 shoulder, per channel), which the master carries before any fill runs",
+    "change": "gate C scores the fill: per SDR code range (colour_gate RANGES, 10-250), inside rudra.generated > 0, the fill's Oklab saturation and hue against the master's (colour_gate.measure_pair), same tolerances (10 %, 3 deg), pixels with master C/L >= 0.05 for hue; fewer than 500 pixels in every range -> C n/a. The master against the SDR is still measured on the same frames and reported as C_master (pass/fail written, not gated)",
+    "verdict_line": "shot_gates.py's own verdict follows run_shot_check's pass rule (O true, T not false, C not false); L and S stay reported only. Before, it also required L, so every shot printed FAIL while the check's rule passed",
+    "tools": "tools/colour_gate.py (measure_pair, tests/test_colour_gate_2026_11_25.py), tmp/09V_test/v4_gates/shot_gates.py (pre-edit copy shot_gates.py.pre15), run_shot_check.py (rule text)",
+    "release_consequence": "the master's colour shift is a property of the Source, not of the fill: reported in the release notes as a known limit of the default Source, with plain BT.1886 as the choice when bright colour matters; the plain-BT.1886 claim is checked on 03V (tmp/BT1886_COLOUR_1_5.ps1) before the notes say it",
+    "result_2026_12_02": {
+      "gates_15c": "G:/rudra_training/v5_fresh_1_5/{v02_04,01V,03V}/analytic/gates_15c.json",
+      "C_fill": "fails on all three, bright range only (no fill pixels below code 230): saturation -10 % / -24 % / -26 % (04 / 01V / 03V), hue median 0.2 / 6.0 / 3.2 deg",
+      "C_master": "01V pass (+6 %, 1.5 deg), 04 fail (+40 %, 3.7 deg), 03V fail (+75 %, 7.5 deg); unchanged from gates_15",
+      "against_the_sdr_inside_the_mask": "the same pixels against the SDR read as BT.1886: master +280 % / +295 % / +285 % saturation, fill +242 % / +200 % / +184 %; hue 24 / 14 / 23 deg master, 23 / 17 / 23 deg fill. The fill moves saturation toward the SDR, not away; these are near-white pixels (codes 230-250, mean mask 0.6-1.0) where the SDR's own C/L is small, so the ratios are large and hue is unsteady",
+      "reading": "with the master as reference, C fails the fill for pulling the shoulder's over-saturation back toward the SDR. The amendment's reference (the master) is the wrong one for these pixels. Not changed again here: a second change after seeing results is Ahmed's call. Candidate (not registered): inside the mask the fill is no further from the SDR than the master, in saturation and in hue, within the same tolerances"
+    },
+    "bt1886_check_2026_12_02": {
+      "run": "tmp/BT1886_COLOUR_1_5.ps1, reports/bt1886_colour_1_5_2026-12-02_2217.txt: analytic masters with Source bt1886 from the fresh fills' stills, tools/colour_gate.py",
+      "bt1886": "03V, 04, 01V: every range pass (saturation 0.0-0.1 %, hue 0.0-0.1 deg)",
+      "bt1886_shoulder": "03V bright +74.9 % / 7.5 deg FAIL, 04 bright +40.3 % / 3.7 deg FAIL, 01V bright +6.4 % / 1.5 deg pass; shadows and mid-tones pass",
+      "consequence": "docs/RELEASE_NOTES_1.5.0.md, Source: known limit of the default, plain BT.1886 named as the choice when bright colour matters"
+    }
+  },
+  "amendment_2026_12_02_shot_check_b": {
+    "registered_before": "gate C is changed again or any fill is scored with it; Ahmed's decision, 2 Dec 2026 21:54. Second change after seeing results (amendment_2026_12_02_shot_check.result_2026_12_02), disclosed as one",
+    "change": "gate C: inside rudra.generated, per SDR code range (10-250), the fill is no further from the SDR (read through --source, BT.1886 by default) than the master: |fill saturation change| <= |master saturation change| + 10 %, and fill hue median <= master hue median + 3 deg, both against the SDR on the same pixels (colour_gate.no_further). Ranges under 500 pixels are n/a; C is n/a when every range is",
+    "replaces": "amendment_2026_12_02_shot_check's 'fill against the master' for gate C; the master against the SDR stays reported as C_master, and the fill against the master stays reported as C_fill_vs_master",
+    "unchanged": "O, T, the pass rule (O true, T not false, C not false), tolerances"
   }
 }
