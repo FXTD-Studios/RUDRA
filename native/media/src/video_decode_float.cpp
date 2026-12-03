@@ -40,8 +40,27 @@ Result<std::vector<std::string>> float_decoder_command(const std::string& ffmpeg
     const auto& s = video.stream;
     if (video.alpha || has_alpha(s.pix_fmt))
         return make_error(ErrorCode::Unsupported, "Float decoder prototype does not support alpha");
-    if (s.pix_fmt != "yuv444p" && s.pix_fmt != "yuv444p10le")
-        return make_error(ErrorCode::Unsupported, "Float decoder prototype requires 8-bit or 10-bit YUV444");
+    // 1.5 (2 Dec 2026): 4:2:0 and 4:2:2 too, as nearly every delivered H.264/HEVC movie is. Luma, where the super-whites
+    // are, is converted exactly as before; the chroma is upsampled by zscale (bilinear) at the stream's own chroma siting.
+    static const char* const kFormats[] = {"yuv444p", "yuv444p10le", "yuv422p", "yuv422p10le", "yuv420p", "yuv420p10le"};
+    if (std::find(std::begin(kFormats), std::end(kFormats), s.pix_fmt) == std::end(kFormats))
+        return make_error(ErrorCode::Unsupported, "Float decoder requires 8-bit or 10-bit planar YUV 4:4:4, 4:2:2 or 4:2:0");
+    const bool subsampled = s.pix_fmt.rfind("yuv444", 0) != 0;
+    std::string siting = "left";   // MPEG-2, H.264 and HEVC's default when a stream does not say
+    if (subsampled && !video.streams_json.empty()) {
+        try {
+            const auto metadata = nlohmann::json::parse(video.streams_json);
+            for (const auto& st : metadata.value("streams", nlohmann::json::array()))
+                if (st.value("index", -1) == s.index && st.contains("chroma_location")) {
+                    const auto loc = st.at("chroma_location").get<std::string>();
+                    if (loc == "unspecified" || loc == "unknown") break;
+                    static const char* const kSitings[] = {"left", "center", "topleft", "top", "bottomleft", "bottom"};
+                    if (std::find(std::begin(kSitings), std::end(kSitings), loc) == std::end(kSitings))
+                        return make_error(ErrorCode::Unsupported, "Float decoder does not know chroma siting " + loc);
+                    siting = loc;
+                }
+        } catch (const std::exception&) {}
+    }
     auto inferred = input_contract(s, VideoArgs{});
     if (!inferred) return inferred.error();
     if (*inferred != video.contract)
@@ -57,7 +76,8 @@ Result<std::vector<std::string>> float_decoder_command(const std::string& ffmpeg
                   range->count > video.clock.frames - range->first))
         return make_error(ErrorCode::InvalidArgument, "Float frame range is outside the movie");
     const std::string matrix = c.matrix == "bt709" ? "709" : "2020_ncl";
-    std::string filter = "zscale=matrixin=" + matrix + ":rangein=limited:matrix=gbr:range=full,format=gbrpf32le";
+    std::string filter = "zscale=matrixin=" + matrix + ":rangein=limited:matrix=gbr:range=full" +
+        (subsampled ? ":chromalin=" + siting + ":filter=bilinear" : std::string()) + ",format=gbrpf32le";
     if (range) filter = "trim=start_frame=" + std::to_string(range->first) +
         ":end_frame=" + std::to_string(range->first + range->count) + "," + filter;
     // Measured FFV1 profile: two input workers retain much less memory than

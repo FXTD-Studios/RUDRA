@@ -12,6 +12,8 @@
 //   RUDRA --workflow-check report.json (--analytic | --package P) --frames DIR [--backend libtorch/cuda] [--out DIR] [--movie CLIP] [--timeout-ms N]
 //                                     the Studio workflow, scripted, in this window (Phase 3 step 12)
 //   RUDRA --headroom-check report.json --movie CLIP [--timeout-ms N]
+//   RUDRA --preset-check report.json --movie CLIP --out DIR [--timeout-ms N]   (1.5 Step 18: the Deliver presets)
+//   RUDRA --view-check report.json --movie CLIP --out DIR [--frame N]          (1.5 Step 18: SDR as graded, viewer PNGs)
 //                                     the experimental headroom preview, end to end (developer acceptance, Windows)
 
 #include <QApplication>
@@ -33,6 +35,7 @@
 #include "startup.hpp"
 #include "rudra/platform/tools.hpp"
 #include "headroom_check.hpp"
+#include "preset_check.hpp"
 #include "workflow_check.hpp"
 #include "theme.hpp"
 
@@ -134,6 +137,44 @@ int main(int argc, char** argv) {
         rudra::app::MainWindow w(true, true);
         w.show();
         return rudra::app::run_headroom_check(w, ha);
+    }
+    // 1.5 Step 18 (3 Dec 2026): the viewer's pixels for "SDR as graded (100 nits)", saved as PNG (developer acceptance).
+    if (const qsizetype i = args.indexOf("--view-check"); i >= 0) {
+        auto value = [&](const char* flag, const QString& fallback = {}) {
+            const qsizetype k = args.indexOf(flag);
+            return k >= 0 && k + 1 < args.size() ? args[k + 1] : fallback;
+        };
+        rudra::app::ViewCheckArgs va;
+        va.report = i + 1 < args.size() ? args[i + 1] : QString("rudra-view.json");
+        va.movie = value("--movie");
+        va.out = value("--out");
+        va.frame = value("--frame", "48").toInt();
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::temp().filePath("rudra-view-settings"));
+        QSettings().clear();
+        QSettings().setValue("firstRun/done", true);
+        rudra::app::MainWindow w;
+        w.show();
+        return rudra::app::run_view_check(w, va);
+    }
+    // 1.5 Step 18 (3 Dec 2026): the Deliver presets rendered from the real window (developer acceptance).
+    if (const qsizetype i = args.indexOf("--preset-check"); i >= 0) {
+        auto value = [&](const char* flag, const QString& fallback = {}) {
+            const qsizetype k = args.indexOf(flag);
+            return k >= 0 && k + 1 < args.size() ? args[k + 1] : fallback;
+        };
+        rudra::app::PresetCheckArgs pa;
+        pa.report = i + 1 < args.size() ? args[i + 1] : QString("rudra-presets.json");
+        pa.movie = value("--movie");
+        pa.out = value("--out");
+        pa.timeout_ms = value("--timeout-ms", "1800000").toInt();
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::temp().filePath("rudra-preset-settings"));
+        QSettings().clear();
+        QSettings().setValue("firstRun/done", true);
+        rudra::app::MainWindow w;
+        w.show();
+        return rudra::app::run_preset_check(w, pa);
     }
     // --grab-delay ms: time for a model and a frame to arrive (default 800).
     int grab_delay = 800;

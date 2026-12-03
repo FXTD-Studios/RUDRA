@@ -40,12 +40,26 @@ Everything Auto sets can be changed afterwards.
   file's tags once the frame's colour has been read (**Suggested Source: …**) and says why.
 - **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
   sets the region from it, for the reconstruction and the fill.
+- **Known limit: bright colours on BT.1886 shoulder.** The shoulder lifts each colour channel on its own above code
+  165, so in the brightest parts of a shot with strong colour it adds saturation and can turn the hue a little. On the
+  check shots, measured against the SDR in codes 180-250: +40 % saturation and 3.7 degrees of hue on one shot, +75 %
+  and 7.5 degrees on another, +6 % on a third. Shadows and mid-tones are unchanged. When bright colour matters more
+  than highlight range, choose **Source › BT.1886**: on the same shots it kept the SDR's colour in every range (0 %,
+  0.1 degree or less). AI fill does not add to this: inside its mask it stays closer to the SDR's colour than the
+  master does. The measurements are in `configs/experiments/step11_ai_fill_v6_1_5.json`
+  (amendment_2026_12_02_shot_check).
 
 ## Deliver
 
 - **A MOV for a single still is refused** with a message, on both routes. The learned route used to write an EXR
   still instead without saying so.
 - **MOV only means MOV**: see [AI fill](#ai-fill) for the one case that wrote EXRs beside a movie.
+- **For: a preset per screen.** One choice sets every Deliver setting for where the file is going: **HDR TV ·
+  1,000 nits (HDR10)**, **iPhone and YouTube (HLG)** or **ACES master for the colourist** (an uncompressed ACES
+  2065-1 EXR sequence). The menu reads **Custom** once a setting is changed by hand.
+- **HLG on the analytic route**: a movie made from a movie can now be HLG there too (HEVC 10-bit, MP4, as the Export
+  sheet writes it). Before, the Deliver tab turned HLG into PQ without a model. A still or a folder's movie stays PQ.
+- **SDR as graded (100 nits)** in the viewer's side A: the SDR at the level it was graded at, beside RUDRA's HDR.
 
 ## Batch
 
@@ -72,8 +86,14 @@ A **Batch** tab renders a list of shots, on either route.
   an EXR still.
 
 ## Keep super-whites
-<!-- TODO: drop "experimental" here and in the app once the Windows check on a real Rec.709 clip with codes 236-254
-     passes (Ahmed's clip). -->
+
+- **No longer experimental.** Checked on Windows on a real limited-range Rec.709 movie with detail up to code 247
+  (`rudra --headroom-check`: open, preview, seeks, a grade and its undo, playback, an HDR10 export, an EXR still, a
+  log movie refused). It works from the 1.5 default Source: turning it on sets Source to BT.1886, which it reads, and
+  says so; before, a session on another Source was refused.
+- **Reads 4:2:0 and 4:2:2 movies.** Before, it refused anything but 4:4:4, which ruled out nearly every delivered
+  H.264 and HEVC file. Luma, where the super-whites are, is read exactly as before; only the chroma is upsampled
+  (bilinear, at the movie's own chroma siting).
 
 - **Master EXR works with super-whites**: the frame on screen, or every frame, as float32 linear Rec.2020 EXR
   (1.0 = 203 nits, no display shoulder) with a provenance sidecar. Movies (HDR10, HLG, ProRes, FFV1) already did.
@@ -122,7 +142,7 @@ A **Batch** tab renders a list of shots, on either route.
 - **AI fill v6.** The v5 model was distilled to draw in 8 steps instead of 20. After training it was no closer to
   v5's own 20-step result than v5 run at 8 steps, so it was not shipped: AI fill stays v5 at 20 steps. The
   experiment and its result are in `configs/experiments/step11_ai_fill_v6_1_5.json`.
-<!-- TODO: super-whites (finished, no longer experimental) and Part S go in their own sections once they pass. -->
+<!-- TODO: Part S goes in its own section once its steps pass. -->
 
 ## For developers
 

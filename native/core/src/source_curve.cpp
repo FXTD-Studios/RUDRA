@@ -14,9 +14,9 @@ namespace {
 
 // The picker's order: BT.1886, the app's default from 13 Oct 2026 (BT.1886 shoulder since 1.3.3), beside
 // Unknown; its measured-shadows variant (opt-in) right after it.
-constexpr std::array<SourceCurve, 9> kAll = {SourceCurve::Unknown,   SourceCurve::Bt1886, SourceCurve::Bt1886Shadows,
-                                             SourceCurve::Bt1886Shoulder, SourceCurve::Aces, SourceCurve::Hable,
-                                             SourceCurve::Agx,       SourceCurve::CameraLog, SourceCurve::Clip};
+constexpr std::array<SourceCurve, 10> kAll = {SourceCurve::Unknown,   SourceCurve::Bt1886, SourceCurve::Bt1886Shadows,
+                                              SourceCurve::Bt1886Shoulder, SourceCurve::Aces, SourceCurve::Hable,
+                                              SourceCurve::Reinhard, SourceCurve::Agx, SourceCurve::CameraLog, SourceCurve::Clip};
 
 // pipeline/sdr_render.py, float32 as numpy runs it; the constants are its.
 float forward_aces(float x) noexcept {
@@ -51,6 +51,19 @@ float forward_camera_log(float x) noexcept {
 }
 
 float forward_clip(float x) noexcept { return std::clamp(x, 0.0f, 1.0f); }
+
+// 1.5: pipeline/sdr_render.py curve_reinhard at the white kReinhardWhite.
+float forward_reinhard(float x) noexcept {
+    x = std::max(x, 0.0f);
+    return std::clamp(x * (1.0f + x / (kReinhardWhite * kReinhardWhite)) / (1.0f + x), 0.0f, 1.0f);
+}
+
+// Its exact inverse: x^2 / W^2 + (1 - d) x - d = 0, the root >= 0 (display clamped to 0.995, as the tables).
+float inverse_reinhard(float display) noexcept {
+    const double d = std::clamp(double(display), 0.0, 0.995);
+    const double a = 1.0 / (double(kReinhardWhite) * double(kReinhardWhite)), b = 1.0 - d;
+    return float((-b + std::sqrt(b * b + 4.0 * a * d)) / (2.0 * a));
+}
 
 // BT.1886 at zero black, 100 % = diffuse white: scene = code^2.4, `code` the
 // BT.709 code of the video. RUDRA reads BT.709 video through the inverse of
@@ -207,6 +220,7 @@ std::string_view source_curve_id(SourceCurve c) noexcept {
         case SourceCurve::Bt1886: return "bt1886";
         case SourceCurve::Bt1886Shadows: return "bt1886_shadows";
         case SourceCurve::Bt1886Shoulder: return "bt1886_shoulder";
+        case SourceCurve::Reinhard: return "reinhard";
         default: return "unknown";
     }
 }
@@ -232,6 +246,7 @@ std::string_view source_curve_label(SourceCurve c) noexcept {
         case SourceCurve::Bt1886: return "BT.1886";
         case SourceCurve::Bt1886Shadows: return "BT.1886 shadows";
         case SourceCurve::Bt1886Shoulder: return "BT.1886 shoulder";
+        case SourceCurve::Reinhard: return "Reinhard";
         default: return "Unknown";
     }
 }
@@ -246,6 +261,7 @@ std::string_view source_curve_detail(SourceCurve c) noexcept {
         case SourceCurve::Bt1886: return "display 2.4";
         case SourceCurve::Bt1886Shadows: return "BT.1886, measured real-SDR blacks below code 40";
         case SourceCurve::Bt1886Shoulder: return "BT.1886, an ACES-style highlight shoulder rolled out above code 165 (+2 stops at white)";
+        case SourceCurve::Reinhard: return "x (1 + x / 11.2\u00b2) / (1 + x), inverted exactly";
         default: return "ACES, as before";
     }
 }
@@ -259,6 +275,7 @@ float source_curve_forward(SourceCurve c, float x) noexcept {
         case SourceCurve::Bt1886: return forward_bt1886(x);
         case SourceCurve::Bt1886Shadows: return forward_bt1886_shadows(x);
         case SourceCurve::Bt1886Shoulder: return forward_bt1886_shoulder(x);
+        case SourceCurve::Reinhard: return forward_reinhard(x);
         default: return forward_aces(x);
     }
 }
@@ -270,6 +287,7 @@ float source_curve_inverse(SourceCurve c, float display) noexcept {
         case SourceCurve::Bt1886: return inverse_bt1886(display);
         case SourceCurve::Bt1886Shadows: return inverse_bt1886_shadows(display);
         case SourceCurve::Bt1886Shoulder: return inverse_bt1886_shoulder(display);
+        case SourceCurve::Reinhard: return inverse_reinhard(display);
         default: return table(c).at(display);
     }
 }
@@ -290,7 +308,8 @@ std::span<const float> source_curve_params(SourceCurve c, bool own_codes) {
                                     camera = build_params(SourceCurve::CameraLog), clip = build_params(SourceCurve::Clip),
                                     bt1886 = build_params(SourceCurve::Bt1886),
                                     bt1886_shadows = build_params(SourceCurve::Bt1886Shadows),
-                                    bt1886_shoulder = build_params(SourceCurve::Bt1886Shoulder);
+                                    bt1886_shoulder = build_params(SourceCurve::Bt1886Shoulder),
+                                    reinhard = build_params(SourceCurve::Reinhard);
     switch (c) {
         case SourceCurve::Hable: return hable;
         case SourceCurve::Agx: return agx;
@@ -299,6 +318,7 @@ std::span<const float> source_curve_params(SourceCurve c, bool own_codes) {
         case SourceCurve::Bt1886: return bt1886;
         case SourceCurve::Bt1886Shadows: return bt1886_shadows;
         case SourceCurve::Bt1886Shoulder: return bt1886_shoulder;
+        case SourceCurve::Reinhard: return reinhard;
         default: return none;
     }
 }

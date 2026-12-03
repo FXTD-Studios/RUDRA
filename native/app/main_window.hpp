@@ -227,6 +227,9 @@ public:
     // 1.5 Step 7: the Auto button (core/auto_settings.hpp): curve, route, AI fill and a grading-master
     // output for the shot on screen, applied, with the reason in one line (returned, logged, shown).
     QString run_auto();
+    // 1.5 Step 18: a Deliver preset per screen (deliver_choice.hpp deliver_presets), every choice in one click.
+    // Not apply_deliver_preset: that is Simple's Deliver (master, hdr10, hlg, custom).
+    void apply_deliver_for(const QString& id);
     // The learned model is chosen and set up (loading, failed or ready): the
     // Deliver tab then never falls back to the analytic look (28 Oct 2026 review).
     bool deliver_learned_wanted() const;

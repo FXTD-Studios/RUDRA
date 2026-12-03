@@ -1661,6 +1661,19 @@ QWidget* MainWindow::build_right_rail() {
             kcv->addWidget(note);
             connect(autob, &QPushButton::clicked, this, [this] { run_auto(); });
         }
+        {   // 1.5 Step 18 (2 Dec 2026): presets per screen (deliver_choice.hpp deliver_presets)
+            auto* pr = new QComboBox;
+            pr->setObjectName("deliverFor");   // not "deliverPreset": Simple's Deliver segment has that name
+            pr->addItem("Custom", "custom");
+            for (const DeliverPreset& p : deliver_presets()) {
+                pr->addItem(p.label, p.id);
+                pr->setItemData(pr->count() - 1, p.tip, Qt::ToolTipRole);
+            }
+            connect(pr, &QComboBox::activated, this, [this, pr](int i) { apply_deliver_for(pr->itemData(i).toString()); });
+            field("For", pr, "deliverForRow",
+                  "Every choice below set for where the file is going: an HDR TV, a phone or YouTube, or a colourist's "
+                  "grading suite. Custom once a choice is changed by hand");
+        }
         auto* src = new Seg("deliverSource", {{"aces", "Learned ACES 2.0"}, {"analytic", "Analytic"}});
         src->clicked = [this](const QString& k) { set_deliver("source", k); };
         field("Source", src, "deliverSourceRow",

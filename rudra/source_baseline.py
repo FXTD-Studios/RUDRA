@@ -25,7 +25,8 @@ import torch
 # "bt1886_shadows" (14 Oct 2026, opt-in) is appended last so existing indices keep their meaning; so is
 # "bt1886_shoulder" (1.3.1, 25 Nov 2026, opt-in).
 BASELINE_CURVES: tuple[str, ...] = ("unknown", "bt1886", "aces", "hable", "agx", "camera_log", "clip", "bt1886_shadows",
-                                    "bt1886_shoulder")
+                                    "bt1886_shoulder", "reinhard")   # 1.5: "reinhard" appended (native SourceCurve::Reinhard)
+REINHARD_WHITE = 11.2           # native kReinhardWhite
 # native source_curve.hpp kShoulderKneeCode / kShoulderStops.
 SHOULDER_KNEE_CODE = 165.0 / 255.0
 SHOULDER_STOPS = 2.0
@@ -157,6 +158,10 @@ def _inverse(curve: str, display: np.ndarray) -> np.ndarray:
         return _inverse_bt1886_shoulder(display)
     if curve == "clip":
         return np.clip(display, 0.0, 0.995).astype(np.float32)
+    if curve == "reinhard":   # native inverse_reinhard: the exact root of x^2 / W^2 + (1 - d) x - d = 0
+        d = np.clip(np.asarray(display, np.float64), 0.0, 0.995)
+        a, b = 1.0 / (REINHARD_WHITE * REINHARD_WHITE), 1.0 - d
+        return ((-b + np.sqrt(b * b + 4.0 * a * d)) / (2.0 * a)).astype(np.float32)
     forward = {"hable": _forward_hable, "agx": _forward_agx, "camera_log": _forward_camera_log}[curve]
     return _table_inverse(forward, display)
 

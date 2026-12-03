@@ -25,6 +25,9 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <utility>
+#include <vector>
+
 #include "genfill_job.hpp"
 
 namespace rudra::app {
@@ -60,6 +63,25 @@ struct DeliverChoice {
 // frames or a still: the choice moved to the nearest one it can (EXR 32-bit,
 // a 16-bit movie in PQ, a folder's movie in PQ). The learned source takes all.
 DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bool shot_folder);
+
+// 1.5 Step 18 (2 Dec 2026): Deliver presets per screen (configs/experiments/step18_show_at_best_1_5.json). A preset
+// only sets the tab's own choices; deliver_fit then moves what the route and the shot cannot write to the nearest
+// they can (the analytic route writes PQ for HLG, and a 32-bit EXR).
+//   hdr_tv_1000    HDR TV at 1,000 nits (HDR10): movie (still for a still), PQ at 1,000 nits, 10-bit, HEVC HDR10
+//                  (the learned route; ProRes 422 HQ on the analytic one)
+//   phone_web_hlg  iPhone and YouTube (HLG): movie (still for a still), HLG, 10-bit, ProRes 422 HQ
+//   aces_master    the ACES master for the colourist: sequence (still for a still), OpenEXR half, ACES 2065-1, no
+//                  compression (SMPTE ST 2065-4)
+struct DeliverPreset {
+    QString id, label, tip;
+};
+const std::vector<DeliverPreset>& deliver_presets();
+// The set_deliver() keys and values a preset sets, in order ({} for an id that is not a preset).
+std::vector<std::pair<QString, QString>> deliver_preset_fields(const QString& id, bool shot_movie, bool shot_folder);
+// The choice with a preset's fields set, then deliver_fit: what the tab writes. An unknown id: deliver_fit alone.
+DeliverChoice deliver_with_preset(DeliverChoice c, const QString& id, bool aces_source, bool shot_movie, bool shot_folder);
+// The first preset the choice already is (setting it changes nothing after deliver_fit), or "custom".
+QString deliver_preset_of(const DeliverChoice& c, bool aces_source, bool shot_movie, bool shot_folder);
 
 // Whether this choice can have the AI fill: the learned source's EXR (still or sequence) or
 // movie (6 Nov 2026), or the analytic EXR in ACES 2065-1.

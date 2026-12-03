@@ -6,6 +6,7 @@
 #include "aces_engine.hpp"
 #include "rudra/engine/headroom_export.hpp"
 #include "rudra/video/headroom_render.hpp"
+#include "rudra/core/source_curve.hpp"
 #include "startup.hpp"
 #include "getting_started.hpp"
 #include "updates.hpp"
@@ -131,8 +132,6 @@ void MainWindow::toggle_super_whites() {
     if (frames_.empty() || !shot_video_)
         why = QStringLiteral("Open a movie first. Super-whites are kept for limited-range BT.709 movies, "
                              "not for stills or folders of frames.");
-    else if (session_.grade.source != "bt1886")
-        why = QStringLiteral("Super-whites are kept with Reconstruct > Source > BT.1886 only. Choose it, then try again.");
     else if (!session_.grade.clip_peaks.empty() || !session_.grade.calibration.empty() ||
              !session_.grade.reference.empty())
         why = QStringLiteral("Clear the clipped peaks, the calibration and the reference match first: "
@@ -149,18 +148,29 @@ void MainWindow::toggle_super_whites() {
     if (session_.grade.clip_fill) off << QStringLiteral("Fill clipped highlights");
     if (session_.anchor) off << QStringLiteral("Anchor to source exposure");
     if (session_.carry_chroma) off << QStringLiteral("Carry source chroma");
+    // 1.5 (2 Dec 2026): bt1886-headroom-v1 reads BT.1886. A session on another Source (BT.1886 shoulder is the default
+    // since 1.3.3) is set to BT.1886, said in the question and the log as the controls it turns off; before, it was refused.
+    const bool to_bt1886 = session_.grade.source != "bt1886";
+    QString from_label = QString::fromStdString(session_.grade.source);
+    if (const auto c = parse_source_curve(session_.grade.source)) {
+        const std::string_view l = source_curve_label(*c);
+        from_label = QString::fromUtf8(l.data(), qsizetype(l.size()));
+    }
     if (isVisible()) {
         QString text = QStringLiteral(
-            "Keep super-whites is experimental. RUDRA reads the movie with the detail recorded above white and "
+            "Keep super-whites: RUDRA reads the movie with the detail recorded above white and "
             "carries it into the HDR, instead of clipping it and rebuilding the highlights.\n\n"
             "It works on limited-range BT.709 movies; others are refused with the reason.");
+        if (to_bt1886)
+            text += QStringLiteral("\n\nIt sets Reconstruct \u203a Source to BT.1886 (now %1): the detail above white is read on "
+                                   "BT.1886.").arg(from_label);
         if (!off.isEmpty()) text += QStringLiteral("\n\nIt also turns off: ") + off.join(QStringLiteral(", ")) + '.';
         if (QMessageBox::question(this, QStringLiteral("Keep super-whites"), text + QStringLiteral("\n\nTurn it on?")) !=
             QMessageBox::Yes)
             return;
     }
     if (!headroom_capable_) {
-        // Remembered, so a project saved with super-whites opens at the next start.
+        // Remembered, so a project saved with super-whites opens at the next start (the key keeps its 1.2 name).
         headroom_capable_ = true;
         session_.allow_headroom();
         QSettings().setValue("experimental/superWhites", true);
@@ -170,6 +180,7 @@ void MainWindow::toggle_super_whites() {
     if (session_.anchor) session_.toggle_anchor();
     if (session_.carry_chroma) session_.toggle_carry_chroma();
     if (session_.grade.clip_fill) session_.toggle_clip_fill();
+    if (to_bt1886) run("source-bt1886");
     if (auto on = set_headroom_preview(true); !on) {
         problem_ = qs(on.error().message);
         log(QStringLiteral("super-whites: ") + problem_);
@@ -177,7 +188,8 @@ void MainWindow::toggle_super_whites() {
         return;
     }
     problem_.clear();
-    log(QStringLiteral("super-whites: kept (bt1886-headroom-v1, experimental)") +
+    log(QStringLiteral("super-whites: kept (bt1886-headroom-v1)") +
+        (to_bt1886 ? QStringLiteral("; Source set to BT.1886 (was %1)").arg(from_label) : QString()) +
         (off.isEmpty() ? QString() : QStringLiteral("; turned off: ") + off.join(QStringLiteral(", "))));
 }
 

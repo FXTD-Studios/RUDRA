@@ -89,6 +89,7 @@ const std::vector<ActionSpec> kActions = {
     {"exposure-reset", "Exposure: reset to 0", "", "", O::Native, E::Always, "Ctrl+Shift+0"},
     {"source-aces", "Source: ACES", "", "source:aces", O::Native, E::Always, ""},
     {"source-hable", "Source: filmic (Hable)", "", "source:hable", O::Native, E::Always, ""},
+    {"source-reinhard", "Source: Reinhard", "", "source:reinhard", O::Native, E::Always, ""},   // 1.5
     {"source-agx", "Source: AgX", "", "source:agx", O::Native, E::Always, ""},
     {"source-camera_log", "Source: camera log", "", "source:camera_log", O::Native, E::Always, ""},
     {"source-clip", "Source: sRGB, plain clip", "", "source:clip", O::Native, E::Always, ""},
@@ -105,8 +106,8 @@ const std::vector<ActionSpec> kActions = {
     {"clip-peaks-clear", "Clear clipped peaks", "", "", O::Native, E::AnyFrames, ""},
     // Super-whites (21 Oct 2026, archive/docs/SUPER_WHITES_REVIEW_2026-10-16.md): a
     // limited-range BT.709 movie read with its detail above white kept
-    // (bt1886-headroom-v1) instead of clipped and filled. Experimental.
-    {"keep-super-whites", "Keep super-whites (experimental)", "", "superWhites", O::Native, E::Always, ""},
+    // (bt1886-headroom-v1) instead of clipped and filled. 1.5: no longer experimental (checked on Windows).
+    {"keep-super-whites", "Keep super-whites", "", "superWhites", O::Native, E::Always, ""},
     // 1.3 (24 Nov 2026): a cleaned copy of a JPEG or MP4 shot, its codec's block grid taken down (clean_compression).
     {"clean-compression", "Clean compression (JPEG/MP4)", "", "cleanCompression", O::Native, E::AnyFrames, ""},
     // Playback with the model (10 Oct 2026): the size the model runs at

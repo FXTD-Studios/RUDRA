@@ -137,11 +137,10 @@ grade and does not identify the original tone mapper.
   picture as Rec.709; the master converts correctly.
 - **Limited-range video above white** (codes 236–254, "super-whites"). By
   default they are clipped at decode and Fill clipped highlights rebuilds
-  them. **Reconstruct › Keep super-whites** (1.5; <!-- TODO: drop "experimental"
-  once the Windows check on a real Rec.709 clip with codes 236–254 passes -->
-  experimental) instead reads the movie with the detail recorded above white
-  and carries it into the HDR. It is for limited-range BT.709 movies with
-  Source *BT.1886*; stills, folders of frames, other sources and a shot with
+  them. **Reconstruct › Keep super-whites** (1.5) instead reads the movie with the
+  detail recorded above white and carries it into the HDR. It is for
+  limited-range BT.709 movies, read on Source *BT.1886*: turning it on sets
+  that Source (the default is BT.1886 shoulder) and says so; stills, folders of frames, other sources and a shot with
   clipped peaks, a calibration or a reference match are refused with the
   reason. While it is on, what it cannot work with stays off and greyed, and
   says why: the model, Fill clipped highlights, Hold steady within a shot,

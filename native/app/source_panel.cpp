@@ -213,7 +213,7 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
                 if (whites && whites->measured && whites->present())
                     text += QStringLiteral("\nLimited range, with detail above white: %1 % of the pixels on %2 sampled frames "
                                            "(up to code %3; white is %4). It is clipped at decode and Fill clipped highlights "
-                                           "rebuilds it; Reconstruct \u203a Keep super-whites (experimental) keeps it instead.")
+                                           "rebuilds it; Reconstruct \u203a Keep super-whites keeps it instead.")
                                 .arg(100.0 * whites->above_share(), 0, 'f', whites->above_share() < 1e-3 ? 3 : 2)
                                 .arg(whites->frames).arg(whites->max_code).arg(whites->white_code);
                 else if (whites && whites->measured)

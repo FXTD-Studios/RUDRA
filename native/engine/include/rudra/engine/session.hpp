@@ -112,7 +112,7 @@ public:
     std::optional<double> wipe;       // off, or 0..1 across the plate
     bool flip_held = false;
     int region_sel = -1;
-    std::string show = "model";       // Compare: "model" (RUDRA), "baseline" or "sdr" (the plate, revision 6)
+    std::string show = "model";       // Compare: "model" (RUDRA), "baseline", "sdr" (the plate, revision 6) or "sdr_graded" (the SDR as graded, 100 nits; 1.5)
     int view_layer = 0;               // Layer: 0 image, 1 false colour, 2 difference, 3 invented, 4 range
     // The viewer's own controls (docs/view.spec.md revision 6, 1 Nov 2026),
     // as Nuke's viewer: never in params(), never undone, never in a master.
@@ -216,7 +216,7 @@ public:
     void toggle_view_ev();                       // Nuke's f/stop click: 0 <-> the last value that was not 0
     void set_view_gamma(double gamma);           // clamped 0.2..5
     void reset_viewer();                         // exposure 0, gamma 1
-    void set_wipe_sources(std::string_view left, std::string_view right);   // "model", "baseline" or "sdr"; starts the wipe at 0.5 when off
+    void set_wipe_sources(std::string_view left, std::string_view right);   // "model", "baseline", "sdr" or "sdr_graded"; starts the wipe at 0.5 when off
     void flip_ab();                              // swaps the wipe's sides; without a wipe, A <-> B as the shown source
     void toggle_clamp_zebra();
     void toggle_clip_zebra();

@@ -40,7 +40,12 @@ namespace rudra {
 // t = (code - 165) / 90, +2 stops at white. Fitted to what the learned ACES 2.0 master adds over the analytic
 // BT.1886 one on two shots (04 welder: +0.23 stop at code 200, +1.72 at 242; 02 sunrise: +0.11, +0.48): the
 // model scales it to the content, this is one curve between them. Appended last, as BT.1886 shadows.
-enum class SourceCurve : std::uint8_t { Unknown, Aces, Hable, Agx, CameraLog, Clip, Bt1886, Bt1886Shadows, Bt1886Shoulder };
+//
+// Reinhard (1.5, 2 Dec 2026): the training pairs' Reinhard, x (1 + x / W^2) / (1 + x) with W = 11.2 (the white the Step 16
+// study chose on the training pairs, configs/experiments/step16_source_curve_1_5.json), inverted exactly (a quadratic).
+// Appended last, as the others.
+enum class SourceCurve : std::uint8_t { Unknown, Aces, Hable, Agx, CameraLog, Clip, Bt1886, Bt1886Shadows, Bt1886Shoulder, Reinhard };
+inline constexpr float kReinhardWhite = 11.2f;
 inline constexpr float kShoulderKneeCode = 165.0f / 255.0f, kShoulderStops = 2.0f;
 
 inline constexpr int kSourceCurveKnots = 256;   // one knot per 8-bit code
