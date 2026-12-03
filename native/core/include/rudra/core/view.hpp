@@ -137,6 +137,10 @@ struct ViewParams {
     // render/ runs it only in the live viewer (a shader made for the view); the
     // parity compositor keeps the revision 6 picture.
     std::shared_ptr<const OcioViewTransform> ocio;
+    // 1.5 Step 18 (2 Dec 2026): the Sdr source as it was graded: its codes through BT.1886 (gamma 2.4, black 0)
+    // with the white at kSdrGradedNits, Rec.709, no anchor and no input transform (sdr_graded_light_rgba). Off:
+    // the plate as light at the SDR white (203 nits), as before. One SDR reading at a time: every Sdr side shows it.
+    bool sdr_as_graded = false;
     // The original SDR through an input transform (the Sdr source, everywhere it is
     // read); null: the Source picker's reading (sdr_light_rgba).
     std::shared_ptr<const OcioInputTransform> original;
@@ -201,6 +205,11 @@ inline constexpr int kFlagClipR = 1, kFlagClipG = 2, kFlagClipB = 4, kFlagCrush 
 // flags above, as a small integer. Empty without an SDR.
 std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> target_knots = {});
 
+// 1.5 Step 18: the SDR as it was graded, a reference SDR display's reading: BT.1886 (gamma 2.4, black 0) with
+// the white at 100 nits, Rec.709. Laid out as sdr_light_rgba (rgb in network units, a the same flags).
+inline constexpr float kSdrGradedNits = 100.0f;
+std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr);
+
 // Whether a view reads the SDR light (the Sdr source on any side, the clamp
 // zebra, the Range layer): the CPU pass and the GPU's binding 4 both ask this.
 inline bool view_needs_sdr_light(const ViewParams& p) noexcept {
@@ -210,7 +219,8 @@ inline bool view_needs_sdr_light(const ViewParams& p) noexcept {
 }
 
 // The Sdr source's light as the display pass reads it (binding 4): sdr_light_rgba, or
-// with `p.original` its codes through that input transform (sdr_light_through).
+// with `p.original` its codes through that input transform (sdr_light_through), or with
+// `p.sdr_as_graded` the SDR as it was graded (sdr_graded_light_rgba), which wins over both.
 std::vector<float> view_sdr_light(const SdrImage* sdr, const ViewParams& p);
 inline constexpr float kMaskTintMix = 0.35f;
 

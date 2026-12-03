@@ -216,6 +216,24 @@ QString MainWindow::run_auto() {
     return text;
 }
 
+// 1.5 Step 18 (2 Dec 2026): one click sets every Deliver choice for where the file is going; deliver_fit then
+// keeps what this route and shot can write, and the note says so when that is not the preset itself.
+void MainWindow::apply_deliver_for(const QString& id) {
+    const bool movie = shot_is_video(), folder = !movie && frames_.size() > 1;
+    const auto fields = deliver_preset_fields(id, movie, folder);
+    if (fields.empty()) return;
+    for (const auto& [k, v] : fields) set_deliver(k, v);
+    QString label = id;
+    for (const DeliverPreset& p : deliver_presets())
+        if (p.id == id) label = p.label;
+    QString note = QStringLiteral("Preset: %1.").arg(label);
+    if (deliver_preset_of(deliver_effective(), deliver_aces() || deliver_learned_wanted(), movie, folder) != id)
+        note += QStringLiteral(" This route and shot write the nearest they can (the choices below).");
+    log(note);
+    sync_deliver();
+    sync_ui();
+}
+
 void MainWindow::set_deliver(const QString& key, const QString& value) {
     QSettings st;
     if (key == "source" && (value == "aces" || value == "analytic")) {
@@ -356,6 +374,10 @@ void MainWindow::sync_deliver() {
     const bool aces = deliver_aces();
     const DeliverChoice c = deliver_effective();
     const bool movie_shot = shot_is_video(), folder = !movie_shot && frames_.size() > 1;
+    if (auto* pr = findChild<QComboBox*>("deliverFor")) {   // 1.5 Step 18: the preset these choices are, or Custom
+        const QSignalBlocker b(pr);
+        pr->setCurrentIndex(std::max(0, pr->findData(deliver_preset_of(c, aces || deliver_learned_wanted(), movie_shot, folder))));
+    }
     auto show = [this](const char* id, bool on) {
         if (auto* w = findChild<QWidget*>(id)) w->setVisible(on);
     };
@@ -402,7 +424,8 @@ void MainWindow::sync_deliver() {
     // A movie: 10-bit ProRes or 16-bit uncompressed RGB.
     show("deliverBitsRow", movie);
     if (auto* bits = dynamic_cast<Seg*>(findChild<QWidget*>("deliverBits"))) bits->set_on(QString::number(c.bits));
-    show("deliverCodecRow", movie && c.bits == 10);
+    const bool analytic_hlg = !aces && movie && c.encoding == "hlg";   // 1.5: the export queue's HLG, HEVC 10-bit
+    show("deliverCodecRow", movie && c.bits == 10 && !analytic_hlg);
     if (auto* codec = findChild<QComboBox*>("deliverCodec")) {
         const QSignalBlocker b(codec);
         // ProRes 4444 XQ and HDR10 HEVC: the learned engine's only.
@@ -420,8 +443,8 @@ void MainWindow::sync_deliver() {
         enc->button("acescct")->setEnabled(logs);
         enc->button("logc4")->setVisible(logs);   // 1.2.6: hidden, not greyed
         enc->button("acescct")->setVisible(logs);
-        for (const char* k : {"hlg", "sdr"})   // the learned engine's ACES 2.0 outputs
-            if (auto* b = enc->button(k)) b->setVisible(aces);
+        if (auto* b = enc->button("sdr")) b->setVisible(aces);   // the learned engine's ACES 2.0 SDR pass
+        if (auto* b = enc->button("hlg")) b->setVisible(aces || (movie && movie_shot));   // 1.5: analytic HLG of a movie
         enc->button("pq")->setToolTip(aces ? QStringLiteral("The ACES 2.0 output transform, HDR %1 nits (P3 D65) on Rec.2100 PQ: "
                                                             "display-referred, ready to view").arg(c.pq_peak)
                                            : QStringLiteral("Rec.2020 PQ, graded to the peak and knee on this tab"));

@@ -616,7 +616,7 @@ void MainWindow::build_menus() {
                 {"act:mode-shadows", "rec"},      {"act:mode-off", "rec"},         {"act:preserve", "rec"},
                 {"act:source-unknown", "rec"},    {"act:source-bt1886", "rec"},   {"act:source-aces", "rec"},
                 {"act:source-bt1886_shadows", "rec"},   {"act:source-bt1886_shoulder", "rec"},
-                {"act:source-hable", "rec"},
+                {"act:source-hable", "rec"},        {"act:source-reinhard", "rec"},
                 {"act:source-agx", "rec"},        {"act:source-camera_log", "rec"}, {"act:source-clip", "rec"},
                 {"act:exposure-up", "rec"},      {"act:exposure-down", "rec"},  {"act:exposure-reset", "rec"},
                 {"act:strength-up", "rec"},       {"act:strength-down", "rec"},    {"act:reset-recon", "rec"}};
@@ -1001,7 +1001,9 @@ void MainWindow::session_changed(std::uint32_t what) {
                      : session_.view_layer == 4 ? ViewMode::Range
                                                 : ViewMode::Image;
             auto source = [](const std::string& s) {
-                return s == "baseline" ? ViewSource::Baseline : s == "sdr" ? ViewSource::Sdr : ViewSource::Model;
+                return s == "baseline"                    ? ViewSource::Baseline
+                       : (s == "sdr" || s == "sdr_graded") ? ViewSource::Sdr
+                                                            : ViewSource::Model;
             };
             v.show = source(session_.show);
             // Revision 6: the viewer's own controls (viewer_toolbar.cpp).
@@ -1009,6 +1011,9 @@ void MainWindow::session_changed(std::uint32_t what) {
             v.view_gamma = session_.view_gamma;
             v.wipe_left = source(session_.wipe_left);
             v.wipe_right = source(session_.wipe_right);
+            // 1.5 Step 18: one SDR reading at a time; "as graded" on any side shows every SDR side that way.
+            v.sdr_as_graded = session_.show == "sdr_graded" ||
+                              (session_.wipe && (session_.wipe_left == "sdr_graded" || session_.wipe_right == "sdr_graded"));
             v.clamp_zebra = session_.clamp_zebra;
             v.clip_zebra = session_.clip_zebra;
             v.show_changes = session_.show_changes;

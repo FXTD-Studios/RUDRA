@@ -47,6 +47,8 @@ QComboBox* source_box(const QString& id, const QString& tip, QWidget* parent) {
     c->setToolTip(tip);
     c->setFocusPolicy(Qt::NoFocus);
     c->addItem("SDR (original)", "sdr");
+    // 1.5 Step 18: the SDR as it was graded, BT.1886 on a 100-nit display (core/view.hpp sdr_graded_light_rgba)
+    c->addItem("SDR as graded (100 nits)", "sdr_graded");
     c->addItem("Baseline", "baseline");
     c->addItem("RUDRA", "model");
     return c;
@@ -451,7 +453,8 @@ void MainWindow::sync_viewer_toolbar() {
     const bool have_sdr = viewer_has_sdr();
     for (QComboBox* c : {vt_a_, vt_b_}) {
         if (auto* m = qobject_cast<QStandardItemModel*>(c->model()))
-            if (auto* it = m->item(0)) it->setEnabled(have_sdr);
+            for (int row : {0, 1})   // SDR (original), SDR as graded
+                if (auto* it = m->item(row)) it->setEnabled(have_sdr);
     }
     vt_clamp_->setEnabled(have_sdr);
     vt_clamp_->setVisible(have_sdr);   // 1.2.6: offered when the frame's SDR is there to read

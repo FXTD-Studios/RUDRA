@@ -3883,15 +3883,11 @@ TEST(AppSuperWhites, TheMenuOpensSupportTurnsOffWhatV1RefusesAndRoutes) {
     w.open_source(QString::fromStdString(headroom_clip().string()));
     ASSERT_GE(w.frame_count(), 3u);
     ASSERT_TRUE(wait_for([&] { return w.frame_fields() != nullptr; }));
-    // Another Source is refused, and nothing changes.
+    // 1.5 (2 Dec 2026): another Source is set to BT.1886, which the policy reads (before 1.5 it was refused).
     w.session().set_source("aces");
-    w.run("keep-super-whites");
-    EXPECT_TRUE(w.problem().contains("BT.1886")) << w.problem().toStdString();
-    EXPECT_EQ(w.session().grade.headroom_policy, HeadroomPolicy::Disabled);
-    EXPECT_FALSE(w.headroom_capable());
-    w.session().set_source("bt1886");
     ASSERT_TRUE(w.session().grade.clip_fill);   // the default: turned off by the menu
     w.run("keep-super-whites");
+    EXPECT_EQ(w.session().grade.source, "bt1886");
     EXPECT_TRUE(w.headroom_capable());
     EXPECT_TRUE(QSettings().value("experimental/superWhites", false).toBool());
     EXPECT_EQ(w.session().grade.headroom_policy, HeadroomPolicy::Bt1886V1);
@@ -4756,6 +4752,68 @@ TEST(Deliver, TheAnalyticSourceKeepsWhatItCanWrite) {
 }
 
 #ifdef RUDRA_HAVE_STILL_DECODE
+// 1.5 Step 18 (2 Dec 2026): Deliver presets per screen (deliver_choice.hpp, step18_show_at_best_1_5.json).
+TEST(DeliverPreset, EachPresetSetsItsFieldsForAMovieAFolderAndAStill) {
+    for (const bool aces : {true, false}) {
+        app::DeliverChoice c;
+        c.encoding = "logc4", c.codec = "prores4444", c.bits = 16, c.exr_compression = "piz", c.gamut = "acescg";
+        // HDR TV: a movie in PQ at 1,000 nits, 10-bit; HEVC HDR10 on the learned route, ProRes 422 HQ on the analytic one
+        const auto tv = app::deliver_with_preset(c, "hdr_tv_1000", aces, true, false);
+        EXPECT_EQ(tv.output, "movie");
+        EXPECT_EQ(tv.encoding, "pq");
+        EXPECT_EQ(tv.pq_peak, 1000);
+        EXPECT_EQ(tv.bits, 10);
+        EXPECT_EQ(tv.codec, aces ? "hevc10" : "prores422hq");
+        EXPECT_EQ(app::deliver_with_preset(c, "hdr_tv_1000", aces, false, true).output, "movie");   // a folder
+        EXPECT_EQ(app::deliver_with_preset(c, "hdr_tv_1000", aces, false, false).output, "still");  // a still
+        // iPhone and YouTube: HLG, 10-bit; ProRes 422 HQ on the learned route, HEVC (the export queue's "hlg") on the
+        // analytic one (1.5, 3 Dec 2026); a folder's movie on the analytic route is PQ
+        const auto web = app::deliver_with_preset(c, "phone_web_hlg", aces, true, false);
+        EXPECT_EQ(web.output, "movie");
+        EXPECT_EQ(web.encoding, "hlg");
+        EXPECT_EQ(web.bits, 10);
+        EXPECT_EQ(web.codec, aces ? "prores422hq" : "hevc10");
+        if (!aces) {
+            EXPECT_EQ(app::analytic_movie_format(web), "hlg");
+            EXPECT_EQ(app::deliver_with_preset(c, "phone_web_hlg", false, false, true).encoding, "pq");   // a folder
+        }
+        // The ACES master: a sequence in ACES 2065-1, uncompressed; half on the learned route, 32-bit on the analytic
+        const auto am = app::deliver_with_preset(c, "aces_master", aces, true, false);
+        EXPECT_EQ(am.output, "sequence");
+        EXPECT_EQ(am.gamut, "ap0");
+        EXPECT_EQ(am.exr_compression, "none");
+        EXPECT_EQ(am.image, aces ? "exr16" : "exr32");
+        EXPECT_EQ(app::deliver_with_preset(c, "aces_master", aces, false, false).output, "still");
+    }
+}
+
+TEST(DeliverPreset, APresetIsWhatTheTabThenWritesAndAnUnknownIdChangesNothing) {
+    app::DeliverChoice c;
+    for (const auto& p : app::deliver_presets()) {
+        const auto out = app::deliver_with_preset(c, p.id, true, true, false);
+        EXPECT_EQ(out, app::deliver_fit(out, true, true, false)) << p.id.toStdString();   // already fitted
+        EXPECT_FALSE(app::deliver_preset_fields(p.id, true, false).empty());
+        EXPECT_FALSE(p.label.isEmpty());
+    }
+    EXPECT_TRUE(app::deliver_preset_fields("nope", true, false).empty());
+    EXPECT_EQ(app::deliver_with_preset(c, "nope", true, true, false), app::deliver_fit(c, true, true, false));
+}
+
+TEST(DeliverPreset, ThePresetBoxReadsBackThePresetOrCustom) {
+    app::DeliverChoice c;
+    c.encoding = "logc4";
+    EXPECT_EQ(app::deliver_preset_of(c, true, true, false), "custom");
+    // Both routes (3 Dec 2026: on the analytic one HLG read back as HDR TV, the two presets being the same choices)
+    for (const bool aces : {true, false})
+        for (const auto& p : app::deliver_presets()) {
+            const auto out = app::deliver_with_preset(c, p.id, aces, true, false);
+            EXPECT_EQ(app::deliver_preset_of(out, aces, true, false), p.id) << p.id.toStdString() << (aces ? " learned" : " analytic");
+        }
+    auto tv = app::deliver_with_preset(c, "hdr_tv_1000", true, true, false);
+    tv.pq_peak = 4000;                                      // changed by hand: no longer the preset
+    EXPECT_EQ(app::deliver_preset_of(tv, true, true, false), "custom");
+}
+
 TEST(Deliver, RendersStillsSequencesAndMoviesThroughTheLoadedModel) {
 #ifdef _WIN32
     GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
@@ -6722,7 +6780,15 @@ TEST(Deliver, LearnedTargetsReachTheEngineAndTheUiSetsThem) {
     EXPECT_EQ(app::deliver_fit(c, false, true, false).pq_peak, 1000);   // the analytic PQ is graded on its tab
     c.encoding = "hlg";
     EXPECT_EQ(app::aces_deliver_fields(app::deliver_fit(c, true, true, false))["log"].toString(), "hlg1000");
-    EXPECT_EQ(app::deliver_fit(c, false, true, false).encoding, "pq");
+    // 1.5 (3 Dec 2026): the analytic movie of a movie keeps HLG, the export queue's (HEVC 10-bit); a folder's is PQ
+    const auto ahlg = app::deliver_fit(c, false, true, false);
+    EXPECT_EQ(ahlg.encoding, "hlg");
+    EXPECT_EQ(ahlg.codec, "hevc10");
+    EXPECT_EQ(ahlg.bits, 10);
+    EXPECT_EQ(app::deliver_fit(ahlg, false, true, false), ahlg);   // fitted once is fitted
+    EXPECT_EQ(app::analytic_movie_format(ahlg), "hlg");
+    EXPECT_EQ(app::deliver_signal(ahlg, false).container, QString::fromUtf8("MP4 — HEVC HLG (Main 10)"));
+    EXPECT_EQ(app::deliver_fit(c, false, false, true).encoding, "pq");
     c.encoding = "sdr";
     EXPECT_EQ(app::aces_deliver_fields(app::deliver_fit(c, true, true, false))["log"].toString(), "sdr709");
     EXPECT_EQ(app::deliver_signal(app::deliver_fit(c, true, true, false), true).primaries, "Rec.709");

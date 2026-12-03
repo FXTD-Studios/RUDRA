@@ -37,7 +37,7 @@ constexpr Pin kPins[] = {
 TEST(SourceCurve, IdsRoundTrip) {
     for (SourceCurve c : all_source_curves()) EXPECT_EQ(parse_source_curve(source_curve_id(c)), c);
     EXPECT_FALSE(parse_source_curve("narkowicz"));
-    EXPECT_EQ(all_source_curves().size(), 9u);
+    EXPECT_EQ(all_source_curves().size(), 10u);   // 1.5: Reinhard
     EXPECT_EQ(source_curve_id(SourceCurve::Bt1886), "bt1886");
     EXPECT_EQ(source_curve_id(SourceCurve::Bt1886Shadows), "bt1886_shadows");
     // Appended last: every stored enum value keeps its meaning.
@@ -347,6 +347,29 @@ TEST(SourceCurve, Bt1886ShoulderRollsTheHighlightsBackOut) {
     EXPECT_GT(at(SourceCurve::Bt1886Shoulder, 230), at(SourceCurve::Bt1886, 230));
     EXPECT_TRUE(reads_video_codes(SourceCurve::Bt1886Shoulder));
     EXPECT_EQ(parse_source_curve("bt1886_shoulder"), SourceCurve::Bt1886Shoulder);
+}
+
+// 1.5 (2 Dec 2026): Reinhard, the training pairs' curve at the white Step 16 chose (11.2), inverted exactly.
+TEST(SourceCurve, ReinhardIsTheRenderersCurveInvertedExactly) {
+    EXPECT_EQ(int(SourceCurve::Reinhard), 9);   // appended: stored indices keep their meaning
+    EXPECT_EQ(source_curve_id(SourceCurve::Reinhard), "reinhard");
+    EXPECT_EQ(parse_source_curve("reinhard"), SourceCurve::Reinhard);
+    EXPECT_FALSE(reads_video_codes(SourceCurve::Reinhard));
+    // pipeline/sdr_render.py curve_reinhard(x, 11.2) at a few points
+    for (const float x : {0.01f, 0.18f, 1.0f, 4.0f, 9.0f}) {
+        const float want = x * (1.0f + x / (11.2f * 11.2f)) / (1.0f + x);
+        EXPECT_NEAR(source_curve_forward(SourceCurve::Reinhard, x), want, 1e-6f) << x;
+        EXPECT_NEAR(std::log2(source_curve_inverse(SourceCurve::Reinhard, want)), std::log2(x), 1e-4f) << x;   // exact
+    }
+    EXPECT_NEAR(source_curve_inverse(SourceCurve::Reinhard, 1.0f), source_curve_inverse(SourceCurve::Reinhard, 0.995f), 0.0f);
+    // its knots rise with the code and lift the top far over the ACES inverse
+    const auto p = source_curve_params(SourceCurve::Reinhard);
+    ASSERT_EQ(p.size(), std::size_t(1 + kSourceCurveKnots));
+    for (int code = 2; code < 255; ++code)
+        EXPECT_GT(p[1 + std::size_t(code)] + std::log2(inverse_aces_approx(srgb_to_linear(float(code) / 255.0f))),
+                  p[std::size_t(code)] + std::log2(inverse_aces_approx(srgb_to_linear(float(code - 1) / 255.0f))))
+            << code;
+    EXPECT_EQ(source_curve_label(SourceCurve::Reinhard), "Reinhard");
 }
 
 // 1.5 Step 5 (28 Nov 2026): the Source panel's suggestion reads only what tags can say.
