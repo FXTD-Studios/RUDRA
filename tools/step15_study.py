@@ -277,36 +277,101 @@ def cmd_choose(a):
 
 
 def cmd_temporal(a):
+    """s on the val lossy move clips (amendment_2026_12_03_temporal): flicker over every frame (960 wide), PU21 at
+    -3/+3 EV on the middle frame (960 wide) and the banding index on the middle frame (1920 wide), each minus today's;
+    candidates within the PU21 guard and no flickerier than s = 0; lowest banding; ties to the weaker s."""
     import step10_flicker as fl
     ch = json.loads((OUT / "choice.json").read_text(encoding="utf-8"))
+    which = ch["backend"]
+    if backend() != which:
+        sys.exit(f"this machine's banding backend is {backend()}, the collection's is {which}")
     clips = [u for u in sd.rows_of("moves", "val") if unit_lossy(u)]
-    rows = []
-    for s in S_GRID:
-        flick, pus = [], []
+    rows_path = OUT / "temporal_clips.jsonl"
+    done = {json.loads(l)["unit"] for l in rows_path.read_text(encoding="utf-8").splitlines() if l.strip()} if rows_path.exists() else set()
+    t0 = time.time()
+    with rows_path.open("a", encoding="utf-8") as f:
         for u in clips:
-            tf = cl.Temporal(s)
-            m = fl.Meter()
-            natives = [x for x in (read_native(p) for p, _ in _all_frames(u)) if x is not None]
-            if not natives:
+            if u["unit"] in done:
                 continue
+            if getattr(a, "budget", 0) and (time.time() - t0) / 60 > a.budget:
+                print("budget reached: run again to go on", flush=True)
+                return 0
+            pairs = [(p, h, read_native(p)) for p, h in _all_frames(u)]
+            pairs = [t for t in pairs if t[2] is not None]
+            row = {"unit": u["unit"], "scene": u["scene"], "backend": which}
+            if not pairs:
+                row["skipped"] = "unreadable"
+                f.write(json.dumps(row) + "\n")
+                continue
+            natives = [t[2] for t in pairs]
+            mid = len(pairs) // 2
             qp = cl.auto_qp(natives[:: max(1, len(natives) // 5)][:5]) if ch["deblock"] == "auto" else 0
-            for nat in natives:
-                fr8 = at_width(nat, DETAIL_W)
-                cf = cl.clean(at_width(cl.spp(nat, qp), DETAIL_W), lossy=True, tau=ch["tau"], scope="any", temporal=tf,
-                              width_for_radius=DETAIL_W)
-                m.add(fr8, master(cf))
-            p, _ = m.p95()
-            if p is not None:
-                flick.append(p)
-        rows.append({"s": s, "clips": len(clips), "t_p95_mean": float(np.mean(flick)) if flick else None})
-        print(json.dumps(rows[-1]), flush=True)
-    base = rows[0]["t_p95_mean"]
-    good = [r for r in rows if r["t_p95_mean"] is not None and base is not None and r["t_p95_mean"] <= base + 1e-9]
-    pick = max(good, key=lambda r: (-(r["t_p95_mean"]), -r["s"]))["s"] if good else 0.0
+            debl = [cl.spp(n, qp) for n in natives] if qp else natives
+            fr = sd.read_frame(pairs[mid][0], pairs[mid][1], u["primaries"], DETAIL_W)
+            today_d = master(at_width(natives[mid], DETAIL_W).astype(np.float64))
+            k = None
+            if fr is not None:
+                codes_d, true = fr
+                k = s10.fit(today_d @ b9.W2020, true @ b9.W2020, codes_d.max(-1))
+            res = {}
+            if k is not None:
+                m = codes_d.max(-1)
+                r0 = b9.score((today_d * k) @ b9.W2020, true @ b9.W2020, m)
+                res["today"] = {"pu_-3ev": r0["pu_-3ev"], "pu_+3ev": r0["pu_+3ev"]}
+            planes = [cl.pq_luma10(master(at_width(natives[mid], BAND_W).astype(np.float64)), False)]
+            for s in S_GRID:
+                tf, meter, e = cl.Temporal(s), fl.Meter(), {}
+                for i, d in enumerate(debl):
+                    cf = cl.clean(at_width(d, DETAIL_W), lossy=True, tau=ch["tau"], scope="any", temporal=tf,
+                                  width_for_radius=DETAIL_W)
+                    meter.add(at_width(natives[i], DETAIL_W), master(cf))
+                    if i == mid and k is not None:
+                        r = b9.score((master(cf) * k) @ b9.W2020, true @ b9.W2020, m)
+                        e.update({"pu_-3ev": r["pu_-3ev"], "pu_+3ev": r["pu_+3ev"]})
+                p95, _ = meter.p95()
+                e["t_p95"] = p95
+                tb = cl.Temporal(s)
+                for i in range(mid + 1):
+                    cb = cl.clean(at_width(debl[i], BAND_W), lossy=True, tau=ch["tau"], scope="any", temporal=tb)
+                planes.append(cl.pq_luma10(master(cb), True))
+                res[f"s{s:g}"] = e
+            bands = banding(planes, which)
+            res.setdefault("today", {})["band"] = round(bands[0], 5)
+            for s, bv in zip(S_GRID, bands[1:]):
+                res[f"s{s:g}"]["band"] = round(bv, 5)
+            row["res"] = res
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            print(f"{u['unit']}: done", flush=True)
+    rows = [json.loads(l) for l in rows_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = [r for r in rows if "res" in r]
+    mean = lambda v: float(np.mean(v)) if v else None
+    tab = []
+    for s in S_GRID:
+        key = f"s{s:g}"
+        tab.append({"s": s, "clips": len(rows),
+                    "t_p95_mean": mean([r["res"][key]["t_p95"] for r in rows if r["res"][key].get("t_p95") is not None]),
+                    "band": mean([r["res"][key]["band"] - r["res"]["today"]["band"] for r in rows]),
+                    "pu_-3": mean([r["res"][key]["pu_-3ev"] - r["res"]["today"]["pu_-3ev"] for r in rows if "pu_-3ev" in r["res"]["today"]]),
+                    "pu_+3": mean([r["res"][key]["pu_+3ev"] - r["res"]["today"]["pu_+3ev"] for r in rows if "pu_+3ev" in r["res"]["today"]])})
+    base = tab[0]["t_p95_mean"]
+    good = [t for t in tab if t["pu_-3"] is not None and t["pu_-3"] >= -0.05 and t["pu_+3"] >= -0.05
+            and t["t_p95_mean"] is not None and base is not None and t["t_p95_mean"] <= base + 1e-9]
+    pick = min(good, key=lambda t: (round(t["band"], 6), t["s"]))["s"] if good else 0.0
     ch["s"] = pick
-    ch["temporal_table"] = rows
+    ch["temporal_table"] = tab
+    ch["temporal_rule"] = "amendment_2026_12_03_temporal"
     (OUT / "choice.json").write_text(json.dumps(ch, indent=1), encoding="utf-8")
-    print(f"s = {pick:g}")
+    L = ["", "## Temporal denoise s (val lossy move clips; amendment_2026_12_03_temporal)", "",
+         "| s | flicker T p95 | banding vs today | PU -3 | PU +3 |", "|---|---|---|---|---|"]
+    fm = lambda v, f: "n/a" if v is None else format(v, f)
+    L += [f"| {t['s']:g} | {fm(t['t_p95_mean'], '.4f')} | {fm(t['band'], '+.4f')} | {fm(t['pu_-3'], '+.3f')} | "
+          f"{fm(t['pu_+3'], '+.3f')} |" for t in tab]
+    L += ["", f"**Chosen s = {pick:g}** ({len(rows)} clips)."]
+    md = OUT / "choose.md"
+    txt = md.read_text(encoding="utf-8").split("\n## Temporal denoise")[0].rstrip("\n") + "\n"
+    md.write_text(txt + "\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L))
     return 0
 
 
