@@ -1,0 +1,44 @@
+{
+  "name": "step15_clean_skies_1_5",
+  "purpose": "RUDRA 1.5 Step 15 (docs/PLAN_1_5.md Part S): clean skies. An 8-bit SDR's steps and its codec's blocks become visible bands and blocks once the expansion stretches them. Step 15 cleans the SDR in float before the expansion and dithers the 10/12-bit output: deblocking (lossy sources only), debanding of smooth gradients, a light temporal denoise (lossy video only), and dither on the output. No model (Ahmed, 2 Dec 2026); deterministic; CPU.",
+  "registered": "2026-12-02, before any Step 15 study, rule or code",
+  "registered_before_training": true,
+  "status": "registered; built 2 Dec 2026 (amendment_2026_12_02_build); collect on train/val next (Windows)",
+  "base": "the 1.5 analytic route with the fixed BT.1886 shoulder (tools/step10_baselines.analytic(shoulder=True)), as written today: 8-bit codes straight into the curve, the master quantised to the output's bit depth without dither",
+  "method": {
+    "order": "decode -> (lossy) deblock -> deband -> (lossy video) temporal denoise -> the curve and the rest of the route, all in float -> dither to the output bit depth",
+    "deblock": "lossy sources only: the app's Clean compression (see amendment_2026_12_02_build.deblock_is_the_apps)",
+    "deband": "per channel in float codes: m = the mean over a (2r+1) square around the pixel; out = x + (m - x) w, w = (1 - |m - x| / tau)^2 clipped to 0..1 (a gradfun-style filter: it acts only where the picture moves by less than tau codes, so edges and texture stay). r = 16 px at 1920 wide, scaled with the width; tau from {0 (off), 0.75, 1.5, 2.5} codes; scope from {lossy sources only, every 8-bit source}",
+    "temporal": "lossy video only: y_t = y_{t-1} + (x_t - y_{t-1}) (1 - s exp(-(d / 1.5)^2)), d = |x_t - y_{t-1}| in codes, per pixel and channel; reset at each shot cut and on the first frame. s from {0 (off), 0.25, 0.5}",
+    "dither": "the master's last step: triangular (TPDF) dither of +-1 output code before rounding to 10 or 12 bits, from a hash of (frame number, x, y, channel): same input, same output",
+    "lock": "the lock holds against the cleaned SDR: below the knee the master equals the analytic inverse of the cleaned SDR. With the clean-up off (the switch, or a lossless source with deband scope 'lossy only'), the master is bit-identical to today's before dither, and dither is its own switch",
+    "chosen_on": "the training pairs' train and val splits (half carry real codec damage: x264 / x265 at 0.03-0.25 bits per pixel, JPEG 45-92): T, tau and the scope by the lowest val banding index among settings whose val PU21 at -3 and +3 EV is no more than 0.05 dB below today's; s on the val camera-move clips by the same rule plus flicker; ties go to the weaker setting"
+  },
+  "measures": {
+    "banding_index": "CAMBI (Netflix libvmaf, through ffmpeg's libvmaf filter, feature cambi) on the master written as PQ 10-bit at 1920 wide; if the Windows ffmpeg has no libvmaf, a banding index after CAMBI's design implemented here (tools/banding_index.py, documented as not numerically comparable with libvmaf's) and named so in the result. One backend for the whole study and gate",
+    "detail": "PU21-PSNR at -3 and +3 EV as Steps 9, 10, 13 and 14 (tools/step9_baselines.score), after the shoulder's mid-tone exposure fit",
+    "flicker": "tools/step10_flicker.Meter (T p95 in stops)",
+    "width": "960 wide for detail (as Steps 10 to 14); 1920 wide for the banding index (CAMBI's window is set for high resolution)"
+  },
+  "data": {
+    "development": "the training pairs' train and val splits only (G:/datasets/corpora/rudra_1_5_mix2: polyhaven_stills, netflix_open Nocturne, fxtd_camera, the camera moves), with their real codec damage",
+    "held_out": "configs/compare_set_step10.json frozen frames (Meridian gated, the camera moves test reported); the camera moves test clips' SDR re-encoded with libx264 at 0.05 and 0.12 bits per pixel (the compressed copies of truth clips); never used to choose a setting",
+    "check_shots": "the ten in D:/video (and D:/v02/04.mp4, reported)"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) banding on the ten check shots: the cleaned and dithered master's banding index minus today's, mean per shot, mean over shots, 95 % interval by bootstrap over shots (20,000 draws, seed 20261202), upper end below 0; (2) banding on the compressed copies of the camera-move test clips (both bitrates): the same, bootstrap over clips, upper end below 0; (3) detail on the frozen frames (Meridian): PU21 at -3 and +3 EV, cleaned minus today, lower ends above -0.1 dB, both as the app would run them (lossless PNG: deband scope applies) and with the lossy branch forced on; (4) flicker: on each check shot T p95 no more than 0.01 stop above today's master, and at or under 0.10 where today's is; (5) with the clean-up off, the master bit-identical to today's (before dither); (6) same input, same output, byte for byte",
+    "reported": "the moves frozen frames; the banding index on D:/v02/04; time per frame; how many pixels deband and deblock change and by how much",
+    "fallback": "if the gate fails, 1.5 keeps today's path; output dither alone may still ship by its own check (banding lower on the check shots, detail and flicker unchanged)"
+  },
+  "after_pass": "the chain in core (a pass before the source curve; dither in the writers), on by default per the chosen scope, a switch in the app, OFX and CLI; release notes and user guide",
+  "compute": "CPU (Windows)",
+  "amendment_2026_12_02_build": {
+    "registered_before": "any collection or scoring: written with the code",
+    "code": "tools/step15_clean.py (block_grid / choose_qp / spp as the app's Clean compression, deband, temporal, dither, PQ luma), tools/banding_index.py (own index after CAMBI's design: multiscale, flat mask per scale, steps of 1-4 codes weighted by size, top 20 % per scale), tools/step15_study.py (backend, collect, choose, temporal, freeze, gate, report); tests/test_step15_1_5.py",
+    "backend": "libvmaf CAMBI through ffmpeg if the ffmpeg on PATH has the libvmaf filter (eotf=pq tried first), else the own index; written into every output, and the gate refuses a backend different from the study's",
+    "development_units": "val: all units of the four sources; train: the first 150 per source in the tools' fixed order (reported only). Banding on the unit's middle frame at 1920 wide, dithered in every cleaned setting; detail at 960 wide. Lossy units: deblock {off, auto} x tau (8 settings); lossless units: tau (4)",
+    "reported_in_gate": "the clean-up's own share: cleaned and dithered minus today with dither only, on the check shots and the re-encoded clips, because in the own index dither alone lowers the number most (seen on a synthetic sky before any pair was read)",
+    "scope_rule": "the scope widens to every 8-bit source only when the chosen tau is above 0 and lowers the lossless val units' banding below dither alone within the PU21 guard",
+    "deblock_is_the_apps": "deblock = the app's own Reconstruct > Clean compression (native/app/clean_compression.cpp, shipped since 1.3), not new code: ffmpeg spp=quality=3 at the smallest qp of {0, 2, 4, 6, 8} whose block grid (core/block_grid.cpp, ported exactly to tools/step15_clean.py) is at 1.10 or below, measured on 5 frames across a shot (1 for a still), applied at the source's own size before any resize. The method's own-DCT deblock and its T grid are withdrawn; the study's deblock is {off, auto}. Found and decided before any collection (2 Dec, ~19:20)"
+  }
+}
