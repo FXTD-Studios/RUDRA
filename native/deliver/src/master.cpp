@@ -186,6 +186,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.clip_fill = j.value("clip_fill", true);
         r.highlight_detail = j.value("highlight_detail", 1.0);
         r.lossy_source = j.value("lossy_source", false);
+        r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
         if (!std::isfinite(r.highlight_detail) || r.highlight_detail < 0.0 || r.highlight_detail > 4.0)
             return make_error(ErrorCode::InvalidArgument, "highlight_detail must be within 0 and 4", std::to_string(r.highlight_detail));
         r.exposure_ev = j.value("exposure_ev", 0.0);
@@ -251,6 +252,7 @@ std::string master_request_json(const MasterRequest& q) {
     if (!q.clip_fill) j["clip_fill"] = false;
     if (q.highlight_detail != 1.0) j["highlight_detail"] = q.highlight_detail;
     if (q.lossy_source) j["lossy_source"] = true;
+    if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
     if (!q.clip_peaks.empty()) {
         auto peaks = nlohmann::json::array();
         for (const auto& c : q.clip_peaks) peaks.push_back({{"x", c.x}, {"y", c.y}, {"nits", c.nits}});
@@ -264,6 +266,7 @@ ClipFillOptions clip_fill_options(const MasterRequest& q) {
     o.enabled = q.clip_fill;
     o.overrides = q.clip_peaks;
     o.detail_gain = q.highlight_detail;
+    o.legacy_residual = q.clip_fill_legacy_residual;
     return q.lossy_source ? lossy_source_clip_options(std::move(o)) : o;
 }
 

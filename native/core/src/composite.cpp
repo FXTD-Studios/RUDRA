@@ -303,6 +303,8 @@ NetworkLinearImage composite(const SdrImage& sdr, const Fields& fields, const Fr
     const PlanarBuffer& s = sdr_c.buffer();
     const PlanarBuffer& b = base.buffer();
     const PlanarBuffer& r = fields.residual;
+    const bool has_gain = !fields.gain.empty();   // 1.5: the clip fill's gain, applied on this baseline
+    assert(!has_gain || (fields.gain.channels() == 3 && fields.gain.height() == h && fields.gain.width() == w));
     const float* hl = fields.highlight.plane(0);
     const float* sh = fields.shadow.plane(0);
     PlanarBuffer& o = out.buffer();
@@ -323,6 +325,10 @@ NetworkLinearImage composite(const SdrImage& sdr, const Fields& fields, const Fr
             }
             const float pred_log = std::clamp(std::log1p(base_c * log_scale) + r.plane(c)[i] * gate, 0.0f, log_ceiling);
             float pred = std::expm1(pred_log) / log_scale;
+            if (has_gain) {
+                const float g = fields.gain.plane(c)[i];
+                if (g != 0.0f) pred = std::clamp(pred * std::exp2(g * gate), 0.0f, float(model.max_hdr));
+            }
             if (params.preserve_outside) pred = base_c + recovery * (pred - base_c);
             px[c] = pred;
         }
