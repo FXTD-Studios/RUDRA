@@ -139,7 +139,8 @@ grade and does not identify the original tone mapper.
   default they are clipped at decode and Fill clipped highlights rebuilds
   them. **Reconstruct › Keep super-whites** (1.5) instead reads the movie with the
   detail recorded above white and carries it into the HDR. It is for
-  limited-range BT.709 movies, read on Source *BT.1886*: turning it on sets
+  limited-range BT.709 movies (8 or 10-bit; 4:4:4, 4:2:2 or 4:2:0, which
+  most delivered H.264 and HEVC files are), read on Source *BT.1886*: turning it on sets
   that Source (the default is BT.1886 shoulder) and says so; stills, folders of frames, other sources and a shot with
   clipped peaks, a calibration or a reference match are refused with the
   reason. While it is on, what it cannot work with stays off and greyed, and
@@ -176,6 +177,8 @@ grade and does not identify the original tone mapper.
   - *Unknown (ACES inverse)*: RUDRA's default before 13 Oct 2026; projects
     saved with it keep it.
   - *ACES*, *filmic (Hable)*, *AgX*: CG renders and games with those tone mappers.
+  - *Reinhard* (1.5): the simple Reinhard tone curve (white at 11.2), inverted
+    exactly; renders and games that use it.
   - *Camera log*: a log clip viewed through a LUT you know.
   - *sRGB, plain clip* (called *Rec.709, plain clip* before 1.3.1): the SDR's
     codes read as sRGB, the light a still or a CG render clipped at white
@@ -322,6 +325,11 @@ need to open the master in Nuke to check it:
 - **ACEScg / ACES2065-1 (AP0)**: the working space, as a render to that space
   holds the picture (1.0 = diffuse white, 203 nits). The probe shows the
   values in it, and the view's 10-bit codes.
+- **SDR as graded (100 nits)** (1.5), in side A's menu beside *SDR (original)*:
+  the SDR at the level it was graded at, BT.1886 on a 100-nit display, instead
+  of stretched to the screen's brightness. Beside RUDRA's HDR it shows what the
+  reconstruction adds above SDR white. On an SDR monitor the HDR side cannot go
+  above SDR white either; judge highlights on an HDR display.
 - **Original** (*SDR shown as*): how the SDR comes in when you wipe RUDRA
   against it through an OCIO view. The default, *sRGB texture*, reads its codes
   as linear light, as Nuke's Read does with **sRGB Encoded Rec.709 (sRGB)** in an
@@ -401,12 +409,19 @@ The AI fill is in three places, each with one job:
 
 - **Auto** (1.5): sets the shot up in one click and writes why in one
   line under the button. It takes the source curve from the file's tags
-  (an ACES source stays ACES); the analytic route, or the learned ACES 2.0
+  (BT.1886 shoulder for SDR video; an ACES source stays ACES); the analytic route, or the learned ACES 2.0
   route when the source was made through ACES and the model is loaded; AI
   fill when the largest fully clipped area (R, G or B at code 250 or above)
   covers at least 0.25 % of the frame and AI generation is set up (otherwise
   it says why not); and an ACES 2065-1 EXR sequence. An HDR source is left as
   it is. Change anything afterwards.
+- **For** (1.5): one choice sets every Deliver setting for where the file is
+  going. *HDR TV · 1,000 nits (HDR10)*: a PQ movie at 1,000 nits (HEVC HDR10 on
+  the learned route, ProRes 422 HQ on the analytic one). *iPhone and YouTube
+  (HLG)*: an HLG movie (ProRes 422 HQ on the learned route; HEVC 10-bit MP4 on
+  the analytic one, for a movie made from a movie; a still or a folder's movie
+  is PQ there). *ACES master for the colourist*: an uncompressed ACES 2065-1
+  EXR sequence. Change any setting by hand and the menu reads *Custom*.
 - **Batch tab** (1.5): renders a list of shots on either route. Pick a
   preset (seven built in: ACES 2065-1 EXR half, ACEScg EXR float and half,
   ACES 2065-1 EXR half + AI fill, ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ
