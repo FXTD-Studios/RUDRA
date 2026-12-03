@@ -53,8 +53,11 @@ Everything Auto sets can be changed afterwards.
   (amendment_2026_12_02_shot_check).
 - **Fewer purple specks near white on compressed video.** **Fill clipped highlights** smooths a compressed
   source's noise near white; it darkened each colour channel on its own, so a near-white with red a little under
-  the clip could turn purple. It now keeps the pixel's lowest channel: on a test movie the specks fell by 71 %
-  (by 70 % on the default Source). The rest have a second cause, being worked on.
+  the clip could turn purple. It now keeps the pixel's lowest channel, and the fill's lift reaches the master as
+  the fill computed it on every Source: on a test movie the specks fell from 72,511 to 54 with BT.1886 (444 to 119
+  on the default Source). Measured against Netflix's HDR (*Meridian*, 97 frames), the highlights inside clipped
+  areas are closer to the truth (+0.13 dB PU21 at -3 EV on the default Source, +1.1 dB on BT.1886), and flicker is
+  lower on all ten check shots. `configs/experiments/clipfill_composite_gain_1_5.json`.
 
 ## Deliver
 
@@ -157,7 +160,10 @@ A **Batch** tab renders a list of shots, on either route.
 - **A colour rule for highlights.** Lifting each channel on its own shifts bright, saturated colours. A rule that
   shares the lift between channels brought the colour error down inside highlights but not over the whole frame,
   and flickered more, so it failed its gate and the shoulder stays as it is (see the known limit under
-  [Source](#source)). Experiment: `configs/experiments/step14_highlight_colour_1_5.json`.
+  [Source](#source)). Experiment: `configs/experiments/step14_highlight_colour_1_5.json`. Confirmed on footage it
+  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD's own camera plates, 42 shots): bright colour closer
+  to the HDR (colour error -1.09), brightness the same or better and steadier, skin better on average but not
+  certainly enough to pass, so it stays out of 1.5 (`configs/experiments/shoulder_hue_kept_1_5.json`).
 <!-- TODO: Step 15 (clean skies) and Step 17 (AI fill only where nothing is left): a line each when they pass or
      are left out. -->
 
