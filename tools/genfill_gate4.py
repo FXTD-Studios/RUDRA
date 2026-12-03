@@ -53,6 +53,8 @@ EVS = (-3.0, 0.0, 3.0)
 GATED_EV = -3.0
 AP1_FROM_2020 = np.linalg.inv(s10.AP1_2020).astype(np.float32)
 # native/app/genfill_job.cpp genfill_arguments, the re-render route with s.v5 (1.3.0 to 1.5), analytic route
+# 1.5 Step 17 (configs/experiments/step17_fill_detail_on_master_1_5.json): the finish's three changes, fixed there
+STEP17 = dict(level_master=True, from_code=250, full_code=255)
 APP_V5 = dict(condition="bt1886", tau_high=240, tau_low=-1, feather=8, seed=0, hue="source", colour=0.3, level=3.3,
               smooth=0.8, dip=0.3, independent=True, calm=0.9, full_last=True, hold_clipped="thin", blend_still=0.95,
               hold_calm=0.95, settle_alpha=0.25, fallback="none", window=33, overlap=8, max_area=832 * 480)
@@ -152,13 +154,19 @@ def main(argv=None) -> int:
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--path-map", action="append", default=[], help="FROM=TO for the set's paths (as step10_baselines)")
     ap.add_argument("--report-only", action="store_true", help="only (re)write report.json from rows.jsonl")
+    ap.add_argument("--work", default="", help="where each frame's work folder goes (default <out>/work); a big disk")
+    ap.add_argument("--step17", action="store_true",
+                    help="1.5 Step 17 (configs/experiments/step17_fill_detail_on_master_1_5.json): the v5 finish with the "
+                         "detail on the master's own level, crossfaded in from code 250 to 255")
+    ap.add_argument("--against", default="",
+                    help="with --step17: the v5 reference's rows.jsonl (gate part B: Step 17 minus v5, paired by frame)")
     a = ap.parse_args(argv)
     s10.MAPS[:] = [tuple(m.split("=", 1)) for m in a.path_map]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     rows_path = out / "rows.jsonl"
     run_id = {"lora": a.lora, "lora_sha256": sha(a.lora), "steps": a.steps, "solver": a.solver, "preroll": a.preroll,
-              "fast_low": a.fast_low, "app_v5": APP_V5, "region_code": REGION_CODE, "min_region_px": MIN_REGION_PX,
+              "fast_low": a.fast_low, "step17": STEP17 if a.step17 else None, "app_v5": APP_V5, "region_code": REGION_CODE, "min_region_px": MIN_REGION_PX,
               "frames": FRAMES, "evs": EVS, "gated_ev": GATED_EV, "set_sha256": sha(s10.SET),
               "tool_sha256": sha(__file__)}
     run_id = json.loads(json.dumps(run_id))          # as run.json holds it (tuples are lists there)
@@ -179,7 +187,7 @@ def main(argv=None) -> int:
     print(json.dumps({"scored_frames": len(sel), "meridian": sum(x["kind"] == "meridian" for x in sel),
                       "moves": sum(x["kind"] == "moves" for x in sel)}), flush=True)
     done = {json.loads(l)["asset_id"] for l in rows_path.read_text().splitlines() if l.strip()} if rows_path.exists() else set()
-    todo = [it for it in sel if it["asset_id"] not in done]
+    todo = [it for it in sel if it["asset_id"] not in done and it["kind"] in kinds]   # --kinds also on a kept selection
     if todo and not a.report_only:
         import torch
         from rudra.aces_view import ACES2View
@@ -200,7 +208,7 @@ def main(argv=None) -> int:
             codes_f, true = r
             size = (codes_f.shape[1], codes_f.shape[0])
             clip, k = clip_of(it, size)
-            work = out / "work" / s10.file_id(it)
+            work = (Path(a.work) if a.work else out / "work") / s10.file_id(it)
             if work.exists():
                 shutil.rmtree(work)                  # an unfinished frame from a stopped run: start it again
             (work / "source").mkdir(parents=True)
@@ -210,7 +218,8 @@ def main(argv=None) -> int:
             rr = Rerender(str(work / "source"), APP_V5["condition"], APP_V5["hue"], APP_V5["colour"], APP_V5["level"],
                           APP_V5["smooth"], 0, APP_V5["dip"], 0.0, APP_V5["independent"], calm=APP_V5["calm"],
                           full_last=APP_V5["full_last"], hold_clipped=APP_V5["hold_clipped"],
-                          blend_still=APP_V5["blend_still"], hold_calm=APP_V5["hold_calm"], fast_low=a.fast_low)
+                          blend_still=APP_V5["blend_still"], hold_calm=APP_V5["hold_calm"], fast_low=a.fast_low,
+                          **(STEP17 if a.step17 else {}))
             tf = time.time()
             rep = fill_master(work / "master", work / "filled", model, view, s, ms, APP_V5["window"], APP_V5["overlap"],
                               APP_V5["max_area"], fallback=APP_V5["fallback"], settle_alpha=APP_V5["settle_alpha"],
@@ -257,7 +266,32 @@ def main(argv=None) -> int:
                  "level_stops_master": float(np.median([r["master"]["level_stops"] for r in rk if r["master"]["level_stops"] is not None])),
                  "level_stops_filled": float(np.median([r["filled"]["level_stops"] for r in rk if r["filled"]["level_stops"] is not None])),
                  "fill_seconds_median": float(np.median([r["fill_seconds"] for r in rk]))}
-        if kind == "meridian":
+        if kind == "meridian" and a.step17:
+            # Step 17's gate (A): no worse than no fill; (B): better than v5, paired by frame
+            rep_k["gate_A"] = "PASS" if lo > -0.10 else "FAIL"
+            ref = {}
+            if a.against and Path(a.against).exists():
+                for l in Path(a.against).read_text().splitlines():
+                    if l.strip():
+                        x = json.loads(l)
+                        if "filled" in x:
+                            ref[x["asset_id"]] = x
+            db = {}
+            for r in rk:
+                if r["asset_id"] in ref:
+                    db.setdefault(r["shot"], []).append(r["filled"][key] - ref[r["asset_id"]]["filled"][key])
+            n_pairs = sum(len(v) for v in db.values())
+            if n_pairs == len(rk):
+                mb, lb, hb = s10.cluster_bootstrap(db)
+                rep_k["against_v5"] = {"frames": n_pairs, "gain_db": mb, "ci95": [lb, hb],
+                                       "level_stops_v5": float(np.median([ref[r["asset_id"]]["filled"]["level_stops"]
+                                                                          for r in rk if ref[r["asset_id"]]["filled"]["level_stops"] is not None]))}
+                rep_k["gate_B"] = "PASS" if lb > 0 else "FAIL"
+            else:
+                rep_k["gate_B"] = f"incomplete: v5 has {n_pairs} of these {len(rk)} frames (finish the v5 reference first)"
+            rep_k["gate"] = ("PASS" if rep_k["gate_A"] == "PASS" and rep_k["gate_B"] == "PASS"
+                             else "FAIL" if "FAIL" in (rep_k["gate_A"], rep_k["gate_B"]) else "incomplete")
+        elif kind == "meridian":
             rep_k["gate"] = "PASS" if lo > 0 else "FAIL"
         else:
             rep_k["gate"] = "reported, not gated (the v5 LoRA v6 starts from saw these scenes)"

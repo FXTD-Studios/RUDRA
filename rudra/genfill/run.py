@@ -122,6 +122,9 @@ class Rerender:
     blend_still: float = 0.0   # 1.3 (24 Nov 2026): the crossfade's mix keeps this share of the previous frame's where its code holds still (finish_rerender blend_still)
     hold_calm: float = 0.0     # 1.3 (24 Nov 2026): with hold_clipped, the share a held pixel keeps for a jump instead of calm (finish_rerender hold_calm)
     fast_low: bool = False     # 1.5 (v6): finish_rerender's 64-px blur at a quarter of the size (at most 0.007 stop; off for v5)
+    level_master: bool = False   # 1.5 Step 17: with a level, the detail on the master's own level (finish_rerender level_master)
+    from_code: int = 0           # 1.5 Step 17: the crossfade from this code (0: tau_high) ...
+    full_code: int = 0           # ... to this one (0: RERENDER_FULL_CODE); Step 17: 250 to 255
     CONDITIONS = ('bt1886', 'aces')
 
 
@@ -847,6 +850,9 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             raise ValueError('blend_still must be in [0, 1)')
         if not (math.isfinite(rerender.hold_calm) and 0.0 <= rerender.hold_calm < 1.0):
             raise ValueError('hold_calm must be in [0, 1)')
+        if not (0 <= rerender.from_code <= 255 and 0 <= rerender.full_code <= 255) or (
+                rerender.from_code > 0 and rerender.full_code > 0 and rerender.full_code <= rerender.from_code):
+            raise ValueError('from_code and full_code must be 0..255, full_code above from_code')
     finish_state: dict = {}                          # v4 finish: the previous frame's fill
     finish_white = 1.0
     if rerender is not None and rerender.level > 0:  # the shot's SDR white: up to 9 frames along it
@@ -1048,7 +1054,9 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                                                finish_white, ms.tau_high, finish_state, dip=rerender.dip, still=rerender.still,
                                                rise=rerender.rise, calm=rerender.calm, hold=rerender.hold_clipped,
                                                steady=rerender.steady, cap=rerender.cap_master, blend_still=rerender.blend_still,
-                                               hold_calm=rerender.hold_calm, fast_low=rerender.fast_low)
+                                               hold_calm=rerender.hold_calm, fast_low=rerender.fast_low,
+                                               level_master=rerender.level_master, from_code=rerender.from_code,
+                                               full_code=rerender.full_code)
                 out_ap1, alpha = plain_blend(fr['ap1'], fill_lin, w_plain)
             else:
                 out_ap1, alpha = r_safe_blend(fr['ap1'], fill_lin, weight, view)
@@ -1443,7 +1451,10 @@ def serve(model, view, a, emit, FillSettings) -> int:
                                                 bool(r.get('rerender_cap_master', a.rerender_cap_master)),
                                                 float(r.get('rerender_blend_still', a.rerender_blend_still)),
                                                 float(r.get('rerender_hold_calm', a.rerender_hold_calm)),
-                                                bool(r.get('rerender_fast_low', a.rerender_fast_low)))
+                                                bool(r.get('rerender_fast_low', a.rerender_fast_low)),
+                                                bool(r.get('rerender_level_master', a.rerender_level_master)),
+                                                int(r.get('rerender_from_code', a.rerender_from_code)),
+                                                int(r.get('rerender_full_code', a.rerender_full_code)))
                               if r.get('region_rerender', a.region_rerender) and r.get('source', a.source) else None)
             tagged(event='done', ok=True, out=str(out), **rep['stats'])
         except Exception as e:  # noqa: BLE001 - one failed request does not end the server
@@ -1587,6 +1598,13 @@ def main(argv=None):
     ap.add_argument('--rerender-full-last', action='store_true',
                     help="with --region-rerender (1.2.9): the last window is a whole window started earlier, sharing more "
                          "frames with the one before, not a short window padded with copies of the last frame")
+    ap.add_argument('--rerender-level-master', action='store_true',
+                    help="with --rerender-level (1.5 Step 17): the model's detail on the master's own level, not on "
+                         "level x white: the fill adds detail, not brightness")
+    ap.add_argument('--rerender-from-code', type=int, default=0,
+                    help="with --rerender-level (1.5 Step 17): the crossfade into the master starts at this code (0: tau-high)")
+    ap.add_argument('--rerender-full-code', type=int, default=0,
+                    help="with --rerender-level (1.5 Step 17): ... and is the whole fill from this code (0: 253)")
     a = ap.parse_args(argv)
     if not a.serve and (not a.master or not a.out):
         ap.error('--master and --out are required (or --serve)')
@@ -1640,7 +1658,8 @@ def main(argv=None):
                                             a.rerender_rise, a.rerender_calm, a.rerender_keep_detail, a.rerender_align,
                                             a.rerender_follow, a.rerender_full_last, hold_mode(a.rerender_hold_clipped), a.rerender_steady,
                                             a.rerender_cap_master, a.rerender_blend_still, a.rerender_hold_calm,
-                                            a.rerender_fast_low)
+                                            a.rerender_fast_low, a.rerender_level_master, a.rerender_from_code,
+                                            a.rerender_full_code)
                           if a.region_rerender else None, save_raw=Path(a.save_raw) if a.save_raw else None)
         emit(event='done', ok=True, out=str(out), memory=memory_report(device) | {'mode': model.memory_mode},
              **rep['stats'])

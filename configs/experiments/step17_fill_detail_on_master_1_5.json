@@ -1,0 +1,44 @@
+{
+  "name": "step17_fill_detail_on_master_1_5",
+  "purpose": "RUDRA 1.5 Step 17 (docs/PLAN_1_5.md Part S): AI fill only where nothing is left, adding detail on the analytic level, not brightness. AI fill v5 as 1.5 ships it puts the model's detail on a fixed level of 3.3 x the shot's SDR white; Step 17 puts the same detail on the analytic master's own level and lets it in only where the source holds nothing (codes 250-255, every channel near white). No training: the v5 LoRA and its 20-step sampling unchanged.",
+  "registered": "2026-12-03 20:45, before any Step 17 code, fill or score",
+  "registered_before_training": true,
+  "seen_before_registering": "reports/genfill_gate4_v5_20steps (1 Dec 2026, Step 11's v5 reference, scored with tools/genfill_gate4.py on 75 Meridian frames): v5 minus the master in PU21-PSNR at -3 EV inside the clipped regions, mean -0.21 dB, 57 % of frames above 0; mean level over the truth (each frame's median log ratio) +0.30 stop for the fill, +0.21 for the master. The plan's Step 17 text predates this registration; the gate below was chosen after it (Ahmed, 3 Dec 2026: 'no worse than no fill' instead of the plan's 'closer to the truth than no fill', since detail drawn where nothing is left cannot be expected to match the truth). Disclosed as a choice made after seeing v5's reference result.",
+  "status": "registered; built 3 Dec (amendment_2026_12_03_build); GPU night next (tmp/STEP17_NIGHT.ps1)",
+  "base": "AI fill v5 on the analytic route exactly as the 1.5 app runs it (native/app/genfill_job.cpp genfill_arguments, s.v5: condition bt1886, tau-high 240, tau-low -1, feather 8, seed 0, hue source, colour 0.3, level 3.3, smooth 0.8, dip 0.3, independent, calm 0.9, full-last, hold-clipped thin, blend-still 0.95, hold-calm 0.95, settle 0.25, no fallback, window 33, overlap 8, working area 832 x 480, 20 UniPC steps), on the 1.5 master (BT.1886 shoulder, clip fill on, clean skies as shipped)",
+  "method": {
+    "level": "in rudra/genfill/composite.finish_rerender, the fill's detail (its log luminance minus its 64-px-at-1080 low-pass inside the mask, as today) is put on the analytic master's own low-pass log luminance (the same blur over the same pixels) instead of log2(3.3 x white). rise is off (it climbs a fixed level); every other finish step as the app's",
+    "where": "the crossfade into the master by the source's (blurred, edge-lifted) max code runs from code 250 (the master) to 255 (the levelled fill) instead of tau-high (240) to 253; the neutral weight (every channel near white) as today. The model still sees its context from tau-high 240 (the mask it was trained with)",
+    "colour": "as the app's v5 (hue source, colour 0.3)",
+    "switch": "a finish option (--rerender-level master, --rerender-from-code 250, --rerender-full-code 255) and the app's AI fill arguments on the analytic route; the learned route unchanged (its master rebuilds clipped areas itself)",
+    "auto": "after pass: Auto turns AI fill on for a shot only when the shot's own check passes (O nothing outside the mask, T p95 under 0.10 stop), as run_shot_check's rule; otherwise it says why and leaves it off"
+  },
+  "data": {
+    "truth": "tools/genfill_gate4.py's frames and clips, unchanged: the Step 10 frozen frames (configs/compare_set_step10.json) with at least 200 clipped pixels (source max code >= 250 at 960 wide), selection.json as written on 1 Dec 2026 (set_sha256 99d60ab3...), Meridian gated, the camera moves reported; the master, scoring and exposure fit as gate (4)",
+    "check_shots": "the ten check shots in D:/video, and D:/v02/04.mp4 (reported), through the shot check (tmp/RUN_SHOT_CHECK_1_3_0.ps1, shot_gates.py) on the analytic route with the 1.5 master",
+    "no_development_set": "nothing is chosen from data: the three settings above are fixed here"
+  },
+  "measures": {
+    "detail": "PU21-PSNR at -3 EV (gated), 0 and +3 EV (reported) inside the clipped region of the scored frame, after the master's mid-tone exposure fit (tools/genfill_gate4.py)",
+    "flicker": "T p95 (shot_gates.py) on each check shot",
+    "outside": "gate O: no pixel changed outside the fill's mask, bit for bit (shot_gates.py)",
+    "reported": "level over the truth (median stops) for master, v5 and Step 17; C_fill and C_master as amendment_2026_12_02_shot_check; time per shot; the share of each frame filled"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (A) no worse than no fill: on Meridian, Step 17 minus the master in PU21-PSNR at -3 EV, mean over frames with a 95 % interval by bootstrap over shots (step10_baselines.cluster_bootstrap, as gate (4)), lower end above -0.10 dB; (B) better than v5: Step 17 minus v5 (reports/genfill_gate4_v5_20steps, the same frames) at -3 EV, paired, lower end above 0; (C) flicker: T p95 under 0.10 stop on every one of the ten check shots where the fill paints anything (a shot with no fill pixels counts as passing and is listed); (D) gate O: nothing changed outside the mask on every check shot; (E) same input, same output (fixed seed; the finish deterministic)",
+    "fallback": "if the gate fails, 1.5 keeps AI fill v5 as it ships; the release notes say what was measured (v5 at -0.21 dB against no fill on Meridian inside clipped highlights)",
+    "reported_not_gated": "0 and +3 EV; the moves; C_fill and C_master; 04"
+  },
+  "after_pass": "the finish as the app's AI fill on the analytic route (genfill_job.cpp), Auto's per-shot rule, tests (tests/test_genfill_*), release notes and user guide; the map of invented pixels as today",
+  "compute": "GPU (Ahmed, one night): the Meridian frames through fill_master with the Step 17 finish (about 40 minutes at 20 steps) and the eleven shots through the shot check (about 12 minutes each). Scoring on the CPU.",
+  "amendment_2026_12_03_build": {
+    "registered_before": "any Step 17 fill or score: written with the code",
+    "code": "rudra/genfill/composite.finish_rerender level_master, from_code, full_code; rudra/genfill/run.py Rerender fields and --rerender-level-master, --rerender-from-code, --rerender-full-code (server requests too); tests/test_step17_fill_detail_1_5.py (3 pass on the VM)",
+    "truth_tool": "tools/genfill_gate4.py --step17 (STEP17 = level_master, 250, 255) and --against <v5 rows.jsonl> for part B; report.json gate_A, gate_B, gate",
+    "master_in_the_truth_gate": "as gate (4): step10_baselines.analytic with the shoulder, without the clip fill (the master v5's reference was scored on). So 'no fill' in part A, and the level Step 17 puts its detail on there, are that master's; the check shots (part 3) use rudra-native's 1.5 master with the clip fill and clean skies",
+    "v5_reference": "75 of 99 Meridian frames were scored on 1 Dec; the night finishes it first with the same run.json (resumable), so part B pairs every frame",
+    "shots": "tmp/09V_test/v4_gates/run_shot_check.py --step17 (analytic route only), tmp/RUN_SHOT_CHECK_1_3_0.ps1 -Step17",
+    "runner": "tmp/STEP17_NIGHT.ps1 (builds rudra-native, runs the tests, parts 1-3)"
+  },
+  "correction_2026_12_03": "the level figures above were first written as medians; they are means over frames of each frame's median log ratio (corrected 3 Dec 22:45, before any Step 17 result). With the 99 Meridian frames finished (97 scored): v5 minus the master -0.16 dB [-0.77, +0.41], 57 of 97 above 0."
+}
