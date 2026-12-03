@@ -844,9 +844,10 @@ Fields clip_fill_fields(const SdrImage& sdr, const ModelConstants& model, const 
     if (!fill.gain_log2.empty() || detailed) {
         const std::size_t n = std::size_t(h) * std::size_t(w);
         const PlanarBuffer& s = sdr.buffer();
-        const float ls = model.log_scale;
         const bool filled = !fill.gain_log2.empty();
         float* hl = f.highlight.plane(0);
+        if (!options.legacy_residual) f.gain = PlanarBuffer(3, h, w);   // 1.5: the gain, applied by composite()
+        const float ls = model.log_scale;
         std::atomic<std::size_t> moved{0};
         for_each_index(n, [&](std::size_t i) {
             float code[3], gain[3];
@@ -866,9 +867,15 @@ Fields clip_fill_fields(const SdrImage& sdr, const ModelConstants& model, const 
             for (int c = 0; c < 3; ++c) {
                 const float g = gain[c];
                 if (g == 0.0f) continue;
-                const float base = baseline_value(code[c], model.corpus_ev);
-                const float target = base * std::exp2(g);
-                f.residual.plane(c)[i] = (std::log1p(target * ls) - std::log1p(base * ls)) / gate;
+                // 1.5 (3 Dec 2026): the gain, over composite()'s gate (multiplied back there). Before, a residual
+                // log1p(base 2^g ls) - log1p(base ls) against this fill's own baseline (baseline_value), which
+                // composite() added to the Source curve's baseline: exact only on the corpus inverse.
+                if (options.legacy_residual) {
+                    const float base = baseline_value(code[c], model.corpus_ev);
+                    f.residual.plane(c)[i] = (std::log1p(base * std::exp2(g) * ls) - std::log1p(base * ls)) / gate;
+                } else {
+                    f.gain.plane(c)[i] = g / gate;
+                }
             }
             hl[i] = 1.0f;
         });

@@ -95,6 +95,9 @@ struct ClipFillOptions {
     // flat yellow beside the orange around it. Off by default (bit-identical);
     // lossy_source_clip_options turns it on.
     bool hue_order = false;
+    // 1.5 (3 Dec 2026), acceptance only (configs/experiments/clipfill_composite_gain_1_5.json): hand the fill to
+    // composite() as before, a residual against this fill's own baseline, instead of the gain. The gate's "before".
+    bool legacy_residual = false;
     // 1.2.7 (multi-role review of 1.2.6, 20 Nov 2026): stage 1 takes the clipped
     // channel's chroma from the clean pixels around it. Beside a dark silhouette
     // those can be a differently lit surface, and a few partly clipped pixels then

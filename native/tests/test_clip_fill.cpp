@@ -803,3 +803,41 @@ TEST(ClipFillLossy, TheSmoothingsDarkeningDoesNotTurnANearWhitePurple) {
     }
     EXPECT_GE(worst, 0.97f);   // a speck's own test (G 3 % under R); per channel: 0.896, now 0.984
 }
+
+// 1.5 (3 Dec 2026, configs/experiments/clipfill_composite_gain_1_5.json): the clip fill hands composite() its gain,
+// applied on composite's own baseline, so it is the same on every Source. As a residual against the fill's own
+// baseline, an even darkening of a near-white (249, 254, 253) landed unevenly on BT.1886 and the shoulder (red, at a
+// lower code, got less) and green came out lowest: 09V's remaining purple specks.
+TEST(ClipFill, TheFillsGainIsTheSameOnEverySource) {
+    const int h = 8, w = 8;
+    PlanarBuffer s(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            s.at(0, y, x) = 249.0f / 255.0f;
+            s.at(1, y, x) = 254.0f / 255.0f;
+            s.at(2, y, x) = 253.0f / 255.0f;
+        }
+    const SdrImage sdr(s);
+    Fields none = analytic_fields(h, w);
+    for (float& v : none.highlight.span()) v = 1.0f;   // the clip fill marks what it touched
+    Fields dark = none;
+    dark.gain = PlanarBuffer(3, h, w);
+    for (float& v : dark.gain.span()) v = -0.2f;       // an even darkening, as the lossy smoothing gives one
+    for (const SourceCurve source : {SourceCurve::Unknown, SourceCurve::Bt1886, SourceCurve::Bt1886Shoulder}) {
+        CompositeParams p;
+        p.source = source;
+        p.own_codes = source != SourceCurve::Unknown;
+        const PlanarBuffer before = composite(sdr, none, FrameScalars{}, kAnalyticConstants, p).buffer();
+        const PlanarBuffer after = composite(sdr, dark, FrameScalars{}, kAnalyticConstants, p).buffer();
+        for (std::size_t i = 0; i < s.plane_size(); ++i) {
+            const float kr = after.plane(0)[i] / before.plane(0)[i];
+            const float kg = after.plane(1)[i] / before.plane(1)[i];
+            const float kb = after.plane(2)[i] / before.plane(2)[i];
+            EXPECT_LT(kr, 1.0f);
+            EXPECT_NEAR(kg, kr, 1e-5f) << int(source);   // one factor for the three channels
+            EXPECT_NEAR(kb, kr, 1e-5f) << int(source);
+            EXPECT_GT(after.plane(1)[i], after.plane(0)[i]) << int(source);   // green stays over red: not purple
+        }
+    }
+}
+

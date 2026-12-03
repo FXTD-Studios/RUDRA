@@ -119,6 +119,9 @@ struct MasterRequest {
     // the clip fill smooths its compression noise near white and keeps the
     // flame's hue (lossy_source_clip_options). In the JSON only when true.
     bool lossy_source = false;
+    // 1.5 (3 Dec 2026), acceptance only: the clip fill handed over as a residual, as before (ClipFillOptions::
+    // legacy_residual), for configs/experiments/clipfill_composite_gain_1_5.json's "before". Not set by the app.
+    bool clip_fill_legacy_residual = false;
     // 13 Oct 2026: the master exposure in stops, with the grade (after the
     // anchor, before the Region EV bands). In the JSON and the sidecar only
     // when not 0, so every master before reads the same.
