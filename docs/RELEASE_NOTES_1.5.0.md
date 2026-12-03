@@ -12,6 +12,10 @@ stripes. In Resolve, a second effect takes its mask from the picture. **Deliver 
 HDR TV, a phone or YouTube, or a colourist in one click; the viewer can show the SDR **as graded at 100 nits** beside
 RUDRA's HDR; and **Keep super-whites** is no longer experimental and reads ordinary 4:2:0 movies.
 
+The picture is cleaner too. **Clean skies** takes the bands out of skies and soft gradients from 8-bit sources, and
+far fewer purple specks appear near white on compressed video. Inside blown highlights the master is closer to
+Netflix's own HDR (*Meridian*). Each change was checked against footage it was not tuned on (see [Source](#source)).
+
 A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
 [What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
 
@@ -170,13 +174,18 @@ A **Batch** tab renders a list of shots, on either route.
   features could not tell the curves apart (macro score 0.29 on held-out renders), so it is not in 1.5; the exact
   inverses stay manual in the Source menu, which gains **Reinhard**. Experiment:
   `configs/experiments/step16_source_curve_1_5.json`.
-- **A colour rule for highlights.** Lifting each channel on its own shifts bright, saturated colours. A rule that
-  shares the lift between channels brought the colour error down inside highlights but not over the whole frame,
-  and flickered more, so it failed its gate and the shoulder stays as it is (see the known limit under
-  [Source](#source)). Experiment: `configs/experiments/step14_highlight_colour_1_5.json`. Confirmed on footage it
-  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD's own camera plates, 42 shots): bright colour closer
-  to the HDR (colour error -1.09), brightness the same or better and steadier, skin better on average but not
-  certainly enough to pass, so it stays out of 1.5 (`configs/experiments/shoulder_hue_kept_1_5.json`).
+- **A colour rule for highlights.** Lifting each channel on its own shifts bright, saturated colours (see the known
+  limit under [Source](#source)). A rule that shares the lift between channels was tested twice. On its first test
+  the highlights' colour came closer to the HDR, but the registered colour measure, which also counts brightness,
+  did not show it with enough certainty, and six check shots stayed above 0.10 stop of flicker, mostly the default's
+  own (`configs/experiments/step14_highlight_colour_1_5.json`). Its settings were then frozen and tested on footage it
+  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD's own camera plates, 42 shots): bright colour came
+  closer to the HDR (colour error -1.09) and brightness and flicker were the same or better, but skin, though better
+  on average, did not pass its limit with enough certainty. So the shoulder stays as it is in 1.5
+  (`configs/experiments/shoulder_hue_kept_1_5.json`).
+- **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
+  ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
+  1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).
 <!-- TODO: Step 17 (AI fill only where nothing is left): a line when it passes or is left out. -->
 
 ## For developers
@@ -188,7 +197,7 @@ A **Batch** tab renders a list of shots, on either route.
 
 ## Credits
 
-[Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, © Netflix, Inc.), licensed under
+[Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, *Chimera*, *Sparks*, © Netflix, Inc.), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
 above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
 provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full
