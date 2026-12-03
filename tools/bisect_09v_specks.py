@@ -80,6 +80,7 @@ def main(argv=None) -> int:
     ap.add_argument("--frames", default="1,30,60,90")
     ap.add_argument("--cli", default=str(REPO / "build" / "native_gate_b" / "cli" / "Release" / "rudra-native.exe"))
     ap.add_argument("--out", default=str(REPO / "bench" / "specks_09v"))
+    ap.add_argument("--report", default="specks_09v_bisect", help="reports/<this>.md and .json (1.5: a run after a fix keeps the first)")
     a = ap.parse_args(argv)
     # rudra-native in a test build has no DLLs beside it (0xC0000135, DLL not found): the PATH NATIVE_TESTS.ps1 gives
     # its tests: the build's tests\Release (OpenColorIO) and the OpenCV the build was configured with.
@@ -139,8 +140,8 @@ def main(argv=None) -> int:
         L.append(f"| {name} | " + " | ".join(str(row.get(f, "")) for f in frames) + f" | {t} | "
                  + ("—" if name.startswith("base") else (f"{(t - tb) / tb:+.0%}" if tb else "n/a")) + " |")
     L += ["", "A variant whose total falls to near 0 names the stage; several partial drops mean the specks need both."]
-    (REPO / "reports" / "specks_09v_bisect.md").write_text("\n".join(L) + "\n", encoding="utf-8")
-    (REPO / "reports" / "specks_09v_bisect.json").write_text(json.dumps({"frames": frames, "candidates": near_counts,
+    (REPO / "reports" / f"{a.report}.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    (REPO / "reports" / f"{a.report}.json").write_text(json.dumps({"frames": frames, "candidates": near_counts,
                                                                         "counts": table, "base_params": BASE,
                                                                         "variants": VARIANTS}, indent=1), encoding="utf-8")
     print("\n".join(L))

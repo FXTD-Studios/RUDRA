@@ -144,6 +144,13 @@ bool is_lossy_video(const std::string& codec_name, const std::string& pix_fmt);
 // detail_gain 1. Exposed for the tests and the acceptance harness.
 PlanarBuffer near_clip_detail(const SdrImage& sdr, const ClipFillOptions& options = {});
 
+// A lossy source's codes as the fill estimates from them (options.smooth_px > 0; the frame itself
+// at 0): the chroma smoothed, the luma per pixel. A channel the smoothing takes past 0 or 1 is clamped,
+// unless that would leave the pixel a lowest channel its own codes do not have: then the whole chroma
+// comes towards the pixel's luma instead (1.5: 09V's purple specks).
+// Exposed for the tests.
+SdrImage lossy_denoised(const SdrImage& sdr, const ClipFillOptions& options);
+
 // One fully clipped region, as the readout and the override see it.
 struct ClipRegion {
     int pixels = 0;
