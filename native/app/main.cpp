@@ -31,6 +31,7 @@
 
 #include "genfill_job.hpp"
 #include "main_window.hpp"
+#include "pixel_scan.hpp"
 #include "splash.hpp"
 #include "startup.hpp"
 #include "rudra/platform/tools.hpp"
@@ -231,6 +232,24 @@ int main(int argc, char** argv) {
         w.show_tab(rest[t + 1]);
         rest.remove(t, 2);
     }
+    // 1.5 UI review (3 Dec 2026): --workspace full|simple, --size WxH and --source PATH (a shot without a package)
+    if (const qsizetype t = rest.indexOf("--workspace"); t >= 0 && t + 1 < rest.size()) {
+        w.set_workspace(rest[t + 1]);
+        rest.remove(t, 2);
+    }
+    QString grab_source;
+    if (const qsizetype t = rest.indexOf("--source"); t >= 0 && t + 1 < rest.size()) {
+        grab_source = rest[t + 1];
+        rest.remove(t, 2);
+    }
+    if (const qsizetype t = rest.indexOf("--size"); t >= 0 && t + 1 < rest.size()) {
+        const QStringList wh = rest[t + 1].split('x');
+        if (wh.size() == 2) {
+            w.setWindowState(Qt::WindowNoState);
+            w.resize(wh[0].toInt(), wh[1].toInt());
+        }
+        rest.remove(t, 2);
+    }
     step(QStringLiteral("Loading the model"), 0.8);
     w.show();
     // A package named on the command line, else the bare start: the first-run
@@ -248,6 +267,7 @@ int main(int argc, char** argv) {
         w.boot();
     }
     if (!project_arg && rest.size() > 1) w.open_source(rest[1]);
+    if (!grab_source.isEmpty()) w.open_source(grab_source);
     // The learned ACES 2.0 model loads in the background (Deliver > Learned ACES 2.0 master…).
     if (grab_to.isEmpty()) w.preload_aces_engine();
     if (splash) {
@@ -277,6 +297,17 @@ int main(int argc, char** argv) {
     }
     if (!grab_to.isEmpty()) {
         QTimer::singleShot(grab_delay, &w, [&w, grab_to, dialog] {
+            if (dialog.startsWith("pixelscan")) {   // 1.5: the pixel check, part way (pixelscan) or done (pixelscan-done)
+                w.check_compression_visual();
+                auto* v = static_cast<rudra::app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));
+                if (v && dialog.endsWith("-done")) v->finish_now();
+                if (v && dialog.endsWith("-hidden")) v->set_inspector_shown(false);
+                QTimer::singleShot(dialog.endsWith("-done") ? 300 : 3200, &w, [&w, grab_to] {
+                    w.grab().save(grab_to);
+                    QApplication::exit(0);
+                });
+                return;
+            }
             if (!dialog.isEmpty()) {
                 if (dialog == "welcome") w.open_first_run();
                 else if (dialog == "export") w.open_export_sheet();

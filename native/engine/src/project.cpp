@@ -153,6 +153,10 @@ std::string project_json(const Project& p, const fs::path& project_file) {
         {"deliver",
          {{"anchor", p.anchor}, {"anchor_knee", p.anchor_knee}, {"carry_chroma", p.carry_chroma}, {"container", p.container}}},
     };
+    if (!p.timeline_json.empty()) {   // 1.5: the shot's in, out and markers
+        json tl = json::parse(p.timeline_json, nullptr, false);
+        if (tl.is_object()) j["timeline"] = tl;
+    }
     if (!p.media_json.empty()) {   // 1.2.6: the Media panel's bins
         json media = json::parse(p.media_json, nullptr, false);
         if (media.is_object()) {
@@ -212,6 +216,7 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
             p.settle_grain = j.at("deliver").at("settle_grain").get<bool>();
         }
         p.app_version = j.value("app_version", std::string());
+        if (j.contains("timeline") && j["timeline"].is_object()) p.timeline_json = j["timeline"].dump();   // 1.5
         if (j.contains("media") && j["media"].is_object()) {   // 1.2.6: the Media panel's bins
             json media = j["media"];
             if (media.contains("clips") && media["clips"].is_array())

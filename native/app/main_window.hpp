@@ -21,6 +21,7 @@
 
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QColor>
 #include <QImage>
 #include <QPointer>
 #include <QTimer>
@@ -58,7 +59,7 @@
 
 class QAction;
 class QLabel;
-namespace rudra::app { class GenFillJob; class GenFillServer; class MediaLibrary; class MediaPanel; struct QcReport; }
+namespace rudra::app { class PixelScanView; class GenFillJob; class GenFillServer; class LogPanel; class MediaLibrary; class MediaPanel; struct QcReport; }
 class QLineEdit;
 class QMenu;
 class QNetworkAccessManager;
@@ -95,10 +96,12 @@ class MaskPanel;
 class ScopePlot;
 class VectorscopeView;
 class ScrubBar;
+class ShuttleMeter;
 class Seg;
 
 // The Open dialog's filter: stills, every movie the reader opens, projects.
 QString open_file_filter();
+QString media_import_filter();   // 1.5: Media's Import (videos and images)
 
 class MainWindow : public QMainWindow {
 public:
@@ -180,7 +183,15 @@ public:
     QString aces_source_display() const { return aces_source_display_; }
     void set_aces_source_display(const QString& s);
     // The playback cache: how many frames are in, and whether it plays in real time now.
-    int aces_cached_frames() const;
+    int aces_cached_frames() const;   // in RAM or on disk
+    void aces_cache_fresh();
+    bool aces_cache_ram_put(int index, std::shared_ptr<const NetworkLinearImage> model, std::shared_ptr<const NetworkLinearImage> base,
+                            std::shared_ptr<const SdrImage> sdr, std::vector<float> codes);
+    bool aces_frame_ready(int index);
+    void aces_stream_ahead(int from);
+    QString aces_full_disk_id() const;   // 1.5: the disk cache's folder for full-size (paused) frames of this look
+    void open_cache_settings();       // 1.5: the playback cache's RAM and disk
+    void maybe_ask_cache_folder();    // 1.5: once, where the disk cache is (a faster drive?)
     bool aces_realtime_playing() const { return aces_rt_playing_; }
     bool aces_playing() const { return aces_playing_; }   // through the model, frame by frame
     QString aces_cache_key() const;   // the shot, trims, monitor and source display it was made with
@@ -436,6 +447,7 @@ public:
     QString deliver_preset() const;
     // A line in the Log, as the page's log() writes it.
     void log(const QString& line);
+    LogPanel* log_panel() const { return log_panel_; }
     // The scopes of the frame on screen (drawScopes, drawVector); cleared
     // when there is none.
     void show_scopes(const ScopeData& s, std::optional<double> maxcll, const std::vector<std::uint8_t>& vector_rgba);
@@ -610,6 +622,10 @@ public:
     // 1.3 (24 Nov 2026): Reconstruct > Clean compression (clean_compression.cpp): a cleaned copy of a JPEG or MP4
     // shot opens as the shot; on a cleaned copy it goes back to the original.
     void clean_compression();
+    // 1.5 (4 Dec 2026): Check compression shows the pixel check on the frame on screen first (pixel_scan.hpp); its card
+    // goes on to clean_compression. A cleaned copy on screen, a running clean or no frame: straight to clean_compression.
+    void check_compression_visual();
+    void close_pixel_scan();
     std::optional<CleanSidecar> shot_clean_sidecar() const;
     // 1.5 (3 Dec 2026, Ahmed): with Clean skies on (Step 15's frozen "deblock auto"), a compressed shot is checked
     // once as it opens, on the analytic route: a block grid gets the cleaned copy, a clean picture stays as it is.
@@ -803,6 +819,14 @@ public:
 private:
     QStringList scan_queue_;
     bool scan_running_ = false;
+    QString scan_current_;           // 1.5: the clip being looked at (the panel's busy card)
+    int scan_total_ = 0, scan_done_ = 0;   // 1.5: the import's progress
+    void show_scan_progress();
+public:
+    // 1.5: Media's relink: one clip to `to`; every offline clip found by name under `folder`. How many.
+    bool relink_media(const QString& from, const QString& to);
+    int relink_offline_in(const QString& folder);
+private:
     void run_next_scan();
     void apply_media_scan(const MediaScan& s);
     QWidget* build_centre(bool with_viewer);
@@ -892,6 +916,8 @@ private:
     QWidget *rail_left_ = nullptr, *rail_right_ = nullptr, *scopes_ = nullptr, *scopes_dock_ = nullptr;
     QPushButton* scopes_btn_ = nullptr;
     QStackedWidget* viewer_stack_ = nullptr;
+    PixelScanView* pixel_scan_ = nullptr;   // a page of viewer_stack_
+    int pixel_scan_back_ = 1;              // the page to go back to
     QWidget* panels_ = nullptr;          // the inspector's tab page (#ipanels)
     std::vector<QWidget*> pages_;        // Reconstruct, Grade, Deliver
     SourcePanel* source_panel_ = nullptr;
@@ -933,6 +959,51 @@ private:
     IconButton *i_media_ = nullptr, *i_scopes_ = nullptr, *i_inspector_ = nullptr, *btn_prev_ = nullptr,
                *btn_play_ = nullptr, *btn_next_ = nullptr;
     ScrubBar* scrub_ = nullptr;
+    // 1.5 (4 Dec 2026): the editor-style timeline (timeline.cpp, timeline_ctl.cpp).
+    ShuttleMeter* tl_shuttle_ = nullptr;
+    QLabel *tl_inout_ = nullptr, *tl_pos_ = nullptr, *tl_marker_count_ = nullptr;
+    QPushButton* tl_cache_ = nullptr;   // RAM · disk, opens the cache settings
+    QPushButton *tl_loop_ = nullptr, *tl_in_btn_ = nullptr, *tl_out_btn_ = nullptr;
+    QSlider* tl_zoom_ = nullptr;
+    bool tl_zoom_syncing_ = false;
+    int tl_play_speed_ = 1;           // what Play and L start at
+    int shuttle_ = 0;                 // -3..3: 4x, 2x, 1x backward, stopped, 1x, 2x, 4x forward
+    QTimer* tl_reverse_ = nullptr;    // J: steps backward as frames come
+    QTimer* tl_flags_timer_ = nullptr;   // the cache and AI fill lanes, kept current
+    QString tl_shot_;                 // the shot the in/out and markers belong to
+public:
+    static constexpr int kTimelineFull = 240, kTimelineSimple = 128;
+    // The timeline's actions (also the tests').
+    void tl_mark_in(int frame);
+    void tl_mark_out(int frame);
+    void tl_set_in_out(int in, int out);
+    void tl_add_marker(int frame, bool ask_note);
+    void tl_edit_marker(int index);
+    void tl_remove_marker(int index);
+    void tl_recolour_marker(int index, QColor c);
+    void tl_shuttle(int dir);         // J -1, K 0, L +1
+    int tl_shuttle_speed() const;     // frames per tick, signed (0 stopped)
+    bool tl_loop() const;
+    ScrubBar* timeline() const { return scrub_; }
+private:
+    bool tl_key(QKeyEvent* e);
+    void tl_stop_reverse();
+    void tl_reverse_tick();
+    void tl_save();
+    void tl_load();
+    void tl_refresh_flags();
+    void tl_sync_cache_button();
+public:
+    QJsonObject tl_json() const;                 // 1.5: in, out and markers, for the project ({} for none)
+    std::pair<int, int> deliver_range() const;   // 1.5: the frames a sequence render takes (in to out, or all)
+    bool deliver_ranged() const;
+private:
+    QJsonObject tl_pending_;            // a project's timeline, for its shot when it opens
+    bool tl_pending_set_ = false;
+    void tl_sync_markers();         // the markers' count under the timeline
+    void tl_sync_position();        // / duration · frame N of M, beside the timecode
+    void sync_timeline_bar();
+    QString tl_shot_key() const;
     ScopePlot *wave_ = nullptr, *hist_ = nullptr;
     class ParadeView* parade_ = nullptr;
     // The learned route's playback cache (28 Oct 2026 review): the first play renders
@@ -947,13 +1018,15 @@ private:
     };
     std::vector<AcesCachedSide> aces_cache_side_;
     QString aces_cache_key_;
+    QString aces_disk_id_;            // 1.5: the disk cache's folder for aces_cache_key_ and the shot
+    int aces_rt_waits_ = 0;           // ticks the disk was late
     std::size_t aces_cache_bytes_ = 0;
     QTimer* aces_rt_timer_ = nullptr;
     bool aces_rt_playing_ = false;
     RegionEditor* regions_ = nullptr;
     VectorscopeView* vector_ = nullptr;
     QLineEdit* seq_path_ = nullptr;
-    QPlainTextEdit* log_ = nullptr;
+    LogPanel* log_panel_ = nullptr;   // 1.5: the Log along the bottom (log_panel.hpp)
     std::vector<QWidget*> notes_;
     // The frame on screen and its measurements (computeStats).
     struct Current {

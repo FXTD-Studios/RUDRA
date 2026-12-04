@@ -9,6 +9,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <cstddef>
+#include <cstdint>
+
 #include <optional>
 #include <vector>
 
@@ -25,17 +28,46 @@ QString clean_filter(int qp);
 QStringList clean_probe_arguments(const QString& source, double seek_seconds);
 // The block grid of each picture of such a stack (width x height each, `count` of them).
 std::vector<double> clean_stack_grids(const QByteArray& raw, int width, int height, int count);
+// 1.5 (4 Dec 2026, Ahmed: "users raise the exposure and the compression shows in the shadows"): the shadow clean.
+// A codec spends the fewest bits in the darks, so a lifted shadow shows 8x8 blocks, flat plateaus (16-32 px in HEVC)
+// and banding that the whole-frame block grid at normal exposure misses. The shadows are cleaned on their own: an
+// edge-aware (bilateral) smoothing whose change is limited to a code or two (ffmpeg limitdiff: the codec's small
+// steps go, edges and highlights stay, no halo), a gentle temporal pass (atadenoise) against the crawl, faded in by a
+// soft mask of the source's luma (full in the darks, none above the mid-tones), and written at 10 bits (a movie) or
+// 16 (a still) so the smoothed gradient survives being lifted again. Tuned on x264 CRF 28 / x265 CRF 30 copies of
+// 10-bit masters, judged at +3 stops (docs/COMPRESSION_SHADOW_CLEAN_2026-12-04.md).
+enum class ShadowClean { Off = 0, Light = 1, Standard = 2, Strong = 3 };
+QString shadow_clean_id(ShadowClean s);                     // "off", "light", "standard", "strong"
+QString shadow_clean_label(ShadowClean s);                  // "Off", "Light", ...
+std::optional<ShadowClean> parse_shadow_clean(const QString& id);
+// The block grid of the shadows as the user sees them lifted: 8-bit limited-range luma, the pixels under 25 % (above
+// black), lifted +3 stops through a 2.4 gamma; steps across the 8-pixel edges over the steps elsewhere (1.00 clean).
+double shadow_block_grid(const std::uint8_t* luma, int width, int height, std::ptrdiff_t stride);
+// Auto: how hard the codec starved the picture. A movie by its bits per pixel (HEVC, AV1, VP9 count 1.5x, 10-bit 1.25x):
+// 0.20 and up off, 0.06 light, 0.011 standard, under that strong; a mezzanine codec (ProRes, DNx, FFV1...) by its
+// shadow grid only. A still by its block grid (1.05 light, 1.15 standard, 1.30 strong). A shadow grid of 1.15 or more
+// raises it one step; 1.08 or more turns an Off into Light.
+ShadowClean choose_shadow_clean(bool still, const QString& codec, double bits_per_pixel, int bit_depth, double whole_grid,
+                                double shadow_grid);
+// The filter graph of the copy ([0:v] in, [out] out): spp at `qp` over the whole picture (0: none), then the shadow
+// clean at `level`. `chroma` is the source's subsampling ("420", "422", "444"); `out_format` the copy's pixel format.
+QString clean_graph(int qp, ShadowClean level, const QString& chroma, const QString& out_format);
+QString chroma_of(const QString& pix_fmt);                  // "420", "422" or "444" (RGB is 444)
+
 // ffmpeg's arguments for the cleaned copy: a movie into FFV1 in Matroska (its own pixel format, colour tags, audio,
-// timecode and rate kept), a still into an 8-bit PNG.
-QStringList clean_movie_arguments(const QString& source, const QString& out, int qp);
-QStringList clean_still_arguments(const QString& source, const QString& out, int qp, bool deep = false);
+// timecode and rate kept), a still into an 8-bit PNG. 1.5: with a shadow clean, a movie is written at 10 bits in its
+// own subsampling and a still as a 16-bit PNG.
+QStringList clean_movie_arguments(const QString& source, const QString& out, int qp, ShadowClean level = ShadowClean::Off,
+                                  const QString& pix_fmt = {});
+QStringList clean_still_arguments(const QString& source, const QString& out, int qp, bool deep = false,
+                                  ShadowClean level = ShadowClean::Off);
 // 1.5 (3 Dec 2026): Clean skies checks a compressed shot as it opens (MainWindow::maybe_auto_clean_compression).
 // The app tests turn that off (it measures with ffmpeg and may open a cleaned copy as the shot); one test turns it on.
 void set_auto_clean_for_tests(bool on);
 bool auto_clean_compression_enabled();
 
 // The cleaned copies of `source` live here (the app's cache, one folder per source file and strength).
-QString clean_cache_dir(const QString& source, int qp);
+QString clean_cache_dir(const QString& source, int qp, ShadowClean level = ShadowClean::Off);
 
 struct CleanSidecar {
     QString original;        // the source as it came in (a movie, a still, or a folder of stills)
@@ -45,6 +77,9 @@ struct CleanSidecar {
     bool original_lossy = true;
     int frames = 0;
     QString made;            // ISO 8601
+    ShadowClean shadows = ShadowClean::Off;   // 1.5: the shadow clean, and why that strength
+    QString shadows_why;
+    double shadow_grid_before = 1.0;
 };
 // The sidecar of a cleaned copy: <movie or still>.rudra_clean.json, or rudra_clean.json in a folder of stills.
 QString clean_sidecar_path(const QString& copy);

@@ -9,10 +9,12 @@
 // A clip drags out as its file (text/uri-list) plus its own format, so the viewer, the window
 // and a bin all take the same drag: the viewer opens it, a bin files it.
 
+#include <QColor>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QListWidget>
+#include <QTreeWidget>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -20,13 +22,19 @@
 #include <functional>
 #include <vector>
 
+class QFormLayout;
 class QLabel;
+class QProgressBar;
 class QMenu;
 class QLineEdit;
 class QPushButton;
+class QSlider;
 class QVBoxLayout;
+class QKeyEvent;
 
 namespace rudra::app {
+
+class Seg;
 
 struct MediaClip {
     QString path;                 // clean, absolute: a still, a folder of frames or a movie
@@ -40,6 +48,7 @@ struct MediaClip {
     double clipped_pct = -1.0, crushed_pct = -1.0;
     bool scanned() const { return clipped_pct >= 0.0; }
     QString info;                 // "1088×745", "120 f · 1280×720"; empty until opened
+    QString length;               // 1.5: "0:04" (a movie), "97 f" (a sequence); empty for a still or until scanned
     // 1.2.6: the clip's own settings (the grade, the view peak, the Deliver settings), in versions
     // ({"name": "v2", "settings": {...}}); `version` is the one in use, -1 for none (the session's).
     QJsonArray versions;
@@ -49,9 +58,28 @@ struct MediaClip {
     void set_settings(const QJsonObject& s);   // into the version in use (v1 when there is none)
     int add_version(const QJsonObject& s);     // a new version, now the one in use; its index
     QString version_name() const;              // "v2", "" for none
-    QString name() const;
+    QString name() const;         // its label if it has one, else the file's name
+    QString file_name() const;    // the file's (or the sequence folder's) own name
     QString badge() const;        // "JPG", "PNG SEQ", "MOV", …
+
+    // 1.5 (4 Dec 2026, Ahmed: "the media panel at industry level"): what the import probe read (media_scan.hpp):
+    // fps, frames, codec, pix_fmt, bits, primaries, transfer, matrix, range, timecode, reel, format; {} until scanned.
+    QJsonObject meta;
+    QString label;                // a name of its own (F2), as a bin clip's name; "" for the file's
+    QString colour;               // a clip colour (clip_colours()), "" for none
+    QString flag;                 // "good", "bad" or ""
+    bool offline() const;         // its file (or folder) is not where the library says
+    QString meta_text(const char* key) const;   // a meta value as text, "" when there is none
 };
+
+// 1.5: the clip colours a colorist triages with, as Resolve's: key, name, colour.
+struct ClipColour {
+    const char* key;
+    const char* name;
+    QRgb rgb;
+};
+const std::vector<ClipColour>& clip_colours();
+QColor clip_colour(const QString& key);   // invalid for "" or an unknown key
 
 class MediaLibrary {
 public:
@@ -72,9 +100,18 @@ public:
     const std::vector<MediaClip>& clips() const { return clips_; }
 
     const QStringList& bins() const { return bins_; }
-    QString create_bin(const QString& wanted);   // a unique name ("Bin", "Bin 2", …), returned
-    bool rename_bin(const QString& from, const QString& to);
-    bool delete_bin(const QString& name);        // its clips stay in All media
+    // A unique name ("Bin", "Bin 2", …), returned. 1.5: bins nest: a bin inside `parent` is "parent/name"
+    // ('/' typed in a name becomes '-').
+    QString create_bin(const QString& wanted, const QString& parent = {});
+    bool rename_bin(const QString& from, const QString& to);   // `to` without '/' keeps the bin where it is
+    bool delete_bin(const QString& name);        // and the bins inside it; their clips stay in All media
+    bool move_bin(const QString& bin, const QString& into);   // into another bin ("" for the top level)
+    static QString bin_leaf(const QString& bin);    // "Day 2/Plates" -> "Plates"
+    static QString bin_parent(const QString& bin);  // "Day 2/Plates" -> "Day 2", "Plates" -> ""
+    static int bin_depth(const QString& bin) { return int(bin.count(QLatin1Char('/'))); }
+    QStringList bins_in_order() const;             // each bin followed by the bins inside it, by name
+    // 1.5: a clip found somewhere else (moved, a drive renamed): its bins, settings and colour go with it.
+    bool relink(const QString& from, const QString& to);
     bool file(const QString& path, const QString& bin);     // into a bin (no duplicate)
     bool unfile(const QString& path, const QString& bin);
 
@@ -87,6 +124,7 @@ public:
     void clear();
 
 private:
+    bool rename_full(const QString& from, const QString& to);   // `to` the bin's whole new path
     std::vector<MediaClip> clips_;
     QStringList bins_;
 };
@@ -107,11 +145,45 @@ public:
     std::function<void(const QStringList& paths)> dragging;
 
     void fit_grid();   // thumbnails sized to the rail's width
+    // 1.5: the thumbnails' size, as a bin's zoom slider sets it: the width a card aims for (80 to 240 px).
+    void set_card_width(int w);
+    int card_width() const { return card_; }
+    // 1.5: an empty bin says what to do, and a double-click there imports.
+    QString empty_text;
+    std::function<void()> empty_double_clicked;
 
 protected:
     void startDrag(Qt::DropActions actions) override;
     void resizeEvent(QResizeEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
     QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override;
+    QStringList mimeTypes() const override;
+
+private:
+    int card_ = 110;
+};
+
+// 1.5 (4 Dec 2026): the list view as a bin's metadata table, as Resolve's Media Pool list and Premiere's Project
+// panel: one row per clip, a column per fact (name, type, duration, frames, fps, resolution, codec, bit depth,
+// colour tags, start timecode, reel, colour, flag, path), sorted by any column, columns shown or hidden from the
+// header's right-click (media/columns). Drags out as ClipList does.
+class ClipTable : public QTreeWidget {
+public:
+    explicit ClipTable(QWidget* parent = nullptr);
+    struct Column {
+        const char* key;
+        const char* title;
+        bool shown;   // by default
+    };
+    static const std::vector<Column>& columns();
+    int column(const char* key) const;
+    std::function<void(const QStringList& paths)> dragging;
+    void restore_columns();
+
+protected:
+    void startDrag(Qt::DropActions actions) override;
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override;
     QStringList mimeTypes() const override;
 };
 
@@ -121,7 +193,7 @@ public:
 
     // What the window does for the panel.
     std::function<void(const QStringList& paths)> open;       // into the viewer (several stills: one shot of them)
-    std::function<void()> import_files, import_folder;        // the + menu
+    std::function<void()> import_files;                       // Import when the app gives no import_media
     // 1.3.2 (user request): the right-click menu, anywhere in the panel: Import… (videos and images, with an image
     // sequence box) and Clear VRAM (what RUDRA holds on the GPU).
     std::function<void()> import_media, clear_vram;
@@ -147,14 +219,65 @@ public:
     int clear_kind(const QString& kind);
     void select(const QStringList& paths);
 
+    // 1.5: hover scrubbing (8 frames across the clip, from the scan), the clips being looked at, and the import's
+    // progress; the table and the inspector.
+    void set_strip(const QString& path, const std::vector<QImage>& frames);
+    std::vector<QImage> strip(const QString& path) const;
+    void set_busy(const QStringList& paths);
+    void set_progress(int done, int total);
+    ClipTable* table() const { return table_; }
+    void show_info(bool on);   // the Clip info inspector at the foot of the panel
+    QString inspected() const { return inspected_; }
+    // What the window does: relink one clip (its old path), find every offline clip in a folder.
+    std::function<void(const QString& path)> relink_one;
+    std::function<void()> relink_offline;
+    // Actions the keys and menus take, here so tests can drive them.
+    int remove_clips(const QStringList& paths);   // off Media (the files stay); how many went
+    void set_colour(const QStringList& paths, const QString& colour);
+    void set_flag(const QStringList& paths, const QString& flag);
+    bool rename_clip(const QString& path, const QString& label);
+
 protected:
     void dragEnterEvent(class QDragEnterEvent* e) override;
     void dropEvent(class QDropEvent* e) override;
     bool eventFilter(QObject* o, QEvent* e) override;
 
+public:
+    // 1.5 (4 Dec 2026, Ahmed: "the media panel more industry level"): the kind shown (all, movie, still, folder),
+    // the order (newest, name, kind) and whether Import brings a numbered image sequence in as one clip.
+    void show_kind(const QString& kind);
+    QString kind() const { return kind_; }
+    void set_sort(const QString& sort);
+    QString sort() const { return sort_; }
+    static bool detect_sequences();
+    static void set_detect_sequences(bool on);
+
 private:
     void rebuild_bins();
     QIcon icon_for(const MediaClip& c) const;
+    QString kind_ = QStringLiteral("all"), sort_ = QStringLiteral("newest");
+    Seg* kind_seg_ = nullptr;
+    QWidget* zoom_row_ = nullptr;
+    QSlider* zoom_ = nullptr;
+    // 1.5
+    void clip_menu(const QStringList& sel, const QPoint& global);
+    void panel_menu(const QPoint& global);
+    void fill_table(const std::vector<const MediaClip*>& shown);
+    void update_inspector();
+    QIcon card_icon(const MediaClip& c, const QImage* frame, double playhead) const;
+    bool key_in_view(QKeyEvent* e);
+    void hover_at(const QPoint& viewport_pos);
+    ClipTable* table_ = nullptr;
+    QWidget* progress_row_ = nullptr;
+    QLabel* progress_text_ = nullptr;
+    QProgressBar* progress_bar_ = nullptr;
+    QWidget* info_box_ = nullptr;
+    QPushButton* info_btn_ = nullptr;
+    QFormLayout* info_form_ = nullptr;
+    QString inspected_, hover_path_;
+    QStringList busy_;
+    mutable std::vector<std::pair<QString, std::vector<QImage>>> strips_;
+    int rail_before_list_ = 0;
     void context_menu(const QPoint& at);
     void bin_menu(const QString& bin, const QPoint& global);
 

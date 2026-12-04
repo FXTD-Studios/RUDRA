@@ -1,5 +1,6 @@
 #include "source_panel.hpp"
 
+#include <QComboBox>
 #include <QDoubleValidator>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -7,6 +8,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QSettings>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -235,6 +237,88 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
         }
     }
     if (inspection_->text() != text) static_cast<NoteLabel*>(inspection_)->setText(text);
+
+    // 1.5: the same, short. Rows of what the file says, one line for what to watch, the suggested curve.
+    std::vector<std::pair<QString, QString>> rows;
+    QString flag, suggestion, why;
+    bool bad = false;
+    if (loaded && movie && stream) {
+        auto tag = [](const std::optional<std::string>& value) {
+            return value && !value->empty() ? QString::fromStdString(*value) : QStringLiteral("—");
+        };
+        rows = {{QStringLiteral("Size"), QStringLiteral("%1 × %2").arg(stream->width).arg(stream->height)},
+                {QStringLiteral("Pixels"), QString::fromStdString(stream->pix_fmt).isEmpty() ? QStringLiteral("—")
+                                                                                             : QString::fromStdString(stream->pix_fmt)},
+                {QStringLiteral("Primaries · transfer"),
+                 QStringLiteral("%1 · %2").arg(tag(stream->color_primaries), tag(stream->color_transfer))},
+                {QStringLiteral("Matrix · range"), QStringLiteral("%1 · %2").arg(tag(stream->color_space), tag(stream->color_range))}};
+        if (stream->color_transfer == "smpte2084" || stream->color_transfer == "arib-std-b67") {
+            flag = QStringLiteral("HDR source: RUDRA reconstructs SDR. Use an SDR source.");
+            bad = true;
+        } else if (stream->color_range == "tv") {
+            if (whites && whites->measured && whites->present())
+                flag = QStringLiteral("Limited range, with detail above white (%1 %): clipped at decode unless Keep super-whites is on.")
+                           .arg(100.0 * whites->above_share(), 0, 'f', whites->above_share() < 1e-3 ? 3 : 2);
+            else if (whites && whites->measured)
+                flag = QStringLiteral("Limited range: nothing above white, nothing lost at decode.");
+            else
+                flag = QStringLiteral("Limited range: anything above white is clipped at decode.");
+        }
+        const auto sug = suggest_source_curve(true, stream->color_transfer.value_or(std::string()));
+        if (!sug.hdr) {
+            const auto lab = source_curve_label(sug.curve);
+            suggestion = QString::fromUtf8(lab.data(), int(lab.size()));
+            why = QString::fromStdString(sug.reason);
+        }
+    } else if (loaded && !movie && still) {
+        rows = {{QStringLiteral("Kind"), QStringLiteral("Still / frame sequence")},
+                {QStringLiteral("Colour"), QString::fromStdString(still->note())}};
+        const auto sug = suggest_source_curve(false, {}, still->tag, still->profile);
+        if (sug.hdr) {
+            flag = QString::fromStdString(sug.reason);
+            bad = true;
+        } else {
+            const auto lab = source_curve_label(sug.curve);
+            suggestion = QString::fromUtf8(lab.data(), int(lab.size()));
+            why = QString::fromStdString(sug.reason);
+        }
+    }
+    set_summary(rows, flag, bad, suggestion, why);
+}
+
+void SourcePanel::set_summary(const std::vector<std::pair<QString, QString>>& rows, const QString& flag, bool flag_bad,
+                              const QString& suggestion, const QString& why) {
+    const bool any = !rows.empty();
+    summary_->setVisible(any);
+    // No shot, or the colour not read yet: the report is one short line, shown whole.
+    inspection_->setVisible(!any || details_open_);
+    details_btn_->setText(details_open_ ? QStringLiteral("Details ▾") : QStringLiteral("Details ▸"));
+    auto* rv = static_cast<QVBoxLayout*>(summary_rows_->layout());
+    while (QLayoutItem* it = rv->takeAt(0)) {
+        if (it->widget()) it->widget()->deleteLater();
+        delete it;
+    }
+    for (const auto& [k, val] : rows) {
+        QLabel* value = nullptr;
+        readout_row(rv, k, value, summary_rows_);
+        value->setText(val);
+        value->setToolTip(val);
+        value->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        // A long profile note wraps on its own line rather than pushing the key off.
+        if (val.size() > 34) {
+            value->setWordWrap(true);
+            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            value->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        }
+    }
+    static_cast<NoteLabel*>(flag_)->setText(flag);
+    flag_->setVisible(!flag.isEmpty());
+    flag_->setProperty("state", flag_bad ? "bad" : "warn");
+    flag_->style()->unpolish(flag_);
+    flag_->style()->polish(flag_);
+    suggest_->setText(suggestion.isEmpty() ? QString() : QStringLiteral("Suggested: %1").arg(suggestion));
+    suggest_->setToolTip(why);
+    suggest_->setVisible(!suggestion.isEmpty());
 }
 
 SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
@@ -244,18 +328,68 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     v->setSpacing(12);
     // 14 Nov 2026: a NoteLabel, whose height is its text's at the column's width; a plain QLabel came up
     // a line short in the pinned column and its last line was drawn under the curve buttons.
+    summary_ = new QWidget(this);
+    summary_->setObjectName("sourceSummary");
+    {
+        auto* sv = new QVBoxLayout(summary_);
+        sv->setContentsMargins(0, 0, 0, 0);
+        sv->setSpacing(8);
+        summary_rows_ = new QWidget(summary_);
+        summary_rows_->setObjectName("sourceSummaryRows");
+        auto* rv = new QVBoxLayout(summary_rows_);
+        rv->setContentsMargins(0, 0, 0, 0);
+        rv->setSpacing(0);
+        sv->addWidget(summary_rows_);
+        flag_ = new NoteLabel({}, "sourceFlag", "note", summary_);
+        flag_->setTextFormat(Qt::PlainText);
+        sv->addWidget(flag_);
+        auto* sh = new QHBoxLayout;
+        sh->setContentsMargins(0, 0, 0, 0);
+        sh->setSpacing(8);
+        suggest_ = new QLabel(summary_);
+        suggest_->setObjectName("sourceSuggest");
+        suggest_->setProperty("role", "source-suggest");
+        suggest_->setTextFormat(Qt::PlainText);
+        suggest_->setWordWrap(false);
+        suggest_->setProperty("nowrap", true);   // the pinned column wraps every label (layout.cpp PinWidth): a chip stays one line
+        suggest_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        sh->addWidget(suggest_);
+        sh->addStretch(1);
+        details_btn_ = new QPushButton(QStringLiteral("Details ▸"), summary_);
+        details_btn_->setObjectName("sourceDetailsBtn");
+        details_btn_->setProperty("role", "link");
+        details_btn_->setFlat(true);
+        details_btn_->setCursor(Qt::PointingHandCursor);
+        details_btn_->setFocusPolicy(Qt::NoFocus);
+        details_btn_->setToolTip(QStringLiteral("The whole report: every tag the file carries, and why the curve is suggested"));
+        sh->addWidget(details_btn_);
+        sv->addLayout(sh);
+    }
+    v->addWidget(summary_);
+    details_open_ = QSettings().value(QStringLiteral("ui/sourceDetails"), false).toBool();
     inspection_ = new NoteLabel({}, "sourceInspection", {}, this);
     inspection_->setTextFormat(Qt::PlainText);
     inspection_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     v->addWidget(inspection_);
+    connect(details_btn_, &QPushButton::clicked, this, [this] {
+        details_open_ = !details_open_;
+        QSettings().setValue(QStringLiteral("ui/sourceDetails"), details_open_);
+        inspection_->setVisible(details_open_);
+        details_btn_->setText(details_open_ ? QStringLiteral("Details ▾") : QStringLiteral("Details ▸"));
+    });
     inspect_source(false, false, {});
     // 1.3 (24 Nov 2026, Ahmed): JPEG / MP4 block artifacts, checked (and cleaned when there are any) from here,
     // under what the source reports; the line beside the button says what was found.
     compression_ = new QWidget(this);
     compression_->setObjectName("sourceCompression");
-    auto* ch = new QHBoxLayout(compression_);
+    // 1.5 (4 Dec 2026): the button and the Shadow clean on one row, what was found under them at the panel's width.
+    auto* cmv = new QVBoxLayout(compression_);
+    cmv->setContentsMargins(0, 0, 0, 0);
+    cmv->setSpacing(6);
+    auto* ch = new QHBoxLayout;
     ch->setContentsMargins(0, 0, 0, 0);
-    ch->setSpacing(10);
+    ch->setSpacing(8);
+    cmv->addLayout(ch);
     compression_btn_ = new QPushButton(QStringLiteral("Check compression"), compression_);
     compression_btn_->setObjectName("sourceCheckCompression");
     compression_btn_->setToolTip(QStringLiteral("Measures JPEG and MP4 block artifacts on 5 frames of the shot. When there are any, "
@@ -266,8 +400,32 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     });
     compression_line_ = new NoteLabel({}, "sourceCompressionStatus", {}, compression_);
     compression_line_->setTextFormat(Qt::PlainText);
-    ch->addWidget(compression_btn_, 0, Qt::AlignTop);
-    ch->addWidget(compression_line_, 1);
+    ch->addWidget(compression_btn_);
+    ch->addStretch(1);
+    auto* sl = new QLabel(QStringLiteral("Shadows"), compression_);
+    sl->setProperty("role", "key");
+    sl->setProperty("nowrap", true);
+    ch->addWidget(sl);
+    shadow_combo_ = new QComboBox(compression_);
+    shadow_combo_->setObjectName("sourceShadowClean");
+    for (const auto& [id, words] : std::vector<std::pair<QString, QString>>{{QStringLiteral("auto"), QStringLiteral("Auto")},
+                                                                           {QStringLiteral("off"), QStringLiteral("Off")},
+                                                                           {QStringLiteral("light"), QStringLiteral("Light")},
+                                                                           {QStringLiteral("standard"), QStringLiteral("Standard")},
+                                                                           {QStringLiteral("strong"), QStringLiteral("Strong")}})
+        shadow_combo_->addItem(words, id);
+    shadow_combo_->setCurrentIndex(std::max(0, shadow_combo_->findData(QSettings().value(QStringLiteral("clean/shadows"),
+                                                                                         QStringLiteral("auto")))));
+    shadow_combo_->setToolTip(QStringLiteral(
+        "Shadow clean: the compression a raised exposure shows in the darks (blocks, flat patches, banding), cleaned with "
+        "a smoothing that only moves each pixel by a code or two, so edges and texture stay. Auto picks the strength from "
+        "the file's bitrate, codec and the lifted shadows' block grid. Used the next time the shot is checked"));
+    connect(shadow_combo_, &QComboBox::activated, this, [this](int i) {
+        QSettings().setValue(QStringLiteral("clean/shadows"), shadow_combo_->itemData(i).toString());
+        if (shadow_clean_changed) shadow_clean_changed();
+    });
+    ch->addWidget(shadow_combo_);
+    cmv->addWidget(compression_line_);
     v->addWidget(compression_);
     compression_->hide();   // with a shot (inspect_source)
     // 29 Nov 2026 (user feedback: "like Nuke"): what an EXR's numbers mean, as a Read's colorspace. RUDRA brings them

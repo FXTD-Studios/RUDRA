@@ -1,7 +1,7 @@
-<!-- DRAFT for v1.5.0, updated 3 Dec 2026. Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
+<!-- DRAFT for v1.5.0, updated 4 Dec 2026 (the window: Log, Media, timeline, playback disk cache; Clean compression in the shadows; Deliver Frames). Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
      (2 Dec), the blind viewing compares RUDRA's HDR with the SDR original. Steps 9, 10, 11, 13/16 and 14 are closed;
      Step 15 (clean skies) and the clip-fill -> composite fix passed and are in; Step 17 (AI fill only where nothing is
-     left) is still open and gets its line when it passes or is left out. Before release, check every line against the
+     left) failed its gates on 4 Dec and is out. Before release, check every line against the
      Windows build and the release run, and settle the items marked TODO. -->
 # RUDRA 1.5
 
@@ -11,6 +11,10 @@ checks the list before it starts. AI fill flickers less on slow, pumping highlig
 stripes. In Resolve, a second effect takes its mask from the picture. **Deliver › For** sets every choice for an
 HDR TV, a phone or YouTube, or a colourist in one click; the viewer can show the SDR **as graded at 100 nits** beside
 RUDRA's HDR; and **Keep super-whites** is no longer experimental and reads ordinary 4:2:0 movies.
+
+The window is built for long sessions: a **Log** panel along the bottom, a **Media** panel with a column table, hover
+scrubbing and relinking, a **timeline** with in and out points, markers and J K L, and a **playback cache on disk** so
+a long shot plays in real time and a shot opened again is not rendered twice.
 
 The picture is cleaner too. **Clean skies** takes the bands out of skies and soft gradients from 8-bit sources, and
 far fewer purple specks appear near white on compressed video. Inside blown highlights the master is closer to
@@ -40,6 +44,41 @@ Download it only from this GitHub page; the checksums are listed with each relea
 - An HDR source is left as it is.
 
 Everything Auto sets can be changed afterwards.
+
+## The window
+
+- **Log panel** along the bottom of the window (**View › Log**, Ctrl+L). Folded, it is one line with the last message
+  and a count of warnings and errors; open, it filters by level, searches, copies with times and saves to a file.
+  The engine's own messages and Qt's warnings go there too.
+- **Media panel.**
+  - One **+ Import** (Ctrl+I) for videos, images and image sequences, with sequences found on import by default.
+  - A list view that is a table: name, type, duration, frames, fps, resolution, codec, bit depth, colour, start
+    timecode, reel, clip colour and flag; click a header to sort, right-click it to choose the columns.
+  - Move over a clip to scrub through it.
+  - A clip whose file has gone shows **OFFLINE**; **Relink…** finds it again, one clip or every offline clip under a
+    folder, keeping its bins, colour and settings.
+  - Bins inside bins, clip colours, Good and Bad flags, names of your own, and a **Clip info** panel for the
+    selected clip.
+  - **Open folder of frames** is off the File menu: import the frames instead (the shortcut still works).
+- **Timeline.** The bar under the viewer is now a timeline for the shot:
+  - a timecode ruler that zooms (Ctrl+wheel, the Zoom slider, **Fit**) and a strip of thumbnails;
+  - **In and out** (I, O, or the I and O chips), loop between them, and drag their edges;
+  - **markers** with a note and a colour (M; hover a flag for its note, double-click to edit it);
+  - **J K L**: back, stop, forward, with 2× and 4× on a second and third press;
+  - thin lanes under the pictures for clipped highlights, crushed shadows, AI fill and what is cached.
+  - O and M stay **Open** and **Master** across the app; once you click the timeline they mark out and add a
+    marker. The keyboard sheet (?) lists them under **Timeline**.
+  - In, out and markers are kept with the shot and saved in the project.
+- **Playback cache on disk.** Frames the learned model makes for playback are kept on disk as well as in memory, so
+  a shot longer than memory still plays in real time and a shot opened again, or a trim set back, plays without
+  rendering again. A paused full-size frame seen before with the same settings comes back from disk too.
+  - Memory for playback is now a quarter of the computer's RAM (2 to 32 GB) unless you set it.
+  - The cache lane on the timeline shows frames in memory (green) and on disk (dim green); **Cache** under the
+    timeline opens its settings: memory, the folder, a size limit (64 GB by default; the shots used longest ago go
+    first) and **Clear**.
+  - The first time it is used RUDRA says where the cache is and offers another folder. A fast SSD plays best.
+- **Source panel**: the source's facts in rows, one line for what to watch, a **Suggested** chip with its reason,
+  and the full report under **Details**.
 
 ## Source
 
@@ -75,6 +114,20 @@ Everything Auto sets can be changed afterwards.
   line's parameters. The viewer shows the picture before it; the master carries it. It does not run on the AI
   route, under **Keep super-whites**, or in the OFX plug-in, where the host decodes and encodes the picture.
   `configs/experiments/step15_clean_skies_1_5.json`.
+- **Clean compression cleans the shadows** for shots whose exposure is raised. It now measures the codec's blocks in
+  the shadows, lifted 3 stops, where they show, and cleans only there (highlights and mid-tones are not touched; at
+  normal exposure the copy cannot be told from the source). The cleaned copy is 10-bit, so lifting it does not bring
+  the bands back. **Source › Shadows**: Auto (by how hard the codec starved the picture), Off, Light, Standard,
+  Strong. On five starved test encodes Auto chose Standard and the lifted block grid fell on every one (for example
+  1.19 to 0.94). Details: `docs/COMPRESSION_SHADOW_CLEAN_2026-12-04.md`.
+- **The pixel check.** Check compression now first shows what it looks for, on the frame on screen: the picture
+  lifted 3 stops, read block by block (8 × 8) in a scan across the viewer, each block marked clean, blocky or not
+  shadow (Block map, Heat or Lifted only). The **Pixel inspector**, a small panel in a corner of the picture, shows the
+  16 × 16 pixels around the cursor with their codes, which rows and columns step at the block's edge, one row's
+  profile and the block's verdict; it moves out of the cursor's way, can be pinned to a corner, and hides to a pill
+  (I). Click a block to inspect it; ◀ ▶ step, Worst block jumps, Space pauses, Esc closes. When the scan ends a card
+  gives the share of blocky shadow blocks and goes on to **Clean the shadows** (or **Check the whole shot**). The check
+  itself, and what it cleans, are unchanged.
 
 ## Deliver
 
@@ -87,6 +140,9 @@ Everything Auto sets can be changed afterwards.
 - **HLG on the analytic route**: a movie made from a movie can now be HLG there too (HEVC 10-bit, MP4, as the Export
   sheet writes it). Before, the Deliver tab turned HLG into PQ without a model. A still or a folder's movie stays PQ.
 - **SDR as graded (100 nits)** in the viewer's side A: the SDR at the level it was graded at, beside RUDRA's HDR.
+- **Frames: in to out.** With an in or out point on the timeline, a sequence or movie can render only those frames
+  (the Render card's **Frames**). Frame numbers and timecode stay the shot's own. The analytic movie export of a
+  movie still renders the whole shot.
 
 ## Batch
 
@@ -186,7 +242,11 @@ A **Batch** tab renders a list of shots, on either route.
 - **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
   ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
   1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).
-<!-- TODO: Step 17 (AI fill only where nothing is left): a line when it passes or is left out. -->
+- **AI fill only where nothing is left.** A version of AI fill that keeps the master's own level and adds detail only
+  in the fully clipped core (codes 250 to 255) was scored on 97 Meridian frames (64 shots) against the HDR truth. At
+  -3 EV it was 0.10 dB below no fill at all (95 % interval -0.33 to +0.10 dB) and level with v5 (+0.06 dB, interval
+  -0.51 to +0.65), so it passed neither registered gate and is not in 1.5: AI fill stays v5 at 20 steps
+  (`configs/experiments/step17_fill_detail_on_master_1_5.json`, result_2026_12_04).
 
 ## For developers
 
@@ -201,4 +261,4 @@ A **Batch** tab renders a list of shots, on either route.
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
 above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
 provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full
-notices: [NOTICE](../NOTICE). <!-- TODO: confirm "no model trained on it" against checkpoints/models.json at release. -->
+notices: [NOTICE](../NOTICE). <!-- Checked 4 Dec 2026: the models 1.5 ships or downloads are RUDRA_ACES_2 and AI fill v5 (CC0 Poly Haven and ambientCG, authored Blender scenes, FXTD footage; research_genfill_v5_data_20261122 "commercial_clean"); the packagers refuse the Beta 2 sdr2hdr_* weights, and checkpoints/models.json only serves the Python web UI. TODO if Step 13 ships: its small model is trained on development pairs that include Netflix Nocturne (step13_light_surface_1_5.json), so this sentence must then name it instead. -->

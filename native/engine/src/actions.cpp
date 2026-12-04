@@ -155,7 +155,7 @@ const std::vector<ActionSpec> kActions = {
 
 const std::vector<MenuSpec> kMenus = {
     {"File",
-     {"open", "open-folder", "import-sequence", ">Open recent", "recent-clear", "<", "open-package", "models", "close", "-", "open-project",
+     {"open", "import-sequence", ">Open recent", "recent-clear", "<", "open-package", "models", "close", "-", "open-project",
       "save-project", "save-project-as", "reopen-session", "-", "master", "-", "quit"}},
     {"Edit", {"undo", "redo", "-", "reset-recon", "reset-regions"}},
     {"Clip",
