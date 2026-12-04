@@ -55,7 +55,15 @@ constexpr const char* kLimitGroup = "limitGroup", *kLimit = "limit", *kHighlight
                       *kShadowsBelow = "shadowsBelow", *kBandFrom = "bandFrom", *kBandTo = "bandTo", *kLimitSoftness = "limitSoftness";
 constexpr const char* kLimits[] = {"off", "highlights", "shadows", "both", "band"};
 constexpr const char* kAlpha = "alphaOut";
-constexpr const char* kAlphas[] = {"source", "limit", "ai_fill"};
+// 4 Dec 2026: the reflection's mattes appended, so a stored index keeps its meaning.
+constexpr const char* kAlphas[] = {"source", "limit", "ai_fill", "reflection", "reflection_fill"};
+constexpr int kAlphaCount = 5;
+// Reflection (4 Dec 2026, core/reflection.hpp): a reflection on glass as its own layer, in the region the Mask marks.
+constexpr const char* kReflGroup = "reflectionGroup", *kMaskUse = "maskUse", *kReflection = "reflection", *kGlass = "reflectionGlass",
+                      *kGlassFalloff = "glassFalloff", *kReflView = "reflectionView", *kSourceBits = "sourceBits";
+constexpr const char* kMaskUses[] = {"reconstruction", "reflection"};
+constexpr const char* kReflViews[] = {"picture", "base", "specular"};
+constexpr int kSourceBitDepths[] = {8, 10, 12};
 constexpr const char* kAiGroup = "aiGroup", *kAiFill = "aiFill", *kAiPrompt = "aiPrompt", *kAiSeed = "aiSeed",
                       *kAiGenerate = "aiGenerate", *kAiCancel = "aiCancel", *kAiRefresh = "aiRefresh", *kAiClear = "aiClear",
                       *kAiStatus = "aiStatus", *kAiShot = "aiShot", *kAiShown = "aiShown", *kAiStart = "aiStart", *kAiSpan = "aiSpan", *kAiSteps = "aiSteps",
@@ -120,6 +128,13 @@ public:
         ai_to_ = paramExists(kAiTo) ? fetchIntParam(kAiTo) : nullptr;
         ai_strength_ = paramExists(kAiStrength) ? fetchDoubleParam(kAiStrength) : nullptr;
         mask_invert_ = paramExists(kMaskInvert) ? fetchBooleanParam(kMaskInvert) : nullptr;
+        // Reflection (4 Dec 2026): absent in an instance made from an older description; then off.
+        mask_use_ = paramExists(kMaskUse) ? fetchChoiceParam(kMaskUse) : nullptr;
+        reflection_ = paramExists(kReflection) ? fetchDoubleParam(kReflection) : nullptr;
+        glass_ = paramExists(kGlass) ? fetchBooleanParam(kGlass) : nullptr;
+        glass_falloff_ = paramExists(kGlassFalloff) ? fetchDoubleParam(kGlassFalloff) : nullptr;
+        refl_view_ = paramExists(kReflView) ? fetchChoiceParam(kReflView) : nullptr;
+        source_bits_ = paramExists(kSourceBits) ? fetchChoiceParam(kSourceBits) : nullptr;
         if (!ai_strength_ || !ai_span_ || !ai_steps_)
             log_failure("this host describes RUDRA without some of its parameters (an older description in its plug-in "
                         "cache): clear the host's OFX plug-in cache and open the project again.");
@@ -134,7 +149,7 @@ public:
             suggest_prompt(args);
             return;
         }
-        if (name == kRoute || name == kLimit) update_enabled();
+        if (name == kRoute || name == kLimit || name == kGlass || name == kMaskUse) update_enabled();
         rudra_ofx::Settings s = settings_at(args.time, true);
         std::string why;
         bool render_again = false;
@@ -249,6 +264,12 @@ public:
         if (const std::string problem = rudra_ofx::input_problem(s); !problem.empty()) {
             log_note_once(problem);
             say(ticket, OFX::Message::eMessageWarning, "RUDRA: " + problem);
+        } else if (result.note.rfind("Reflection: nothing to act on", 0) == 0) {
+            log_note_once(result.note);
+            say(ticket, OFX::Message::eMessageWarning, "RUDRA: " + result.note);
+        } else if (result.note.rfind("Reflection:", 0) == 0) {
+            log_note_once(result.note);   // the readout: in the log, not on the node
+            say(ticket, OFX::Message::eMessageWarning, "");
         } else if (!result.note.empty() && (result.note.rfind("AI fill failed", 0) == 0 || result.note.find("out of date") != std::string::npos ||
                                      result.note.find("not ") != std::string::npos ||
                                      result.note.find("full-size renders only") != std::string::npos)) {
@@ -399,7 +420,19 @@ private:
         s.recovery_mode = kRecoveryModes[clamp_index(recovery, 4)];
         s.output = kOutputs[clamp_index(output, 3)];
         s.limit = kLimits[clamp_index(limit, 5)];
-        s.alpha = kAlphas[clamp_index(alpha, 3)];
+        s.alpha = kAlphas[clamp_index(alpha, kAlphaCount)];
+        if (mask_use_ && reflection_) {   // Reflection (4 Dec 2026)
+            int use = 0, view = 0, bits = 0;
+            mask_use_->getValueAtTime(time, use);
+            reflection_->getValueAtTime(time, s.reflection);
+            if (glass_) glass_->getValueAtTime(time, s.glass);
+            if (glass_falloff_) glass_falloff_->getValueAtTime(time, s.glass_falloff);
+            if (refl_view_) refl_view_->getValueAtTime(time, view);
+            if (source_bits_) source_bits_->getValueAtTime(time, bits);
+            s.mask_use = kMaskUses[clamp_index(use, 2)];
+            s.reflection_view = kReflViews[clamp_index(view, 3)];
+            s.source_bits = kSourceBitDepths[clamp_index(bits, 3)];
+        }
         s.seed = seed;
         // The clip's frames, for AI fill: the source's frame range in the host's own frame numbers.
         const OfxRangeD range = src_->getFrameRange();
@@ -605,6 +638,11 @@ private:
         band_from_->setEnabled(l == "band");
         band_to_->setEnabled(l == "band");
         limit_softness_->setEnabled(l != "off");
+        if (glass_ && glass_falloff_) {
+            bool glass = false;
+            glass_->getValue(glass);
+            glass_falloff_->setEnabled(glass);
+        }
     }
 
     OFX::Clip *dst_ = nullptr, *src_ = nullptr, *mask_ = nullptr;
@@ -613,7 +651,9 @@ private:
                      *alpha_ = nullptr;
     OFX::DoubleParam *exposure_ = nullptr, *strength_ = nullptr, *highlights_from_ = nullptr, *shadows_below_ = nullptr,
                      *band_from_ = nullptr, *band_to_ = nullptr, *limit_softness_ = nullptr;
-    OFX::BooleanParam *clip_fill_ = nullptr, *anchor_ = nullptr, *ai_fill_ = nullptr, *mask_invert_ = nullptr;
+    OFX::BooleanParam *clip_fill_ = nullptr, *anchor_ = nullptr, *ai_fill_ = nullptr, *mask_invert_ = nullptr, *glass_ = nullptr;
+    OFX::ChoiceParam *mask_use_ = nullptr, *refl_view_ = nullptr, *source_bits_ = nullptr;
+    OFX::DoubleParam *reflection_ = nullptr, *glass_falloff_ = nullptr;
     OFX::StringParam *ai_prompt_ = nullptr, *ai_status_ = nullptr, *ai_shot_ = nullptr;
     OFX::IntParam *ai_seed_ = nullptr, *ai_shown_ = nullptr, *ai_start_ = nullptr, *ai_span_ = nullptr, *ai_steps_ = nullptr,
                   *ai_from_ = nullptr, *ai_to_ = nullptr;
@@ -826,9 +866,68 @@ void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& 
     OFX::ChoiceParamDescriptor* alpha = desc.defineChoiceParam(kAlpha);
     alpha->setLabels("Alpha", "Alpha", "Output alpha");
     alpha->setHint("The output's alpha: the source's (as it came in), the luminance limit as a matte (1 where RUDRA "
-                   "reconstructs), or what AI drew (rudra.generated: 1 where AI fill drew).");
-    for (const char* m : {"Source alpha", "Luminance limit", "What AI drew"}) alpha->appendOption(m);
+                   "reconstructs), what AI drew (rudra.generated: 1 where AI fill drew), the reflection (its share of each "
+                   "pixel, inside the region the Mask marks), or where the reflection's fill drew (no frame held the "
+                   "picture under it).");
+    for (const char* m : {"Source alpha", "Luminance limit", "What AI drew", "Reflection", "What the reflection fill drew"})
+        alpha->appendOption(m);
     alpha->setDefault(0);
+
+    // Reflection (4 Dec 2026): a reflection on glass as its own layer. Glass adds light on top of what is under it, so
+    // dimming the reflection shows the picture underneath instead of a flat grey patch.
+    OFX::GroupParamDescriptor* refl = desc.defineGroupParam(kReflGroup);
+    refl->setLabels("Reflection", "Reflection", "Reflection on glass");
+    refl->setOpen(false);
+    OFX::ChoiceParamDescriptor* use = desc.defineChoiceParam(kMaskUse);
+    use->setLabels("Mask is for", "Mask is for", "What the Mask input does");
+    use->setHint("Limits RUDRA: the Mask limits where RUDRA reconstructs (as before). Marks the reflection: the Mask marks "
+                 "a reflection on glass (a window or key around it); RUDRA reconstructs the whole frame and splits the "
+                 "reflection off inside the mask. RUDRA does not look for reflections itself: fog, fire and sky look like "
+                 "one.");
+    use->appendOption("Limits RUDRA");
+    use->appendOption("Marks the reflection");
+    use->setDefault(0);
+    use->setAnimates(false);
+    use->setParent(*refl);
+    OFX::DoubleParamDescriptor* k = desc.defineDoubleParam(kReflection);
+    k->setLabels("Reflection", "Reflection", "Reflection strength");
+    k->setHint("How much of the reflection stays: 1 = as shot (the picture unchanged), 0 = removed, showing what is under "
+               "the glass. Where nothing of the picture was left under it, what shows is filled (Alpha: What the "
+               "reflection fill drew).");
+    k->setDefault(1.0);
+    k->setRange(0.0, 1.0);
+    k->setDisplayRange(0.0, 1.0);
+    k->setParent(*refl);
+    OFX::BooleanParamDescriptor* glass = desc.defineBooleanParam(kGlass);
+    glass->setLabels("Reflection follows Exposure", "Follows Exposure", "The reflection follows Exposure like glass");
+    glass->setHint("Below 0 EV the reflection falls faster than the picture, as when a polariser is turned in: the glass "
+                   "clears and a hard reflection becomes a soft glint instead of a grey patch. At 0 EV nothing changes.");
+    glass->setDefault(false);
+    glass->setParent(*refl);
+    OFX::DoubleParamDescriptor* falloff = desc.defineDoubleParam(kGlassFalloff);
+    falloff->setLabels("Glass falloff", "Glass falloff", "Glass falloff (stops a stop)");
+    falloff->setHint("With Reflection follows Exposure: the stops the reflection loses for each stop Exposure takes away, "
+                     "beyond Exposure's own (2: the reflection falls 3 stops a stop).");
+    falloff->setDefault(2.0);
+    falloff->setRange(0.0, 6.0);
+    falloff->setDisplayRange(0.0, 4.0);
+    falloff->setParent(*refl);
+    OFX::ChoiceParamDescriptor* view = desc.defineChoiceParam(kReflView);
+    view->setLabels("Show", "Show", "Show the picture or one of its layers");
+    view->setHint("Picture: the result. Base: what is under the glass (the reflection removed). Specular: the reflection "
+                  "alone. Base + Specular is the picture.");
+    for (const char* m : {"Picture", "Base (under the glass)", "Specular (the reflection)"}) view->appendOption(m);
+    view->setDefault(0);
+    view->setParent(*refl);
+    OFX::ChoiceParamDescriptor* bits = desc.defineChoiceParam(kSourceBits);
+    bits->setLabels("Source bit depth", "Source bits", "The source's bit depth");
+    bits->setHint("The bit depth the source was recorded in (8-bit for most H.264, 10-bit for ProRes and HEVC 10-bit): how "
+                  "much detail its codes can still hold under a bright reflection. When in doubt, 8-bit (it fills more and "
+                  "trusts the codes less).");
+    for (const char* m : {"8-bit", "10-bit", "12-bit and up"}) bits->appendOption(m);
+    bits->setDefault(0);
+    bits->setAnimates(false);
+    bits->setParent(*refl);
 
     // AI fill (26 Nov 2026), experimental: drawn by the RUDRA app's AI fill v5 beside the host.
     OFX::GroupParamDescriptor* ai = desc.defineGroupParam(kAiGroup);
