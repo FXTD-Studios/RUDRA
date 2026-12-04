@@ -13,6 +13,7 @@
 // Fit and Scopes. The first-run tips (coach_marks.hpp) point at each part once.
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QLabel>
 #include <QMenu>
@@ -21,6 +22,8 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QResizeEvent>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -29,6 +32,7 @@
 #include "aces_engine.hpp"
 #include "coach_marks.hpp"
 #include "main_window.hpp"
+#include "log_panel.hpp"
 #include "scope_widgets.hpp"
 #include "widgets.hpp"
 
@@ -122,6 +126,47 @@ void MainWindow::build_simple_parts() {
             home->insertAction(after_tips, d);   // null: at the end
         }
     }
+    // View > Log (1.5, 4 Dec 2026): the Log panel along the bottom, open or folded (Ctrl+L). The app's own, as Show
+    // tips is.
+    if (log_panel_) {
+        QMenu* view = nullptr;
+        for (QAction* m : menuBar()->actions())
+            if (m->menu() && m->text().remove('&') == "View") view = m->menu();
+        auto* a = new QAction("Log", view ? static_cast<QObject*>(view) : this);
+        a->setObjectName("showLog");
+        a->setCheckable(true);
+        a->setChecked(log_panel_->is_open());
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
+        a->setShortcutContext(Qt::WindowShortcut);
+        a->setStatusTip("The Log panel along the bottom: every message, warning and error, with its time");
+        connect(a, &QAction::triggered, this, [this](bool on) { log_panel_->set_open(on); });
+        auto previous = log_panel_->opened;
+        log_panel_->opened = [a, previous](bool open) {
+            a->setChecked(open);
+            if (previous) previous(open);
+        };
+        addAction(a);   // the key works with the menubar hidden too
+        if (view) view->addAction(a);
+    }
+    // 1.5: J K L (the shuttle) and I (mark in) anywhere in the window. O and M stay Open and Master EXR; with the
+    // timeline focused (a click on it) O marks out and M adds a marker.
+    for (const auto& [key, dir] : std::vector<std::pair<const char*, int>>{{"J", -1}, {"K", 0}, {"L", 1}}) {
+        auto* a = new QAction(this);
+        a->setObjectName(QStringLiteral("shuttle%1").arg(QLatin1String(key)));
+        a->setShortcut(QKeySequence(QString::fromLatin1(key)));
+        a->setShortcutContext(Qt::WindowShortcut);
+        const int d = dir;
+        connect(a, &QAction::triggered, this, [this, d] { tl_shuttle(d); });
+        addAction(a);
+    }
+    {
+        auto* a = new QAction(this);
+        a->setObjectName(QStringLiteral("markIn"));
+        a->setShortcut(QKeySequence(QStringLiteral("I")));
+        a->setShortcutContext(Qt::WindowShortcut);
+        connect(a, &QAction::triggered, this, [this] { tl_mark_in(current_); });
+        addAction(a);
+    }
     coach_ = new CoachMarks(this);
 }
 
@@ -148,6 +193,26 @@ void MainWindow::show_src_info() {
 
 void MainWindow::sync_simple() {
     const bool simple = workspace_ == "simple";
+    // 1.5: Simple keeps the timeline it had (the picture, one lane, the ruler); Full has the viewer-style one (A).
+    if (auto* tr = findChild<QWidget*>("transport")) tr->setFixedHeight(simple ? kTimelineSimple : kTimelineFull);
+    if (scrub_) scrub_->set_compact(simple);
+    for (const char* id : {"timelineShuttle", "timelineMarkIn", "timelineMarkOut", "timelineLoop", "timelineInOut", "timelineGoIn",
+                           "timelineGoOut", "timelineZoomLabel", "timelineZoom", "timelineFit", "timelineKey"})
+        if (auto* w = findChild<QWidget*>(id)) w->setVisible(!simple);
+    if (src_info_) src_info_->setVisible(simple);
+    if (auto* bar = findChild<QWidget*>("timelineBar")) {
+        bar->setProperty("simple", simple);
+        if (!simple) {   // the fit, again
+            QResizeEvent ev(bar->size(), bar->size());
+            QCoreApplication::sendEvent(bar, &ev);
+        }
+    }
+    if (tc_) {
+        tc_->setProperty("big", !simple);
+        tc_->style()->unpolish(tc_);
+        tc_->style()->polish(tc_);
+    }
+
     const QString tab = shown_tab();
     auto vis = [this](const char* id, bool on) {
         if (auto* w = findChild<QWidget*>(id)) w->setVisible(on);

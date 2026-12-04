@@ -73,6 +73,7 @@ public:
     // beside the button says what it found. `state`: "" (not checked), "busy", "ok" or "warn"; `button`, when
     // given, the button's new text ("Check compression", "Use the original").
     std::function<void()> check_compression;
+    std::function<void()> shadow_clean_changed;   // 1.5: Shadows (clean/shadows) picked
     void set_compression_status(const QString& text, const QString& state, const QString& button = {});
     void set_compression_busy(bool busy);
     // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. The row is
@@ -94,7 +95,17 @@ private:
     };
     void emit_anchor(int slot, int code);
     Seg* seg_ = nullptr;
-    QLabel* inspection_ = nullptr;
+    QLabel* inspection_ = nullptr;            // the whole report (Details)
+    // 1.5 (4 Dec 2026, UI review: the report was one wall of text over the curve buttons): what the source is, as
+    // rows; one line for what to watch; the suggested curve; the whole report folded under Details.
+    void set_summary(const std::vector<std::pair<QString, QString>>& rows, const QString& flag, bool flag_bad,
+                     const QString& suggestion, const QString& why);
+    QWidget* summary_ = nullptr;
+    QWidget* summary_rows_ = nullptr;
+    QLabel* flag_ = nullptr;
+    QLabel* suggest_ = nullptr;
+    QPushButton* details_btn_ = nullptr;
+    bool details_open_ = false;
     SourceCurvePlot* plot_ = nullptr;
     QLabel *grey_ = nullptr, *white_ = nullptr, *clip_ = nullptr, *delta_ = nullptr;
     Row rows_[kMaxCalibrationPoints];
@@ -108,6 +119,7 @@ private:
     QWidget* compression_ = nullptr;          // the row: shown with a shot
     QPushButton* compression_btn_ = nullptr;
     QLabel* compression_line_ = nullptr;      // a NoteLabel
+    QComboBox* shadow_combo_ = nullptr;       // 1.5: the shadow clean (Auto, Off, Light, Standard, Strong)
     QWidget* exr_row_ = nullptr;              // 29 Nov 2026: EXR colourspace, with EXR frames
     QComboBox* exr_combo_ = nullptr;
     int armed_ = -1;

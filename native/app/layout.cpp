@@ -12,11 +12,15 @@
 // name, so every action, handler and read-out behaves as before.
 
 #include <QCheckBox>
+#include <QListWidget>
+#include <QMenu>
+#include <QPainter>
 #include <QSettings>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <initializer_list>
 #include <tuple>
+#include <cmath>
 #include <QGridLayout>
 #include <QTextDocumentFragment>
 #include <QDesktopServices>
@@ -35,10 +39,14 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QSplitter>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include "main_window.hpp"
+#include "pixel_scan.hpp"
+#include "log_panel.hpp"
+#include "startup.hpp"
 #include "genfill_review.hpp"
 #include "region_editor.hpp"
 #include "scope_widgets.hpp"
@@ -162,6 +170,22 @@ private:
     std::vector<QWidget*> body_, folded_;
     QString key_;
     bool open_ = true;
+};
+
+// 1.5: the timeline's bar fits a narrow centre: the zoom slider goes first, then the position, the length between in
+// and out, and the shuttle (the keys still work). Simple hides them all itself.
+class TimelineBarFit final : public QObject {
+public:
+    TimelineBarFit(QWidget* bar, std::vector<std::pair<QWidget*, int>> drops) : QObject(bar), bar_(bar), drops_(std::move(drops)) {}
+    bool eventFilter(QObject* o, QEvent* e) override {
+        if (o == bar_ && (e->type() == QEvent::Resize || e->type() == QEvent::Show) && !bar_->property("simple").toBool())
+            for (const auto& [w, at_least] : drops_) w->setVisible(bar_->width() >= at_least);
+        return false;
+    }
+
+private:
+    QWidget* bar_;
+    std::vector<std::pair<QWidget*, int>> drops_;
 };
 
 class StripFit final : public QObject {
@@ -291,7 +315,31 @@ void MainWindow::build_ui(bool with_viewer) {
     body_stack_ = new QStackedWidget(app);
     body_stack_->setObjectName("bodyStack");
     body_stack_->addWidget(body);
-    v->addWidget(body_stack_, 1);
+    // 1.5 (4 Dec 2026, Ahmed: "a log panel down to add any logs there"): the Log along the bottom of the window,
+    // under the viewer, the rails and the Batch page, as Resolve's and Nuke's consoles are. Its top edge drags.
+    auto* split = new QSplitter(Qt::Vertical, app);
+    split->setObjectName("bodySplit");
+    split->setChildrenCollapsible(false);
+    split->setHandleWidth(3);
+    split->addWidget(body_stack_);
+    log_panel_ = new LogPanel(split);
+    log_panel_->set_log_file(app_log_path());
+    split->addWidget(log_panel_);
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 0);
+    auto fit = [this, split](bool open) {
+        split->handle(1)->setEnabled(open);
+        split->handle(1)->setCursor(open ? Qt::SplitVCursor : Qt::ArrowCursor);
+        const int total = std::max(split->height(), 400);
+        const int h = open ? std::min(log_panel_->open_height(), total - 240) : LogPanel::kBarHeight;
+        split->setSizes({total - h, h});
+    };
+    log_panel_->opened = fit;
+    connect(split, &QSplitter::splitterMoved, this, [this, split] {
+        if (log_panel_->is_open()) log_panel_->set_open_height(split->sizes().value(1));
+    });
+    QTimer::singleShot(0, this, [fit, this] { fit(log_panel_->is_open()); });
+    v->addWidget(split, 1);
     setCentralWidget(app);
     menuBar()->setFixedHeight(28);
 }
@@ -310,7 +358,7 @@ QWidget* MainWindow::build_toolbar() {
     auto* tv = column(title, 0, 0);
     tv->addStretch(1);
     tv->addWidget(label("No shot open", "shotTitle", {}, title));
-    tv->addWidget(label("Drop frames, or open a folder", "shotSub", {}, title));
+    tv->addWidget(label("Drop or import a video, image or sequence", "shotSub", {}, title));
     tv->addStretch(1);
     title->setMinimumWidth(200);
     h->addWidget(title);
@@ -385,7 +433,7 @@ QWidget* MainWindow::build_toolbar() {
 
 QWidget* MainWindow::build_left_rail() {
     auto* rail = styled("railLeft", "rail-left");
-    rail->setFixedWidth(240);
+    rail->setFixedWidth(264);   // 1.5: the Media panel's header (Import, view, more) and kind filter need the room
     auto* v = column(rail, 0, 4);
     v->setContentsMargins(10, 12, 10, 12);
 
@@ -710,14 +758,14 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
     auto* efv = column(empty_full, 0, 6);
     efv->addWidget(label("Drop an SDR frame or movie", {}, "empty-b"), 0, Qt::AlignHCenter);
     // 16 Nov 2026 (1.2.5): movies open too (open_paths), as Simple's empty viewer already said.
-    efv->addWidget(label("A still, a folder of frames, or a movie (MP4, MOV, MKV\u2026)", {}, "empty-t"), 0, Qt::AlignHCenter);
+    efv->addWidget(label("A video (MP4, MOV, MKV\u2026), an image or an image sequence", {}, "empty-t"), 0, Qt::AlignHCenter);
     ev->addWidget(empty_full, 0, Qt::AlignHCenter);
     {   // Simple's empty viewer (29 Oct 2026): one target, a button, the recent shots.
         auto* es = styled("emptySimple", "empty-target");
         es->setFixedWidth(440);
         auto* esv = column(es, 28, 10);
         esv->addWidget(label("Open a shot", "emptyTitle", "empty-title", es), 0, Qt::AlignHCenter);
-        auto* sub = label("Drop a frame, a folder of frames or a movie here", "emptySub", "empty-t", es);
+        auto* sub = label("Drop a video, an image or an image sequence here", "emptySub", "empty-t", es);
         sub->setAlignment(Qt::AlignHCenter);
         sub->setWordWrap(true);
         esv->addWidget(sub);
@@ -751,33 +799,49 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
 #else
     (void)with_viewer;
 #endif
+    // 1.5 (4 Dec 2026): the pixel check, a page of its own (a native viewer window would cover any widget over it).
+    pixel_scan_ = new PixelScanView(viewer_stack_);
+    viewer_stack_->addWidget(pixel_scan_);
+    pixel_scan_->closed = [this] { close_pixel_scan(); };
+    pixel_scan_->clean_requested = [this] { clean_compression(); };
     vbox->addWidget(viewer_stack_, 1);
     v->addWidget(viewer_box, 1);
     v->addWidget(build_pipe());
 
-    // ── the timeline ──
+    // ── the timeline ── (1.5, 4 Dec 2026: the compact viewer timeline, direction A of the mockups)
     auto* transport = styled("transport", "transport");
-    transport->setFixedHeight(128);
+    transport->setFixedHeight(kTimelineFull);
     auto* tv = column(transport, 0, 8);
     tv->setContentsMargins(16, 10, 16, 10);
     auto* top = new QWidget(transport);
+    top->setObjectName("timelineBar");
     auto* trh = new QHBoxLayout(top);
     trh->setContentsMargins(0, 0, 0, 0);
-    trh->setSpacing(14);
-    tc_ = label("01:00:00:00", "tc", "tc", top);
-    trh->addWidget(tc_);
+    trh->setSpacing(12);
     auto* seg = new QWidget(top);
     auto* sgh = new QHBoxLayout(seg);
-    sgh->setContentsMargins(8, 0, 0, 0);
-    sgh->setSpacing(6);
-    btn_prev_ = new IconButton("btnPrev", IconButton::Glyph::Prev, "Previous frame", seg);
-    btn_play_ = new IconButton("btnPlay", IconButton::Glyph::Play, "Play", seg);
-    btn_next_ = new IconButton("btnNext", IconButton::Glyph::Next, "Next frame", seg);
+    sgh->setContentsMargins(0, 0, 0, 0);
+    sgh->setSpacing(4);
+    auto round_button = [seg, sgh](const char* id, const QString& glyph, const QString& tip) {
+        auto* b = new QPushButton(glyph, seg);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setProperty("role", "tl-round");
+        b->setFixedSize(30, 30);
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::NoFocus);
+        sgh->addWidget(b);
+        return b;
+    };
+    auto* go_in = round_button("timelineGoIn", QStringLiteral("⏮"), QStringLiteral("Go to the in point (Home)"));
+    btn_prev_ = new IconButton("btnPrev", IconButton::Glyph::Prev, "Previous frame (Left)", seg);
+    btn_play_ = new IconButton("btnPlay", IconButton::Glyph::Play, "Play (Space, or L)", seg);
+    btn_next_ = new IconButton("btnNext", IconButton::Glyph::Next, "Next frame (Right)", seg);
     for (auto* b : {btn_prev_, btn_play_, btn_next_}) {
         b->setFixedSize(30, 30);
         b->setProperty("role", "tbtn");
         sgh->addWidget(b);
     }
+    auto* go_out = round_button("timelineGoOut", QStringLiteral("⏭"), QStringLiteral("Go to the out point (End)"));
     connect(btn_prev_, &QToolButton::clicked, this, [this] {
         play_.stop();
         run("prev");
@@ -787,12 +851,136 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         run("next");
     });
     connect(btn_play_, &QToolButton::clicked, this, [this] { run("play"); });
+    auto go_to = [this](bool to_in) {
+        if (frames_.empty()) return;
+        halt_playback();
+        tl_stop_reverse();
+        const int n = int(frames_.size());
+        step_to(to_in ? std::max(0, scrub_->in_point()) : (scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1));
+    };
+    connect(go_in, &QPushButton::clicked, this, [go_to] { go_to(true); });
+    connect(go_out, &QPushButton::clicked, this, [go_to] { go_to(false); });
     trh->addWidget(seg);
-    trh->addStretch(1);
-    src_info_ = label("\u2014", "srcInfo", "srcinfo", top);
+    tc_ = label("01:00:00:00", "tc", "tc", top);
+    trh->addWidget(tc_);
+    tl_pos_ = label(QString(), "timelinePosition", "tl-pos", top);
+    trh->addWidget(tl_pos_);
+    tl_shuttle_ = new ShuttleMeter(top);
+    trh->addWidget(tl_shuttle_);
+    src_info_ = label("—", "srcInfo", "srcinfo", top);   // Simple: the shot's name and frame
     trh->addWidget(src_info_);
+    trh->addStretch(1);
+    auto tl_button = [top, trh](const char* id, const QString& text, const QString& tip, const char* role = "tl-btn") {
+        auto* b = new QPushButton(text, top);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setProperty("role", role);
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::NoFocus);
+        trh->addWidget(b);
+        return b;
+    };
+    tl_in_btn_ = tl_button("timelineMarkIn", QStringLiteral("I  —"), QStringLiteral("Mark in at the playhead (I)"), "tl-chip");
+    tl_out_btn_ = tl_button("timelineMarkOut", QStringLiteral("O  —"), QStringLiteral("Mark out at the playhead (O, with the timeline focused)"), "tl-chip");
+    tl_inout_ = label(QString(), "timelineInOut", "tl-inout", top);
+    trh->addWidget(tl_inout_);
+    tl_loop_ = tl_button("timelineLoop", QStringLiteral("↻  Loop"), QStringLiteral("Play loops between in and out (the whole shot without them)"));
+    tl_loop_->setCheckable(true);
+    tl_loop_->setChecked(QSettings().value(QStringLiteral("timeline/loop"), true).toBool());
+    connect(tl_in_btn_, &QPushButton::clicked, this, [this] { tl_mark_in(current_); });
+    connect(tl_out_btn_, &QPushButton::clicked, this, [this] { tl_mark_out(current_); });
+    connect(tl_loop_, &QPushButton::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("timeline/loop"), on); });
+    auto* zoom_word = label(QStringLiteral("Zoom"), "timelineZoomLabel", "note", top);
+    trh->addWidget(zoom_word);
+    tl_zoom_ = new QSlider(Qt::Horizontal, top);
+    tl_zoom_->setObjectName("timelineZoom");
+    tl_zoom_->setRange(0, 100);
+    tl_zoom_->setFixedWidth(90);
+    tl_zoom_->setFocusPolicy(Qt::NoFocus);
+    tl_zoom_->setToolTip(QStringLiteral("Zoom: the whole shot on the left, a few frames on the right (Ctrl+wheel on the timeline)"));
+    trh->addWidget(tl_zoom_);
+    auto* zfit = tl_button("timelineFit", QStringLiteral("Fit"), QStringLiteral("The whole shot (Shift+Z)"), "tl-fit");
+    seg->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    tc_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    top->installEventFilter(new TimelineBarFit(top, {{zoom_word, 1180}, {tl_zoom_, 1180}, {tl_pos_, 1040}, {tl_inout_, 900}, {tl_shuttle_, 760}}));
     tv->addWidget(top);
     scrub_ = new ScrubBar(transport);
+    tv->addWidget(scrub_, 1);
+    // the key: each lane's switch, and the markers' count
+    {
+        auto* key = new QWidget(transport);
+        key->setObjectName("timelineKey");
+        auto* kh = new QHBoxLayout(key);
+        kh->setContentsMargins(0, 0, 0, 0);
+        kh->setSpacing(10);
+        const int shown = QSettings().value(QStringLiteral("timeline/lanes"), 15).toInt();
+        struct K {
+            ScrubBar::Flag f;
+            const char* id;
+            const char* text;
+            const char* colour;
+        };
+        for (const K& k : {K{ScrubBar::Highlights, "timelineKeyClipped", "Clipped highlights", "#ffb340"},
+                           K{ScrubBar::Shadows, "timelineKeyCrushed", "Crushed shadows", "#0a84ff"},
+                           K{ScrubBar::AiFill, "timelineKeyFill", "AI fill", "#bf5af2"},
+                           K{ScrubBar::Cached, "timelineKeyCache", "Cached (RAM \u00b7 disk)", "#30d158"}}) {
+            scrub_->set_lane_visible(k.f, (shown & k.f) != 0);
+            QPixmap sw(10, 4);
+            sw.fill(Qt::transparent);
+            {
+                QPainter sp(&sw);
+                sp.setRenderHint(QPainter::Antialiasing);
+                sp.setPen(Qt::NoPen);
+                sp.setBrush(QColor(QLatin1String(k.colour)));
+                sp.drawRoundedRect(QRectF(0, 0, 10, 4), 2, 2);
+            }
+            auto* b = new QPushButton(QIcon(sw), QString::fromUtf8(k.text), key);
+            b->setIconSize(QSize(10, 4));
+            b->setObjectName(QString::fromLatin1(k.id));
+            b->setProperty("role", "tl-key");
+            b->setCheckable(true);
+            b->setChecked((shown & k.f) != 0);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setToolTip(QStringLiteral("Show or hide the %1 lane").arg(QString::fromUtf8(k.text).toLower()));
+            const ScrubBar::Flag f = k.f;
+            connect(b, &QPushButton::toggled, this, [this, f](bool on) {
+                scrub_->set_lane_visible(f, on);
+                int m = 0;
+                for (auto g : {ScrubBar::Highlights, ScrubBar::Shadows, ScrubBar::AiFill, ScrubBar::Cached})
+                    if (scrub_->lane_visible(g)) m |= g;
+                QSettings().setValue(QStringLiteral("timeline/lanes"), m);
+            });
+            kh->addWidget(b);
+        }
+        kh->addStretch(1);
+        // 1.5: the playback cache, RAM and disk; a click for its settings
+        tl_cache_ = new QPushButton(key);
+        tl_cache_->setObjectName("timelineCache");
+        tl_cache_->setProperty("role", "tl-cache");
+        tl_cache_->setFocusPolicy(Qt::NoFocus);
+        tl_cache_->setToolTip(QStringLiteral("The playback cache: frames in RAM (solid green) and on disk (dim green). Click for its settings"));
+        connect(tl_cache_, &QPushButton::clicked, this, [this] { open_cache_settings(); });
+        kh->addWidget(tl_cache_);
+        kh->addSpacing(12);
+        tl_marker_count_ = label(QString(), "timelineMarkerCount", "note", key);
+        kh->addWidget(tl_marker_count_);
+        tv->addWidget(key);
+    }
+    // The zoom: the slider is log-scaled frames shown, the whole shot at 0.
+    connect(tl_zoom_, &QSlider::valueChanged, this, [this](int v) {
+        if (tl_zoom_syncing_ || scrub_->count() < 2) return;
+        const double n = scrub_->count() - 1, least = std::min(n, 8.0);
+        scrub_->set_zoom(n * std::pow(least / n, v / 100.0));
+    });
+    connect(zfit, &QPushButton::clicked, this, [this] { scrub_->fit(); });
+    scrub_->view_changed = [this] {
+        if (scrub_->count() < 2) return;
+        const double n = scrub_->count() - 1, least = std::min(n, 8.0);
+        const double t = least < n ? std::log(scrub_->frames_shown() / n) / std::log(least / n) : 0.0;
+        tl_zoom_syncing_ = true;
+        tl_zoom_->setValue(int(std::lround(std::clamp(t, 0.0, 1.0) * 100)));
+        tl_zoom_syncing_ = false;
+    };
+
     // 1.3.2 (user feedback: "move and see the frame we selected instead of waiting for the whole timeline to play"):
     // a click or drag stops every kind of playback (it stopped only the plain one, so the learned route's and the
     // headroom playback went on over the frame asked for), and while dragging only the playhead and the timecode
@@ -800,6 +988,7 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
     scrub_->seek = [this](double f) {
         if (frames_.size() < 2) return;
         halt_playback();
+        tl_stop_reverse();
         scrubbing_ = true;
         step_to(int(std::lround(f * double(frames_.size() - 1))));
     };
@@ -808,7 +997,16 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         scrubbing_ = false;
         sync_ui();
     };
-    tv->addWidget(scrub_, 1);
+    scrub_->mark_in = [this](int f) { tl_mark_in(f); };
+    scrub_->mark_out = [this](int f) { tl_mark_out(f); };
+    scrub_->clear_in_out = [this] { tl_set_in_out(-1, -1); };
+    scrub_->in_out_dragged = [this](int a, int b) { tl_set_in_out(a, b); };
+    scrub_->add_marker = [this](int f) { tl_add_marker(f, true); };
+    scrub_->edit_marker = [this](int i) { tl_edit_marker(i); };
+    scrub_->remove_marker = [this](int i) { tl_remove_marker(i); };
+    scrub_->recolour_marker = [this](int i, QColor c) { tl_recolour_marker(i, c); };
+    scrub_->key_pressed = [this](QKeyEvent* e) { return tl_key(e); };
+    sync_timeline_bar();
     v->addWidget(transport);
     return centre;
 }
@@ -1023,7 +1221,15 @@ QWidget* MainWindow::build_right_rail() {
         source_panel_->cleared = [this] { session_.clear_calibration(); };
         source_panel_->load_reference = [this] { load_reference({}); };
         source_panel_->reference_cleared = [this] { session_.clear_reference(); };
-        source_panel_->check_compression = [this] { clean_compression(); };   // 1.3 (24 Nov 2026)
+        source_panel_->check_compression = [this] { check_compression_visual(); };   // 1.3 (24 Nov 2026)
+        source_panel_->shadow_clean_changed = [this] {   // 1.5: says how to apply it
+            const QString pick = QSettings().value(QStringLiteral("clean/shadows"), QStringLiteral("auto")).toString();
+            const bool cleaned = shot_clean_sidecar().has_value();
+            compression_status(cleaned ? QStringLiteral("Shadow clean set to %1: Use the original, then Check compression, to clean "
+                                                        "again with it").arg(pick)
+                                       : QStringLiteral("Shadow clean set to %1: Check compression cleans with it").arg(pick),
+                               QStringLiteral("warn"));
+        };
         source_panel_->exr_input_picked = [this](ExrInput e) { set_exr_input(e); };   // 29 Nov 2026
         scard.second->addWidget(source_panel_);
         scard.first->setObjectName("recSourceCard");
@@ -1957,6 +2163,23 @@ QWidget* MainWindow::build_right_rail() {
         }
         if (field == file_row) {
             form->addWidget(mkdirs);
+            // 1.5: the frames a sequence or movie render takes: the whole shot, or the timeline's in to out
+            auto* rlab = label(QStringLiteral("Frames"), {}, "note", rendc);
+            rlab->setObjectName("renderRangeLabel");
+            auto* range = new QComboBox(rendc);
+            range->setObjectName("renderRange");
+            range->addItem(QStringLiteral("Whole shot"), QStringLiteral("all"));
+            range->addItem(QStringLiteral("In to out (the timeline's)"), QStringLiteral("inout"));
+            range->setCurrentIndex(QSettings().value("deliver/range", "all").toString() == "inout" ? 1 : 0);
+            range->setToolTip(QStringLiteral("Render the whole shot, or only the frames between the timeline's in and out "
+                                             "points (I and O). The frame numbers stay the shot's own: in at frame 24 "
+                                             "writes from Start frame + 24"));
+            connect(range, &QComboBox::currentIndexChanged, this, [this, range](int) {
+                QSettings().setValue("deliver/range", range->currentData().toString());
+                sync_deliver();
+            });
+            form->addWidget(rlab);
+            form->addWidget(range);
             // 1.2.6: the QC report beside every render (qc_report.hpp), on unless turned off
             auto* qc = new QCheckBox("Write a QC report (HTML)", rendc);
             qc->setObjectName("renderQcReport");
@@ -2247,31 +2470,7 @@ QWidget* MainWindow::build_right_rail() {
     }
     // (the scopes go in their own column beside the viewer: build_ui)
 
-    // ── log ──
-    auto [lcard, lcv] = card(col, 12, 6);
-    lcard->setObjectName("logCard");
-    auto* log_head = new QWidget(lcard);
-    {
-        auto* lh = new QHBoxLayout(log_head);
-        lh->setContentsMargins(0, 0, 0, 0);
-        lh->setSpacing(6);
-        lh->addWidget(label("Log", {}, "card-head", log_head));
-        lh->addStretch(1);
-        log_head->setToolTip(QStringLiteral("What RUDRA did and any problem it met; click to show or hide"));
-    }
-    lcv->addWidget(log_head);
-    log_ = new QPlainTextEdit(lcard);
-    log_->setObjectName("log");
-    log_->setReadOnly(true);
-    log_->setMaximumBlockCount(400);
-    log_->setFixedHeight(88);
-    lcv->addWidget(log_);
-    v->addWidget(lcard);
-    {   // 1.2.6: the log is for when something goes wrong: folded until opened (remembered)
-        auto* glyph = label({}, "logFold", "note", log_head);
-        static_cast<QHBoxLayout*>(log_head->layout())->insertWidget(1, glyph);
-        new FoldOnClick(log_head, glyph, {log_}, {}, QStringLiteral("ui/logOpen"), false);
-    }
+    // (1.5: the Log is its own panel along the bottom of the window: build_ui, log_panel.hpp)
     v->addStretch(1);
     scroll->setWidget(col);
     pin_column(scroll, col);

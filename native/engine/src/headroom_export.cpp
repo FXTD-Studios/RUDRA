@@ -239,9 +239,20 @@ Result<HeadroomExportResult> export_headroom_frames(const HeadroomFramesRequest&
         return req.name + req.separator + num + ".exr";
     };
     std::error_code ec;
+    const bool made_folder = !fs::exists(req.folder, ec);
     fs::create_directories(req.folder, ec);
     if (!fs::is_directory(req.folder, ec))
         return make_error(ErrorCode::IoError, "The render folder could not be made", req.folder.string());
+    // 4 Dec 2026: an export that publishes nothing leaves nothing, not even the folder it made (it goes only if it is
+    // still empty; declared before the staging folder, so it runs after the staging folder is gone).
+    struct EmptyFolderGuard {
+        fs::path folder;
+        bool armed;
+        ~EmptyFolderGuard() {
+            std::error_code e;
+            if (armed && fs::is_directory(folder, e) && fs::is_empty(folder, e)) fs::remove(folder, e);
+        }
+    } folder_guard{req.folder, made_folder};
     const fs::path final_sidecar = req.folder / (req.name + ".json");
     if (fs::exists(final_sidecar, ec) || fs::exists(req.folder / file_name(0), ec))
         return make_error(ErrorCode::InvalidArgument, "Already there; nothing is replaced. Change the name or version up.",

@@ -368,6 +368,24 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
     batch_changed();   // 1.5: the Batch tab says when waiting shots were added with other settings
 }
 
+// 1.5: the frames a sequence or movie render takes: 0..n-1, or the timeline's in to out when Frames says so.
+std::pair<int, int> MainWindow::deliver_range() const {
+    const int n = int(frames_.size());
+    if (n == 0) return {0, -1};
+    const auto* r = findChild<QComboBox*>("renderRange");
+    if (r && r->currentData().toString() == "inout" && scrub_ && (scrub_->in_point() >= 0 || scrub_->out_point() >= 0)) {
+        const int a = std::clamp(std::max(0, scrub_->in_point()), 0, n - 1);
+        const int b = std::clamp(scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1, a, n - 1);
+        return {a, b};
+    }
+    return {0, n - 1};
+}
+
+bool MainWindow::deliver_ranged() const {
+    const auto [a, b] = deliver_range();
+    return !frames_.empty() && (a > 0 || b < int(frames_.size()) - 1);
+}
+
 void MainWindow::sync_deliver() {
     auto* card = findChild<QWidget*>("deliverCard");
     if (!card || !btn_master_) return;
@@ -663,6 +681,23 @@ void MainWindow::sync_deliver() {
     primaries_field_->setText(sig.primaries);
     if (const QString pipe = deliver_pipe_label(c, aces); !pipe.isEmpty())
         if (auto* p = findChild<QLabel*>("pipeMaster")) p->setText(pipe);
+    // 1.5: Frames, for a sequence or a movie when the timeline has an in or out. The analytic export of a movie shot
+    // (the video queue) renders the whole shot: said, and the choice disabled there.
+    {
+        const bool has_inout = scrub_ && (scrub_->in_point() >= 0 || scrub_->out_point() >= 0);
+        const bool show_range = has_inout && c.output != "still";
+        const bool queue_export = !aces && movie && movie_shot;
+        for (const char* id : {"renderRange", "renderRangeLabel"})
+            if (auto* w = findChild<QWidget*>(id)) w->setVisible(show_range);
+        if (auto* r = findChild<QComboBox*>("renderRange")) {
+            r->setEnabled(!queue_export);
+            r->setItemText(1, has_inout ? QStringLiteral("In to out: frames %1\u2013%2").arg(std::max(0, scrub_->in_point()) + 1)
+                                              .arg(scrub_->out_point() >= 0 ? scrub_->out_point() + 1 : int(frames_.size()))
+                                        : QStringLiteral("In to out (the timeline's)"));
+            if (queue_export) r->setToolTip(QStringLiteral("The analytic movie export of a movie renders the whole shot; "
+                                                           "Learned ACES 2.0, or an EXR sequence, renders in to out"));
+        }
+    }
     // Where it goes.
     QString note;
     const QString name = clean_name(findChild<QLineEdit*>("renderName")->text());
@@ -685,6 +720,11 @@ void MainWindow::sync_deliver() {
     } else if (movie) {
         note = movie_shot ? QStringLiteral("Queued as an export with the movie's audio; see Queue.")
                           : QStringLiteral("The frames are mastered as EXR, then encoded (no audio).");
+    }
+    if (deliver_ranged() && c.output != "still" && !note.isEmpty() && !(!aces && movie && movie_shot)) {   // 1.5
+        const auto [ra, rb] = deliver_range();
+        if (note.endsWith(QLatin1Char('.'))) note.chop(1);
+        note += QStringLiteral(", frames %1\u2013%2 (%3) only.").arg(ra + 1).arg(rb + 1).arg(rb - ra + 1);
     }
     if (auto* n = findChild<QLabel*>("deliverNote")) {
         // 12 Nov 2026: what is written, in one line; the rest (the AI fill's folders, nothing replaced) on hover
@@ -749,7 +789,10 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
         return refuse(QStringLiteral("%1 does not exist; turn on Create directories.").arg(QDir::toNativeSeparators(dir)));
     const bool movie = shot_is_video() && !shot_sources_.empty();
     const int at = std::max(current_, 0);
-    const int first = findChild<QSpinBox*>("renderStart")->value() + (c.output == "still" ? at : 0);
+    // 1.5: in to out, when Frames says so; the numbers stay the shot's own
+    const auto [ra, rb] = deliver_range();
+    const bool ranged = c.output != "still" && deliver_ranged();
+    const int first = findChild<QSpinBox*>("renderStart")->value() + (c.output == "still" ? at : ranged ? ra : 0);
     {
         const QString file = c.output == "movie" ? name + "." + render_ext(c)
                                                  : name + render_separator_ +
@@ -766,10 +809,11 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
     if (movie) {
         sources.append(qp(shot_sources_.front()));
         if (c.output == "still") req["frames"] = QJsonArray{at};
+        else if (ranged) req["range"] = QJsonArray{ra, rb};   // 1.5 (the engine's batch range)
     } else if (c.output == "still") {
         sources.append(qp(frames_[std::size_t(at)]));
     } else {
-        for (const auto& f : frames_) sources.append(qp(f));
+        for (int i = ranged ? ra : 0; i <= (ranged ? rb : int(frames_.size()) - 1); ++i) sources.append(qp(frames_[std::size_t(i)]));
     }
     // Frames have no clock of their own: their rate goes with them, for the movie and the
     // timecode on every frame (a typed :24 at 25 fps was refused or stamped at 24; 28 Oct 2026 review).
@@ -791,9 +835,11 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
         // A still of a sequence is frame `at` of it; a movie's own timecode wins unless this is set.
         // The shot's own rate: a movie's (29.97, 25, 59.94 ...), else the frames' chosen one.
         const double rate = movie && shot_video_ && shot_video_->fps && *shot_video_->fps > 0 ? *shot_video_->fps : c.fps;
-        const std::string at_tc = timecode_at(tc.toStdString(), c.output == "still" && !movie ? at : 0, rate);
+        // 1.5: a range starts at its in point's timecode
+        const int offset = c.output == "still" && !movie ? at : ranged ? ra : 0;
+        const std::string at_tc = timecode_at(tc.toStdString(), offset, rate);
         if (at_tc.empty()) return refuse(QStringLiteral("The start timecode is HH:MM:SS:FF (or ;FF for drop frame)."));
-        req["timecode"] = QString::fromStdString(c.output == "still" && !movie ? at_tc : tc.toStdString());
+        req["timecode"] = QString::fromStdString(offset ? at_tc : tc.toStdString());
     }
     if (const QString reel = render_reel(); !reel.isEmpty()) req["reel"] = reel;
     if (aces_source_display_ != "bt1886") req["source_display"] = aces_source_display_;

@@ -78,6 +78,7 @@ struct LogState {
     std::unique_ptr<QFile> file;
     QtMessageHandler previous = nullptr;
     bool installed = false;
+    std::function<void(bool, const QString&)> sink;   // 1.5: the Log panel
 };
 
 LogState& state() {
@@ -101,6 +102,14 @@ void message_handler(QtMsgType type, const QMessageLogContext& context, const QS
                         : type == QtCriticalMsg ? "error"
                                                 : "fatal";
     write_line(QString::fromLatin1(level), message);
+    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
+        std::function<void(bool, const QString&)> sink;
+        {
+            QMutexLocker lock(&state().mutex);
+            sink = state().sink;
+        }
+        if (sink) sink(type != QtWarningMsg, message);
+    }
     if (QtMessageHandler prev = state().previous) prev(type, context, message);
     else std::fprintf(stderr, "%s\n", qPrintable(qFormatLogMessage(type, context, message)));
 }
@@ -129,6 +138,18 @@ QString install_app_log(const QString& dir, qint64 max_bytes, int keep) {
         state().installed = true;
     }
     return path;
+}
+
+void set_app_log_sink(std::function<void(bool error, const QString& message)> sink) {
+    LogState& s = state();
+    {
+        QMutexLocker lock(&s.mutex);
+        s.sink = std::move(sink);
+    }
+    if (!s.installed) {
+        s.previous = qInstallMessageHandler(message_handler);
+        s.installed = true;
+    }
 }
 
 void app_log_line(const QString& line) { write_line(QStringLiteral("app  "), line); }

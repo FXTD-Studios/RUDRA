@@ -4,7 +4,7 @@
   "registered": "2026-12-03 20:45, before any Step 17 code, fill or score",
   "registered_before_training": true,
   "seen_before_registering": "reports/genfill_gate4_v5_20steps (1 Dec 2026, Step 11's v5 reference, scored with tools/genfill_gate4.py on 75 Meridian frames): v5 minus the master in PU21-PSNR at -3 EV inside the clipped regions, mean -0.21 dB, 57 % of frames above 0; mean level over the truth (each frame's median log ratio) +0.30 stop for the fill, +0.21 for the master. The plan's Step 17 text predates this registration; the gate below was chosen after it (Ahmed, 3 Dec 2026: 'no worse than no fill' instead of the plan's 'closer to the truth than no fill', since detail drawn where nothing is left cannot be expected to match the truth). Disclosed as a choice made after seeing v5's reference result.",
-  "status": "registered; built 3 Dec (amendment_2026_12_03_build); GPU night next (tmp/STEP17_NIGHT.ps1)",
+  "status": "closed 4 Dec 2026: FAIL (gates A and B); not in 1.5, AI fill stays v5 at 20 steps",
   "base": "AI fill v5 on the analytic route exactly as the 1.5 app runs it (native/app/genfill_job.cpp genfill_arguments, s.v5: condition bt1886, tau-high 240, tau-low -1, feather 8, seed 0, hue source, colour 0.3, level 3.3, smooth 0.8, dip 0.3, independent, calm 0.9, full-last, hold-clipped thin, blend-still 0.95, hold-calm 0.95, settle 0.25, no fallback, window 33, overlap 8, working area 832 x 480, 20 UniPC steps), on the 1.5 master (BT.1886 shoulder, clip fill on, clean skies as shipped)",
   "method": {
     "level": "in rudra/genfill/composite.finish_rerender, the fill's detail (its log luminance minus its 64-px-at-1080 low-pass inside the mask, as today) is put on the analytic master's own low-pass log luminance (the same blur over the same pixels) instead of log2(3.3 x white). rise is off (it climbs a fixed level); every other finish step as the app's",
@@ -40,5 +40,51 @@
     "shots": "tmp/09V_test/v4_gates/run_shot_check.py --step17 (analytic route only), tmp/RUN_SHOT_CHECK_1_3_0.ps1 -Step17",
     "runner": "tmp/STEP17_NIGHT.ps1 (builds rudra-native, runs the tests, parts 1-3)"
   },
-  "correction_2026_12_03": "the level figures above were first written as medians; they are means over frames of each frame's median log ratio (corrected 3 Dec 22:45, before any Step 17 result). With the 99 Meridian frames finished (97 scored): v5 minus the master -0.16 dB [-0.77, +0.41], 57 of 97 above 0."
+  "correction_2026_12_03": "the level figures above were first written as medians; they are means over frames of each frame's median log ratio (corrected 3 Dec 22:45, before any Step 17 result). With the 99 Meridian frames finished (97 scored): v5 minus the master -0.16 dB [-0.77, +0.41], 57 of 97 above 0.",
+  "result_2026_12_04": {
+    "report": "reports/genfill_gate4_step17/report.json (night log reports/step17_night_2026-12-04_1326.txt)",
+    "frames": {
+      "meridian": 97,
+      "meridian_shots": 64,
+      "moves": 43
+    },
+    "gate_A_vs_master_pu21_-3ev_db": {
+      "mean": -0.0985,
+      "ci95": [
+        -0.33,
+        0.103
+      ],
+      "limit": "lower end above -0.10",
+      "verdict": "FAIL"
+    },
+    "gate_B_vs_v5_pu21_-3ev_db": {
+      "mean": 0.0598,
+      "ci95": [
+        -0.506,
+        0.648
+      ],
+      "limit": "lower end above 0",
+      "verdict": "FAIL"
+    },
+    "reported_not_gated": {
+      "pu21_0ev_vs_master": -0.093,
+      "pu21_+3ev_vs_master": -0.044,
+      "moves_vs_master": {
+        "mean": -0.069,
+        "ci95": [
+          -0.237,
+          0.065
+        ]
+      },
+      "level_stops": {
+        "master": 0.862,
+        "filled": 0.709,
+        "v5": 0.945
+      },
+      "better_in_frames": "52 of 97",
+      "fill_seconds_median": 53.7
+    },
+    "gate_C_flicker": "not run: tmp/09V_test/v4_gates (run_shot_check.py, shot_gates.py) was deleted on purpose on 3 Dec, so part 3 exited at once on every shot; moot after A and B failed",
+    "decision": "left out of 1.5 as registered; no re-run with other settings"
+  }
 }

@@ -61,6 +61,9 @@ public:
     bool busy() const { return !masters_.empty(); }   // a master is running on it
     static QString busy_text();
 
+    // 1.5 (4 Dec 2026): each line the engine writes to stderr (its warnings and errors), for the Log panel.
+    std::function<void(const QString& line)> on_stderr_line;
+
     // Called on every state change; removed when `owner` is destroyed.
     void listen(QObject* owner, std::function<void()> on_change);
 
@@ -79,6 +82,7 @@ private:
     QString ready_device_, ready_runtime_;
     JsonLines lines_;
     QByteArray stderr_tail_;   // the engine's last words, for the exit message
+    QByteArray stderr_partial_;   // a line not ended yet (on_stderr_line)
     int next_id_ = 1;
     std::map<int, std::pair<Reply, Reply>> waiting_;
     std::set<int> masters_;   // the master requests in flight (at most one)

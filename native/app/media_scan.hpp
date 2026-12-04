@@ -7,8 +7,11 @@
 // the bins. A movie gets its thumbnail from the same frames.
 
 #include <QImage>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
+
+#include <vector>
 
 namespace rudra::app {
 
@@ -30,8 +33,16 @@ struct MediaScan {
     int frames = 0;                                 // frames looked at
     QImage thumb;                                   // the middle frame, small
     QString info;                                   // "1920×1080"
+    QString length;                                 // 1.5: "0:04" (a movie), "97 f" (a sequence), "" (a still)
+    // 1.5 (4 Dec 2026): what a bin's columns show (MediaClip::meta): fps, frames, codec, pix_fmt, bits, primaries,
+    // transfer, matrix, range, timecode, reel, format, first/last frame of a sequence.
+    QJsonObject meta;
+    std::vector<QImage> strip;                      // 1.5: 8 small frames across the clip, for scrubbing on hover
     QString error;
 };
+// 1.5: a movie's stream as ffprobe tells it (fps, frames, codec, bits, colour tags, timecode, reel); {} when it cannot.
+QJsonObject probe_movie_meta(const QString& path, const QString& ffprobe = QStringLiteral("ffprobe"));
+
 // Blocking (run it off the UI thread): a still, a folder of frames or a movie (through ffprobe and
 // ffmpeg, found on the PATH or given).
 MediaScan scan_media_file(const QString& path, const QString& ffmpeg = QStringLiteral("ffmpeg"),

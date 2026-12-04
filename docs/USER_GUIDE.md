@@ -107,16 +107,40 @@ when you change frames; unavailable information stays explicit. Profile names
 are displayed as plain text. This inspection does not override decoding or your
 grade and does not identify the original tone mapper.
 
-- **File > Open frames…** (O) adds stills; **File > Open folder of frames…**
-  opens a numbered sequence; a movie (`.mov`, `.mp4`, `.mxf`, `.mkv`, …)
-  opens as a shot of its own. Dropping files or a folder on the window does
-  the same.
-- **Media, on the left** (1.3.2): right-click anywhere in it for **Import…**
-  (videos and images; tick **Image sequence** and the numbered frames of a
-  sequence come in as one clip), **Import a folder of frames…**, **Clear
-  from Media** (everything, or only the videos, images or image sequences;
-  the files stay on disk) and **Clear VRAM** (frees the AI fill preview's
-  model and the learned model's cache; not while a render or a fill runs).
+- **File > Open frames…** (O) adds stills; a movie (`.mov`, `.mp4`, `.mxf`,
+  `.mkv`, …) opens as a shot of its own. Dropping files or a folder on the
+  window does the same. (1.5: **Open folder of frames…** is off the File
+  menu; import the frames instead. Ctrl+Alt+O still opens a folder.)
+- **Media, on the left** (1.5):
+  - **+ Import** (Ctrl+I) goes straight to the file picker for videos,
+    images and image sequences. **Detect image sequences on import** (in
+    the ⋯ menu, on by default) brings the numbered frames of a sequence in
+    as one clip; files dropped on the panel are checked the same way.
+  - **All / Video / Image / Sequence** under the search box filters the bin;
+    ⋯ › **Sort by** orders it (newest, name, type, clip colour); the slider
+    at the foot sets the thumbnail size.
+  - The list view is a **table**: name, type, duration, frames, fps,
+    resolution, codec, bit depth, colour, start timecode, reel, clip colour,
+    flag and path. Click a header to sort; right-click it to choose the
+    columns.
+  - **Move over a clip** to scrub through it (eight frames are kept per clip).
+  - A clip whose file has gone shows **OFFLINE**. Right-click › **Relink…**
+    finds one clip again; ⋯ › **Relink offline clips…** looks for every
+    offline clip by name under a folder. Bins, colour and settings stay with
+    the clip.
+  - **Bins** can hold bins (`Day 2/Plates`): New bin inside…, Rename, Move
+    into…, Delete. Right-click a clip for a **clip colour** (a band on the
+    card), a **Good / Bad** flag and **Rename in Media** (a label; the file
+    keeps its name).
+  - Keys in the bin: **Enter** opens, **Delete** removes from Media (the
+    files stay on disk), **F2** renames, **Ctrl+F** searches.
+  - **Clip info** (⋯ › Clip info, or the fold at the foot) shows what a clip
+    is: duration, frames, fps, resolution, codec, bit depth, colour,
+    timecode, reel and where it is.
+  - Right-click for **Clear from Media** (everything, or only the videos,
+    images or image sequences; the files stay on disk) and **Clear VRAM**
+    (frees the AI fill preview's model and the learned model's cache; not
+    while a render or a fill runs).
 - **File > Import image sequence…** (1.3.2): pick any one frame of a
   numbered sequence (`shot_0001.exr` to `shot_0240.exr`, say) and RUDRA
   opens every frame of it, in order, as one shot. Frames of the sequence share
@@ -266,6 +290,15 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
   the viewer shows the picture before it: check the master. Turn it off for
   a shot where you want the source's own codes exactly (graphics, a test
   chart). On the command line: `"clean_skies": false` in the parameters.
+- **Clean compression in the shadows** (1.5). Raise the exposure of a
+  compressed shot and its codec blocks and bands show in the shadows. Clean
+  compression measures the block grid there (lifted 3 stops) and cleans only
+  the shadows, fading out before the mid-tones; at normal exposure the copy
+  cannot be told from the source. The copy is 10-bit (FFV1, or a 16-bit PNG
+  for a still), so raising it does not bring the bands back. **Source ›
+  Shadows** sets how hard: **Auto** (from how hard the codec starved the
+  picture), Off, Light, Standard or Strong. A clean 10-bit master stays off,
+  so its grain is kept.
 - **Mode** (1 2 3 4): what the model may change: *All*, *Highlights*,
   *Shadows*, or *Off* (the baseline alone).
 - **Strength** ([ and ]): how much of the model's residual is added.
@@ -295,6 +328,37 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
 
 ### Play
 
+- **The timeline** (1.5) under the viewer: a timecode ruler, thumbnails of
+  the shot and thin lanes for clipped highlights, crushed shadows, AI fill
+  and what is cached. Click or drag to go to a frame; **Ctrl+wheel** (or
+  the Zoom slider) zooms around the pointer, the wheel pans a zoomed view
+  and **Fit** shows the whole shot. The switches under it show or hide each
+  lane.
+  - **In and out**: **I** marks in at the playhead (anywhere in the window);
+    **O** marks out once you have clicked the timeline, or use the **I** and
+    **O** chips. Drag their gold edges to move them; right-click the timeline
+    to clear them. **Loop** plays between them (the whole shot without
+    them); with Loop off, play stops at the out. The buttons beside play go
+    to the in and the out.
+  - **Markers**: **M** (timeline clicked) adds one at the playhead with a
+    note, Shift+M without one. Hover a flag for its note, double-click to
+    edit it, right-click for its colour or to remove it. **↑ / ↓** go to the
+    previous / next marker.
+  - **J K L**: L plays forward (again: 2×, 4×), J plays backward (again:
+    faster), K stops. **← / →** step a frame (Shift: a second); **Home /
+    End** go to the in and out (Shift: the first and last frame).
+  - In, out and markers are kept with the shot and saved in the project.
+    **Deliver › Frames: In to out** renders only those frames.
+- **The playback cache** (1.5). With the learned model, the frames made for
+  playback are kept in memory and on disk, so a long shot plays in real time
+  once it is prepared, and a shot opened again (or a setting set back)
+  plays without rendering. A full-size frame you stopped on before, with the
+  same settings, comes back from disk too. On the timeline's cache lane,
+  green is in memory and dim green is on disk. **Cache** under the timeline
+  shows how much is used and opens its settings: memory (automatic: a
+  quarter of the computer's RAM, 2 to 32 GB), keep frames on disk, the
+  folder (a fast SSD plays best), the size limit (64 GB by default; the shots
+  used longest ago go first) and **Clear the disk cache**.
 - **Space** plays. With the model on, it runs ahead of the playhead on a
   smaller copy of each frame (**Clip > While playing**: 960 px, 640 px or full
   size) and the frame you stop on is reconstructed again at full size.
@@ -690,6 +754,11 @@ the same light in BT.1886 codes.
   model (or Florence-2) from a copy you were given, checked file by file,
   with no 18 GB download; on a computer without AI fill's Python it sets that
   up first (about 5 GB from the internet).
+- **The Log panel** (1.5) along the bottom of the window (**View › Log**,
+  Ctrl+L) shows every message as it happens, with its time and level. Click
+  its bar to open it: **All / Warnings / Errors**, a search box, **Copy**
+  (with times and levels), **Save…** and **Log file**. The bar shows the
+  last message and a count of warnings and errors while it is folded.
 - **Help > Open log folder** opens the log (`rudra.log`, kept to 5 MB, three
   old copies). Attach it to a report.
 - A failed write says why: the disk is full (with the space free and
@@ -716,6 +785,13 @@ the same light in BT.1886 codes.
 | B (hold) | Flip to the baseline |
 | W | Wipe |
 | F | Fit image to window (while not typing in a text field) |
+| J / K / L | Play backward / stop / play forward (again: faster) |
+| I | Mark in at the playhead |
+| O / M (timeline clicked) | Mark out / add a marker (Shift+M: no note) |
+| ↑ / ↓ (timeline clicked) | Previous / next marker |
+| Ctrl+wheel (timeline) | Zoom the timeline |
+| Ctrl+I | Import into Media |
+| Ctrl+L | Show or fold the Log panel |
 | Z / Y | Undo / redo |
 | G / Shift+G | Action / title safe guides |
 | F1 | This guide |

@@ -54,6 +54,7 @@
 #include <QTreeWidget>
 
 #include "clean_compression.hpp"
+#include "disk_cache.hpp"
 #include "paths.hpp"
 #include "json_lines.hpp"
 #include "rudra/core/hdr10.hpp"
@@ -62,6 +63,7 @@
 #include "genfill_review.hpp"
 #include "export_sheet.hpp"
 #include "source_panel.hpp"
+#include "log_panel.hpp"
 #include "queue_window.hpp"
 #include "rudra/deliver/queue.hpp"
 #include "rudra/platform/process.hpp"
@@ -198,6 +200,8 @@ TEST(AppSourceInspection, StillProfileAndFallbackAreExplicitAndPlainText) {
 #include "media_library.hpp"
 #include "qc_report.hpp"
 #include "model_dialogs.hpp"
+#include "pixel_scan.hpp"
+#include <QStackedWidget>
 #include "system_check.hpp"
 #include "rudra/core/view.hpp"
 #include "rudra/infer/ocio_viewer.hpp"
@@ -250,7 +254,7 @@ void flatten(const QMenu* m, std::vector<std::string>& out) {
             out.push_back(">" + a->menu()->title().toStdString());
             flatten(a->menu(), out);
             out.push_back("<");
-        } else if (a->objectName() != "showTips" && a->objectName() != "showDetails") {   // Help > Show tips, Technical details: the app's own (simple_ui.cpp), not page actions
+        } else if (a->objectName() != "showTips" && a->objectName() != "showDetails" && a->objectName() != "showLog") {   // Help > Show tips, Technical details: the app's own (simple_ui.cpp), not page actions
             out.push_back(id_of(a));
         }
     }
@@ -484,6 +488,7 @@ T* find(const QWidget& w, const QString& name) {
 
 // The page's ids the native window has no widget for, and why.
 const std::map<std::string, std::string> kNotWidgets = {
+    {"log", "1.5: the page's Log card is the Log panel along the bottom of the window (logPanel, its lines logView)"},
     {"menubar", "the Qt menubar (its box is checked with the frame)"},
     {"gl", "the viewer draws with QRhi in its own window (ADR-010)"},
     {"plate", "the viewer's own window"},
@@ -530,6 +535,7 @@ TEST(AppLayout, EveryPageElementHasItsWidget) {
 
 // Where the Pro boards put a page element somewhere else, and why.
 const std::map<std::string, std::string> kProPlaced = {
+    {"srcInfo", "1.5: Simple's timeline bar; Full has the shot in the toolbar and the frame beside the timecode"},
     {"btnMaster", "on the Deliver tab (the board's Delivery inspector), and the toolbar's Export sheet"},
     {"btnReprocess", "on the Deliver tab, beside Master EXR"},
     {"renderDir", "the Render card of the Deliver tab"},
@@ -545,7 +551,7 @@ const std::map<std::string, std::string> kProPlaced = {
     {"measB", "the This frame card's rows arrive with the first measurement"},
     {"anchorHint", "1.2.6: a Deliver switch's line is its tooltip (user feedback: too much text)"},
     // 1.2.6 (user feedback: a cleaner UI, no function lost): one click away, not gone.
-    {"log", "1.2.6: the Log card folds; open with a click on its head (ui/logOpen)"},
+    {"log", "1.5: the Log panel along the bottom (logView), folded to its bar until opened (a click or Ctrl+L)"},
     {"preserve", "1.2.6: in the Reconstruction card's More \u25b8"},
     {"preserveHint", "1.2.6: in the Reconstruction card's More \u25b8, and its line is its tooltip"},
     {"probePanel", "1.2.6: the Probe card shows while Probe is on or a pixel is read"},
@@ -657,6 +663,8 @@ const std::map<std::string, std::string> kProWords = {
     // analytic master is (32-bit float EXR, not half).
     {"pipeIn text", "Rec.709 \u00b7 BT.1886 shoulder"},   // 1.3.3: the default Source
     {"pipeMaster text", "ACES 2065-1 EXR, float32"},
+    // 1.5 (4 Dec 2026, Ahmed): no import of a folder of frames; one Import for videos, images and sequences.
+    {"shotSub text", "Drop or import a video, image or sequence"},
 };
 // The Signal card's rows the 28 Oct 2026 review reworded: RUDRA's white convention said as such.
 const std::map<std::string, std::string> kProFields = {{"White", "1.0 = 203 nits"}};   // 1.2.6: short (the rest on hover)
@@ -775,12 +783,12 @@ TEST(AppLayout, TheFrameIsTheProBoards) {
         EXPECT_EQ(win.shown(win.get("railLeft")), rails) << state;
         EXPECT_EQ(win.shown(win.get("railRight")), rails) << state;
         if (rails) {
-            EXPECT_EQ(side[2], 240) << state;
+            EXPECT_EQ(side[2], 264) << state;   // 1.5: the Media panel's header and kind filter (was 240)
             EXPECT_EQ(side[0], 0) << state;
             EXPECT_EQ(insp[2], 320) << state;
             EXPECT_EQ(insp[0] + insp[2], W) << state;
-            EXPECT_EQ(centre[0], 240) << state;
-            EXPECT_EQ(centre[2], W - 240 - 320 - dock) << state;
+            EXPECT_EQ(centre[0], 264) << state;
+            EXPECT_EQ(centre[2], W - 264 - 320 - dock) << state;
         } else {
             EXPECT_EQ(centre[0], 0) << state;
             EXPECT_EQ(centre[2], W - dock) << state;
@@ -799,7 +807,7 @@ TEST(AppLayout, TheFrameIsTheProBoards) {
         EXPECT_EQ(pipe[1], viewer[1] + viewer[3]) << state;
         EXPECT_EQ(pipe[3], 30) << state;
         EXPECT_EQ(time[1], pipe[1] + pipe[3]) << state;
-        EXPECT_EQ(time[3], 128) << state;
+        EXPECT_EQ(time[3], 240) << state;   // 1.5: the viewer-style timeline (was 128)
         EXPECT_EQ(time[1] + time[3], centre[1] + centre[3]) << state;
         // The compare bar sits in the middle of the surround when the badges
         // leave it room, and between them always.
@@ -1323,7 +1331,7 @@ TEST(AppDeliver, MasterRendersThePlanAndSaysSo) {
         EXPECT_TRUE(html.contains("Analytic reconstruction"));
     }
     EXPECT_EQ(w.findChild<QPushButton*>("btnMaster")->text(), "Master EXR");
-    const QString log = w.findChild<QPlainTextEdit*>("log")->toPlainText();
+    const QString log = w.log_panel()->plain_text();
     const auto first = root / "shot_010.000001.exr", last = root / "shot_010.000003.exr";
     EXPECT_TRUE(log.contains(QString::fromStdString("Render destination: " + first.string() + " \u2026 " + last.string())));
     for (int i = 1; i <= 3; ++i) {
@@ -1365,7 +1373,7 @@ TEST(AppDeliver, TheOutputSizeWritesTheMastersAtItAndTheAiFillKeepsTheSources) {
         auto prepare = [](std::size_t) -> Result<MasterFrame> { return small_frame(); };
         w.master(prepare, 1);
         ASSERT_TRUE(wait_for([&] { return !w.mastering() && status_of(w).startsWith("Rendered"); }));
-        const QString log = w.findChild<QPlainTextEdit*>("log")->toPlainText();
+        const QString log = w.log_panel()->plain_text();
         EXPECT_TRUE(log.contains(QString::fromStdString("Saved " + (root / "big.exr").string() + " \u00b7 40x24"))) << log.toStdString();
         std::filesystem::remove_all(root);
         // The AI fill works at the source's size: the choice rests while it is on.
@@ -1789,7 +1797,7 @@ TEST(AppModels, TheCatalogPicksTheRegistrysDefaultAndThePillsSayIt) {
     EXPECT_EQ(text_of(w, "ckpt"), "beta");
     EXPECT_EQ(text_of(w, "device"), "CPU");   // the page's info.gpu for a CPU run
     EXPECT_EQ(w.findChild<QLabel*>("lamp")->property("state").toString(), "on");
-    const QString log = w.findChild<QPlainTextEdit*>("log")->toPlainText();
+    const QString log = w.log_panel()->plain_text();
     EXPECT_TRUE(log.contains("self-test passed, 16 golden frames + stitch")) << log.toStdString();
     EXPECT_TRUE(log.contains("device CPU"));
     EXPECT_TRUE(log.contains("drop frames — the network runs once each, then the grade is local"));
@@ -1920,7 +1928,7 @@ void set_default(const Models& m, const std::string& file) {
                                                               {{"file", "gamma.pt"}, {"kind", "sdr2hdr"}, {"title", "Gamma"}}}}}
                                                  .dump();
 }
-QString log_text(app::MainWindow& w) { return w.findChild<QPlainTextEdit*>("log")->toPlainText(); }
+QString log_text(app::MainWindow& w) { return w.log_panel()->plain_text(); }
 bool booted(app::MainWindow& w) {
     w.boot();
     return wait_for([&] { return !w.loading_model() && !w.model_package().empty(); });
@@ -2055,7 +2063,7 @@ TEST(AppModels, NoPackageAnywhereSaysWhereItLooked) {
     w.set_model_roots({fresh_dir("empty-a"), fresh_dir("empty-b")});
     w.boot();
     EXPECT_EQ(text_of(w, "ckpt"), "no model package found");
-    EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains(
+    EXPECT_TRUE(w.log_panel()->plain_text().contains(
         "no reconstruction model package in 2 folder(s)"));
 }
 
@@ -2140,7 +2148,7 @@ TEST(AppModels, ARetiredBeta2ModelIsNeverOpenedByItself) {
     w.boot();
     ASSERT_TRUE(wait_for([&] { return !w.loading_model(); }));
     EXPECT_NE(w.model_package().filename().string(), "sdr2hdr_image_v8");
-    EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains("not opening the retired Beta 2 model"));
+    EXPECT_TRUE(w.log_panel()->plain_text().contains("not opening the retired Beta 2 model"));
     // Moved aside: into a dot folder the catalog never reads.
     QString said;
     EXPECT_TRUE(app::archive_beta2(w.retired_packages().front(), &said)) << said.toStdString();
@@ -2252,7 +2260,7 @@ void drop(QWidget& target, const QStringList& paths) {
 QString png(const char* name) { return QString::fromStdString((decode_dir() / name).string()); }
 
 QString last_log(app::MainWindow& w) {
-    const QStringList lines = w.findChild<QPlainTextEdit*>("log")->toPlainText().split('\n', Qt::SkipEmptyParts);
+    const QStringList lines = w.log_panel()->plain_text().split('\n', Qt::SkipEmptyParts);
     return lines.isEmpty() ? QString() : lines.last();
 }
 
@@ -2334,8 +2342,9 @@ TEST(AppCopy, SheetsAreThePagesAndAClickClosesThem) {
         else if (role == "kbd") keys << l->text();
     }
     // The page's rows in groups, every one in a group (no MORE), and the native F.
-    EXPECT_EQ(heads, (QStringList{"VIEWER", "PLAYBACK", "SHOT", "GRADE", "EDIT"}));
-    ASSERT_EQ(whats.size(), qsizetype(shortcut_sheet().size() + 1));
+    // 1.5: and the timeline's native keys (J K L, I, O / M with the timeline clicked, the markers)
+    EXPECT_EQ(heads, (QStringList{"VIEWER", "PLAYBACK", "TIMELINE", "SHOT", "GRADE", "EDIT"}));
+    ASSERT_EQ(whats.size(), qsizetype(shortcut_sheet().size() + 5));
     for (const auto& r : shortcut_sheet()) EXPECT_EQ(whats.count(qs(r.what)), 1) << r.what;
     EXPECT_EQ(whats.count("Fit image to window"), 1);
     // Each key a keycap: "Home / End" two, "1 2 3 4" four, "B (hold)" one (and the word hold beside it).
@@ -2344,9 +2353,11 @@ TEST(AppCopy, SheetsAreThePagesAndAClickClosesThem) {
                               QStringLiteral("Home"), QStringLiteral("End"), QStringLiteral("Space"), QStringLiteral("["),
                               QStringLiteral("]"), QStringLiteral("1"), QStringLiteral("2"), QStringLiteral("3"),
                               QStringLiteral("4"), QStringLiteral("P"), QStringLiteral("Z"), QStringLiteral("Y"),
-                              QStringLiteral("?"), QStringLiteral("F")};
-    for (const QString& k : caps) EXPECT_EQ(keys.count(k), 1) << k.toStdString();
-    EXPECT_EQ(keys.size(), caps.size());
+                              QStringLiteral("?"), QStringLiteral("F"), QStringLiteral("J"), QStringLiteral("K"),
+                              QStringLiteral("L"), QStringLiteral("I"), QStringLiteral("\u2191"), QStringLiteral("\u2193")};
+    for (const QString& k : caps)
+        EXPECT_EQ(keys.count(k), k == "O" || k == "M" ? 2 : 1) << k.toStdString();   // O and M: Shot and Timeline
+    EXPECT_EQ(keys.size(), caps.size() + 2);
     QPointer<QDialog> first = w.sheet();
     QTest::mouseClick(first, Qt::LeftButton);
     QApplication::processEvents();
@@ -2419,7 +2430,7 @@ TEST(AppOpen, ADropSaysWhatItDoesNotOpen) {
     // A still and a text file: the still is added, the text file named.
     drop(w, {png("png8_rgb.png"), notes});
     EXPECT_EQ(w.frame_count(), 1u);
-    const QString log = w.findChild<QPlainTextEdit*>("log")->toPlainText();
+    const QString log = w.log_panel()->plain_text();
     EXPECT_TRUE(log.contains("RUDRA does not open notes.txt")) << log.toStdString();
     EXPECT_EQ(last_log(w), "added 1 frame");
     // Only a text file: nothing is added, and it is said.
@@ -2429,7 +2440,7 @@ TEST(AppOpen, ADropSaysWhatItDoesNotOpen) {
     // A folder of frames with a still beside it: the folder is the shot, the still is said.
     drop(w, {QString::fromStdString(decode_dir().string()), png("bmp24.bmp")});
     EXPECT_GE(w.frame_count(), 10u);
-    EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains(
+    EXPECT_TRUE(w.log_panel()->plain_text().contains(
         "A folder is a shot of its own: the 1 other item dropped with it was not opened"));
     // A web link dragged in is not offered a drop.
     {
@@ -2496,7 +2507,7 @@ TEST(AppOpen, AFrameOpensItsSequenceLikeANukeRead) {
     std::filesystem::create_directories(dir);
     for (int f : {1001, 1002, 1004, 1005}) ASSERT_TRUE(save(dir / ("SH010." + std::to_string(f) + ".png")));
     app::MainWindow w(false);
-    auto log_text = [&w] { return w.findChild<QPlainTextEdit*>("log")->toPlainText(); };
+    auto log_text = [&w] { return w.log_panel()->plain_text(); };
     w.open_paths({QString::fromStdString((dir / "SH010.1002.png").string())});
     EXPECT_EQ(w.frame_count(), 5u);   // 1001 to 1005, 1003 holding 1002
     EXPECT_TRUE(log_text().contains("SH010.####.png: frames 1001-1005, 5 frames; 1 missing (1003)")) << log_text().toStdString();
@@ -2890,7 +2901,7 @@ TEST(AppVideo, TheExportTilesQueueAMovieAndTheQueueWindowFollowsIt) {
 
 // The Log's last line (last_log above is only in builds with still decode).
 QString log_tail(app::MainWindow& w) {
-    const QStringList lines = w.findChild<QPlainTextEdit*>("log")->toPlainText().split('\n', Qt::SkipEmptyParts);
+    const QStringList lines = w.log_panel()->plain_text().split('\n', Qt::SkipEmptyParts);
     return lines.isEmpty() ? QString() : lines.last();
 }
 
@@ -2933,7 +2944,7 @@ TEST(AppProject, SaveAndOpenBringTheGradeAndTheModelBack) {
     ASSERT_TRUE(wait_for([&] { return !w.loading_model() && w.model_package().filename() == "gamma"; }));
     EXPECT_FALSE(w.project_dirty());
     EXPECT_EQ(w.project_path(), saved);
-    EXPECT_TRUE(log_tail(w).contains("opened project") || w.findChild<QPlainTextEdit*>("log")->toPlainText().contains(
+    EXPECT_TRUE(log_tail(w).contains("opened project") || w.log_panel()->plain_text().contains(
                                                               "opened project"));
     // Undo goes back to the grade before the project.
     w.run("undo");
@@ -3073,7 +3084,7 @@ TEST(AppProject, TheShotAndTheFrameComeBack) {
     ASSERT_TRUE(w.open_project(dir / "gone.rudra"));
     EXPECT_EQ(w.frame_count(), 0u);
     EXPECT_EQ(w.session().grade.mode, "off");
-    EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains("the project's footage is missing: /nowhere/plates"));
+    EXPECT_TRUE(w.log_panel()->plain_text().contains("the project's footage is missing: /nowhere/plates"));
 }
 #endif
 
@@ -3356,7 +3367,7 @@ TEST(AppModels, UseTheModelWithNoPackageAnywhereDoesNotHoldTheShotBack) {
         EXPECT_GE(w.frame_count(), 3u);
         EXPECT_FALSE(w.using_model());
         EXPECT_FALSE(QSettings().value("model/use").toBool());
-        EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains("turned off, so shots open"));
+        EXPECT_TRUE(w.log_panel()->plain_text().contains("turned off, so shots open"));
     }
     QSettings().setValue("model/use", true);
     app::MainWindow w(false);
@@ -3369,13 +3380,13 @@ TEST(AppModels, UseTheModelWithNoPackageAnywhereDoesNotHoldTheShotBack) {
     w.session().grade.clip_fill = false;
     w.open_source(QString::fromStdString(decode_dir().string()), true);
     EXPECT_GE(w.frame_count(), 3u);
-    EXPECT_FALSE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains("Open a model package first"));
+    EXPECT_FALSE(w.log_panel()->plain_text().contains("Open a model package first"));
     // A click on it with nothing to load: refused, unticked, said.
     w.run("use-model");
     EXPECT_FALSE(w.using_model());
     EXPECT_FALSE(w.action("use-model")->isChecked());
     EXPECT_FALSE(QSettings().value("model/use").toBool());
-    EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains("Use the model stays off"));
+    EXPECT_TRUE(w.log_panel()->plain_text().contains("Use the model stays off"));
 }
 #endif
 
@@ -3427,7 +3438,7 @@ TEST(AppPlayback, PlaysWithTheModelAndRefinesWhereItStops) {
     EXPECT_FALSE(w.playing());
     const auto st = w.playback_stats();
     EXPECT_GE(st.shown, 3) << "frames shown while playing";
-    EXPECT_TRUE(w.findChild<QPlainTextEdit*>("log")->toPlainText().contains("the model at 8 px while playing"));
+    EXPECT_TRUE(w.log_panel()->plain_text().contains("the model at 8 px while playing"));
     EXPECT_TRUE(log_tail(w).startsWith("played ")) << log_tail(w).toStdString();
     // Stopped: the frame on screen is inferred again at full size.
     ASSERT_TRUE(wait_for([&] { return !w.frame_proxy(); }));
@@ -3459,6 +3470,121 @@ TEST(AppPlayback, AClickOnTheTimelineShowsThatFrameWhilePlaying) {
     // And without playing: the middle.
     QTest::mouseClick(scrub, Qt::LeftButton, Qt::NoModifier, QPoint(scrub->width() / 2, scrub->height() / 2));
     ASSERT_TRUE(wait_for([&] { return std::abs(w.presented_index() - (n - 1) / 2) <= 1; })) << w.presented_index();
+    QSettings().clear();
+}
+
+// 1.5 (4 Dec 2026): the viewer-style timeline (A). In and out from the chips, a marker from the key (Shift+M: no
+// note), counted under the timeline, play stops at the out with Loop off, and the in/out and markers come back with the shot.
+TEST(AppTimeline, TheTimelineMarksPlaysAndRemembers) {
+    QSettings().clear();
+    const QString shot = QString::fromStdString(decode_dir().string());
+    {
+        Window win("full");
+        auto& w = win.w;
+        w.open_source(shot, true);
+        ASSERT_TRUE(wait_for([&] { return !w.frames().empty() && w.presented_index() == 0; }));
+        const int n = int(w.frames().size());
+        ASSERT_GE(n, 4);
+        auto* bar = dynamic_cast<app::ScrubBar*>(w.findChild<QWidget*>("scrub"));
+        ASSERT_NE(bar, nullptr);
+        EXPECT_FALSE(bar->compact());
+        EXPECT_TRUE(win.shown(win.get("timelineKey")));
+        EXPECT_TRUE(win.shown(win.get("timelineMarkIn")));   // the shuttle and zoom give way in a narrow centre
+        // the measures kept per frame (the tooltip reads them), and a paint without trouble
+        bar->set_measure(1, 3.5, 11.0);
+        EXPECT_DOUBLE_EQ(bar->clipped_at(1), 3.5);
+        EXPECT_DOUBLE_EQ(bar->crushed_at(1), 11.0);
+        EXPECT_FALSE(bar->grab().isNull());
+        // in at 1, out at 2
+        QTest::keyClick(bar, Qt::Key_Right);
+        ASSERT_TRUE(wait_for([&] { return w.presented_index() == 1; }));
+        w.findChild<QPushButton*>("timelineMarkIn")->click();
+        QTest::keyClick(bar, Qt::Key_Right);
+        ASSERT_TRUE(wait_for([&] { return w.presented_index() == 2; }));
+        w.findChild<QPushButton*>("timelineMarkOut")->click();
+        EXPECT_EQ(bar->in_point(), 1);
+        EXPECT_EQ(bar->out_point(), 2);
+        EXPECT_TRUE(w.findChild<QPushButton*>("timelineMarkIn")->text().endsWith("01:00:00:01"));
+        EXPECT_TRUE(w.findChild<QLabel*>("timelineInOut")->text().endsWith("2 f"));
+        EXPECT_TRUE(w.findChild<QLabel*>("timelinePosition")->text().contains("frame 3 of"));
+        // a marker at the playhead, no note asked
+        QTest::keyClick(bar, Qt::Key_M, Qt::ShiftModifier);
+        ASSERT_EQ(bar->markers().size(), 1u);
+        EXPECT_EQ(bar->markers()[0].frame, 2);
+        EXPECT_TRUE(w.findChild<QLabel*>("timelineMarkerCount")->text().startsWith("1 marker "));
+        // Loop off: play from the in stops at the out
+        w.findChild<QPushButton*>("timelineLoop")->setChecked(false);
+        w.run("play");
+        ASSERT_TRUE(wait_for([&] { return !w.playing(); }, 20000));
+        EXPECT_EQ(w.presented_index(), 2);
+        // 1.5: Deliver's Frames: in to out renders frames 2..3 only (the shot's own numbers), the whole shot otherwise
+        {
+            auto* range = w.findChild<QComboBox*>("renderRange");
+            ASSERT_NE(range, nullptr);
+            range->setCurrentIndex(1);
+            EXPECT_TRUE(w.deliver_ranged());
+            EXPECT_EQ(w.deliver_range(), (std::pair<int, int>{1, 2}));
+            const auto out = std::filesystem::temp_directory_path() / ("rudra-range-" + std::to_string(QCoreApplication::applicationPid()));
+            std::filesystem::remove_all(out);
+            std::filesystem::create_directories(out);
+            w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString(out.string()));
+            w.findChild<QLineEdit*>("renderName")->setText("ranged");
+            w.findChild<QComboBox*>("renderMode")->setCurrentIndex(1);   // sequence
+            w.findChild<QSpinBox*>("renderStart")->setValue(1);
+            w.master();
+            ASSERT_TRUE(wait_for([&] { return !w.mastering(); }, 60000));
+            EXPECT_FALSE(std::filesystem::exists(out / "ranged.000001.exr"));
+            EXPECT_TRUE(std::filesystem::exists(out / "ranged.000002.exr")) << log_tail(w).toStdString();
+            EXPECT_TRUE(std::filesystem::exists(out / "ranged.000003.exr"));
+            EXPECT_FALSE(std::filesystem::exists(out / "ranged.000004.exr"));
+            range->setCurrentIndex(0);
+            EXPECT_FALSE(w.deliver_ranged());
+            std::filesystem::remove_all(out);
+        }
+        // 1.5: and the timeline goes into the project
+        {
+            const QJsonObject tl = w.tl_json();
+            EXPECT_EQ(tl.value("in").toInt(), 1);
+            EXPECT_EQ(tl.value("out").toInt(), 2);
+            EXPECT_EQ(tl.value("markers").toArray().size(), 1);
+        }
+        // the graph's key hides a curve
+        auto* key = w.findChild<QPushButton*>("timelineKeyClipped");
+        ASSERT_NE(key, nullptr);
+        key->setChecked(false);
+        EXPECT_FALSE(bar->lane_visible(app::ScrubBar::Highlights));
+        key->setChecked(true);
+    }
+    {   // the same shot again: its in/out and marker are back
+        Window win("full");
+        auto& w = win.w;
+        w.open_source(shot, true);
+        ASSERT_TRUE(wait_for([&] { return !w.frames().empty() && w.presented_index() == 0; }));
+        auto* bar = dynamic_cast<app::ScrubBar*>(w.findChild<QWidget*>("scrub"));
+        ASSERT_NE(bar, nullptr);
+        EXPECT_EQ(bar->in_point(), 1);
+        EXPECT_EQ(bar->out_point(), 2);
+        ASSERT_EQ(bar->markers().size(), 1u);
+        EXPECT_EQ(bar->markers()[0].frame, 2);
+    }
+    QSettings().clear();
+}
+
+// Simple keeps the short timeline: no key, shuttle or chips, the compact bar.
+TEST(AppTimeline, SimpleKeepsTheShortTimeline) {
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    w.set_workspace("simple");
+    auto* bar = dynamic_cast<app::ScrubBar*>(w.findChild<QWidget*>("scrub"));
+    ASSERT_NE(bar, nullptr);
+    EXPECT_TRUE(bar->compact());
+    EXPECT_FALSE(win.shown(win.get("timelineKey")));
+    EXPECT_FALSE(win.shown(win.get("timelineMarkIn")));
+    EXPECT_EQ(win.box(win.get("transport"))[3], 128);
+    w.set_workspace("full");
+    EXPECT_FALSE(bar->compact());
+    EXPECT_EQ(win.box(win.get("transport"))[3], 240);
     QSettings().clear();
 }
 
@@ -3499,7 +3625,7 @@ TEST(AppPlayback, AMovieIsDecodedInOrderWhilePlaying) {
     w.run("play");
     ASSERT_TRUE(wait_for([&] { return w.playback_stats().shown >= int(w.frame_count()) - 1; }, 8000));
     w.run("play");
-    const QString log = w.findChild<QPlainTextEdit*>("log")->toPlainText();
+    const QString log = w.log_panel()->plain_text();
     EXPECT_FALSE(log.contains("playback decodes frame by frame")) << log.toStdString();
     EXPECT_TRUE(log.contains("; analytic"));   // the default reconstruction plays too
 }
@@ -3640,6 +3766,10 @@ int main(int argc, char** argv) {
     // 1.5: Clean skies' compression check on opening runs ffmpeg and may swap the shot for a cleaned copy; off in the
     // tests but the one that checks it (CleanCompression.CleanSkiesChecksACompressedShotOnceAsItOpens).
     app::set_auto_clean_for_tests(false);
+    // 1.5: the playback disk cache in a folder of this run's own, never the user's (and never a frame from a run before).
+    const auto frames_dir = std::filesystem::temp_directory_path() /
+                            ("rudra-app-tests-frames-" + std::to_string(QCoreApplication::applicationPid()));
+    qputenv("RUDRA_FRAME_CACHE", QByteArray::fromStdString(frames_dir.string()));
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
@@ -6190,6 +6320,8 @@ TEST(Colorist, MonitorStillsAndProxy) {
     QSettings().setValue("aces/monitor", "scene");   // HDR 1000 is the default: start from Scene
     QSettings().setValue("aces/monitorHdr1000Default", true);
     const auto root = aces_tmp("monitor");
+    QSettings().setValue("cache/diskDir", QString::fromStdString((root / "diskcache").string()));   // 1.5
+    app::DiskFrameCache::instance().set_root(QString::fromStdString((root / "diskcache").string()));
     write_text(root / "pkg" / "manifest.json", aces_manifest(true, true).dump());
     std::filesystem::create_directories(root / "frames");
     for (const char* f : {"a.png", "b.png", "c.png"}) {
@@ -6312,7 +6444,30 @@ for line in sys.stdin:
     t.strength = 0.7;
     w.set_aces_trims(t);
     EXPECT_EQ(w.aces_cached_frames(), 0);
+    // 1.5: the disk cache. The trim set back, the frames are there again: real time at once, nothing rendered.
+    app::DiskFrameCache::instance().flush();
+    w.set_aces_trims({});
+    QTest::qWait(400);   // a prefetch the trim started, if any, ends
+    const auto asked_back = previews().size();
+    w.run("play");
+    EXPECT_TRUE(w.aces_realtime_playing());
+    QTest::qWait(150);
+    EXPECT_EQ(previews().size(), asked_back);
+    w.run("play");
+    EXPECT_FALSE(w.aces_realtime_playing());
+    // RAM too small for one frame: it still plays in real time, streaming from disk.
+    QSettings().setValue("aces/playCacheMB", 1);
+    QTest::qWait(400);   // the paused frame's full-size render, after the stop
+    const auto asked_stream = previews().size();
+    w.run("play");
+    EXPECT_TRUE(w.aces_realtime_playing());
+    const int from = w.aces_shown();
+    ASSERT_TRUE(wait_for([&] { return w.aces_shown() != from; }, 5000));
+    EXPECT_EQ(previews().size(), asked_stream);   // still nothing asked of the model (paused, it renders full size again)
+    w.run("play");
+    app::DiskFrameCache::instance().clear();
     QSettings().clear();
+    app::DiskFrameCache::instance().set_root(QString());
 }
 #endif
 
@@ -7000,7 +7155,7 @@ TEST(AppSimple, LookCheckDeliverAndAdvancedGoesToFull) {
     EXPECT_FALSE(win.shown(win.get("tabGrade")));
     // The screen keeps to the picture: no compare line, pipeline, probe, collections or model card.
     for (const char* id : {"compareBar", "pipe", "probeBtn", "probePanelWrap", "collections", "modelCard", "viewMode",
-                           "viewLayer", "changesBtn", "inventedBtn", "guideBtn", "frameStats", "logCard", "recSourceCard",
+                           "viewLayer", "changesBtn", "inventedBtn", "guideBtn", "frameStats", "recSourceCard",
                            "mode", "preserve", "scopesDock"})
         EXPECT_FALSE(win.shown(win.get(id))) << id;
     for (const char* id : {"holdHint", "viewMenuBtn", "zoomSeg", "scopesBtn", "emptySimple", "lookAdvanced", "lookWaiting"})
@@ -9326,7 +9481,7 @@ TEST(AppLayout, TheViewerBarIsThreeButtonsAndNothingIsLost) {
 
 // Items 5-8: the side panels show what is in use.
 TEST(AppLayout, TheSidePanelsShowWhatIsInUse) {
-    for (const char* k : {"ui/logOpen", "ui/frameStatsOpen"}) QSettings().remove(k);
+    for (const char* k : {"ui/logPanelOpen", "ui/frameStatsOpen"}) QSettings().remove(k);
     Window win("full");
     // The Probe card: there while Probe is on.
     EXPECT_FALSE(win.shown(win.get("probePanelWrap")));
@@ -9334,20 +9489,20 @@ TEST(AppLayout, TheSidePanelsShowWhatIsInUse) {
     EXPECT_TRUE(win.shown(win.get("probePanelWrap")));
     win.w.findChild<QPushButton*>("probeBtn")->click();
     EXPECT_FALSE(win.shown(win.get("probePanelWrap")));
-    // The Log and This frame fold on a click on their heads; closed until opened, remembered.
-    EXPECT_FALSE(win.shown(win.get("log")));
-    QWidget* log_head = win.get("logFold")->parentWidget();
-    QTest::mouseClick(log_head, Qt::LeftButton);
-    EXPECT_TRUE(win.shown(win.get("log")));
-    EXPECT_TRUE(QSettings().value("ui/logOpen").toBool());
-    QTest::mouseClick(log_head, Qt::LeftButton);
-    EXPECT_FALSE(win.shown(win.get("log")));
+    // 1.5: the Log is the panel along the bottom: folded to its bar until opened (a click on the bar), remembered.
+    EXPECT_TRUE(win.shown(win.get("logBar")));
+    EXPECT_FALSE(win.shown(win.get("logView")));
+    QTest::mouseClick(win.get("logBar"), Qt::LeftButton, {}, QPoint(20, 10));
+    EXPECT_TRUE(win.shown(win.get("logView")));
+    EXPECT_TRUE(QSettings().value("ui/logPanelOpen").toBool());
+    QTest::mouseClick(win.get("logBar"), Qt::LeftButton, {}, QPoint(20, 10));
+    EXPECT_FALSE(win.shown(win.get("logView")));
     EXPECT_TRUE(win.shown(win.get("frameSummary")));
     EXPECT_FALSE(win.shown(win.get("measA")));
     QTest::mouseClick(win.get("frameStatsFold")->parentWidget(), Qt::LeftButton);
     EXPECT_TRUE(win.get("measA")->isVisibleTo(&win.w));   // empty (no frame yet), but there
     EXPECT_FALSE(win.shown(win.get("frameSummary")));
-    for (const char* k : {"ui/logOpen", "ui/frameStatsOpen"}) QSettings().remove(k);
+    for (const char* k : {"ui/logPanelOpen", "ui/frameStatsOpen"}) QSettings().remove(k);
     // The scopes: never chosen, they start open only on a wide screen.
     QSettings().remove("window/scopes");
     app::MainWindow w(false);
@@ -9512,6 +9667,19 @@ TEST(Media, TheLibraryKeepsClipsBinsAndSmartBins) {
     EXPECT_TRUE(back.remove(d + "/b.png"));
     EXPECT_EQ(back.clips().size(), 3u);
     EXPECT_TRUE(std::filesystem::exists(dir / "b.png"));   // nothing on disk is touched
+}
+
+// 1.5: the shot's timeline travels in the project; a project before has none.
+TEST(AppTimeline, AProjectCarriesTheTimeline) {
+    Project p;
+    p.timeline_json = R"({"in":12,"out":84,"markers":[{"frame":42,"colour":"#0a84ff","note":"sky banding","who":"Ahmed","added":1}]})";
+    const auto file = std::filesystem::temp_directory_path() / "timeline.rudra";
+    auto back = parse_project(project_json(p, file), file);
+    ASSERT_TRUE(back) << back.error().message;
+    EXPECT_EQ(nlohmann::json::parse(back->timeline_json), nlohmann::json::parse(p.timeline_json));
+    Project old;
+    EXPECT_TRUE(parse_project(project_json(old, file), file)->timeline_json.empty());
+    EXPECT_FALSE(nlohmann::json::parse(project_json(old, file)).contains("timeline"));
 }
 
 TEST(Media, AProjectCarriesItsBins) {
@@ -10443,6 +10611,154 @@ TEST(AppSourceInspection, AMovieWithSuperWhitesIsMeasuredWhenOpened) {
 #endif  // RUDRA_HAVE_STILL_DECODE
 
 // ---- 1.3 (24 Nov 2026): Reconstruct > Clean compression ----
+// ---- the playback disk cache (1.5, 4 Dec 2026) ----------------------------------------------------------------
+
+// Half floats: exact for what half holds, near for the rest; shadows in nits keep their precision.
+TEST(DiskCache, HalfFloatsRoundTrip) {
+    const std::vector<float> in = {0.0f, 1.0f, -2.5f, 0.5f, 65504.0f, 1e-4f, 0.0203f * 10000.0f, 123.456f, 7e-8f, 1e9f};
+    std::vector<std::uint16_t> h(in.size());
+    std::vector<float> out(in.size());
+    app::floats_to_halves(in.data(), h.data(), in.size());
+    app::halves_to_floats(h.data(), out.data(), in.size());
+    for (int i = 0; i < 5; ++i) EXPECT_FLOAT_EQ(out[std::size_t(i)], in[std::size_t(i)]) << i;
+    EXPECT_NEAR(out[5], 1e-4f, 1e-7f);
+    EXPECT_NEAR(out[6], 203.0f, 0.1f);
+    EXPECT_NEAR(out[7], 123.456f, 0.05f);
+    EXPECT_NEAR(out[8], 7e-8f, 3e-8f);   // a denormal
+    EXPECT_TRUE(std::isinf(out[9]));
+    // many values (the SIMD path and its tail): within half's precision
+    std::vector<float> a(1003), b(1003);
+    std::vector<std::uint16_t> ah(1003);
+    for (int i = 0; i < 1003; ++i) a[std::size_t(i)] = 0.001f * float(i * i) - 3.0f;
+    app::floats_to_halves(a.data(), ah.data(), a.size());
+    app::halves_to_floats(ah.data(), b.data(), b.size());
+    for (int i = 0; i < 1003; ++i) EXPECT_NEAR(b[std::size_t(i)], a[std::size_t(i)], std::fabs(a[std::size_t(i)]) * 1e-3 + 1e-4) << i;
+}
+
+TEST(DiskCache, AFrameWrittenReadsBackInItsLooksFolder) {
+    QTemporaryDir dir;
+    QSettings().setValue("cache/diskDir", dir.path());
+    QSettings().setValue("cache/diskOn", true);
+    auto& c = app::DiskFrameCache::instance();
+    c.set_root(dir.path());
+    const int W = 37, H = 21;
+    PlanarBuffer m(3, H, W), b(3, H, W), sd(3, H, W);
+    std::vector<float> codes(std::size_t(W) * H);
+    for (int ch = 0; ch < 3; ++ch)
+        for (int i = 0; i < W * H; ++i) {
+            m.plane(ch)[i] = 1e-6f * float(i + 1) * float(ch + 1);   // the viewer's scale: deep shadows
+            b.plane(ch)[i] = 0.0203f;
+            sd.plane(ch)[i] = float(i % 256) / 255.0f;
+        }
+    for (int i = 0; i < W * H; ++i) codes[std::size_t(i)] = float(i % 256);
+    app::CachedFrame f{std::make_shared<const NetworkLinearImage>(m), std::make_shared<const NetworkLinearImage>(b),
+                       std::make_shared<const SdrImage>(sd), codes};
+    const QString id = app::DiskFrameCache::shot_id("look A", dir.filePath("shot.mov"));
+    EXPECT_NE(id, app::DiskFrameCache::shot_id("look B", dir.filePath("shot.mov")));
+    EXPECT_FALSE(c.has(id, 3));
+    c.put(id, 3, f);
+    EXPECT_TRUE(c.has(id, 3));   // at once: it is queued
+    c.flush();
+    EXPECT_TRUE(QFileInfo::exists(dir.path() + "/" + id + "/f000003.rfc"));
+    auto r = c.read(id, 3);
+    ASSERT_TRUE(r);
+    ASSERT_TRUE(r->model && r->base && r->sdr);
+    ASSERT_EQ(r->codes.size(), codes.size());
+    for (int ch = 0; ch < 3; ++ch)
+        for (int i = 0; i < W * H; i += 13) {
+            const float want = m.plane(ch)[i];
+            EXPECT_NEAR(r->model->buffer().plane(ch)[i], want, want * 1e-3f) << ch << " " << i;   // shadows keep precision
+            EXPECT_NEAR(r->sdr->buffer().plane(ch)[i], sd.plane(ch)[i], 1e-3f);
+        }
+    EXPECT_EQ(r->codes[200], 200.0f);
+    EXPECT_EQ(c.count(id, 10), 1);
+    EXPECT_GT(c.used_bytes(), 0u);
+    // read on a reader thread, back on the GUI thread
+    bool got = false;
+    c.read_async(id, 3, [&](int index, std::optional<app::CachedFrame> g) { got = index == 3 && g && g->model; });
+    ASSERT_TRUE(wait_for([&] { return got; }));
+    c.clear();
+    EXPECT_FALSE(c.has(id, 3));
+    EXPECT_EQ(c.used_bytes(), 0u);
+    QSettings().remove("cache/diskDir");
+    c.set_root(QString());
+}
+
+// Past the limit the folders used longest ago go; the newest stays.
+TEST(DiskCache, ThePastLimitShotsUsedLongestAgoGo) {
+    QTemporaryDir dir;
+    auto& c = app::DiskFrameCache::instance();
+    c.set_root(dir.path());
+    QSettings().setValue("cache/diskMB", 12);   // about two frames below
+    const int W = 512, H = 512;                 // 5.2 MB a frame with its sides
+    PlanarBuffer m(3, H, W, 0.01f);
+    app::CachedFrame f{std::make_shared<const NetworkLinearImage>(m), std::make_shared<const NetworkLinearImage>(m),
+                       std::make_shared<const SdrImage>(PlanarBuffer(3, H, W, 0.5f)), std::vector<float>(std::size_t(W) * H, 1.0f)};
+    (void)c.used_bytes();   // known from here on
+    const QString old_id = app::DiskFrameCache::shot_id("old", "x"), new_id = app::DiskFrameCache::shot_id("new", "x");
+    for (int i = 0; i < 3; ++i) c.put(old_id, i, f);
+    c.flush();
+    EXPECT_TRUE(QDir(dir.path() + "/" + old_id).exists());   // the only (newest) folder stays, past the limit or not
+    QFile stamp(dir.path() + "/" + old_id + "/.used");   // used long ago
+    ASSERT_TRUE(stamp.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    stamp.write("1");
+    stamp.close();
+    QFile::setPermissions(dir.path() + "/" + old_id, QFile::permissions(dir.path() + "/" + old_id));
+    QTest::qWait(1100);   // the new folder is newer on any file system's clock
+    for (int i = 0; i < 3; ++i) c.put(new_id, i, f);
+    c.flush();
+    EXPECT_FALSE(QDir(dir.path() + "/" + old_id).exists());
+    EXPECT_EQ(c.count(new_id, 3), 3);
+    EXPECT_FALSE(c.has(old_id, 0));
+    c.clear();
+    QSettings().remove("cache/diskMB");
+    c.set_root(QString());
+}
+
+// How fast: a 1080p playback frame (model, baseline, SDR, codes) written and read back. Printed; the bound is loose
+// (shared CI disks), the numbers are what matters.
+TEST(DiskCache, A1080pFrameReadsBackInMilliseconds) {
+    QTemporaryDir dir;
+    auto& c = app::DiskFrameCache::instance();
+    c.set_root(dir.path());
+    const int W = 1920, H = 1080;
+    PlanarBuffer m(3, H, W, 0.0203f);
+    app::CachedFrame f{std::make_shared<const NetworkLinearImage>(m), std::make_shared<const NetworkLinearImage>(m),
+                       std::make_shared<const SdrImage>(PlanarBuffer(3, H, W, 0.5f)), std::vector<float>(std::size_t(W) * H, 1.0f)};
+    const QString id = app::DiskFrameCache::shot_id("bench", "x");
+    QElapsedTimer t;
+    t.start();
+    for (int i = 0; i < 8; ++i) c.put(id, i, f);
+    c.flush();
+    const double write_ms = double(t.nsecsElapsed()) / 8e6;
+    t.restart();
+    for (int i = 0; i < 8; ++i) ASSERT_TRUE(c.read(id, i));
+    const double read_ms = double(t.nsecsElapsed()) / 8e6;
+    // in parallel, as playback reads ahead
+    t.restart();
+    int got = 0;
+    for (int i = 0; i < 8; ++i) c.read_async(id, i, [&](int, std::optional<app::CachedFrame> g) { got += g.has_value(); });
+    ASSERT_TRUE(wait_for([&] { return got == 8; }));
+    const double par_ms = double(t.nsecsElapsed()) / 8e6;
+    std::printf("[ disk cache ] 1080p frame (%.1f MB): write %.1f ms, read %.1f ms, read ahead %.1f ms a frame (%.0f fps)\n",
+                double(10ull * W * H * 2) / 1048576.0, write_ms, read_ms, par_ms, 1000.0 / par_ms);
+    EXPECT_LT(read_ms, 250.0);
+    c.clear();
+    c.set_root(QString());
+}
+
+// The RAM budget follows the machine unless set.
+TEST(DiskCache, TheRamBudgetFollowsTheMachine) {
+    QSettings().remove("aces/playCacheMB");
+    const std::uint64_t gb = 1024ull * 1024 * 1024, b = app::ram_cache_budget_bytes();
+    EXPECT_GE(b, 2 * gb);
+    EXPECT_LE(b, 32 * gb);
+    if (app::physical_memory_bytes() > 0) EXPECT_GT(app::physical_memory_bytes(), gb);
+    QSettings().setValue("aces/playCacheMB", 3000);
+    EXPECT_EQ(app::ram_cache_budget_bytes(), 3000ull * 1024 * 1024);
+    QSettings().remove("aces/playCacheMB");
+}
+
 TEST(CleanCompression, TheCommandsMeasureCleanAndKeepTheSource) {
     EXPECT_TRUE(app::clean_filter(0).isEmpty());
     EXPECT_EQ(app::clean_filter(4), "spp=quality=3:qp=4");
@@ -10532,6 +10848,15 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     EXPECT_EQ(btn->text(), "Check compression");
     EXPECT_TRUE(line->text().isEmpty());   // not checked yet
     btn->click();
+    // 1.5 (4 Dec 2026): the pixel check on the frame on screen first; its card goes on to the whole shot's check.
+    if (auto* scan = static_cast<app::PixelScanView*>(w.findChild<QWidget*>("pixelScan")); scan && scan->active()) {
+        EXPECT_TRUE(line->text().isEmpty());   // nothing measured of the shot yet
+        scan->finish_now();
+        auto* go = scan->findChild<QPushButton*>("scanGo");
+        ASSERT_NE(go, nullptr);
+        go->click();
+        EXPECT_FALSE(scan->active());
+    }
     if (QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty()) {   // the check's own lookup: the picture is measured (30 Nov 2026), and
         // without ffmpeg the card says so, never a false OK
         EXPECT_EQ(line->text(), "Not checked: ffmpeg is not on the PATH");
@@ -10561,7 +10886,7 @@ TEST(CleanCompression, CleanSkiesChecksACompressedShotOnceAsItOpens) {
     } on;
     Window win("full");
     auto& w = win.w;
-    auto log_text = [&w] { return w.findChild<QPlainTextEdit*>("log")->toPlainText(); };
+    auto log_text = [&w] { return w.log_panel()->plain_text(); };
     ASSERT_TRUE(w.session().grade.clean_skies);   // on by default
     ASSERT_NE(w.action("clean-skies"), nullptr);
     EXPECT_TRUE(w.action("clean-skies")->isChecked());
@@ -10600,4 +10925,597 @@ TEST(AppSource, TheAppsFramesAreReadAsTheirOwnCodes) {
     const auto back = master_request_from_json(master_request_json(q));
     ASSERT_TRUE(bool(back));
     EXPECT_TRUE(back->own_codes);
+}
+
+// ---- 1.5 (4 Dec 2026, Ahmed): the Log panel along the bottom; the Media panel's one Import, kind filter and sort ----
+TEST(LogPanel, KeepsEveryLineWithItsLevelAndFolds) {
+    QSettings().remove("ui/logPanelOpen");
+    app::LogPanel p;
+    EXPECT_FALSE(p.is_open());
+    p.add("opened Porch.mp4: 97 frames at 24 fps");
+    p.add("Porch.mov was not opened: no video stream");
+    p.add("the model package is missing: C:/models/x");
+    p.add("the model package is missing: C:/models/x");   // again at once: counted, not repeated
+    p.add("Qt said so", app::LogPanel::Level::Warning, "qt");
+    ASSERT_EQ(p.entries().size(), 4u);
+    EXPECT_EQ(p.entries()[0].level, app::LogPanel::Level::Info);
+    EXPECT_EQ(p.entries()[1].level, app::LogPanel::Level::Error);
+    EXPECT_EQ(p.entries()[2].level, app::LogPanel::Level::Warning);
+    EXPECT_EQ(p.entries()[2].repeats, 2);
+    EXPECT_EQ(p.count(app::LogPanel::Level::Warning), 2);
+    EXPECT_EQ(p.count(app::LogPanel::Level::Error), 1);
+    EXPECT_EQ(p.last_line(), "Qt said so");
+    EXPECT_TRUE(p.plain_text().startsWith("opened Porch.mp4"));
+    EXPECT_EQ(p.findChild<QLabel*>("logErrorCount")->text(), QString::fromUtf8("\u2716 1"));
+    p.set_open(true);
+    EXPECT_TRUE(QSettings().value("ui/logPanelOpen").toBool());
+    EXPECT_TRUE(p.findChild<QPlainTextEdit*>("logView")->toPlainText().contains("was not opened"));
+    // Errors only: the one line.
+    find<app::Seg>(p, "logFilter")->button("error")->click();   // Seg has no Q_OBJECT: findChild<app::Seg*> does not compile (Qt 6.8)
+    const QString shown = p.findChild<QPlainTextEdit*>("logView")->toPlainText();
+    EXPECT_TRUE(shown.contains("was not opened"));
+    EXPECT_FALSE(shown.contains("opened Porch.mp4"));
+    p.clear();
+    EXPECT_TRUE(p.entries().empty());
+    p.set_open(false);
+    QSettings().remove("ui/logPanelOpen");
+}
+
+TEST(LogPanel, IsAlongTheBottomOfTheWindowAndCtrlLOpensIt) {
+    QSettings().remove("ui/logPanelOpen");
+    Window win("full");
+    app::LogPanel* p = win.w.log_panel();
+    ASSERT_NE(p, nullptr);
+    win.w.log("a line from the window");
+    EXPECT_EQ(p->last_line(), "a line from the window");
+    // Under the body (viewer, rails), the whole width.
+    const auto body = win.box(win.get("bodyStack")), log = win.box(p);
+    EXPECT_GE(log[1], body[1] + body[3]);
+    EXPECT_EQ(log[2], win.w.centralWidget()->width());
+    QAction* a = win.w.findChild<QAction*>("showLog");
+    ASSERT_NE(a, nullptr);
+    EXPECT_EQ(a->shortcut(), QKeySequence("Ctrl+L"));
+    a->trigger();
+    EXPECT_TRUE(p->is_open());
+    EXPECT_TRUE(win.shown(win.get("logView")));
+    a->trigger();
+    EXPECT_FALSE(p->is_open());
+    QSettings().remove("ui/logPanelOpen");
+}
+
+TEST(Media, OneImportAKindFilterAndASort) {
+    QSettings().remove("media/library");
+    QSettings().remove("media/sort");
+    Window win("full");
+    auto* panel = win.w.media_panel();
+    auto& lib = win.w.library();
+    lib.clear();
+    const auto dir = fresh_dir("media-kinds");
+    std::filesystem::create_directories(dir / "seq");
+    for (const char* f : {"seq/b_0001.exr", "seq/b_0002.exr", "a_photo.jpg", "z_clip.mov"}) std::ofstream(dir / f) << "x";
+    auto q = [&](const char* f) { return QString::fromStdString((dir / f).string()); };
+    // Import is one button, straight to the picker (no folder import, no dialog in front of it).
+    auto* imp = win.w.findChild<QPushButton*>("mediaImport");
+    ASSERT_NE(imp, nullptr);
+    EXPECT_TRUE(imp->text().contains("Import"));
+    EXPECT_EQ(win.w.findChild<QDialog*>("mediaImportDialog"), nullptr);
+    // Sequences are detected by default: a frame brings its sequence in as one clip.
+    EXPECT_TRUE(app::MediaPanel::detect_sequences());
+    panel->imported({q("seq/b_0001.exr"), q("a_photo.jpg"), q("z_clip.mov")});
+    ASSERT_EQ(panel->list()->count(), 3);
+    EXPECT_NE(lib.find(q("seq")), nullptr);
+    // The kind filter.
+    panel->show_kind("movie");
+    EXPECT_EQ(panel->list()->count(), 1);
+    panel->show_kind("folder");
+    EXPECT_EQ(panel->list()->count(), 1);
+    EXPECT_EQ(text_of(win.w, "mediaBinCount"), "1 clip");
+    panel->show_kind("all");
+    // By name: a_photo, seq, z_clip.
+    panel->set_sort("name");
+    EXPECT_EQ(QFileInfo(panel->list()->item(0)->data(Qt::UserRole).toString()).fileName(), "a_photo.jpg");
+    EXPECT_EQ(QFileInfo(panel->list()->item(2)->data(Qt::UserRole).toString()).fileName(), "z_clip.mov");
+    panel->set_sort("newest");
+    QSettings().remove("media/sort");
+    QSettings().remove("media/library");
+    std::filesystem::remove_all(dir);
+}
+
+// The Source report as rows, with the whole of it under Details (UI review: it was one wall of text).
+TEST(AppSourceInspection, TheReportIsRowsWithTheRestUnderDetails) {
+    QSettings().remove("ui/sourceDetails");
+    rudra::app::SourcePanel panel;
+    rudra::VideoStreamInfo stream;
+    stream.width = 1920;
+    stream.height = 1080;
+    stream.color_range = "tv";
+    stream.color_transfer = "bt709";
+    panel.inspect_source(true, true, stream);
+    EXPECT_FALSE(panel.findChild<QWidget*>("sourceSummary")->isHidden());
+    EXPECT_TRUE(panel.findChild<QLabel*>("sourceInspection")->isHidden());   // folded under Details
+    EXPECT_EQ(panel.findChild<QLabel*>("sourceSuggest")->text(), "Suggested: BT.1886 shoulder");
+    EXPECT_TRUE(panel.findChild<QLabel*>("sourceFlag")->text().startsWith("Limited range"));
+    panel.findChild<QPushButton*>("sourceDetailsBtn")->click();
+    EXPECT_FALSE(panel.findChild<QLabel*>("sourceInspection")->isHidden());
+    panel.findChild<QPushButton*>("sourceDetailsBtn")->click();
+    panel.inspect_source(false, false, {});   // no shot: the one line, whole
+    EXPECT_TRUE(panel.findChild<QWidget*>("sourceSummary")->isHidden());
+    EXPECT_FALSE(panel.findChild<QLabel*>("sourceInspection")->isHidden());
+    QSettings().remove("ui/sourceDetails");
+}
+
+// 1.5 (4 Dec 2026, Ahmed: "do the missing parts"): the bin's metadata table, nested bins, relink, colours, flags,
+// names, keys, progress and the Clip info inspector.
+TEST(Media, BinsNestRenameMoveAndDeleteWithWhatIsInside) {
+    app::MediaLibrary lib;
+    const QString day = lib.create_bin("Day 2");
+    const QString plates = lib.create_bin("Plates", day);
+    EXPECT_EQ(plates, "Day 2/Plates");
+    EXPECT_EQ(app::MediaLibrary::bin_leaf(plates), "Plates");
+    EXPECT_EQ(app::MediaLibrary::bin_parent(plates), "Day 2");
+    EXPECT_EQ(lib.create_bin("a/b"), "a-b");   // '/' is the nesting, not part of a name
+    lib.add("/x/a.mov");
+    lib.file("/x/a.mov", plates);
+    EXPECT_EQ(lib.bins_in_order(), (QStringList{"a-b", "Day 2", "Day 2/Plates"}));
+    // Renaming the parent carries the bins inside it and their clips.
+    EXPECT_TRUE(lib.rename_bin(day, "Day 3"));
+    EXPECT_TRUE(lib.bins().contains("Day 3/Plates"));
+    EXPECT_EQ(lib.count("Day 3/Plates"), 1);
+    EXPECT_TRUE(lib.rename_bin("Day 3/Plates", "BG"));   // a leaf name keeps it where it is
+    EXPECT_TRUE(lib.bins().contains("Day 3/BG"));
+    EXPECT_TRUE(lib.move_bin("Day 3/BG", {}));
+    EXPECT_TRUE(lib.bins().contains("BG"));
+    EXPECT_FALSE(lib.move_bin("Day 3", "Day 3"));
+    EXPECT_TRUE(lib.move_bin("BG", "Day 3"));
+    EXPECT_TRUE(lib.delete_bin("Day 3"));   // and what is inside it; the clip stays in All media
+    EXPECT_EQ(lib.bins(), QStringList{"a-b"});
+    EXPECT_EQ(lib.clips().size(), 1u);
+    EXPECT_TRUE(lib.clips().front().bins.isEmpty());
+}
+
+TEST(Media, ARelinkedClipKeepsItsBinsColourAndSettings) {
+    const auto dir = fresh_dir("media-relink");
+    std::filesystem::create_directories(dir / "old");
+    std::filesystem::create_directories(dir / "new/deep");
+    std::ofstream(dir / "new/deep/A001.mov") << "x";
+    const QString was = QString::fromStdString((dir / "old/A001.mov").string());
+    app::MediaLibrary lib;
+    lib.add(was);
+    const QString bin = lib.create_bin("Selects");
+    lib.file(was, bin);
+    lib.find(was)->colour = "green";
+    lib.find(was)->flag = "good";
+    lib.find(was)->add_version(QJsonObject{{"exposure", 0.5}});
+    EXPECT_TRUE(lib.find(was)->offline());
+    const QString now = QString::fromStdString((dir / "new/deep/A001.mov").string());
+    EXPECT_FALSE(lib.relink(was, "/nowhere/A001.mov"));   // not there
+    ASSERT_TRUE(lib.relink(was, now));
+    const app::MediaClip* c = lib.find(now);
+    ASSERT_NE(c, nullptr);
+    EXPECT_FALSE(c->offline());
+    EXPECT_TRUE(c->bins.contains(bin));
+    EXPECT_EQ(c->colour, "green");
+    EXPECT_EQ(c->flag, "good");
+    EXPECT_TRUE(c->has_settings());
+    EXPECT_FALSE(c->scanned());   // looked at again where it is now
+    // Through the window: every offline clip found by name in a folder.
+    QSettings().remove("media/library");
+    Window win("full");
+    auto& wl = win.w.library();
+    wl.clear();
+    wl.add(was);
+    EXPECT_EQ(win.w.relink_offline_in(QString::fromStdString((dir / "new").string())), 1);
+    EXPECT_NE(wl.find(now), nullptr);
+    QSettings().remove("media/library");
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Media, TheListIsATableOfColumnsAndTheInspectorSaysWhatAClipIs) {
+    QSettings().remove("media/library");
+    QSettings().remove("media/columns");
+    Window win("full");
+    auto* panel = win.w.media_panel();
+    auto& lib = win.w.library();
+    lib.clear();
+    const auto dir = fresh_dir("media-table");
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "b.mov") << "x";
+    std::ofstream(dir / "a.jpg") << "x";
+    const QString mov = QString::fromStdString((dir / "b.mov").string()), jpg = QString::fromStdString((dir / "a.jpg").string());
+    lib.add(jpg);
+    app::MediaClip* m = lib.add(mov);
+    m->length = "0:04";
+    m->meta = QJsonObject{{"fps", 23.976}, {"frames", 96}, {"seconds", 4.004}, {"width", 1920}, {"height", 1080},
+                          {"codec", "ProRes 422 HQ"}, {"bits", 10}, {"chroma", "4:2:2"}, {"primaries", "bt709"},
+                          {"transfer", "bt709"}, {"timecode", "01:00:10:00"}, {"reel", "A001"}};
+    panel->set_list_mode(true);
+    EXPECT_EQ(panel->list()->viewMode(), QListView::ListMode);
+    app::ClipTable* t = panel->table();
+    ASSERT_NE(t, nullptr);
+    EXPECT_FALSE(t->isHidden());
+    ASSERT_EQ(t->topLevelItemCount(), 2);
+    QTreeWidgetItem* row = nullptr;
+    for (int i = 0; i < 2; ++i)
+        if (t->topLevelItem(i)->data(0, Qt::UserRole).toString() == app::MediaLibrary::clean(mov)) row = t->topLevelItem(i);
+    ASSERT_NE(row, nullptr);
+    EXPECT_EQ(row->text(t->column("fps")), "23.976");
+    EXPECT_EQ(row->text(t->column("resolution")), QString::fromUtf8("1920 × 1080"));
+    EXPECT_EQ(row->text(t->column("codec")), "ProRes 422 HQ");
+    EXPECT_EQ(row->text(t->column("timecode")), "01:00:10:00");
+    EXPECT_EQ(row->text(t->column("bits")), "10-bit 4:2:2");
+    EXPECT_TRUE(t->isColumnHidden(t->column("path")));   // off by default; the header's menu shows it
+    // Sorting by a column.
+    t->sortByColumn(t->column("name"), Qt::AscendingOrder);
+    EXPECT_EQ(t->topLevelItem(0)->text(0), "a.jpg");
+    // Search finds a reel.
+    win.w.findChild<QLineEdit*>("mediaSearch")->setText("A001");
+    EXPECT_EQ(t->topLevelItemCount(), 1);
+    win.w.findChild<QLineEdit*>("mediaSearch")->clear();
+    // The inspector, for the selected clip.
+    panel->show_info(true);
+    panel->select({mov});
+    EXPECT_EQ(panel->inspected(), app::MediaLibrary::clean(mov));
+    bool reel = false;
+    for (QLabel* l : win.w.findChild<QWidget*>("mediaInspector")->findChildren<QLabel*>()) reel = reel || l->text() == "A001";
+    EXPECT_TRUE(reel);
+    panel->show_info(false);
+    panel->set_list_mode(false);
+    QSettings().remove("media/library");
+    QSettings().remove("media/infoOpen");
+    QSettings().remove("media/listMode");
+    std::filesystem::remove_all(dir);
+}
+
+TEST(Media, ColoursFlagsNamesKeysAndProgress) {
+    QSettings().remove("media/library");
+    Window win("full");
+    auto* panel = win.w.media_panel();
+    auto& lib = win.w.library();
+    lib.clear();
+    const auto dir = fresh_dir("media-triage");
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "a.mov") << "x";
+    std::ofstream(dir / "b.mov") << "x";
+    const QString a = QString::fromStdString((dir / "a.mov").string()), b = QString::fromStdString((dir / "b.mov").string());
+    lib.add(a);
+    lib.add(b);
+    panel->refresh();
+    panel->set_colour({a, b}, "red");
+    panel->set_flag({a}, "good");
+    EXPECT_EQ(lib.find(a)->colour, "red");
+    EXPECT_EQ(lib.find(a)->flag, "good");
+    EXPECT_TRUE(app::clip_colour("red").isValid());
+    EXPECT_FALSE(app::clip_colour("").isValid());
+    EXPECT_TRUE(panel->rename_clip(a, "SH010 hero"));
+    EXPECT_EQ(lib.find(a)->name(), "SH010 hero");
+    EXPECT_EQ(lib.find(a)->file_name(), "a.mov");
+    EXPECT_TRUE(panel->rename_clip(a, "a.mov"));   // the file's own name: no label
+    EXPECT_TRUE(lib.find(a)->label.isEmpty());
+    // Saved with the library.
+    app::MediaLibrary back;
+    back.from_json(lib.to_json());
+    EXPECT_EQ(back.find(b)->colour, "red");
+    // Enter opens the selection.
+    QStringList opened;
+    auto was_open = panel->open;
+    panel->open = [&opened](const QStringList& p) { opened = p; };
+    panel->select({b});
+    QTest::keyClick(panel->list(), Qt::Key_Return);
+    EXPECT_EQ(opened, QStringList{app::MediaLibrary::clean(b)});
+    panel->open = was_open;
+    EXPECT_EQ(panel->remove_clips({b}), 1);
+    EXPECT_EQ(lib.clips().size(), 1u);
+    EXPECT_TRUE(std::filesystem::exists(dir / "b.mov"));   // the files stay
+    // The import's progress row.
+    panel->set_progress(1, 4);
+    EXPECT_TRUE(win.shown(win.get("mediaProgress")));
+    EXPECT_EQ(text_of(win.w, "mediaProgressText"), "Analysing 2 of 4");
+    panel->set_progress(4, 4);
+    EXPECT_FALSE(win.shown(win.get("mediaProgress")));
+    QSettings().remove("media/library");
+    std::filesystem::remove_all(dir);
+}
+
+#ifdef RUDRA_HAVE_STILL_DECODE
+// The scan reads a movie's facts and keeps frames to scrub through.
+TEST(Media, TheScanReadsTheMoviesFactsAndKeepsFramesToScrub) {
+    const auto dir = fresh_dir("media-probe");
+    std::filesystem::create_directories(dir);
+    const auto movie = dir / "bars.mov";
+    const auto made = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24:duration=2",
+                                          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-timecode", "01:00:00:00", "-color_primaries",
+                                          "bt709", "-color_trc", "bt709", "-colorspace", "bt709", movie.string()});
+    if (!made || made->exit_code != 0) GTEST_SKIP() << "no ffmpeg";
+    const app::MediaScan s = app::scan_media_file(QString::fromStdString(movie.string()));
+    ASSERT_TRUE(s.ok) << s.error.toStdString();
+    EXPECT_EQ(s.meta.value("fps").toDouble(), 24.0);
+    EXPECT_EQ(s.meta.value("frames").toInt(), 48);
+    EXPECT_TRUE(s.meta.value("codec").toString().startsWith("H.264")) << s.meta.value("codec").toString().toStdString();
+    EXPECT_EQ(s.meta.value("bits").toInt(), 8);
+    EXPECT_EQ(s.meta.value("timecode").toString(), "01:00:00:00");
+    EXPECT_EQ(s.meta.value("width").toInt(), 320);
+    EXPECT_GE(s.strip.size(), 6u);
+    std::filesystem::remove_all(dir);
+}
+#endif
+
+TEST(Media, HoverScrubsThroughAClipsFrames) {
+    QSettings().remove("media/library");
+    Window win("full");
+    auto* panel = win.w.media_panel();
+    auto& lib = win.w.library();
+    lib.clear();
+    const auto dir = fresh_dir("media-hover");
+    std::filesystem::create_directories(dir);
+    std::ofstream(dir / "c.mov") << "x";
+    const QString c = QString::fromStdString((dir / "c.mov").string());
+    lib.add(c);
+    panel->set_list_mode(false);
+    std::vector<QImage> frames;
+    for (int i = 0; i < 8; ++i) {
+        QImage f(64, 36, QImage::Format_RGB32);
+        f.fill(QColor(i * 30, 40, 200 - i * 20));
+        frames.push_back(f);
+    }
+    panel->set_strip(c, frames);
+    EXPECT_EQ(panel->strip(c).size(), 8u);
+    panel->refresh();
+    ASSERT_EQ(panel->list()->count(), 1);
+    QListWidgetItem* it = panel->list()->item(0);
+    const QRect r = panel->list()->visualItemRect(it);
+    const QSize is = panel->list()->iconSize();
+    auto mid = [&](QListWidgetItem* x) { const QImage im = x->icon().pixmap(is).toImage(); return qint64(im.pixel(im.width() / 3, im.height() / 2)); };
+    const qint64 before = mid(it);
+    QMouseEvent move(QEvent::MouseMove, QPointF(r.left() + r.width() * 0.9, r.top() + 10), QPointF(), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(panel->list()->viewport(), &move);
+    const qint64 after = mid(panel->list()->item(0));
+    EXPECT_NE(before, after);   // a frame from late in the clip
+    QSettings().remove("media/library");
+    std::filesystem::remove_all(dir);
+}
+
+// ---- 1.5 (4 Dec 2026, Ahmed: "users raise the exposure and the compression shows in the shadows"): the shadow clean ----
+TEST(CleanCompression, TheShadowCleansStrengthComesFromHowHardTheCodecStarvedThePicture) {
+    using app::ShadowClean;
+    // A 10-bit HEVC master at 15 Mbps (1080p24, ~0.30 bits a pixel): its shadows are its own.
+    EXPECT_EQ(app::choose_shadow_clean(false, "hevc", 0.30, 10, 1.00, 1.00), ShadowClean::Off);
+    // Web H.264 (x264 CRF 28, 0.016-0.030 measured) and an 8-bit 1440p H.264 at 4.5 Mbps (0.050): standard.
+    EXPECT_EQ(app::choose_shadow_clean(false, "h264", 0.016, 8, 1.09, 1.05), ShadowClean::Standard);
+    EXPECT_EQ(app::choose_shadow_clean(false, "h264", 0.030, 8, 1.09, 1.05), ShadowClean::Standard);
+    EXPECT_EQ(app::choose_shadow_clean(false, "h264", 0.051, 8, 1.08, 1.03), ShadowClean::Standard);
+    // x265 CRF 30 (0.008-0.018 measured): standard, and strong when starved harder.
+    EXPECT_EQ(app::choose_shadow_clean(false, "hevc", 0.018, 8, 1.03, 1.03), ShadowClean::Standard);
+    EXPECT_EQ(app::choose_shadow_clean(false, "hevc", 0.005, 8, 1.03, 1.03), ShadowClean::Strong);
+    // A good H.264 (~0.12): light; its lifted shadows' block grid raises it a step.
+    EXPECT_EQ(app::choose_shadow_clean(false, "h264", 0.12, 8, 1.02, 1.00), ShadowClean::Light);
+    EXPECT_EQ(app::choose_shadow_clean(false, "h264", 0.12, 8, 1.02, 1.20), ShadowClean::Standard);
+    // A ProRes is judged by what it shows (it may have been made from an H.264).
+    EXPECT_EQ(app::choose_shadow_clean(false, "prores", 1.5, 10, 1.00, 1.00), ShadowClean::Off);
+    EXPECT_EQ(app::choose_shadow_clean(false, "prores", 1.5, 10, 1.00, 1.10), ShadowClean::Light);
+    // A JPEG by its block grid.
+    EXPECT_EQ(app::choose_shadow_clean(true, {}, 0, 8, 1.02, 1.0), ShadowClean::Off);
+    EXPECT_EQ(app::choose_shadow_clean(true, {}, 0, 8, 1.20, 1.0), ShadowClean::Standard);
+    EXPECT_EQ(app::choose_shadow_clean(true, {}, 0, 8, 1.40, 1.0), ShadowClean::Strong);
+    EXPECT_EQ(app::parse_shadow_clean("Standard"), ShadowClean::Standard);
+    EXPECT_FALSE(app::parse_shadow_clean("auto"));
+}
+
+TEST(CleanCompression, TheShadowGridSeesBlocksTheWholeFrameMisses) {
+    const int w = 256, h = 128;
+    std::vector<std::uint8_t> smooth(std::size_t(w) * h), blocky(std::size_t(w) * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            // A dark ramp (codes 20..60) with fine noise; the blocky one holds each 8x8 block's mean.
+            const double v = 20.0 + 40.0 * x / (w - 1) + ((x * 7 + y * 13) % 5 - 2) * 0.6;
+            smooth[std::size_t(y) * w + x] = std::uint8_t(std::lround(v));
+        }
+    for (int by = 0; by < h; by += 8)
+        for (int bx = 0; bx < w; bx += 8) {
+            double s = 0;
+            for (int y = by; y < by + 8; ++y)
+                for (int x = bx; x < bx + 8; ++x) s += smooth[std::size_t(y) * w + x];
+            for (int y = by; y < by + 8; ++y)
+                for (int x = bx; x < bx + 8; ++x) blocky[std::size_t(y) * w + x] = std::uint8_t(std::lround(s / 64));
+        }
+    EXPECT_LT(app::shadow_block_grid(smooth.data(), w, h, w), 1.1);
+    EXPECT_GT(app::shadow_block_grid(blocky.data(), w, h, w), 1.5);
+    // Bright pictures have no shadows to judge: 1.0.
+    std::vector<std::uint8_t> bright(std::size_t(w) * h, 200);
+    EXPECT_DOUBLE_EQ(app::shadow_block_grid(bright.data(), w, h, w), 1.0);
+}
+
+TEST(CleanCompression, TheShadowCleanWritesTenBitsAndTakesTheLiftedBlocksAway) {
+    const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
+    const auto dir = fresh_dir("shadow-clean");
+    std::filesystem::create_directories(dir);
+    const QString src = QString::fromStdString((dir / "dark.mp4").string()), out = QString::fromStdString((dir / "clean.mkv").string());
+    // A dark, slightly noisy, moving ramp squeezed by x264: blocks and plateaus in the shadows.
+    QProcess make;
+    make.start(ffmpeg, {"-v", "error", "-y", "-f", "lavfi", "-i",
+                        "gradients=s=320x192:c0=0x060606:c1=0x262626:x0=0:y0=0:x1=320:y1=192:speed=0.02:d=1:r=24,noise=alls=1:allf=t",
+                        "-c:v", "libx264", "-crf", "36", "-pix_fmt", "yuv420p", src});
+    ASSERT_TRUE(make.waitForFinished(60000));
+    if (make.exitCode() != 0) GTEST_SKIP() << make.readAllStandardError().toStdString();
+    const QStringList args = app::clean_movie_arguments(src, out, 0, app::ShadowClean::Standard, "yuv420p");
+    EXPECT_TRUE(args.contains("-filter_complex"));
+    if (qEnvironmentVariableIsSet("RUDRA_PRINT_GRAPH")) std::cout << "GRAPH " << args[args.indexOf("-filter_complex") + 1].toStdString() << std::endl;
+    QProcess clean;
+    clean.start(ffmpeg, args);
+    ASSERT_TRUE(clean.waitForFinished(120000));
+    if (clean.exitCode() != 0 && QString::fromUtf8(clean.readAllStandardError()).contains("No such filter"))
+        GTEST_SKIP() << "this ffmpeg has no limitdiff or bilateral";
+    ASSERT_EQ(clean.exitCode(), 0) << clean.readAllStandardError().toStdString();
+    QProcess probe;
+    probe.start(QStandardPaths::findExecutable("ffprobe"), {"-v", "error", "-select_streams", "v:0", "-show_entries",
+                                                           "stream=pix_fmt,color_range", "-of", "default=nw=1", out});
+    ASSERT_TRUE(probe.waitForFinished(30000));
+    EXPECT_TRUE(QString::fromUtf8(probe.readAllStandardOutput()).contains("pix_fmt=yuv420p10le"));
+    // The lifted shadows' block grid, before and after (the same middle frame as 8-bit luma).
+    auto grid = [&](const QString& f) {
+        QProcess p;
+        p.start(ffmpeg, {"-v", "error", "-ss", "0.5", "-i", f, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"});
+        p.waitForFinished(30000);
+        const QByteArray raw = p.readAllStandardOutput();
+        return raw.size() >= 320 * 192 ? app::shadow_block_grid(reinterpret_cast<const std::uint8_t*>(raw.constData()), 320, 192, 320) : -1.0;
+    };
+    const double before = grid(src), after = grid(out);
+    EXPECT_GT(before, 0.0);
+    EXPECT_LT(after, before);
+    EXPECT_GT(before, 1.25);   // the blocks a +3 stop lift shows (1.39 to 1.85 between runs: the encoder threads)
+    EXPECT_LT(after, 1.12) << before << " -> " << after;   // gone (1.05)
+    std::filesystem::remove_all(dir);
+}
+
+// The whole action on a real shot (RUDRA_HARD_CLIP: an 8-bit web H.264 with dark shadows): Check compression finds the
+// shadows, picks a strength, and the shot becomes a 10-bit cleaned copy whose sidecar says what was done.
+#ifdef RUDRA_HAVE_STILL_DECODE
+TEST(CleanCompression, AWebMovieIsCleanedInTheShadowsEndToEnd) {
+    const QString clip = qEnvironmentVariable("RUDRA_HARD_CLIP");
+    if (clip.isEmpty() || QStandardPaths::findExecutable("ffmpeg").isEmpty()) GTEST_SKIP() << "set RUDRA_HARD_CLIP";
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    w.open_media(clip);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }, 60000));
+    w.clean_compression();
+    ASSERT_TRUE(wait_for([&] { return w.shot_clean_sidecar().has_value(); }, 600000)) << w.log_panel()->plain_text().toStdString();
+    const auto side = w.shot_clean_sidecar();
+    std::cout << "sidecar: " << side->filter.toStdString() << " | " << app::shadow_clean_id(side->shadows).toStdString() << " | "
+              << side->shadows_why.toStdString() << " | shadow grid before " << side->shadow_grid_before << std::endl;
+    EXPECT_NE(side->shadows, app::ShadowClean::Off);
+}
+#endif
+
+// 1.5 (4 Dec 2026): the pixel check (pixel_scan.hpp), what Check compression shows first.
+
+namespace {
+// 64 x 32: the left half dark with a codec's steps (each 8 x 8 block flat, a code apart from its neighbour, lifted
+// they are far apart); the right half dark and smooth (a ramp, a code a pixel); the bottom row of blocks bright.
+QImage scan_test_frame() {
+    QImage img(64, 32, QImage::Format_RGB888);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) {
+            int c;
+            if (y >= 24) c = 200;
+            else if (x < 32) c = 20 + 6 * (((x / 8) + (y / 8)) % 2);
+            else c = 20 + (x - 32);
+            img.setPixel(x, y, qRgb(c, c, c));
+        }
+    return img;
+}
+}  // namespace
+
+TEST(PixelScan, BlocksAreToldBlockyCleanOrNotShadow) {
+    const QImage img = scan_test_frame();
+    const auto luma = app::scan_luma(img);
+    const auto s = app::scan_blocks(luma.data(), img.width(), img.height(), img.width());
+    ASSERT_EQ(s.cols, 8);
+    ASSERT_EQ(s.rows, 4);
+    for (int bx = 0; bx < 8; ++bx) EXPECT_EQ(s.kind[std::size_t(s.index(bx, 3))], app::kBlockSkip) << bx;   // bright
+    for (int by = 0; by < 3; ++by)
+        for (int bx = 0; bx < 3; ++bx) EXPECT_EQ(s.kind[std::size_t(s.index(bx, by))], app::kBlockBlocky) << bx << "," << by;
+    for (int by = 0; by < 3; ++by)
+        for (int bx = 5; bx < 8; ++bx) EXPECT_EQ(s.kind[std::size_t(s.index(bx, by))], app::kBlockClean) << bx << "," << by;
+    EXPECT_EQ(s.skip, 8);
+    EXPECT_EQ(s.clean + s.blocky, 24);
+    EXPECT_GT(s.blocky_share(), 0.3);
+    // A step into a bright neighbour is the picture, not the codec: the dark block above the bright row is not blocky
+    // because of it.
+    const auto d = app::scan_block_detail(luma.data(), 64, 32, 64, 6, 2);
+    for (double e : d.col_edge) EXPECT_EQ(e, 0.0);
+    EXPECT_GT(app::scan_lift_code(20), 20.0);
+    EXPECT_NEAR(app::scan_code_nits(255), 100.0, 1e-9);
+}
+
+TEST(PixelScan, TheScanCountsEveryBlockAndEndsOnACard) {
+    QSettings().clear();
+    QWidget host;
+    host.resize(1200, 760);
+    auto* v = new app::PixelScanView(&host);
+    v->setGeometry(0, 0, 1200, 760);
+    host.show();
+    bool cleaned = false, closed = false;
+    v->clean_requested = [&] { cleaned = true; };
+    v->closed = [&] { closed = true; };
+    v->start(scan_test_frame(), "test", 5.0);
+    EXPECT_TRUE(v->active());
+    EXPECT_FALSE(v->finished());
+    EXPECT_TRUE(v->inspector()->isVisible());   // shown the first time
+    v->finish_now();
+    EXPECT_TRUE(v->finished());
+    EXPECT_EQ(v->counted_blocky(), v->result().blocky);
+    EXPECT_EQ(v->counted_clean(), v->result().clean);
+    EXPECT_EQ(v->counted_skip(), v->result().skip);
+    auto* go = v->findChild<QPushButton*>("scanGo");
+    ASSERT_NE(go, nullptr);
+    EXPECT_TRUE(go->isVisible());
+    EXPECT_EQ(go->text(), "Clean the shadows");   // more than a tenth of the shadow blocks are blocky
+    // A block chosen: the scan pauses there and the inspector reads it.
+    v->select_block(v->result().index(6, 1));
+    EXPECT_TRUE(v->paused());
+    EXPECT_EQ(v->inspector()->block(), v->result().index(6, 1));
+    EXPECT_TRUE(v->inspector()->verdict_text().startsWith("Clean"));
+    v->select_worst();
+    EXPECT_EQ(v->result().kind[std::size_t(v->selected_block())], app::kBlockBlocky);
+    EXPECT_TRUE(v->inspector()->verdict_text().startsWith("Blocky"));
+    // Hidden: a pill instead, and remembered.
+    v->inspector()->hide_button()->click();
+    EXPECT_FALSE(v->inspector()->isVisible());
+    EXPECT_TRUE(v->findChild<QPushButton*>("scanPill")->isVisible());
+    EXPECT_FALSE(QSettings().value("pixelScan/inspector", true).toBool());
+    v->findChild<QPushButton*>("scanPill")->click();
+    EXPECT_TRUE(v->inspector()->isVisible());
+    // A click on the inspector is not a click on the picture under it.
+    const int before = v->selected_block();
+    QTest::mouseClick(v->inspector(), Qt::LeftButton, {}, QPoint(100, 120));
+    EXPECT_EQ(v->selected_block(), before);
+    // A click on the picture inspects that block.
+    const QRectF p = v->picture_rect();
+    QTest::mouseClick(v, Qt::LeftButton, {}, (p.topLeft() + QPointF(p.width() * 0.9, p.height() * 0.1)).toPoint());
+    EXPECT_EQ(v->selected_block(), v->result().index(7, 0));
+    go->click();
+    EXPECT_TRUE(cleaned);
+    EXPECT_TRUE(closed);
+    EXPECT_FALSE(v->active());
+}
+
+TEST(PixelScan, TheInspectorKeepsOutOfTheCursorsWay) {
+    QSettings().clear();
+    QWidget host;
+    host.resize(1200, 760);
+    auto* v = new app::PixelScanView(&host);
+    v->setGeometry(0, 0, 1200, 760);
+    host.show();
+    QImage img(640, 360, QImage::Format_RGB888);
+    img.fill(QColor(20, 20, 20));
+    v->start(img, "flat", 5.0);
+    const auto& s = v->result();
+    v->select_block(s.index(s.cols - 2, 1));   // under the top right corner
+    EXPECT_LT(v->inspector()->x(), v->width() / 2);
+    v->select_block(s.index(1, 1));            // top left: it goes back
+    EXPECT_GT(v->inspector()->x(), v->width() / 2);
+    v->inspector()->corner_button()->click();  // pinned top left, whatever the cursor
+    EXPECT_LT(v->inspector()->x(), v->width() / 2);
+    EXPECT_LT(v->inspector()->y(), v->height() / 2);
+    EXPECT_LE(v->inspector()->geometry().bottom(), int(v->picture_rect().bottom()));
+}
+
+TEST(PixelScan, CheckCompressionShowsThePixelCheckFirst) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.add_files({decode_dir() / "png8_rgb.png"});
+    ASSERT_FALSE(w.frames().empty());
+    ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+    auto* stack = w.findChild<QStackedWidget*>("viewerStack");
+    auto* scan = static_cast<app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));
+    ASSERT_NE(stack, nullptr);
+    ASSERT_NE(scan, nullptr);
+    EXPECT_NE(stack->currentWidget(), scan);
+    w.check_compression_visual();
+    EXPECT_EQ(stack->currentWidget(), scan);
+    EXPECT_TRUE(scan->active());
+    QTest::keyClick(scan, Qt::Key_Escape);
+    EXPECT_FALSE(scan->active());
+    EXPECT_NE(stack->currentWidget(), scan);
 }

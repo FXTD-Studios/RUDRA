@@ -1,4 +1,6 @@
 #include "main_window.hpp"
+#include "pixel_scan.hpp"
+#include "log_panel.hpp"
 #include "batch_queue.hpp"
 #include "rudra/deliver/video_encode.hpp"
 #include "rudra/deliver/exr.hpp"
@@ -39,6 +41,8 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QDirIterator>
+#include <map>
 #include <QPointer>
 #include <QStatusBar>
 #include <QFrame>
@@ -200,6 +204,18 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
     }
     session_.on_change([this](std::uint32_t what) { session_changed(what); });
     build_ui(with_viewer);
+    {   // 1.5: Qt's own warnings and errors in the Log panel too, from any thread, on the window's
+        QPointer<LogPanel> panel(log_panel_);
+        set_app_log_sink([panel](bool error, const QString& message) {
+            // Messages a platform plugin repeats for nothing (the offscreen grabs, a window moved between screens).
+            if (message.contains(QLatin1String("propagateSizeHints")) || message.contains(QLatin1String("does not support raise")) ||
+                message.contains(QLatin1String("QWindowsWindow::setGeometry")))
+                return;
+            QMetaObject::invokeMethod(qApp, [panel, error, message] {
+                if (panel) panel->add(message, error ? LogPanel::Level::Error : LogPanel::Level::Warning, QStringLiteral("qt"));
+            }, Qt::QueuedConnection);
+        });
+    }
     setAcceptDrops(true);   // a drop anywhere opens (the page's window drop)
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) {
@@ -314,6 +330,7 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
 }
 
 MainWindow::~MainWindow() {
+    set_app_log_sink({});   // 1.5: the Log panel goes with the window
     headroom_export_cancel_ = true;   // a headroom export publishes nothing once cancelled
     if (headroom_export_worker_.joinable()) headroom_export_worker_.join();
     headroom_.reset();   // cancels its decoder and joins its worker; queued frames become no-ops
@@ -790,6 +807,7 @@ std::vector<std::pair<QString, KeyRows>> keyboard_groups(const KeyRows& rows) {
         {QStringLiteral("Viewer"),
          {QStringLiteral("B (hold)"), QStringLiteral("W"), QStringLiteral("\u2190 \u2192"), QStringLiteral("F")}},
         {QStringLiteral("Playback"), {QStringLiteral(", / ."), QStringLiteral("Home / End"), QStringLiteral("Space")}},
+        {QStringLiteral("Timeline"), {QStringLiteral("J K L"), QStringLiteral("I"), QStringLiteral("O / M"), QStringLiteral("\u2191 \u2193")}},
         {QStringLiteral("Shot"), {QStringLiteral("O"), QStringLiteral("M")}},
         {QStringLiteral("Grade"), {QStringLiteral("[ / ]"), QStringLiteral("1 2 3 4"), QStringLiteral("P")}},
         {QStringLiteral("Edit"), {QStringLiteral("Z / Y"), QStringLiteral("?")}},
@@ -847,6 +865,12 @@ void MainWindow::show_keyboard() {
     KeyRows rows;
     for (const auto& r : shortcut_sheet()) rows.emplace_back(qs(r.keys), qs(r.what));
     rows.emplace_back(QStringLiteral("F"), QStringLiteral("Fit image to window"));   // native (Window > Fit)
+    // 1.5: the timeline's keys (native). O and M stay Open and Master: they mean out and marker once the timeline
+    // has been clicked, as in an editor whose timeline has focus.
+    rows.emplace_back(QStringLiteral("J K L"), QStringLiteral("Shuttle back, stop, forward (again: 2\u00d7, 4\u00d7)"));
+    rows.emplace_back(QStringLiteral("I"), QStringLiteral("Mark in at the playhead"));
+    rows.emplace_back(QStringLiteral("O / M"), QStringLiteral("Timeline clicked: mark out / add a marker (Shift: no note)"));
+    rows.emplace_back(QStringLiteral("\u2191 \u2193"), QStringLiteral("Timeline clicked: previous / next marker"));
     auto* d = new Sheet(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->setObjectName("sheet");
@@ -905,7 +929,7 @@ void MainWindow::show_keyboard() {
             rh->addLayout(caps);
             sec->addWidget(row);
         }
-        const bool left = group == QLatin1String("Viewer") || group == QLatin1String("Playback");
+        const bool left = group == QLatin1String("Viewer") || group == QLatin1String("Playback") || group == QLatin1String("Timeline");
         col[left ? 0 : 1]->addLayout(sec);
     }
     for (auto* c : col) {
@@ -1407,6 +1431,8 @@ void MainWindow::close_frames() {
     clear_scopes();
     clip_bar_->hide();
     scrub_->set_count(0);
+    tl_stop_reverse();
+    tl_load();   // 1.5: no shot, no in/out or markers
     refresh_library();
     probe_pixel(std::nullopt);
     update_pipe();
@@ -1512,6 +1538,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     });
     engine_->set_sequence(int(frames_.size()));
     scrub_->set_count(int(frames_.size()));
+    tl_load();   // 1.5: the shot's in/out and markers, its rate for the ruler
     first_thumb_ = QImage();
     refresh_library();
     refresh_enabled();
@@ -1569,6 +1596,8 @@ void MainWindow::toggle_play() {
         }
         if (frames_.size() < 2) return;
         // Every frame cached with what the screen shows: real time at the shot's rate (28 Oct 2026 review).
+        // 1.5: cached in RAM or on disk (the disk cache streams ahead of the playhead).
+        aces_cache_fresh();
         if (aces_cached_frames() == int(frames_.size())) {
             const double fps = shot_video_ && shot_video_->fps && *shot_video_->fps > 0 ? *shot_video_->fps : deliver_.fps;
             if (!aces_rt_timer_) {
@@ -1584,7 +1613,14 @@ void MainWindow::toggle_play() {
                     const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - aces_rt_t0_).count();
                     const int n = int(frames_.size());
                     const int due = (aces_rt_from_ + int(el * aces_rt_timer_fps_)) % n;
+                    aces_stream_ahead(due);   // 1.5: from disk into RAM, ahead of the playhead
                     if (due == current_) return;
+                    if (!aces_cache_[std::size_t(due)]) {   // still on its way from disk: hold here, the clock from it
+                        ++aces_rt_waits_;
+                        aces_rt_from_ = due;
+                        aces_rt_t0_ = std::chrono::steady_clock::now();
+                        return;
+                    }
                     aces_rt_dropped_ += ((due - current_ + n) % n) - 1;
                     ++aces_rt_shown_;
                     current_ = due;
@@ -1611,7 +1647,8 @@ void MainWindow::toggle_play() {
             aces_rt_timer_->setInterval(std::max(1, int(std::lround(500.0 / aces_rt_timer_fps_))));   // ticks twice a frame
             aces_rt_t0_ = std::chrono::steady_clock::now();
             aces_rt_from_ = current_;
-            aces_rt_shown_ = aces_rt_dropped_ = 0;
+            aces_rt_shown_ = aces_rt_dropped_ = aces_rt_waits_ = 0;
+            aces_stream_ahead(current_);
             fill_view_cache_.clear();   // fills at the playback size while playing
             aces_rt_playing_ = true;
             btn_play_->set_glyph(IconButton::Glyph::Pause);
@@ -1646,6 +1683,14 @@ void MainWindow::toggle_play() {
         return;
     }
     if (frames_.size() < 2 || !engine_) return;
+    tl_stop_reverse();
+    if (shuttle_ <= 0) shuttle_ = tl_play_speed_ >= 4 ? 3 : std::max(1, tl_play_speed_);
+    // 1.5: play starts inside in/out: from the in point when the playhead is outside them or at the out.
+    if (scrub_) {
+        const int n = int(frames_.size());
+        const int lo = std::max(0, scrub_->in_point()), hi = scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1;
+        if ((scrub_->in_point() >= 0 || scrub_->out_point() >= 0) && (current_ < lo || current_ >= hi)) step_to(lo);
+    }
     btn_play_->set_glyph(IconButton::Glyph::Pause);
     play_.setInterval(std::max(1, int(std::lround(1000.0 / play_fps()))));
     play_state_->playing = true;
@@ -1662,6 +1707,7 @@ void MainWindow::toggle_play() {
                     : QStringLiteral("; analytic")));
     play_.start();
     play_status_.start();
+    sync_timeline_bar();
 }
 
 double MainWindow::play_fps() const {
@@ -1708,6 +1754,8 @@ void MainWindow::halt_playback() {
         statusBar()->clearMessage();
         show_own_values();
     }
+    if (shuttle_ > 0) shuttle_ = 0;
+    sync_timeline_bar();
 }
 
 void MainWindow::show_own_values() {
@@ -1762,18 +1810,30 @@ void MainWindow::play_tick() {
     }
     play_tick_missed_ = false;
     const int n = int(frames_.size());
-    int next = current_ + 1;
+    // 1.5: the shuttle's speed (L again: 2x, 4x) and the in/out range.
+    const int speed = std::max(1, tl_shuttle_speed());
+    int next = current_ + speed;
     if (realtime_) {
         // Keep time: the frame the clock has reached, skipping those the model has not.
         const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - play_t0_).count();
-        const int due = play_from_ + int(t * play_fps());
+        const int due = play_from_ + int(t * play_fps() * speed);
         if (due > next) {
             play_skipped_ += due - next;
             next = due;
         }
     }
-    if (next >= n) {   // the loop: from the top, the clock and the decoder again
-        next %= n;
+    const int lo = scrub_ ? std::max(0, scrub_->in_point()) : 0;
+    const int hi = scrub_ && scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1;
+    if (next > hi) {
+        if (!tl_loop()) {   // 1.5: Loop off: it stops at the out point (or the last frame)
+            step_to(hi);
+            stop_playback();
+            shuttle_ = 0;
+            sync_timeline_bar();
+            return;
+        }
+        // the loop: from the in point (the top without one), the clock and the decoder again
+        next = lo;
         play_t0_ = std::chrono::steady_clock::now();
         play_from_ = next;
         start_feeder(next + 1);
@@ -1895,6 +1955,7 @@ static QString timecode(int frame, double fps) {
 void MainWindow::sync_playhead() {
     const int n = int(frames_.size());
     tc_->setText(timecode(n ? current_ : 0, 24.0));
+    tl_sync_position();   // 1.5: / duration · frame N of M
     scrub_->set_position(n > 1 ? double(current_) / double(n - 1) : 0.0);
 }
 
@@ -2074,7 +2135,7 @@ void MainWindow::sync_ui() {
         auto* sub = findChild<QLabel*>("shotSub");
         if (n == 0) {
             title->setText("No shot open");
-            sub->setText("Drop frames, or open a folder");
+            sub->setText("Drop or import a video, image or sequence");
         } else {
             title->setText(shot_title());
             QString res;
@@ -2099,7 +2160,9 @@ void MainWindow::sync_ui() {
     btn_master_->setEnabled((ready && pending_reason("master").isEmpty()) || mastering());
     btn_reprocess_->setEnabled(ready);
     btn_reprocess_->setVisible(ready && workspace_ != "simple");   // 1.2.6: offered once there is a frame to reprocess
-    if (viewer_stack_->count() > 1) viewer_stack_->setCurrentIndex(n > 0 ? 1 : 0);
+    if (pixel_scan_ && pixel_scan_->active() && n == 0) close_pixel_scan();   // the shot went: the check with it
+    const bool has_view = viewer_stack_->count() > 1 && viewer_stack_->widget(1) != pixel_scan_;   // no viewer in tests
+    if (!(pixel_scan_ && pixel_scan_->active())) viewer_stack_->setCurrentIndex(n > 0 && has_view ? 1 : 0);
     sync_deliver();
     sync_aces_trims();
     sync_simple();
@@ -2400,6 +2463,7 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
                           : f.coverage.shadow_pct > 1.0 ? ScrubBar::Lane::Shadows
                                                         : ScrubBar::Lane::None;
         scrub_->set_lane(current_, lane);
+        scrub_->set_measure(current_, f.coverage.clipped_pct, f.coverage.shadow_pct);   // 1.5: the timeline's graph
         int hi = 0, sh = 0;
         for (int i = 0; i < scrub_->count(); ++i) {
             hi += scrub_->lane(i) == ScrubBar::Lane::Highlights;
@@ -2411,16 +2475,18 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
         if (library_)
             if (MediaClip* c = library_->find(current_media_path())) {
                 const bool was_clipped = c->clipped, was_crushed = c->crushed;
-                const QString was_info = c->info;
+                const QString was_info = c->info, was_length = c->length;
                 c->clipped = c->clipped || f.coverage.clipped_pct > 0.01;
                 c->crushed = c->crushed || f.coverage.shadow_pct > 1.0;
                 QString res;
                 if (current_frame_ && current_frame_->header.source_resolution)
                     res = QString::fromStdString(*current_frame_->header.source_resolution).replace('x', QChar(0xd7));
                 const bool many = shot_kind_ != "files" && frames_.size() > 1;
-                c->info = many ? QStringLiteral("%1 f%2").arg(frames_.size()).arg(res.isEmpty() ? QString() : QStringLiteral(" \u00b7 ") + res)
-                               : res;
-                if (c->clipped != was_clipped || c->crushed != was_crushed || c->info != was_info) {
+                // 1.5: the size on the card's line, the length on its picture (a movie's time, from the scan, stays)
+                c->info = res.isEmpty() ? c->info : res;
+                if (many && (c->length.isEmpty() || c->length.endsWith(QLatin1String(" f"))))
+                    c->length = QStringLiteral("%1 f").arg(frames_.size());
+                if (c->clipped != was_clipped || c->crushed != was_crushed || c->info != was_info || c->length != was_length) {
                     save_library();
                     if (media_panel_) media_panel_->refresh();
                 }
@@ -2688,7 +2754,13 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
     }
     const bool sequence = to_movie || findChild<QComboBox*>("renderMode")->currentData().toString() == "sequence";
     std::vector<std::filesystem::path> sources;
-    if (!injected) sources = sequence ? frames_ : std::vector<std::filesystem::path>{frames_[std::size_t(current_)]};
+    // 1.5: a sequence takes in to out when Deliver's Frames says so; the numbers stay the shot's own
+    const auto [range_a, range_b] = deliver_range();
+    const bool ranged = !injected && sequence && deliver_ranged();
+    if (!injected)
+        sources = !sequence ? std::vector<std::filesystem::path>{frames_[std::size_t(current_)]}
+                  : ranged  ? std::vector<std::filesystem::path>(frames_.begin() + range_a, frames_.begin() + range_b + 1)
+                            : frames_;
     const std::size_t n = injected ? (sequence ? count : 1) : sources.size();
     RenderPlan plan;
     plan.render_dir = folder.toStdString();
@@ -2698,7 +2770,7 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
                                    : QString::fromStdString(plan.render_name) +
                                          (sequence ? QStringLiteral(".[0-9][0-9][0-9][0-9][0-9][0-9].exr") : QStringLiteral(".exr"));
     plan.render_count = int(n);
-    plan.frame_start = to_movie ? 0 : findChild<QSpinBox*>("renderStart")->value();
+    plan.frame_start = to_movie ? 0 : findChild<QSpinBox*>("renderStart")->value() + (ranged ? range_a : 0);
     plan.sequence = sequence;
     auto targets = master_targets(plan);
     if (targets) last_master_targets_ = *targets;   // 1.2.6: the QC report reads their sidecars
@@ -2877,6 +2949,15 @@ QString open_file_filter() {
     for (const auto& s : video_suffixes()) movies << "*" + QString::fromStdString(s);
     const QString stills = QStringLiteral("*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.dpx");   // .exr: 1.3.2, .dpx: 1.3.3
     return QStringLiteral("Stills and movies (%1 %2);;Movies (%2);;Stills (%1);;RUDRA projects (*.rudra);;All files (*)")
+        .arg(stills, movies.join(' '));
+}
+
+// 1.5: Media's Import: videos and images, no projects (a project opens with File > Open project).
+QString media_import_filter() {
+    QStringList movies;
+    for (const auto& s : video_suffixes()) movies << "*" + QString::fromStdString(s);
+    const QString stills = QStringLiteral("*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.dpx");
+    return QStringLiteral("Videos and images (%1 %2);;Videos (%2);;Images and image sequences (%1);;All files (*)")
         .arg(stills, movies.join(' '));
 }
 
@@ -3498,7 +3579,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
 }
 
 void MainWindow::log(const QString& line) {
-    if (log_) log_->appendPlainText(line);
+    if (log_panel_) log_panel_->add(line);
     app_log_line(line);   // and the log file, when the app installed one (startup.hpp)
 }
 
@@ -3898,70 +3979,56 @@ void MainWindow::build_media_panel(QVBoxLayout* v, int at) {
         log(QStringLiteral("Media: %1 imported").arg(n));
         scan_media(paths);   // 1.2.6: the smart bins fill as each is looked at
     };
-    media_panel_->imported = import;
-    media_panel_->import_files = [this, import] {
-        const QStringList files = QFileDialog::getOpenFileNames(this, QStringLiteral("Import into Media"), {}, open_file_filter());
-        if (!files.isEmpty()) import(files);
-    };
-    media_panel_->import_folder = [this, import] {
-        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Import a folder of frames"));
-        if (!dir.isEmpty()) import({dir});
-    };
-    // 1.3.2 (user request): Import… from the right-click menu: videos and images, and a box that brings a numbered
-    // image sequence in as one clip (media_import_paths).
-    media_panel_->import_media = [this, import] {
-        QDialog d(this);
-        d.setObjectName(QStringLiteral("mediaImportDialog"));
-        d.setWindowTitle(QStringLiteral("Import into Media"));
-        auto* v = new QVBoxLayout(&d);
-        auto* what = new QLabel(QStringLiteral("Nothing picked yet."), &d);
-        what->setObjectName(QStringLiteral("mediaImportPicked"));
-        what->setWordWrap(true);
-        auto* row = new QHBoxLayout;
-        auto* files_btn = new QPushButton(QStringLiteral("Videos and images\u2026"), &d);
-        auto* folder_btn = new QPushButton(QStringLiteral("Folder of frames\u2026"), &d);
-        row->addWidget(files_btn);
-        row->addWidget(folder_btn);
-        row->addStretch(1);
-        auto* seq = new QCheckBox(QStringLiteral("Image sequence: numbered frames come in as one clip"), &d);
-        seq->setObjectName(QStringLiteral("mediaImportSequence"));
-        seq->setChecked(QSettings().value(QStringLiteral("media/importSequence"), false).toBool());   // off: phone photos are numbered too
-        seq->setToolTip(QStringLiteral("Pick one frame of shot_0001.exr to shot_0240.exr (or all of them) and the sequence is one "
-                                       "clip. Off: every image is a clip of its own"));
-        auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
-        box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Import"));
-        box->button(QDialogButtonBox::Ok)->setEnabled(false);
-        v->addLayout(row);
-        v->addWidget(what);
-        v->addWidget(seq);
-        v->addWidget(box);
-        auto picked = std::make_shared<QStringList>();
-        auto show = [what, box, picked] {
-            QStringList names;
-            for (const QString& p : *picked) names << QFileInfo(p).fileName();
-            what->setText(picked->isEmpty() ? QStringLiteral("Nothing picked yet.")
-                                            : QStringLiteral("%1 picked: %2").arg(picked->size()).arg(names.mid(0, 6).join(QStringLiteral(", ")) +
-                                                                                                     (names.size() > 6 ? QStringLiteral(", \u2026") : QString())));
-            box->button(QDialogButtonBox::Ok)->setEnabled(!picked->isEmpty());
-        };
-        connect(files_btn, &QPushButton::clicked, &d, [&d, picked, show] {
-            const QStringList f = QFileDialog::getOpenFileNames(&d, QStringLiteral("Videos and images"), {}, open_file_filter());
-            for (const QString& p : f) if (!picked->contains(p)) *picked << p;
-            show();
-        });
-        connect(folder_btn, &QPushButton::clicked, &d, [&d, picked, show] {
-            const QString f = QFileDialog::getExistingDirectory(&d, QStringLiteral("A folder of frames"));
-            if (!f.isEmpty() && !picked->contains(f)) *picked << f;
-            show();
-        });
-        connect(box, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-        connect(box, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-        if (d.exec() != QDialog::Accepted || picked->isEmpty()) return;
-        QSettings().setValue(QStringLiteral("media/importSequence"), seq->isChecked());
+    // 1.5 (Ahmed, 3-4 Dec 2026): one Import, straight to the file picker (no dialog in front of it, no "folder of
+    // frames" button): videos and images; with Detect image sequences on (the Media panel's ⋯ menu, on by default),
+    // a numbered frame brings its sequence in as one clip (media_import_paths). Files dropped on the panel too.
+    auto bring_in = [this, import](const QStringList& picked) {
         QStringList notes;
-        import(media_import_paths(*picked, seq->isChecked(), &notes));
+        import(media_import_paths(picked, MediaPanel::detect_sequences(), &notes));
         for (const QString& n : notes) log(QStringLiteral("Media: ") + n);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.back(), 10000);
+    };
+    media_panel_->imported = bring_in;
+    media_panel_->import_media = [this, bring_in] {
+        const QString last = QSettings().value(QStringLiteral("media/importDir")).toString();
+        const QStringList files = QFileDialog::getOpenFileNames(
+            this, QStringLiteral("Import videos, images or image sequences"), last, media_import_filter());
+        if (files.isEmpty()) return;
+        QSettings().setValue(QStringLiteral("media/importDir"), QFileInfo(files.front()).absolutePath());
+        bring_in(files);
+    };
+    media_panel_->import_files = media_panel_->import_media;
+    {   // Ctrl+I, as an NLE's Import
+        auto* a = new QAction(QStringLiteral("Import media"), this);
+        a->setObjectName(QStringLiteral("mediaImportAction"));
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
+        a->setShortcutContext(Qt::WindowShortcut);
+        connect(a, &QAction::triggered, this, [this] {
+            if (media_panel_ && media_panel_->import_media) media_panel_->import_media();
+        });
+        addAction(a);
+    }
+    // 1.5: relink, as an NLE's: one clip to where its file is now, or every offline clip found under a folder.
+    media_panel_->relink_one = [this](const QString& from) {
+        const MediaClip* c = library_->find(from);
+        if (!c) return;
+        const bool seq = c->kind == "folder";
+        const QString start = QFileInfo(QFileInfo(from).absolutePath()).exists() ? QFileInfo(from).absolutePath()
+                                                                                  : QSettings().value(QStringLiteral("media/importDir")).toString();
+        const QString picked = QFileDialog::getOpenFileName(
+            this, seq ? QStringLiteral("Relink %1: pick one frame of the sequence").arg(c->name())
+                      : QStringLiteral("Relink %1").arg(c->name()),
+            start, media_import_filter());
+        if (picked.isEmpty()) return;
+        const QString to = seq ? QFileInfo(picked).absolutePath() : picked;
+        if (relink_media(from, to)) statusBar()->showMessage(QStringLiteral("Relinked %1").arg(QFileInfo(to).fileName()), 8000);
+    };
+    media_panel_->relink_offline = [this] {
+        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Find the offline clips in this folder (and the folders in it)"),
+                                                              QSettings().value(QStringLiteral("media/importDir")).toString());
+        if (dir.isEmpty()) return;
+        const int n = relink_offline_in(dir);
+        statusBar()->showMessage(QStringLiteral("Relinked %1 offline clip%2").arg(n).arg(n == 1 ? "" : "s"), 10000);
     };
     media_panel_->clear_vram = [this] {
         const QString s = clear_vram();
@@ -4020,29 +4087,92 @@ void MainWindow::note_media(const QString& path) {
     scan_media({path});   // 1.2.6: its smart bins, if it was not scanned yet
 }
 
+bool MainWindow::relink_media(const QString& from, const QString& to) {
+    if (!library_) return false;
+    const QString was = MediaLibrary::clean(from);
+    if (!library_->relink(from, to)) {
+        log(QStringLiteral("Media: could not relink %1 to %2 (not there, or already in Media)").arg(QFileInfo(from).fileName(), to));
+        return false;
+    }
+    log(QStringLiteral("Media: relinked %1 to %2").arg(QFileInfo(was).fileName(), QDir::toNativeSeparators(to)));
+    save_library();
+    mark_dirty();
+    if (media_panel_) media_panel_->refresh();
+    scan_media({to});
+    return true;
+}
+
+int MainWindow::relink_offline_in(const QString& folder) {
+    if (!library_) return 0;
+    std::vector<const MediaClip*> offline;
+    for (const MediaClip& c : library_->clips())
+        if (c.offline()) offline.push_back(&c);
+    if (offline.empty()) return 0;
+    // Every file and folder name under it, a bounded walk (a whole drive is not walked forever).
+    std::map<QString, QString> files, dirs;
+    QDirIterator it(folder, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    for (int n = 0; it.hasNext() && n < 200000; ++n) {
+        const QString p = it.next();
+        const QFileInfo fi = it.fileInfo();
+        auto& m = fi.isDir() ? dirs : files;
+        m.try_emplace(fi.fileName().toLower(), p);
+    }
+    QStringList pairs_from, pairs_to;
+    for (const MediaClip* c : offline) {
+        const auto& m = c->kind == "folder" ? dirs : files;
+        if (const auto f = m.find(c->file_name().toLower()); f != m.end()) {
+            pairs_from << c->path;
+            pairs_to << f->second;
+        }
+    }
+    int n = 0;
+    for (qsizetype i = 0; i < pairs_from.size(); ++i) n += relink_media(pairs_from[i], pairs_to[i]) ? 1 : 0;
+    log(QStringLiteral("Media: relinked %1 of %2 offline clips from %3").arg(n).arg(offline.size()).arg(QDir::toNativeSeparators(folder)));
+    return n;
+}
+
 void MainWindow::scan_media(const QStringList& paths) {
     if (!library_) return;
     for (const QString& p : paths) {
         const MediaClip* c = library_->find(p);
-        if (!c || c->scanned() || scan_queue_.contains(c->path) || !QFileInfo::exists(c->path)) continue;
+        // 1.5: a clip from before the bin's columns (no metadata yet) is looked at again too.
+        if (!c || (c->scanned() && !c->meta.isEmpty()) || scan_queue_.contains(c->path) || c->path == scan_current_ ||
+            !QFileInfo::exists(c->path))
+            continue;
         scan_queue_ << c->path;
+        ++scan_total_;
     }
     if (!scan_running_) run_next_scan();
+    show_scan_progress();
+}
+
+void MainWindow::show_scan_progress() {
+    if (!media_panel_) return;
+    QStringList busy = scan_queue_;
+    if (!scan_current_.isEmpty()) busy.prepend(scan_current_);
+    media_panel_->set_busy(busy);
+    media_panel_->set_progress(scan_done_, scan_total_);
+    if (scan_queue_.isEmpty() && scan_current_.isEmpty()) scan_total_ = scan_done_ = 0;
 }
 
 void MainWindow::run_next_scan() {
     if (scan_queue_.isEmpty()) {
         scan_running_ = false;
+        scan_current_.clear();
+        show_scan_progress();
         return;
     }
     scan_running_ = true;
     const QString path = scan_queue_.takeFirst();
+    scan_current_ = path;
+    show_scan_progress();
     const QPointer<MainWindow> self(this);
     // Off the UI thread (a movie is three ffmpeg seeks); the answer comes back on it.
     std::thread([path, self] {
         MediaScan s = scan_media_file(path);
         QMetaObject::invokeMethod(qApp, [self, s = std::move(s)] {
             if (!self) return;
+            ++self->scan_done_;
             self->apply_media_scan(s);
             self->run_next_scan();
         }, Qt::QueuedConnection);
@@ -4061,7 +4191,10 @@ void MainWindow::apply_media_scan(const MediaScan& s) {
         c->clipped = c->clipped || s.clipped_pct >= kScanClippedPct;
         c->crushed = c->crushed || s.crushed_pct >= kScanCrushedPct;
         if (c->info.isEmpty()) c->info = s.info;
+        if (c->length.isEmpty() || (c->kind == "movie" && !s.length.isEmpty())) c->length = s.length;
+        if (!s.meta.isEmpty()) c->meta = s.meta;   // 1.5: the bin's columns and the inspector
         if (media_panel_ && media_panel_->thumb(c->path).isNull() && !s.thumb.isNull()) media_panel_->set_thumb(c->path, s.thumb);
+        if (media_panel_ && !s.strip.empty()) media_panel_->set_strip(c->path, s.strip);   // 1.5: scrubbing on hover
     }
     save_library();
     if (media_panel_) media_panel_->refresh();
