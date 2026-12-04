@@ -60,6 +60,7 @@ public:
     int open_height() const { return open_height_; }
     void set_open_height(int h);
     std::function<void(bool open)> opened;   // the window resizes its splitter
+    std::function<void(Level level)> logged;  // 1.5 final: a warning or error brings the folded bar back
 
     static constexpr int kBarHeight = 30;
 

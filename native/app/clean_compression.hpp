@@ -64,6 +64,9 @@ QStringList clean_still_arguments(const QString& source, const QString& out, int
 // 1.5 (3 Dec 2026): Clean skies checks a compressed shot as it opens (MainWindow::maybe_auto_clean_compression).
 // The app tests turn that off (it measures with ffmpeg and may open a cleaned copy as the shot); one test turns it on.
 void set_auto_clean_for_tests(bool on);
+// 1.5 final: the dead pixel finder's "Watch for new ones on every import" default (on; the tests turn it off).
+void set_dead_watch_default_for_tests(bool on);
+bool dead_watch_default();
 bool auto_clean_compression_enabled();
 
 // The cleaned copies of `source` live here (the app's cache, one folder per source file and strength).

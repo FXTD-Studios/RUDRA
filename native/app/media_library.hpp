@@ -43,6 +43,7 @@ struct MediaClip {
     bool clipped = false;         // smart bins: what RUDRA measured when it was open
     bool crushed = false;
     bool delivered = false;
+    bool dead_pixels = false;     // 1.5 final: the dead pixel finder found the sensor's stuck pixels in it
     // 1.2.6: what the scan on import found (media_scan.hpp): its worst frame's clipped and crushed
     // shares, in per cent; -1 until it is scanned.
     double clipped_pct = -1.0, crushed_pct = -1.0;
@@ -88,6 +89,7 @@ public:
     static constexpr const char* kClipped = "smart:clipped";
     static constexpr const char* kCrushed = "smart:crushed";
     static constexpr const char* kDelivered = "smart:delivered";
+    static constexpr const char* kDeadPixels = "smart:deadpixels";   // 1.5 final (design audit)
 
     static QString kind_of(const QString& path);   // "still", "folder" or "movie" (by the file system)
     static QString clean(const QString& path);
@@ -212,6 +214,12 @@ public:
     void show_bin(const QString& bin);
     void set_list_mode(bool list);
     bool list_mode() const { return list_; }
+    // 1.5 final (the second design audit, 5 Dec 2026): the sidebar as Photos has it. LIBRARY (All media and the
+    // smart bins), the artist's BINS when there are any, then CLIPS: a row for each, a 64 px frame, its name and
+    // its length and size. The search, the kind filter, the table and Clip info stay, out of sight (the panel's
+    // menu, View > Media as a list).
+    void set_sidebar(bool on);
+    bool sidebar() const { return sidebar_; }
     ClipList* list() const { return list_view_; }
     QStringList selected() const;   // the selected clips' paths, in the panel's order
     // 1.3.2: off Media, every clip of a kind ("movie", "still", "folder"; "" every clip), bins kept; nothing on
@@ -283,7 +291,8 @@ private:
 
     MediaLibrary* lib_;
     QString bin_ = MediaLibrary::kAll, open_path_;
-    bool list_ = false;
+    bool list_ = false, sidebar_ = false;
+    QWidget *head_ = nullptr, *bin_head_ = nullptr, *clips_head_ = nullptr;
     QLineEdit* search_ = nullptr;
     QWidget* bins_box_ = nullptr;
     QVBoxLayout* bins_v_ = nullptr;

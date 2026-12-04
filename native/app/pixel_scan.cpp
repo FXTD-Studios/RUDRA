@@ -1,6 +1,9 @@
 #include "pixel_scan.hpp"
 
+#include <map>
+
 #include <QDateTime>
+#include <QSettings>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -8,6 +11,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -193,138 +197,241 @@ QImage scan_heat(const BlockScan& s) {
 // ---------------------------------------------------------------------------------------------------------------------
 
 namespace {
-constexpr int kBarHeight = 44;
-constexpr int kInspectorWidth = 268;
-constexpr int kMargin = 12;
+constexpr int kPanelWidth = 320;
+constexpr int kFoot = 40;
+constexpr int kMargin = 24;
 const char* kViewStyle = R"(
-#pixelScanBar { background: #1c1c1c; border-top: 1px solid #2a2a2a; }
-#pixelScan QPushButton { background: #2a2a2a; color: #d1d1d1; border: 1px solid #3a3a3a; border-radius: 6px;
-    padding: 3px 10px; font-family: "Geist"; font-size: 12px; min-height: 20px; }
-#pixelScan QPushButton:hover { background: #3a3a3a; color: #f5f5f5; }
-#pixelScan QPushButton:checked { background: #1d3a5c; border-color: #409cff; color: #f5f5f5; }
-#pixelScan QPushButton#scanGo { background: #0a84ff; border-color: #409cff; color: #ffffff; font-weight: 600; }
+#pixelScanPanel { background: #1c1c1c; border-left: 1px solid #000; }
+QScrollArea#pixelScanPanel > QWidget > QWidget { background: #1c1c1c; }
+#pixelScan QPushButton { background: #2a2a2a; color: #f5f5f5; border: 1px solid #3a3a3a; border-radius: 10px;
+    padding: 0px 14px; font-family: "Geist"; font-size: 14px; min-height: 40px; }
+#pixelScan QPushButton:hover { background: #3a3a3a; }
+#pixelScan QPushButton#scanSkip { background: transparent; color: #d1d1d1; }
+#pixelScan QPushButton#scanGo { background: #0a84ff; border: 0; color: #ffffff; font-weight: 600; }
 #pixelScan QPushButton#scanGo:hover { background: #409cff; }
-#pixelScan QPushButton#scanPill { background: rgba(28,28,28,235); border-color: #484848; border-radius: 13px; padding: 4px 12px; }
-#pixelScan QPushButton#inspCorner, #pixelScan QPushButton#inspHide { background: transparent; border: 1px solid transparent;
-    padding: 0px; min-height: 18px; min-width: 22px; max-width: 22px; color: #a1a1a1; font-size: 12px; }
-#pixelScan QPushButton#inspCorner:hover, #pixelScan QPushButton#inspHide:hover { background: #3a3a3a; color: #f5f5f5; }
-#pixelScanCount { color: #a1a1a1; font-family: "Geist"; font-size: 12px; }
-#pixelScanCard { background: rgba(28,28,28,242); border: 1px solid #3a3a3a; border-radius: 10px; }
-#pixelScanCardTitle { color: #f5f5f5; font-family: "Geist"; font-size: 14px; font-weight: 600; }
-#pixelScanCardText { color: #a1a1a1; font-family: "Geist"; font-size: 12px; }
+#pixelScan QPushButton#scanCardClose { background: transparent; border: 0; color: #a1a1a1; font-size: 13px; min-height: 32px; }
+#pixelScan QPushButton#scanClose { background: transparent; border: 0; color: #a1a1a1; font-size: 13px; min-height: 28px; padding: 0px 6px; }
+#pixelScan QPushButton#scanClose:hover { color: #f5f5f5; }
+#pixelScanTitle { color: #f5f5f5; font-family: "Geist"; font-size: 20px; font-weight: 600; }
+#pixelScanIntro, #pixelScanLegend, #pixelScanWhat { color: #8e8e8e; font-family: "Geist"; font-size: 13px; }
+#pixelScanBig { color: #f5f5f5; font-family: "Geist"; font-size: 48px; font-weight: 600; }
+#pixelScanBigSub { color: #f5f5f5; font-family: "Geist"; font-size: 15px; font-weight: 500; }
+#pixelScanSay { color: #f5f5f5; font-family: "Geist"; font-size: 14px; font-weight: 500; }
+#pixelScanSayCard, #pixelScanCard { background: #232323; border-radius: 12px; }
+#pixelScanCardText { color: #8e8e8e; font-family: "Geist"; font-size: 12px; }
+#pixelScanCardTitle { color: #f5f5f5; font-family: "Geist"; font-size: 14px; font-weight: 500; }
+#pixelScanStrength, #pixelScanCompare { background: #111113; border-radius: 8px; }
+#pixelScanStrength QPushButton, #pixelScanCompare QPushButton { background: transparent; border: 0; border-radius: 6px;
+    color: #d1d1d1; font-size: 12px; min-height: 28px; padding: 0px 6px; }
+#pixelScanStrength QPushButton:checked, #pixelScanCompare QPushButton:checked { background: #3a3a3c; color: #f5f5f5; }
+#pixelScanStrengthNote { color: #8e8e8e; font-family: "Geist"; font-size: 12px; }
 )";
+
+// The clean / blocky / not-read-yet bar.
+class ShareBar : public QWidget {
+public:
+    explicit ShareBar(QWidget* parent) : QWidget(parent) { setFixedHeight(10); }
+    void set(double clean, double blocky) {
+        clean_ = clean, blocky_ = blocky;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter g(this);
+        g.setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(rect()), 5, 5);
+        g.setClipPath(clip);
+        g.fillRect(rect(), kRaise);
+        const double w = width();
+        g.fillRect(QRectF(0, 0, w * clean_, height()), kOk);
+        g.fillRect(QRectF(w * clean_, 0, w * blocky_, height()), kGold);
+    }
+
+private:
+    double clean_ = 0, blocky_ = 0;
+};
 }  // namespace
 
 PixelScanView::PixelScanView(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("pixelScan"));
     setStyleSheet(QString::fromLatin1(kViewStyle));
     setFocusPolicy(Qt::StrongFocus);
-    setMouseTracking(false);
     timer_ = new QTimer(this);
     timer_->setInterval(16);
     connect(timer_, &QTimer::timeout, this, [this] { tick(); });
 
-    bar_ = new QWidget(this);
-    bar_->setObjectName(QStringLiteral("pixelScanBar"));
-    bar_->setAttribute(Qt::WA_StyledBackground);
-    auto* h = new QHBoxLayout(bar_);
-    h->setContentsMargins(12, 8, 12, 8);
-    h->setSpacing(6);
-    auto button = [&](const QString& text, const QString& tip, auto&& fn) {
-        auto* b = new QPushButton(text, bar_);
-        b->setToolTip(tip);
-        b->setFocusPolicy(Qt::NoFocus);
-        connect(b, &QPushButton::clicked, this, fn);
-        h->addWidget(b);
-        return b;
-    };
-    play_ = button(QStringLiteral("Pause"), QStringLiteral("Pause or play the scan (Space)"), [this] { set_paused(!paused_); });
-    play_->setObjectName(QStringLiteral("scanPlay"));
-    button(QStringLiteral("◀"), QStringLiteral("The block before (Left)"), [this] {
-        const int r = sel_ >= 0 ? rank_[std::size_t(sel_)] : front_block() >= 0 ? rank_[std::size_t(front_block())] : 0;
-        if (!order_.empty()) select_block(order_[std::size_t(std::max(0, r - 1))]);
-    })->setObjectName(QStringLiteral("scanPrev"));
-    button(QStringLiteral("▶"), QStringLiteral("The next block (Right)"), [this] {
-        const int r = sel_ >= 0 ? rank_[std::size_t(sel_)] : front_block() >= 0 ? rank_[std::size_t(front_block())] : -1;
-        if (!order_.empty()) select_block(order_[std::size_t(std::min(int(order_.size()) - 1, r + 1))]);
-    })->setObjectName(QStringLiteral("scanNext"));
-    button(QStringLiteral("Worst block"), QStringLiteral("Jump to the blockiest shadow block (W)"), [this] { select_worst(); })
-        ->setObjectName(QStringLiteral("scanWorst"));
-    button(QStringLiteral("Restart"), QStringLiteral("Scan the frame again"), [this] {
-        progress_ = 0, counted_ = 0, seen_[0] = seen_[1] = seen_[2] = 0, sel_ = -1, cursor_ = -1, hop_ = 0;
-        if (card_) card_->hide();
-        set_paused(false);
-    })->setObjectName(QStringLiteral("scanRestart"));
-    h->addSpacing(8);
-    map_btn_ = button(QStringLiteral("Block map"), QStringLiteral("What is drawn over the lifted picture: the block map, the heat "
-                                                                    "of the edge steps, or the lifted picture only"),
-                      [this] {
-                          overlay_ = (overlay_ + 1) % 3;
-                          sync_bar();
-                          update();
-                      });
-    map_btn_->setObjectName(QStringLiteral("scanOverlay"));
-    speed_btn_ = button(QStringLiteral("1×"), QStringLiteral("Scan speed"), [this] {
-        speed_ = speed_ >= 4 ? 1 : speed_ * 2;
-        sync_bar();
-    });
-    speed_btn_->setObjectName(QStringLiteral("scanSpeed"));
-    h->addSpacing(8);
-    count_ = new QLabel(bar_);
-    count_->setObjectName(QStringLiteral("pixelScanCount"));
-    count_->setTextFormat(Qt::RichText);
-    h->addWidget(count_, 1);
-    button(QStringLiteral("Close"), QStringLiteral("Back to the viewer (Esc)"), [this] {
+    auto* scroll = new QScrollArea(this);
+    scroll->setObjectName(QStringLiteral("pixelScanPanel"));
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget(scroll);
+    scroll->setWidget(content);
+    panel_ = scroll;
+    auto* v = new QVBoxLayout(content);
+    v->setContentsMargins(20, 24, 20, 24);
+    v->setSpacing(14);
+    auto* top = new QHBoxLayout;
+    auto* title = new QLabel(QStringLiteral("Compression"), content);
+    title->setObjectName(QStringLiteral("pixelScanTitle"));
+    top->addWidget(title);
+    top->addStretch(1);
+    auto* close = new QPushButton(QStringLiteral("Close"), content);
+    close->setObjectName(QStringLiteral("scanClose"));
+    close->setToolTip(QStringLiteral("Back to the viewer (Esc)"));
+    close->setFocusPolicy(Qt::NoFocus);
+    connect(close, &QPushButton::clicked, this, [this] {
         stop();
         if (closed) closed();
-    })->setObjectName(QStringLiteral("scanClose"));
+    });
+    top->addWidget(close);
+    v->addLayout(top);
+    // 1.5 final (design audit): after a clean, the same frame before and after it.
+    compare_bar_ = new QWidget(content);
+    compare_bar_->setObjectName(QStringLiteral("pixelScanCompare"));
+    compare_bar_->setAttribute(Qt::WA_StyledBackground);
+    {
+        auto* ch = new QHBoxLayout(compare_bar_);
+        ch->setContentsMargins(2, 2, 2, 2);
+        ch->setSpacing(2);
+        side_before_ = new QPushButton(QStringLiteral("Before"), compare_bar_);
+        side_before_->setObjectName(QStringLiteral("scanSideBefore"));
+        side_after_btn_ = new QPushButton(QStringLiteral("After clean"), compare_bar_);
+        side_after_btn_->setObjectName(QStringLiteral("scanSideAfter"));
+        for (auto* b : {side_before_, side_after_btn_}) {
+            b->setCheckable(true);
+            b->setFocusPolicy(Qt::NoFocus);
+            ch->addWidget(b, 1);
+        }
+        connect(side_before_, &QPushButton::clicked, this, [this] { show_side(false); });
+        connect(side_after_btn_, &QPushButton::clicked, this, [this] { show_side(true); });
+    }
+    v->addWidget(compare_bar_);
+    compare_bar_->hide();
+    auto* intro = new QLabel(QStringLiteral("RUDRA reads the shadows block by block, lifted 3 stops: what a brighter grade would show."), content);
+    intro->setObjectName(QStringLiteral("pixelScanIntro"));
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+    v->addSpacing(6);
+    big_ = new QLabel(content);
+    big_->setObjectName(QStringLiteral("pixelScanBig"));
+    big_->setTextFormat(Qt::RichText);
+    v->addWidget(big_);
+    big_sub_ = new QLabel(content);
+    big_sub_->setObjectName(QStringLiteral("pixelScanBigSub"));
+    big_sub_->setWordWrap(true);
+    v->addWidget(big_sub_);
+    bar_ = new ShareBar(content);
+    v->addWidget(bar_);
+    legend_ = new QLabel(content);
+    legend_->setObjectName(QStringLiteral("pixelScanLegend"));
+    legend_->setTextFormat(Qt::RichText);
+    v->addWidget(legend_);
+    auto* say_card = new QWidget(content);
+    say_card->setObjectName(QStringLiteral("pixelScanSayCard"));
+    say_card->setAttribute(Qt::WA_StyledBackground);
+    auto* sv = new QVBoxLayout(say_card);
+    sv->setContentsMargins(16, 14, 16, 14);
+    sv->setSpacing(6);
+    say_ = new QLabel(say_card);
+    say_->setObjectName(QStringLiteral("pixelScanSay"));
+    say_->setWordWrap(true);
+    what_ = new QLabel(say_card);
+    what_->setObjectName(QStringLiteral("pixelScanWhat"));
+    what_->setWordWrap(true);
+    sv->addWidget(say_);
+    sv->addWidget(what_);
+    v->addWidget(say_card);
+    v->addStretch(1);
 
-    // The card when the scan is done.
-    card_ = new QWidget(this);
+    reading_ = new QWidget(content);
+    auto* rh = new QHBoxLayout(reading_);
+    rh->setContentsMargins(0, 0, 0, 0);
+    rh->setSpacing(10);
+    play_ = new QPushButton(QStringLiteral("Pause"), reading_);
+    play_->setObjectName(QStringLiteral("scanPlay"));
+    play_->setToolTip(QStringLiteral("Pause or play the scan (Space)"));
+    play_->setFocusPolicy(Qt::NoFocus);
+    connect(play_, &QPushButton::clicked, this, [this] { set_paused(!paused_); });
+    skip_ = new QPushButton(QStringLiteral("Skip to result"), reading_);
+    skip_->setObjectName(QStringLiteral("scanSkip"));
+    skip_->setToolTip(QStringLiteral("Read the rest at once (End)"));
+    skip_->setFocusPolicy(Qt::NoFocus);
+    connect(skip_, &QPushButton::clicked, this, [this] { finish_now(); });
+    rh->addWidget(play_, 1);
+    rh->addWidget(skip_, 1);
+    v->addWidget(reading_);
+
+    card_ = new QWidget(content);
     card_->setObjectName(QStringLiteral("pixelScanCard"));
     card_->setAttribute(Qt::WA_StyledBackground);
-    card_->setFixedWidth(380);
     auto* cv = new QVBoxLayout(card_);
-    cv->setContentsMargins(16, 14, 16, 14);
-    cv->setSpacing(6);
-    card_title_ = new QLabel(card_);
-    card_title_->setObjectName(QStringLiteral("pixelScanCardTitle"));
-    card_title_->setWordWrap(true);
+    cv->setContentsMargins(16, 14, 16, 12);
+    cv->setSpacing(8);
     card_text_ = new QLabel(card_);
     card_text_->setObjectName(QStringLiteral("pixelScanCardText"));
     card_text_->setWordWrap(true);
-    cv->addWidget(card_title_);
     cv->addWidget(card_text_);
-    auto* ch = new QHBoxLayout;
-    ch->setSpacing(6);
-    ch->setContentsMargins(0, 6, 0, 0);
+    // 1.5 final (design audit): how strongly to clean, here where the clean is asked for (the Source card's
+    // Shadows picker is the same setting, clean/shadows).
+    strength_ = new QWidget(card_);
+    strength_->setObjectName(QStringLiteral("pixelScanStrength"));
+    strength_->setAttribute(Qt::WA_StyledBackground);
+    {
+        auto* sh = new QHBoxLayout(strength_);
+        sh->setContentsMargins(2, 2, 2, 2);
+        sh->setSpacing(2);
+        for (const auto& [id, words] : std::vector<std::pair<QString, QString>>{{QStringLiteral("auto"), QStringLiteral("Auto")},
+                                                                               {QStringLiteral("light"), QStringLiteral("Light")},
+                                                                               {QStringLiteral("standard"), QStringLiteral("Standard")},
+                                                                               {QStringLiteral("strong"), QStringLiteral("Strong")}}) {
+            auto* b = new QPushButton(words, strength_);
+            b->setObjectName(QStringLiteral("scanStrength_") + id);
+            b->setProperty("level", id);
+            b->setCheckable(true);
+            b->setFocusPolicy(Qt::NoFocus);
+            connect(b, &QPushButton::clicked, this, [this, id] {
+                QSettings().setValue(QStringLiteral("clean/shadows"), id);
+                sync_strength();
+                if (strength_changed) strength_changed(id);
+            });
+            sh->addWidget(b, 1);
+        }
+    }
+    cv->addWidget(strength_);
+    strength_note_ = new QLabel(card_);
+    strength_note_->setObjectName(QStringLiteral("pixelScanStrengthNote"));
+    strength_note_->setWordWrap(true);
+    cv->addWidget(strength_note_);
     card_go_ = new QPushButton(card_);
     card_go_->setObjectName(QStringLiteral("scanGo"));
+    card_go_->setFocusPolicy(Qt::NoFocus);
     connect(card_go_, &QPushButton::clicked, this, [this] {
+        if (compare_) {   // after a clean: Done
+            stop();
+            if (closed) closed();
+            return;
+        }
         auto go = clean_requested;   // stop() may let the window drop this view's callbacks: keep the call
         stop();
         if (closed) closed();
         if (go) go();
     });
-    auto* card_close = new QPushButton(QStringLiteral("Close"), card_);
-    card_close->setObjectName(QStringLiteral("scanCardClose"));
-    connect(card_close, &QPushButton::clicked, this, [this] {
+    cv->addWidget(card_go_);
+    auto* not_now = new QPushButton(QStringLiteral("Not now"), card_);
+    not_now->setObjectName(QStringLiteral("scanCardClose"));
+    not_now->setFocusPolicy(Qt::NoFocus);
+    connect(not_now, &QPushButton::clicked, this, [this] {
         stop();
         if (closed) closed();
     });
-    ch->addWidget(card_go_);
-    ch->addWidget(card_close);
-    ch->addStretch(1);
-    cv->addLayout(ch);
+    cv->addWidget(not_now);
+    v->addWidget(card_);
     card_->hide();
 
     insp_ = new PixelInspector(this);
-    pill_ = new QPushButton(QStringLiteral("▦  Pixel inspector"), this);
-    pill_->setObjectName(QStringLiteral("scanPill"));
-    pill_->setToolTip(QStringLiteral("Show the pixel inspector"));
-    pill_->setFocusPolicy(Qt::NoFocus);
-    connect(pill_, &QPushButton::clicked, this, [this] { set_inspector_shown(true); });
-    pill_->hide();
     hide();
 }
 
@@ -332,21 +439,20 @@ bool PixelScanView::inspector_shown() const { return QSettings().value(QStringLi
 
 void PixelScanView::set_inspector_shown(bool on) {
     QSettings().setValue(QStringLiteral("pixelScan/inspector"), on);
-    insp_->setVisible(on && active_);
-    pill_->setVisible(!on && active_);
+    insp_->setVisible(on && active_ && cursor_ >= 0);
     place_children();
+    update();
 }
 
-void PixelScanView::start(const QImage& frame, const QString& title, double seconds) {
+void PixelScanView::load(const QImage& frame) {
     frame_ = frame.convertToFormat(QImage::Format_RGB888);
-    title_ = title;
     luma_ = scan_luma(frame_);
     scan_ = scan_blocks(luma_.data(), frame_.width(), frame_.height(), frame_.width());
     frame_grid_ = shadow_block_grid(luma_.data(), frame_.width(), frame_.height(), frame_.width());
     lifted_ = scan_lifted(frame_);
     map_ = scan_block_map(scan_);
     heat_ = scan_heat(scan_);
-    // Row by row, each the other way from the last: the scan's cursor never jumps back across the picture.
+    // Row by row, each the other way from the last: the cursor never jumps back across the picture.
     order_.clear(), rank_.assign(scan_.kind.size(), 0);
     order_.reserve(scan_.kind.size());
     for (int by = 0; by < scan_.rows; ++by)
@@ -359,20 +465,83 @@ void PixelScanView::start(const QImage& frame, const QString& title, double seco
     float worst = 0.f;
     for (std::size_t i = 0; i < scan_.kind.size(); ++i)
         if (scan_.kind[i] == kBlockBlocky && scan_.ratio[i] > worst) worst = scan_.ratio[i], worst_ = int(i);
-    rate_ = std::max(1.0, double(order_.size()) / std::max(0.5, seconds));
     progress_ = 0, counted_ = 0, seen_[0] = seen_[1] = seen_[2] = 0, sel_ = -1, cursor_ = -1, hop_ = 0, speed_ = 1;
+}
+
+void PixelScanView::start(const QImage& frame, const QString& title, double seconds) {
+    title_ = title;
+    cleaning_ = false;
+    compare_ = false;
+    compare_bar_->hide();
+    load(frame);
+    rate_ = std::max(1.0, double(order_.size()) / std::max(0.5, seconds));
     active_ = true, paused_ = false;
     card_->hide();
+    reading_->show();
     show();
-    insp_->setVisible(inspector_shown());
-    pill_->setVisible(!inspector_shown());
     insp_->set_block(-1);
-    sync_bar();
+    insp_->hide();
+    sync_panel();
     place_children();
     last_ms_ = QDateTime::currentMSecsSinceEpoch();
-    timer_->start();
+    if (seconds > 0) timer_->start();
+    else finish_now();   // the result at once: no scan line
     setFocus();
     update();
+}
+
+void PixelScanView::show_compare(const QImage& before, const QImage& after, const QString& title, const QString& level) {
+    before_frame_ = before, after_frame_ = after, compare_level_ = level;
+    cleaning_ = false;
+    load(before);
+    before_share_ = scan_.blocky_share();
+    load(after);
+    after_share_ = scan_.blocky_share();
+    title_ = title;
+    compare_ = true;
+    side_after_ = true;
+    compare_bar_->show();
+    active_ = true, paused_ = false;
+    reading_->hide();
+    show();
+    insp_->set_block(-1);
+    insp_->hide();
+    finish_now();
+    place_children();
+    side_before_->setChecked(false);
+    side_after_btn_->setChecked(true);
+    setFocus();
+    update();
+}
+
+void PixelScanView::show_side(bool after) {
+    if (!compare_) return;
+    side_after_ = after;
+    const int keep = cursor_;
+    load(after ? after_frame_ : before_frame_);
+    finish_now();
+    if (keep >= 0) set_cursor(-1), set_cursor(keep);   // the same block, before and after
+    side_before_->setChecked(!after);
+    side_after_btn_->setChecked(after);
+    update();
+}
+
+void PixelScanView::set_cleaning(bool on) {
+    cleaning_ = on;
+    sync_panel();
+}
+
+void PixelScanView::sync_strength() {
+    const QString on = QSettings().value(QStringLiteral("clean/shadows"), QStringLiteral("auto")).toString();
+    for (auto* b : strength_->findChildren<QPushButton*>()) b->setChecked(b->property("level").toString() == on);
+    static const std::map<QString, QString> notes = {
+        {QStringLiteral("auto"), QStringLiteral("Auto picks the strength from the file's bitrate, codec and lifted shadows.")},
+        {QStringLiteral("off"), QStringLiteral("Off: only the codec's block grid is cleaned, not the shadows.")},
+        {QStringLiteral("light"), QStringLiteral("Light: takes away the worst edges and keeps every grain.")},
+        {QStringLiteral("standard"), QStringLiteral("Standard: smooths the block edges in the shadows only.")},
+        {QStringLiteral("strong"), QStringLiteral("Strong: for very starved files; may soften fine texture in the shadows.")}};
+    const auto it = notes.find(on);
+    strength_note_->setText(it == notes.end() ? QString() : it->second);
 }
 
 void PixelScanView::stop() {
@@ -385,17 +554,17 @@ void PixelScanView::set_paused(bool on) {
     paused_ = on;
     last_ms_ = QDateTime::currentMSecsSinceEpoch();
     if (!on) sel_ = -1;
-    sync_bar();
+    sync_panel();
     update();
 }
 
 void PixelScanView::finish_now() {
     if (!active_) return;
+    timer_->stop();
     progress_ = double(order_.size());
     count_to(progress_);
     if (worst_ >= 0) set_cursor(worst_);
-    show_card();
-    sync_bar();
+    sync_panel();
     update();
 }
 
@@ -413,10 +582,10 @@ void PixelScanView::count_to(double progress) {
         ++seen_[k];
         if (k == kBlockBlocky && (found < 0 || scan_.ratio[std::size_t(b)] > scan_.ratio[std::size_t(found)])) found = b;
     }
-    // The cursor rides the scan's front, and stops a moment on the blockiest block the scan just passed.
+    // The loupe rides the scan's front, and stays a moment on the blockiest block the scan just passed.
     if (found >= 0 && hop_ <= 0.08) {
         set_cursor(found);
-        hop_ = 0.32;
+        hop_ = 0.45;
     } else if (hop_ <= 0.0) {
         set_cursor(front_block());
     }
@@ -430,11 +599,8 @@ void PixelScanView::tick() {
     hop_ -= dt;
     progress_ = std::min(double(order_.size()), progress_ + rate_ * speed_ * dt);
     count_to(progress_);
-    if (finished()) {
-        if (worst_ >= 0) set_cursor(worst_);
-        show_card();
-    }
-    sync_bar();
+    if (finished() && worst_ >= 0) set_cursor(worst_);
+    sync_panel();
     update();
 }
 
@@ -442,6 +608,7 @@ void PixelScanView::set_cursor(int index) {
     if (index == cursor_) return;
     cursor_ = index;
     insp_->set_block(index);
+    insp_->setVisible(index >= 0 && inspector_shown());
     place_children();
 }
 
@@ -451,7 +618,7 @@ void PixelScanView::select_block(int index) {
     sel_ = index;
     hop_ = 0;
     set_cursor(index);
-    sync_bar();
+    sync_panel();
     update();
 }
 
@@ -459,60 +626,96 @@ void PixelScanView::select_worst() {
     if (worst_ >= 0) select_block(worst_);
 }
 
-void PixelScanView::show_card() {
-    const int shadow = scan_.clean + scan_.blocky;
-    const double share = scan_.blocky_share();
-    const QString grid = QStringLiteral("Shadow block grid on this frame %1 (a clean picture is 1.00).").arg(frame_grid_, 0, 'f', 2);
-    if (shadow == 0) {
-        card_title_->setText(QStringLiteral("No shadows on this frame to read"));
-        card_text_->setText(QStringLiteral("No block of this frame is mostly under code 64. The check reads five frames of "
-                                           "the shot; it measures the whole picture's block grid too."));
-        card_go_->setText(QStringLiteral("Check the whole shot"));
-    } else if (share >= 0.10) {
-        card_title_->setText(QStringLiteral("%1 % of the shadow blocks are blocky").arg(int(std::lround(share * 100))));
-        card_text_->setText(QStringLiteral("Lifted +3 stops, %1 of the %2 shadow blocks on this frame step at the codec's "
-                                           "8 × 8 grid. %3 Cleaning measures the whole shot and makes a lossless cleaned "
-                                           "copy; the original file is untouched.")
-                                .arg(thousands(scan_.blocky), thousands(shadow), grid));
-        card_go_->setText(QStringLiteral("Clean the shadows"));
-    } else {
-        card_title_->setText(QStringLiteral("The shadows look clean on this frame"));
-        card_text_->setText(QStringLiteral("Lifted +3 stops, %1 of the %2 shadow blocks step at the block grid (%3 %). %4 The "
-                                           "check reads five frames of the shot.")
-                                .arg(thousands(scan_.blocky), thousands(shadow)).arg(int(std::lround(share * 100))).arg(grid));
-        card_go_->setText(QStringLiteral("Check the whole shot"));
-    }
-    card_->adjustSize();
-    card_->show();
-    card_->raise();
-    place_children();
-}
-
-void PixelScanView::sync_bar() {
-    play_->setText(finished() ? QStringLiteral("Done") : paused_ ? QStringLiteral("Play") : QStringLiteral("Pause"));
-    play_->setEnabled(!finished());
-    static const char* overlays[] = {"Block map", "Heat", "Lifted only"};
-    map_btn_->setText(QString::fromLatin1(overlays[overlay_]));
-    speed_btn_->setText(QStringLiteral("%1×").arg(speed_));
-    const int done = std::clamp(int(progress_), 0, int(order_.size()));
-    const QString state = finished() ? QStringLiteral("Done") : paused_ ? QStringLiteral("Paused") : QStringLiteral("Scanning");
-    if (narrow_) {
-        count_->setText(QStringLiteral("%1 / %2 · <span style='color:#30d158'>%3</span> · "
-                                       "<span style='color:#ffb340'>%4</span>")
-                            .arg(thousands(done), thousands((long long)order_.size()), thousands(seen_[1]), thousands(seen_[2])));
-        count_->setToolTip(QStringLiteral("Blocks read / all · clean · blocky; %1 not shadow").arg(thousands(seen_[0])));
+void PixelScanView::sync_panel() {
+    const int total = int(order_.size());
+    const int done = std::clamp(int(progress_), 0, total);
+    const int shadow = seen_[1] + seen_[2];
+    static const QString legend =
+        QStringLiteral("<span style='color:#30d158'>■</span> Clean&nbsp;&nbsp;&nbsp;<span style='color:#ffb340'>■</span> "
+                       "Blocky&nbsp;&nbsp;&nbsp;<span style='color:#3a3a3a'>■</span> %1");
+    if (!finished()) {
+        const int pct = total ? int(std::floor(100.0 * done / total)) : 0;
+        big_->setText(QStringLiteral("%1<span style='font-size:24px'>%</span> <span style='font-size:15px; color:#8e8e8e; "
+                                     "font-weight:400'>read</span>").arg(pct));
+        big_sub_->hide();
+        // The bar: of all blocks, the clean and blocky ones read so far; the rest not read yet (or not shadow).
+        static_cast<ShareBar*>(bar_)->set(total ? double(seen_[1]) / total : 0.0, total ? double(seen_[2]) / total : 0.0);
+        legend_->setText(legend.arg(QStringLiteral("Not read yet")));
+        if (seen_[2] > 0)
+            say_->setText(QStringLiteral("So far, about 1 in %1 shadow blocks shows the codec's grid.")
+                              .arg(std::max(1, int(std::lround(double(shadow) / seen_[2])))));
+        else if (shadow > 0)
+            say_->setText(QStringLiteral("So far, no shadow block shows the codec's grid."));
+        else
+            say_->setText(QStringLiteral("No shadows read yet."));
+        what_->setText(paused_ ? QStringLiteral("Paused on the block in the loupe. Click any block to look closer.")
+                               : QStringLiteral("The loupe follows the scan and stops on the worst block it finds."));
+        play_->setText(paused_ ? QStringLiteral("Play") : QStringLiteral("Pause"));
+        reading_->show();
+        card_->hide();
         return;
     }
-    count_->setToolTip({});
-    count_->setText(QStringLiteral("<span style='color:#f5f5f5'>%1</span> · %2 / %3 blocks · "
-                                   "<span style='color:#30d158'>clean %4</span> · "
-                                   "<span style='color:#ffb340'>blocky %5</span> · not shadow %6")
-                        .arg(state, thousands(done), thousands((long long)order_.size()), thousands(seen_[1]),
-                             thousands(seen_[2]), thousands(seen_[0])));
+    // The verdict.
+    const int all = scan_.clean + scan_.blocky;
+    const double share = scan_.blocky_share();
+    const int pct = int(std::lround(share * 100));
+    static_cast<ShareBar*>(bar_)->set(all ? 1.0 - share : 0.0, all ? share : 0.0);
+    legend_->setText(legend.arg(QStringLiteral("No shadows")));
+    reading_->hide();
+    const QString grid = QStringLiteral("Shadow block grid %1; a clean picture stays under 1.15.").arg(frame_grid_, 0, 'f', 2);
+    if (all == 0) {
+        big_->setText(QStringLiteral("<span style='color:#8e8e8e'>—</span>"));
+        big_sub_->setText(QStringLiteral("No shadows on this frame to read"));
+        say_->setText(QStringLiteral("No block of this frame is mostly under code 64."));
+        what_->setText(QStringLiteral("The check reads five frames of the shot and the whole picture's block grid too."));
+        card_text_->setText(QStringLiteral("Measures the shot and cleans it if it needs it. Your file is not touched."));
+        card_go_->setText(QStringLiteral("Check the whole shot"));
+    } else if (share >= 0.10) {
+        big_->setText(QStringLiteral("<span style='color:#ffb340'>%1<span style='font-size:24px'>%</span></span>").arg(pct));
+        big_sub_->setText(QStringLiteral("of the shadow blocks are blocky"));
+        say_->setText(QStringLiteral("Fine at normal exposure. Raise the shadows in a grade and they turn to squares."));
+        what_->setText(QStringLiteral("%1 of %2 shadow blocks. %3").arg(thousands(scan_.blocky), thousands(all), grid));
+        card_text_->setText(QStringLiteral("A lossless cleaned copy. Your file is not touched; highlights and mid-tones stay as they are."));
+        card_go_->setText(QStringLiteral("Clean the shadows"));
+    } else {
+        big_->setText(QStringLiteral("<span style='color:#30d158'>%1<span style='font-size:24px'>%</span></span>").arg(pct));
+        big_sub_->setText(QStringLiteral("of the shadow blocks are blocky"));
+        say_->setText(QStringLiteral("The shadows look clean on this frame."));
+        what_->setText(QStringLiteral("%1 of %2 shadow blocks. %3 The check reads five frames of the shot.")
+                           .arg(thousands(scan_.blocky), thousands(all), grid));
+        card_text_->setText(QStringLiteral("Measures the shot and cleans it if it needs it. Your file is not touched."));
+        card_go_->setText(QStringLiteral("Check the whole shot"));
+    }
+    strength_->show();
+    strength_note_->show();
+    sync_strength();
+    if (compare_) {   // after a clean: before -> after
+        const int b = int(std::lround(before_share_ * 100)), a = int(std::lround(after_share_ * 100));
+        big_->setText(QStringLiteral("<span style='color:#8e8e8e; font-size:28px'>%1%</span> <span style='font-size:28px'>"
+                                     "\u2192</span> <span style='color:%3'>%2<span style='font-size:24px'>%</span></span>")
+                          .arg(b).arg(a).arg(a < b ? QStringLiteral("#30d158") : QStringLiteral("#ffb340")));
+        big_sub_->setText(side_after_ ? QStringLiteral("of the shadow blocks are blocky, after the clean")
+                                      : QStringLiteral("of the shadow blocks are blocky, before the clean"));
+        say_->setText(a < b ? QStringLiteral("Cleaned at %1. Highlights and mid-tones were not touched.").arg(compare_level_)
+                            : QStringLiteral("Cleaned at %1; the shadows changed little on this frame.").arg(compare_level_));
+        what_->setText(QStringLiteral("Before and After clean show the same frame. The cleaned copy is the shot now; "
+                                      "your file is not touched."));
+        card_text_->setText(QStringLiteral("To clean again at another strength, pick it, then Check compression."));
+        card_go_->setText(QStringLiteral("Done"));
+        strength_->show();
+    }
+    card_go_->setEnabled(!cleaning_);
+    if (cleaning_ && !compare_) {
+        card_text_->setText(QStringLiteral("RUDRA is cleaning this shot now. The check comes back with Before and After "
+                                           "on this frame when it is done."));
+        card_go_->setText(QStringLiteral("Cleaning\u2026"));
+    }
+    big_sub_->show();
+    card_->show();
 }
 
 QRectF PixelScanView::picture_rect() const {
-    const QRectF area(kMargin, kMargin, width() - 2 * kMargin, height() - kBarHeight - 2 * kMargin);
+    const QRectF area(kMargin, kMargin, width() - kPanelWidth - 2 * kMargin, height() - kFoot - kMargin - 8);
     if (frame_.isNull() || area.width() <= 0 || area.height() <= 0) return area;
     const double s = std::min(area.width() / frame_.width(), area.height() / frame_.height());
     const QSizeF size(frame_.width() * s, frame_.height() * s);
@@ -527,37 +730,29 @@ QRectF PixelScanView::block_rect(int index) const {
     return QRectF(p.left() + bx * kScanBlock * s, p.top() + by * kScanBlock * s, kScanBlock * s, kScanBlock * s);
 }
 
-QPointF PixelScanView::block_centre(int index) const { return block_rect(index).center(); }
-
 void PixelScanView::place_children() {
-    bar_->setGeometry(0, height() - kBarHeight, width(), kBarHeight);
-    {   // A narrow viewer: Restart and the speed go, the counts shorten.
-        const bool narrow = width() < 980;
-        if (auto* r = bar_->findChild<QPushButton*>(QStringLiteral("scanRestart"))) r->setVisible(!narrow);
-        speed_btn_->setVisible(!narrow);
-        if (auto* w = bar_->findChild<QPushButton*>(QStringLiteral("scanWorst")))
-            w->setText(narrow ? QStringLiteral("Worst") : QStringLiteral("Worst block"));
-        if (narrow != narrow_) narrow_ = narrow, sync_bar();
+    panel_->setGeometry(width() - kPanelWidth, 0, kPanelWidth, height());
+    {   // The loupe's size follows the picture: about two fifths of its height, 6 to 14 screen pixels a pixel.
+        const QRectF pr = picture_rect();
+        insp_->set_zoom(std::clamp(int(pr.height() * 0.42 / PixelInspector::kCells), 6, 14));
     }
+    if (cursor_ < 0) return;
+    // The loupe sits beside its block: up and to the right, else wherever it fits inside the picture.
     const QRectF p = picture_rect();
-    const int top = int(p.top()) + 10;
-    insp_->fit(int(p.height()) - 20);
-    const int ih = insp_->height();
-    const int left = int(p.left()) + 10, right = int(p.right()) - 10 - kInspectorWidth;
-    const int bottom = std::max(top, int(p.bottom()) - 10 - ih);
-    int corner = corner_;
-    if (corner < 0) {   // on its own: top right, unless the cursor is under it
-        const QRect tr(right, top, kInspectorWidth, ih);
-        corner = tr.adjusted(-16, -16, 16, 16).intersects(block_rect(cursor_).toAlignedRect()) ? 0 : 1;
-    }
-    const QPoint at(corner == 0 || corner == 2 ? left : right, corner < 2 ? top : bottom);
-    insp_->setGeometry(QRect(at, QSize(kInspectorWidth, ih)));
-    pill_->adjustSize();
-    pill_->move(int(p.right()) - 10 - pill_->width(), top);
-    if (card_->isVisible()) {
-        card_->adjustSize();
-        card_->move(int(p.left()) + 14, int(p.bottom()) - 14 - card_->height());
-    }
+    const QRectF b = block_rect(cursor_);
+    const QSize ls = insp_->size();
+    const double gap = 34;
+    const QPointF tries[] = {{b.right() + gap, b.top() - gap - ls.height()}, {b.left() - gap - ls.width(), b.top() - gap - ls.height()},
+                             {b.right() + gap, b.bottom() + gap}, {b.left() - gap - ls.width(), b.bottom() + gap}};
+    QPointF at = tries[0];
+    for (const QPointF& t : tries)
+        if (p.contains(QRectF(t, QSizeF(ls)))) {
+            at = t;
+            break;
+        }
+    at.setX(std::clamp(at.x(), p.left() + 8, std::max(p.left() + 8, p.right() - ls.width() - 8)));
+    at.setY(std::clamp(at.y(), p.top() + 8, std::max(p.top() + 8, p.bottom() - ls.height() - 8)));
+    insp_->move(at.toPoint());
 }
 
 void PixelScanView::resizeEvent(QResizeEvent* e) {
@@ -582,6 +777,10 @@ void PixelScanView::keyPressEvent(QKeyEvent* e) {
         case Qt::Key_End: finish_now(); return;
         case Qt::Key_W: select_worst(); return;
         case Qt::Key_I: set_inspector_shown(!inspector_shown()); return;
+        case Qt::Key_M: overlay_ = (overlay_ + 1) % 3; update(); return;
+        case Qt::Key_Plus:
+        case Qt::Key_Equal: speed_ = std::min(4, speed_ * 2); return;
+        case Qt::Key_Minus: speed_ = std::max(1, speed_ / 2); return;
         case Qt::Key_Left:
         case Qt::Key_Right: {
             if (order_.empty()) return;
@@ -600,10 +799,18 @@ void PixelScanView::paintEvent(QPaintEvent*) {
     if (frame_.isNull()) return;
     const QRectF p = picture_rect();
     g.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    g.drawImage(p, frame_);
+    g.setRenderHint(QPainter::Antialiasing, true);
+    {   // The picture, dimmed where the scan has not been yet.
+        QPainterPath round;
+        round.addRoundedRect(p, 6, 6);
+        g.save();
+        g.setClipPath(round);
+        g.drawImage(p, frame_);
+        g.fillRect(p, QColor(0, 0, 0, 115));
+        g.restore();
+    }
     const double s = p.width() / frame_.width();
     const double bs = kScanBlock * s;
-    // What the scan has read: whole rows, and the part of the row it is on.
     const int done = std::clamp(int(progress_), 0, int(order_.size()));
     const int full_rows = scan_.cols > 0 ? done / scan_.cols : 0;
     const int part = scan_.cols > 0 ? done % scan_.cols : 0;
@@ -614,129 +821,86 @@ void PixelScanView::paintEvent(QPaintEvent*) {
         read.addRect(QRectF(x, p.top() + full_rows * bs, part * bs, bs));
     }
     if (finished()) read = QPainterPath(), read.addRect(p);
-    g.save();
-    g.setClipPath(read);
-    g.drawImage(p, lifted_);
-    if (overlay_ < 2) {
-        g.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        const QRectF blocks(p.left(), p.top(), scan_.cols * bs, scan_.rows * bs);
-        g.drawImage(blocks, overlay_ == 0 ? map_ : heat_);
-        g.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    {   // What the scan has read: lifted +3 EV, the block map over it.
+        QPainterPath round;
+        round.addRoundedRect(p, 6, 6);
+        g.save();
+        g.setClipPath(round.intersected(read));
+        g.drawImage(p, lifted_);
+        if (overlay_ < 2) {
+            g.setRenderHint(QPainter::SmoothPixmapTransform, false);
+            g.setOpacity(0.85);
+            g.drawImage(QRectF(p.left(), p.top(), scan_.cols * bs, scan_.rows * bs), overlay_ == 0 ? map_ : heat_);
+            g.setOpacity(1.0);
+            g.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        }
+        g.restore();
     }
-    g.restore();
-    g.setRenderHint(QPainter::Antialiasing, true);
-    // The row the scan is on.
-    if (!finished() && full_rows < scan_.rows) {
-        const QRectF band(p.left(), p.top() + full_rows * bs, p.width(), bs);
-        g.fillRect(band, QColor(kAccent.red(), kAccent.green(), kAccent.blue(), 28));
-        g.setPen(QPen(QColor(kAccentLine.red(), kAccentLine.green(), kAccentLine.blue(), 150), 1));
-        g.drawLine(band.topLeft(), band.topRight());
-        g.drawLine(band.bottomLeft(), band.bottomRight());
+    // The scan line: a soft band above it and a glowing line.
+    if (!finished()) {
+        const double y = p.top() + std::min(full_rows + (part > 0 ? 1 : 0), scan_.rows) * bs;
+        QLinearGradient band(0, y - 46, 0, y);
+        band.setColorAt(0, QColor(64, 156, 255, 0));
+        band.setColorAt(1, QColor(64, 156, 255, 56));
+        g.fillRect(QRectF(p.left(), std::max(p.top(), y - 46), p.width(), std::min(46.0, y - p.top())), band);
+        for (int k = 3; k >= 1; --k) {
+            g.setPen(QPen(QColor(64, 156, 255, 40 * (4 - k)), 2 + k * 3));
+            g.drawLine(QPointF(p.left(), y), QPointF(p.right(), y));
+        }
+        g.setPen(QPen(kAccentLine, 2));
+        g.drawLine(QPointF(p.left(), y), QPointF(p.right(), y));
     }
-    // The cursor: a crosshair through the block, its outline, and a tag.
+    // The block in the loupe: an amber ring, and a line to the loupe.
     if (cursor_ >= 0) {
-        const QRectF b = block_rect(cursor_);
-        const QPointF c = b.center();
         const auto k = scan_.kind[std::size_t(cursor_)];
         const QColor col = kind_colour(k, scan_.ratio[std::size_t(cursor_)]);
-        g.setPen(QPen(QColor(255, 255, 255, 46), 1));
-        g.drawLine(QPointF(p.left(), c.y()), QPointF(b.left() - 6, c.y()));
-        g.drawLine(QPointF(b.right() + 6, c.y()), QPointF(p.right(), c.y()));
-        g.drawLine(QPointF(c.x(), p.top()), QPointF(c.x(), b.top() - 6));
-        g.drawLine(QPointF(c.x(), b.bottom() + 6), QPointF(c.x(), p.bottom()));
-        const QRectF ring = b.adjusted(-std::max(3.0, bs), -std::max(3.0, bs), std::max(3.0, bs), std::max(3.0, bs));
-        g.setPen(QPen(col, 2));
+        const QRectF b = block_rect(cursor_);
+        const double r = std::max(5.0, bs * 0.6);
+        const QRectF ring = b.adjusted(-r, -r, r, r);
         g.setBrush(Qt::NoBrush);
-        g.drawRect(ring);
-        const int bx = cursor_ % scan_.cols, by = cursor_ / scan_.cols;
-        const QString verdict = k == kBlockBlocky ? QStringLiteral("blocky %1×").arg(scan_.ratio[std::size_t(cursor_)], 0, 'f', 2)
-                                : k == kBlockClean ? QStringLiteral("clean %1×").arg(scan_.ratio[std::size_t(cursor_)], 0, 'f', 2)
-                                                   : QStringLiteral("not shadow");
-        const QString tag = QStringLiteral("x %1  y %2  ·  %3").arg(bx * kScanBlock).arg(by * kScanBlock).arg(verdict);
-        g.setFont(ui_font(11, QFont::Medium, true));
-        const QFontMetricsF fm(g.font());
-        QRectF t(0, 0, fm.horizontalAdvance(tag) + 16, fm.height() + 8);
-        t.moveTopLeft(QPointF(ring.right() + 8, ring.top() - t.height() - 4));
-        if (t.right() > p.right()) t.moveRight(ring.left() - 8);
-        if (t.top() < p.top()) t.moveTop(ring.bottom() + 4);
-        g.setPen(Qt::NoPen);
-        g.setBrush(QColor(22, 22, 22, 225));
-        g.drawRoundedRect(t, 5, 5);
-        g.setBrush(col);
-        g.drawEllipse(QPointF(t.left() + 8, t.center().y()), 3, 3);
-        g.setPen(kInk);
-        g.drawText(t.adjusted(14, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, tag);
+        g.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 46), 8));
+        g.drawRoundedRect(ring, 4, 4);
+        g.setPen(QPen(col, 2));
+        g.drawRoundedRect(ring, 4, 4);
+        if (insp_->isVisible()) {
+            const QRectF l = QRectF(insp_->loupe_rect()).translated(insp_->pos());
+            const QPointF from = ring.center();
+            QPointF to(std::clamp(from.x(), l.left(), l.right()), std::clamp(from.y(), l.top(), l.bottom()));
+            if (l.contains(from)) to = from;
+            // Leave the ring at its edge, toward the loupe.
+            const QPointF d = to - from;
+            const double len = std::hypot(d.x(), d.y());
+            if (len > ring.width() / 2 + 2) {
+                const QPointF start = from + d * ((ring.width() / 2 + 2) / len);
+                g.setPen(QPen(col, 2));
+                g.drawLine(start, to);
+            }
+        }
     }
-    // The title chip.
-    g.setFont(ui_font(12, QFont::Medium));
-    const QString chip = QStringLiteral("Pixel check · %1 · shadows lifted +3 EV").arg(title_);
-    const QFontMetricsF fm(g.font());
-    const QRectF c(p.left() + 10, p.top() + 10, fm.horizontalAdvance(chip) + 20, 26);
-    if (!(insp_->isVisible() && insp_->geometry().intersects(c.toAlignedRect()))) {
-        g.setPen(Qt::NoPen);
-        g.setBrush(QColor(22, 22, 22, 215));
-        g.drawRoundedRect(c, 13, 13);
-        g.setPen(kInk2);
-        g.drawText(c, Qt::AlignCenter, chip);
-    }
-    // The progress line along the picture's foot.
-    if (!order_.empty()) {
-        const double f = double(done) / double(order_.size());
-        g.fillRect(QRectF(p.left(), p.bottom() - 2, p.width(), 2), QColor(255, 255, 255, 30));
-        g.fillRect(QRectF(p.left(), p.bottom() - 2, p.width() * f, 2), finished() ? kOk : kAccentLine);
-    }
+    // Under the picture.
+    g.setPen(kInk4);
+    g.setFont(ui_font(13));
+    const QString foot = finished() ? QStringLiteral("Click any block to look closer · the scan never changes the picture or the render")
+                                    : QStringLiteral("%1 · the scan never changes the picture or the render").arg(title_);
+    g.drawText(QRectF(0, p.bottom() + 8, width() - kPanelWidth, kFoot), Qt::AlignCenter, foot);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-namespace {
-constexpr int kCells = 16, kPad = 14, kTitle = 34, kPlot = 58, kReadRow = 17;
-int inspector_height(int cell, bool plot) { return kTitle + kCells * cell + (plot ? 10 + kPlot : 0) + 8 + 4 * kReadRow + 8 + 22 + 10; }
-}  // namespace
-
 PixelInspector::PixelInspector(PixelScanView* view) : QWidget(view), view_(view) {
     setObjectName(QStringLiteral("pixelInspector"));
-    setFixedSize(kInspectorWidth, inspector_height(cell_, plot_));
-    setAttribute(Qt::WA_StyledBackground, false);
-    corner_ = new QPushButton(QStringLiteral("⇱"), this);
-    corner_->setObjectName(QStringLiteral("inspCorner"));
-    corner_->setFocusPolicy(Qt::NoFocus);
-    hide_ = new QPushButton(QStringLiteral("–"), this);
-    hide_->setObjectName(QStringLiteral("inspHide"));
-    hide_->setFocusPolicy(Qt::NoFocus);
-    hide_->setToolTip(QStringLiteral("Hide the pixel inspector (I)"));
-    corner_->move(kInspectorWidth - 56, 8);
-    hide_->move(kInspectorWidth - 30, 8);
-    auto tip = [this] {
-        static const char* names[] = {"top left", "top right", "bottom right", "bottom left"};
-        corner_->setToolTip(view_->corner_ < 0 ? QStringLiteral("Out of the cursor's way on its own; click to pin it to a corner")
-                                               : QStringLiteral("Pinned %1; click for the next corner").arg(QString::fromLatin1(names[view_->corner_ == 2 ? 3 : view_->corner_ == 3 ? 2 : view_->corner_])));
-    };
-    tip();
-    connect(corner_, &QPushButton::clicked, this, [this, tip] {
-        // Auto, then pinned top left, top right, bottom right, bottom left, then auto again.
-        static const int next[] = {1, 3, 2, 0};   // 0 TL -> 1 TR -> 3 BR -> 2 BL -> auto
-        auto& c = view_->corner_;
-        c = c < 0 ? 0 : c == 2 ? -1 : next[c];
-        tip();
-        view_->place_children();
-    });
-    connect(hide_, &QPushButton::clicked, this, [this] { view_->set_inspector_shown(false); });
+    setAttribute(Qt::WA_TranslucentBackground);
+    set_zoom(14);
 }
 
-void PixelInspector::fit(int h) {
-    int cell = 15;
-    bool plot = true;
-    while (cell > 8 && inspector_height(cell, plot) > h) {
-        if (plot && cell <= 12) plot = false, cell = 15;   // the profile goes before the cells get small
-        else --cell;
-    }
-    if (cell != cell_ || plot != plot_) {
-        cell_ = cell, plot_ = plot;
-        setFixedSize(kInspectorWidth, inspector_height(cell_, plot_));
-        update();
-    }
+void PixelInspector::set_zoom(int zoom) {
+    zoom_ = std::clamp(zoom, 4, 20);
+    const int side = kCells * zoom_ + 6;
+    setFixedSize(std::max(side, kPillWidth), side + kCaption);
+    update();
 }
+
+QRect PixelInspector::loupe_rect() const { return QRect(0, 0, kCells * zoom_ + 6, kCells * zoom_ + 6); }
 
 void PixelInspector::set_block(int index) {
     block_ = index;
@@ -751,9 +915,9 @@ void PixelInspector::set_block(int index) {
 QString PixelInspector::verdict_text() const {
     if (block_ < 0) return QStringLiteral("Waiting for the scan");
     const auto k = view_->scan_.kind[std::size_t(block_)];
-    if (k == kBlockBlocky) return QStringLiteral("Blocky: the edge steps %1× the inside").arg(detail_.ratio, 0, 'f', 2);
+    if (k == kBlockBlocky) return QStringLiteral("Blocky: edge steps %1× the inside").arg(detail_.ratio, 0, 'f', 1);
     if (k == kBlockClean) return QStringLiteral("Clean: no step at the block's edge");
-    return QStringLiteral("Not shadow: left alone (%1 % under code 64)").arg(int(std::lround(detail_.shadow * 100)));
+    return QStringLiteral("Not shadow: %1 % under code 64").arg(int(std::lround(detail_.shadow * 100)));
 }
 
 void PixelInspector::mousePressEvent(QMouseEvent* e) { e->accept(); }   // a click here is not a click on the picture
@@ -761,156 +925,73 @@ void PixelInspector::mousePressEvent(QMouseEvent* e) { e->accept(); }   // a cli
 void PixelInspector::paintEvent(QPaintEvent*) {
     QPainter g(this);
     g.setRenderHint(QPainter::Antialiasing, true);
-    const QRectF box = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
-    g.setPen(QPen(kRaise, 1));
-    g.setBrush(QColor(kPanel.red(), kPanel.green(), kPanel.blue(), 245));
-    g.drawRoundedRect(box, 10, 10);
     const auto& s = view_->scan_;
-    const auto kind = block_ >= 0 ? s.kind[std::size_t(block_)] : kBlockSkip;
-    const QColor vcol = block_ < 0 ? kInk4 : kind_colour(kind, detail_.ratio);
-    // Title bar.
+    const QImage& lifted = view_->lifted_;
+    const int kZoom = zoom_;
+    const int side = kCells * kZoom;
+    const QRectF box(3, 3, side, side);
+    // A white ring and a shadow, then the pixels, clipped to the rounded box.
     g.setPen(Qt::NoPen);
-    g.setBrush(vcol);
-    g.drawEllipse(QPointF(kPad + 3, 18), 4, 4);
-    g.setPen(kInk);
-    g.setFont(ui_font(12, QFont::DemiBold));
-    g.drawText(QRectF(kPad + 14, 8, 140, 20), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("Pixel inspector"));
-    if (block_ >= 0) {
-        g.setPen(kInk4);
-        g.setFont(ui_font(10, QFont::Normal, true));
-        g.drawText(QRectF(kPad + 112, 8, 90, 20), Qt::AlignVCenter | Qt::AlignLeft,
-                   QStringLiteral("%1, %2").arg((block_ % s.cols) * kScanBlock).arg((block_ / s.cols) * kScanBlock));
-    }
-    g.setPen(QPen(kCard, 1));
-    g.drawLine(QPointF(1, kTitle - 4), QPointF(width() - 1, kTitle - 4));
-
-    const int kCell = cell_;
-    const QRectF grid(kPad - 1 + (kCells * (15 - kCell)) / 2.0, kTitle, kCells * kCell, kCells * kCell);
-    const auto* luma = view_->luma_.data();
-    if (block_ < 0 || !luma) {
-        g.fillRect(grid, kBg);
-        g.setPen(kInk4);
-        g.setFont(ui_font(12));
-        g.drawText(grid, Qt::AlignCenter, QStringLiteral("The scan's cursor\nshows here"));
-        return;
-    }
-    const int bx = block_ % s.cols, by = block_ / s.cols;
-    const int ox = bx * kScanBlock - 4, oy = by * kScanBlock - 4;
-    auto code = [&](int x, int y) -> int {
-        if (x < 0 || y < 0 || x >= s.width || y >= s.height) return -1;
-        return luma[std::ptrdiff_t(y) * s.width + x];
-    };
-    // The 16 x 16 pixels, shaded as lifted +3 EV, their codes written in.
-    g.setFont(ui_font(7, QFont::Medium, true));
-    for (int j = 0; j < kCells; ++j)
-        for (int i = 0; i < kCells; ++i) {
-            const QRectF c(grid.left() + i * kCell, grid.top() + j * kCell, kCell, kCell);
-            const int v = code(ox + i, oy + j);
-            if (v < 0) {
-                g.fillRect(c, kBg);
-                continue;
+    g.setBrush(QColor(0, 0, 0, 120));
+    g.drawRoundedRect(box.adjusted(-2, 2, 2, 6), 15, 15);
+    g.setBrush(QColor(255, 255, 255, 230));
+    g.drawRoundedRect(box.adjusted(-3, -3, 3, 3), 16, 16);
+    QPainterPath clip;
+    clip.addRoundedRect(box, 14, 14);
+    g.save();
+    g.setClipPath(clip);
+    g.fillRect(box, kBg);
+    if (block_ >= 0 && !lifted.isNull() && s.cols > 0) {
+        const int x0 = (block_ % s.cols) * kScanBlock - 4, y0 = (block_ / s.cols) * kScanBlock - 4;
+        for (int j = 0; j < kCells; ++j)
+            for (int i = 0; i < kCells; ++i) {
+                const int x = x0 + i, y = y0 + j;
+                if (x < 0 || y < 0 || x >= lifted.width() || y >= lifted.height()) continue;
+                const uchar* px = lifted.constScanLine(y) + 3 * x;
+                g.fillRect(QRectF(box.left() + i * kZoom, box.top() + j * kZoom, kZoom, kZoom), QColor(px[0], px[1], px[2]));
             }
-            const int l = int(std::lround(scan_lift_code(v)));
-            g.fillRect(c, QColor(l, l, l));
-            if (kCell < 13) continue;   // too small to read: the shades say it
-            g.setPen(l > 140 ? QColor(0, 0, 0, 200) : QColor(255, 255, 255, 150));
-            g.drawText(c, Qt::AlignCenter, QString::number(v));
+        g.setPen(QPen(QColor(0, 0, 0, 80), 1));
+        for (int i = 1; i < kCells; ++i) {
+            g.drawLine(QPointF(box.left() + i * kZoom + 0.5, box.top()), QPointF(box.left() + i * kZoom + 0.5, box.bottom()));
+            g.drawLine(QPointF(box.left(), box.top() + i * kZoom + 0.5), QPointF(box.right(), box.top() + i * kZoom + 0.5));
         }
-    // The block, and the row whose step across the edge is the largest.
-    const QRectF blk(grid.left() + 4 * kCell, grid.top() + 4 * kCell, 8 * kCell, 8 * kCell);
-    int worst_row = 0;
-    for (int r = 1; r < kScanBlock; ++r)
-        if (detail_.row_edge[r] > detail_.row_edge[worst_row]) worst_row = r;
-    g.setBrush(Qt::NoBrush);
-    g.setPen(QPen(kGold, 1.2));
-    g.drawRect(QRectF(grid.left(), grid.top() + (4 + worst_row) * kCell, grid.width(), kCell).adjusted(0.5, 0.5, -0.5, -0.5));
-    g.setPen(QPen(kAccentLine, 1.5));
-    g.drawRect(blk);
-    // A tick on each row at the right edge, and each column at the bottom: red where it steps, green where it does not.
-    const double limit = kScanBlockyRatio * (detail_.inside + 0.5);
-    g.setPen(Qt::NoPen);
-    for (int k = 0; k < kScanBlock; ++k) {
-        g.setBrush(detail_.row_edge[k] > limit ? kBad : kOk);
-        g.drawRect(QRectF(blk.right() - 1.5, blk.top() + k * kCell + 3, 3, kCell - 6));
-        g.setBrush(detail_.col_edge[k] > limit ? kBad : kOk);
-        g.drawRect(QRectF(blk.left() + k * kCell + 3, blk.bottom() - 1.5, kCell - 6, 3));
-    }
-    // The row's profile, lifted.
-    const QRectF plot(kPad - 1, grid.bottom() + 10, kCells * 15, plot_ ? kPlot : -2);
-    if (plot_) {
-    g.fillRect(plot, kBg);
-    double vals[kCells];
-    double lo = 255, hi = 0;
-    for (int i = 0; i < kCells; ++i) {
-        const int v = code(ox + i, oy + 4 + worst_row);
-        vals[i] = v < 0 ? -1 : scan_lift_code(v);
-        if (v >= 0) lo = std::min(lo, vals[i]), hi = std::max(hi, vals[i]);
-    }
-    if (hi - lo < 8) {
-        const double m = (hi + lo) / 2;
-        lo = m - 4, hi = m + 4;
-    }
-    const QRectF pa = plot.adjusted(4, 14, -4, -6);
-    auto px = [&](int i) { return pa.left() + (i + 0.5) * pa.width() / kCells; };
-    auto py = [&](double v) { return pa.bottom() - (v - lo) / (hi - lo) * pa.height(); };
-    g.setPen(kInk4);
-    g.setFont(ui_font(9));
-    g.drawText(plot.adjusted(6, 2, -6, 0), Qt::AlignTop | Qt::AlignLeft, QStringLiteral("Row %1, lifted +3 EV").arg(worst_row + 1));
-    g.drawText(plot.adjusted(6, 2, -6, 0), Qt::AlignTop | Qt::AlignRight,
-               QStringLiteral("edge %1 · inside %2").arg(detail_.row_edge[worst_row], 0, 'f', 1).arg(detail_.row_inside[worst_row], 0, 'f', 1));
-    const bool steps = detail_.row_edge[worst_row] > limit;
-    for (double x : {pa.left() + 4 * pa.width() / kCells, pa.left() + 12 * pa.width() / kCells}) {
-        g.setPen(QPen(x > pa.center().x() && steps ? kBad : kRaise, 1, Qt::DashLine));
-        g.drawLine(QPointF(x, pa.top()), QPointF(x, pa.bottom()));
-    }
-    QPainterPath line;
-    bool first = true;
-    for (int i = 0; i < kCells; ++i) {
-        if (vals[i] < 0) continue;
-        const QPointF q(px(i), py(vals[i]));
-        if (first) line.moveTo(q), first = false;
-        else line.lineTo(q);
-    }
-    g.setPen(QPen(kInk4, 1));
-    g.setBrush(Qt::NoBrush);
-    g.drawPath(line);
-    g.setPen(Qt::NoPen);
-    for (int i = 0; i < kCells; ++i)
-        if (vals[i] >= 0) {
-            g.setBrush(i >= 4 && i < 12 ? kInk : kInk3);
-            g.drawEllipse(QPointF(px(i), py(vals[i])), 2.2, 2.2);
+        // The codec's 8 x 8 grid: the block's edges, in amber.
+        g.setPen(QPen(kGold, 2));
+        for (int e : {4, 12}) {
+            g.drawLine(QPointF(box.left() + e * kZoom, box.top()), QPointF(box.left() + e * kZoom, box.bottom()));
+            g.drawLine(QPointF(box.left(), box.top() + e * kZoom), QPointF(box.right(), box.top() + e * kZoom));
         }
     }
-    // The readouts.
-    const int c0 = int(std::lround(double(code(bx * kScanBlock + 4, by * kScanBlock + 4))));
-    const struct {
-        QString label, value;
-        QColor colour;
-    } rows[] = {
-        {QStringLiteral("Edge / inside"), QStringLiteral("%1  (limit %2)").arg(detail_.ratio, 0, 'f', 2).arg(kScanBlockyRatio, 0, 'f', 2),
-         kind == kBlockSkip ? kInk2 : vcol},
-        {QStringLiteral("Edge step · inside"), QStringLiteral("%1 · %2 codes").arg(detail_.edge, 0, 'f', 1).arg(detail_.inside, 0, 'f', 1), kInk},
-        {QStringLiteral("Centre pixel"), QStringLiteral("code %1 · %2 nits").arg(c0).arg(scan_code_nits(c0), 0, 'f', c0 < 40 ? 2 : 1), kInk},
-        {QStringLiteral("Shadow share"), QStringLiteral("%1 % under code 64").arg(int(std::lround(detail_.shadow * 100))), kInk},
-    };
-    double y = plot.bottom() + 8;
-    for (const auto& r : rows) {
-        g.setFont(ui_font(11));
-        g.setPen(kInk3);
-        g.drawText(QRectF(kPad, y, 110, kReadRow), Qt::AlignVCenter | Qt::AlignLeft, r.label);
-        g.setFont(ui_font(11, QFont::Medium, true));
-        g.setPen(r.colour);
-        g.drawText(QRectF(kPad + 100, y, width() - 2 * kPad - 100, kReadRow), Qt::AlignVCenter | Qt::AlignRight, r.value);
-        y += kReadRow;
+    g.restore();
+    // The verdict, a pill under the loupe.
+    if (block_ >= 0) {
+        const auto k = s.kind[std::size_t(block_)];
+        const QColor col = kind_colour(k, detail_.ratio);
+        QString text, num;
+        if (k == kBlockBlocky) text = QStringLiteral("Edge steps "), num = QStringLiteral("%1×").arg(detail_.ratio, 0, 'f', 1);
+        else if (k == kBlockClean) text = QStringLiteral("No step at the edge · "), num = QStringLiteral("clean");
+        else text = QStringLiteral("Not shadow · "), num = QStringLiteral("left alone");
+        const QString tail = k == kBlockBlocky ? QStringLiteral(" the inside · blocky") : QString();
+        QFont f = ui_font(12);
+        QFont fb = ui_font(12, QFont::DemiBold);
+        const double w = QFontMetricsF(f).horizontalAdvance(text + tail) + QFontMetricsF(fb).horizontalAdvance(num) + 20;
+        const QRectF pill(box.left() - 3, box.bottom() + 8, std::min(w, double(width())), 24);
+        g.setPen(Qt::NoPen);
+        g.setBrush(QColor(22, 22, 22, 228));
+        g.drawRoundedRect(pill, 8, 8);
+        double x = pill.left() + 10;
+        g.setFont(f);
+        g.setPen(kInk);
+        g.drawText(QRectF(x, pill.top(), pill.width(), pill.height()), Qt::AlignVCenter | Qt::AlignLeft, text);
+        x += QFontMetricsF(f).horizontalAdvance(text);
+        g.setFont(fb);
+        g.setPen(col);
+        g.drawText(QRectF(x, pill.top(), pill.width(), pill.height()), Qt::AlignVCenter | Qt::AlignLeft, num);
+        x += QFontMetricsF(fb).horizontalAdvance(num);
+        g.setFont(f);
+        g.setPen(kInk);
+        g.drawText(QRectF(x, pill.top(), pill.width(), pill.height()), Qt::AlignVCenter | Qt::AlignLeft, tail);
     }
-    // The verdict.
-    const QRectF v(kPad - 1, y + 8, width() - 2 * kPad + 2, 22);
-    g.setPen(Qt::NoPen);
-    g.setBrush(QColor(vcol.red(), vcol.green(), vcol.blue(), 38));
-    g.drawRoundedRect(v, 5, 5);
-    g.setPen(vcol);
-    g.setFont(ui_font(11, QFont::DemiBold));
-    g.drawText(v.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, verdict_text());
 }
 
 }  // namespace rudra::app

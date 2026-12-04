@@ -25,6 +25,9 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTimer>
+#include <QPushButton>
+#include <QLabel>
+#include <QElapsedTimer>
 
 #include <algorithm>
 #include <memory>
@@ -267,6 +270,8 @@ int main(int argc, char** argv) {
         w.boot();
     }
     if (!project_arg && rest.size() > 1) w.open_source(rest[1]);
+    // 1.5 final: the pixel check grabs show the check itself, not the automatic clean Clean skies starts on open.
+    if (dialog.startsWith("pixelscan") && !dialog.startsWith("pixelscan-auto")) rudra::app::set_auto_clean_for_tests(false);
     if (!grab_source.isEmpty()) w.open_source(grab_source);
     // The learned ACES 2.0 model loads in the background (Deliver > Learned ACES 2.0 master…).
     if (grab_to.isEmpty()) w.preload_aces_engine();
@@ -297,6 +302,66 @@ int main(int argc, char** argv) {
     }
     if (!grab_to.isEmpty()) {
         QTimer::singleShot(grab_delay, &w, [&w, grab_to, dialog] {
+            // 1.5 final: the dead pixel page once the finder is done (deadpixels), or with the fix on (deadpixels-fixed);
+            // the pixel check after a clean, Before | After (pixelscan-clean). Each waits up to two minutes.
+            // pixelscan-auto-during: Check compression while the automatic clean runs; pixelscan-auto-after: once the
+            // cleaned copy is the shot (the original's frame and the copy's, Before | After).
+            if (dialog.startsWith("pixelscan-auto")) {
+                const bool after = dialog.endsWith("after");
+                auto* poll = new QTimer(&w);
+                auto started = std::make_shared<QElapsedTimer>();
+                started->start();
+                QObject::connect(poll, &QTimer::timeout, &w, [&w, poll, started, grab_to, after] {
+                    auto* line = w.findChild<QLabel*>("sourceCompressionStatus");
+                    const QString said = line ? line->text() : QString();
+                    const bool ready = after ? said.startsWith("Cleaned") : said.contains("cleaning");
+                    if (!ready && started->elapsed() < 150000) return;
+                    poll->stop();
+                    QTimer::singleShot(after ? 1500 : 0, &w, [&w, grab_to] {
+                        w.check_compression_visual();
+                        QTimer::singleShot(800, &w, [&w, grab_to] {
+                            w.grab().save(grab_to);
+                            QApplication::exit(0);
+                        });
+                    });
+                });
+                poll->start(200);
+                return;
+            }
+            if (dialog.startsWith("deadpixels") || dialog == "pixelscan-clean") {
+                if (dialog == "pixelscan-clean") {
+                    w.check_compression_visual();
+                    if (auto* go = w.findChild<QPushButton*>("scanGo")) go->click();
+                } else {
+                    w.open_dead_pixels();
+                }
+                auto* poll = new QTimer(&w);
+                auto started = std::make_shared<QElapsedTimer>();
+                started->start();
+                QObject::connect(poll, &QTimer::timeout, &w, [&w, poll, started, grab_to, dialog] {
+                    bool ready = false;
+                    if (dialog == "pixelscan-clean") {
+                        auto* v = static_cast<rudra::app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));
+                        ready = v && v->comparing();
+                    } else {
+                        auto* fix = w.findChild<QPushButton*>("deadFix");
+                        auto* head = w.findChild<QLabel*>("deadHead");
+                        ready = head && !head->text().startsWith("Reading");
+                        if (ready && dialog.endsWith("-fixed") && fix && fix->isVisible() && !w.dead_pixel_fix_on()) {
+                            fix->click();
+                            ready = false;
+                        }
+                    }
+                    if (!ready && started->elapsed() < 120000) return;
+                    poll->stop();
+                    QTimer::singleShot(600, &w, [&w, grab_to] {
+                        w.grab().save(grab_to);
+                        QApplication::exit(0);
+                    });
+                });
+                poll->start(250);
+                return;
+            }
             if (dialog.startsWith("pixelscan")) {   // 1.5: the pixel check, part way (pixelscan) or done (pixelscan-done)
                 w.check_compression_visual();
                 auto* v = static_cast<rudra::app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));

@@ -20,6 +20,42 @@
 #include "widgets.hpp"
 
 namespace rudra::app {
+
+QLabel* health_icon(const QString& kind, QWidget* parent) {
+    const bool dead = kind == QLatin1String("dead");
+    const QColor c = dead ? QColor(0xbf, 0x5a, 0xf2) : QColor(0xff, 0x9f, 0x0a);
+    const qreal dpr = 2.0;
+    QPixmap pm(QSize(28, 28) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        QColor bg = c;
+        bg.setAlphaF(0.18);
+        p.setPen(Qt::NoPen);
+        p.setBrush(bg);
+        p.drawRoundedRect(QRectF(0, 0, 28, 28), 7, 7);
+        p.setPen(QPen(c, 1.4));
+        p.setBrush(Qt::NoBrush);
+        if (dead) {
+            p.drawRoundedRect(QRectF(7.5, 7.5, 13, 13), 2, 2);
+            p.setPen(Qt::NoPen);
+            p.setBrush(c);
+            p.drawRect(QRectF(13, 13, 2, 2));
+        } else {
+            for (const QPointF at : {QPointF(7.5, 7.5), QPointF(14.5, 7.5), QPointF(7.5, 14.5), QPointF(14.5, 14.5)})
+                p.drawRect(QRectF(at, QSizeF(5, 5)));
+        }
+    }
+    auto* l = new QLabel(parent);
+    l->setObjectName(dead ? QStringLiteral("healthIconDead") : QStringLiteral("healthIconCompression"));
+    l->setPixmap(pm);
+    l->setFixedSize(28, 28);
+    l->setProperty("role", "health-icon");
+    return l;
+}
+
 namespace {
 
 QString nits_text(double n) {
@@ -246,12 +282,22 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
         auto tag = [](const std::optional<std::string>& value) {
             return value && !value->empty() ? QString::fromStdString(*value) : QStringLiteral("—");
         };
+        // 1.5 final (second design audit): three rows a colourist reads at a glance; the pixel format, the matrix
+        // and every tag are in Details.
+        auto colour = [&]() -> QString {
+            const QString p = tag(stream->color_primaries), t = tag(stream->color_transfer);
+            if (p == QLatin1String("bt709") && (t == QLatin1String("bt709") || t == QLatin1String("—"))) return QStringLiteral("Rec.709");
+            if (p == QLatin1String("—") && t == QLatin1String("—")) return QStringLiteral("Not tagged");
+            if (t == QLatin1String("smpte2084")) return QStringLiteral("PQ (HDR)");
+            if (t == QLatin1String("arib-std-b67")) return QStringLiteral("HLG (HDR)");
+            return QStringLiteral("%1 · %2").arg(p, t);
+        };
+        const QString range = stream->color_range == "tv"   ? QStringLiteral("Limited (TV)")
+                              : stream->color_range == "pc" ? QStringLiteral("Full (PC)")
+                                                            : QStringLiteral("Not tagged");
         rows = {{QStringLiteral("Size"), QStringLiteral("%1 × %2").arg(stream->width).arg(stream->height)},
-                {QStringLiteral("Pixels"), QString::fromStdString(stream->pix_fmt).isEmpty() ? QStringLiteral("—")
-                                                                                             : QString::fromStdString(stream->pix_fmt)},
-                {QStringLiteral("Primaries · transfer"),
-                 QStringLiteral("%1 · %2").arg(tag(stream->color_primaries), tag(stream->color_transfer))},
-                {QStringLiteral("Matrix · range"), QStringLiteral("%1 · %2").arg(tag(stream->color_space), tag(stream->color_range))}};
+                {QStringLiteral("Colour"), colour()},
+                {QStringLiteral("Range"), range}};
         if (stream->color_transfer == "smpte2084" || stream->color_transfer == "arib-std-b67") {
             flag = QStringLiteral("HDR source: RUDRA reconstructs SDR. Use an SDR source.");
             bad = true;
@@ -400,8 +446,37 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     });
     compression_line_ = new NoteLabel({}, "sourceCompressionStatus", {}, compression_);
     compression_line_->setTextFormat(Qt::PlainText);
-    ch->addWidget(compression_btn_);
-    ch->addStretch(1);
+    // 1.5 final (design audit): in the Picture health card, a row like the dead pixel fixer's: what it is on the left,
+    // its action on the right, what was found under it, then the Shadows strength.
+    {
+        auto* tcol = new QVBoxLayout;
+        tcol->setSpacing(2);
+        auto* tl = new QLabel(QStringLiteral("Compression"), compression_);
+        tl->setObjectName("healthCompressionTitle");
+        tl->setProperty("role", "key");
+        tcol->addWidget(tl);
+        auto* sub = new QLabel(QStringLiteral("The codec's blocks in the shadows"), compression_);
+        sub->setProperty("role", "note");
+        sub->setWordWrap(true);
+        tcol->addWidget(sub);
+        ch->addWidget(health_icon(QStringLiteral("compression"), compression_), 0, Qt::AlignVCenter);
+        ch->addLayout(tcol, 1);
+        sub->setObjectName("healthCompressionLine");
+        sub->setText(QStringLiteral("Blocks in the shadows"));
+    }
+    // 1.5 final (second audit): the row's action is a word, as a Settings row's: Check. The strength is the check's
+    // own (Auto, Light, Standard, Strong on the Compression page); the Shadows picker stays, out of sight, for it.
+    compression_btn_->setText(QStringLiteral("Check"));
+    compression_btn_->setProperty("role", "row-link");
+    compression_btn_->setCursor(Qt::PointingHandCursor);
+    ch->addWidget(compression_btn_, 0, Qt::AlignVCenter);
+    cmv->addWidget(compression_line_);
+    compression_line_->hide();
+    auto* ch2 = new QHBoxLayout;
+    ch2->setContentsMargins(0, 0, 0, 0);
+    ch2->setSpacing(8);
+    cmv->addLayout(ch2);
+    ch = ch2;
     auto* sl = new QLabel(QStringLiteral("Shadows"), compression_);
     sl->setProperty("role", "key");
     sl->setProperty("nowrap", true);
@@ -424,8 +499,9 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         QSettings().setValue(QStringLiteral("clean/shadows"), shadow_combo_->itemData(i).toString());
         if (shadow_clean_changed) shadow_clean_changed();
     });
-    ch->addWidget(shadow_combo_);
-    cmv->addWidget(compression_line_);
+    ch->addWidget(shadow_combo_, 1);
+    sl->hide();
+    shadow_combo_->hide();
     v->addWidget(compression_);
     compression_->hide();   // with a shot (inspect_source)
     // 29 Nov 2026 (user feedback: "like Nuke"): what an EXR's numbers mean, as a Read's colorspace. RUDRA brings them
@@ -466,6 +542,35 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         if (auto c = parse_source_curve(k.toStdString()); c && picked) picked(*c);
     };
     v->addWidget(seg_);
+    // 1.5 final (4 Dec 2026, design audit approved by Ahmed): the ten curve buttons are one menu, "Curve", as a Mac
+    // inspector picks one of many; the buttons stay for what reads them, hidden, and the graph is behind the fold below.
+    seg_->hide();
+    {
+        auto* crow = new QWidget(this);
+        crow->setObjectName("sourceCurveRow");
+        auto* ch = new QHBoxLayout(crow);
+        ch->setContentsMargins(0, 0, 0, 0);
+        ch->setSpacing(10);
+        auto* cl = new QLabel(QStringLiteral("Curve"), crow);
+        cl->setProperty("role", "key");
+        cl->setProperty("nowrap", true);
+        ch->addWidget(cl);
+        curve_combo_ = new QComboBox(crow);
+        curve_combo_->setObjectName("sourceCurveCombo");
+        for (SourceCurve c : all_source_curves()) {
+            curve_combo_->addItem(QString::fromUtf8(source_curve_label(c).data(), int(source_curve_label(c).size())),
+                                  QString::fromUtf8(source_curve_id(c).data(), int(source_curve_id(c).size())));
+            curve_combo_->setItemData(curve_combo_->count() - 1,
+                                      QString::fromUtf8(source_curve_detail(c).data(), int(source_curve_detail(c).size())),
+                                      Qt::ToolTipRole);
+        }
+        curve_combo_->setToolTip(QStringLiteral("The curve that made the SDR: the baseline is its inverse"));
+        connect(curve_combo_, &QComboBox::activated, this, [this](int i) {
+            if (auto c = parse_source_curve(curve_combo_->itemData(i).toString().toStdString()); c && picked) picked(*c);
+        });
+        ch->addWidget(curve_combo_, 1);
+        v->addWidget(crow);
+    }
     plot_ = new SourceCurvePlot(this);
     v->addWidget(plot_);
     auto* rows = new QWidget(this);
@@ -631,8 +736,9 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     v->addWidget(ref);
     // 1.2.6 (user feedback: a cleaner UI, no function lost): the picker and its curve stay in
     // sight; the readouts, Calibrate and Reference are one click away (remembered).
-    add_fold(v, this, QStringLiteral("sourceMore"), QStringLiteral("Readouts, calibrate, reference"),
-             {rows, cal, ref}, QStringLiteral("ui/sourceMoreOpen"));
+    v->removeWidget(plot_);   // 1.5 final: the graph with the readouts, behind Details
+    add_fold(v, this, QStringLiteral("sourceMore"), QStringLiteral("Details"),
+             {plot_, rows, cal, ref}, QStringLiteral("ui/sourceMoreOpen"));
     sync(SourceCurve::Unknown, {}, -1.0f);
 }
 
@@ -686,6 +792,9 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
         l->style()->polish(l);
     }
     seg_->set_on(QString::fromUtf8(source_curve_id(source).data(), int(source_curve_id(source).size())));
+    if (curve_combo_)
+        curve_combo_->setCurrentIndex(std::max(0, curve_combo_->findData(QString::fromUtf8(source_curve_id(source).data(),
+                                                                                           int(source_curve_id(source).size())))));
     plot_->set_source(source, corpus_ev);
     std::vector<CalibrationPoint> usable;
     for (const auto& c : calibration)
@@ -736,12 +845,21 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
 void SourcePanel::set_compression_status(const QString& text, const QString& state, const QString& button) {
     if (!compression_line_) return;
     if (compression_line_->text() != text) static_cast<NoteLabel*>(compression_line_)->setText(text);
+    compression_line_->setVisible(!text.isEmpty());   // 1.5 final: no empty line under the row
     if (compression_line_->property("state").toString() != state) {
         compression_line_->setProperty("state", state);
         compression_line_->style()->unpolish(compression_line_);
         compression_line_->style()->polish(compression_line_);
     }
-    if (!button.isEmpty()) compression_btn_->setText(button);
+    if (!button.isEmpty())   // 1.5 final: the row says Check, as a Settings row would
+        compression_btn_->setText(button == QLatin1String("Check compression") ? QStringLiteral("Check") : button);
+    // 1.5 final: the line lives in the Picture health card now (layout.cpp), another layout than this panel's: ask
+    // every layout up to the rail for its new height, so a longer line pushes the Shadows row down, never under it.
+    for (QWidget* w = compression_line_; w; w = w->parentWidget()) {
+        w->updateGeometry();
+        if (w->layout()) w->layout()->invalidate();
+        if (w->objectName() == QLatin1String("recHealthCard")) break;
+    }
 }
 
 void SourcePanel::set_compression_busy(bool busy) {

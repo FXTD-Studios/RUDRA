@@ -3,13 +3,13 @@
 // pixel"; direction E of the mockups, approved with the inspector as a mini viewer over the picture).
 //
 // Check compression first shows, on the frame on screen, what the check looks for: every 8 x 8 block read lifted
-// +3 stops, the way a raised exposure shows it. A scan runs across the picture band by band; behind it each block is
-// marked clean (green), blocky (amber to red) or not shadow (left alone); a cursor hops to the blocks the scan finds.
-// The pixel inspector, a small widget in a corner of the picture, shows the 16 x 16 pixels around the cursor with
-// their codes, which rows and columns step at the codec's block edge, one row's profile, and the block's verdict; it
-// moves out of the cursor's way, goes to another corner on a click, and hides to a pill (remembered). When the scan
-// ends, a card gives the share of blocky shadow blocks and the next step (clean the shadows, or check the whole shot).
-// A click on the picture inspects that block. Nothing here changes the picture or any render.
+// +3 stops, the way a raised exposure shows it. A glowing scan line runs down the picture; behind it the shadows show
+// lifted, each block marked clean (green), blocky (amber to red) or not shadow (left alone); ahead of it the picture is
+// dimmed. A loupe beside the cursor shows the real 16 x 16 pixels around it, lifted and magnified, with the block's
+// 8 x 8 edges in amber and its verdict under it; it follows the scan and stops on the worst block just read
+// (design F1, 4 Dec 2026, after the design audit). The panel on the right says how much is read and, in words, how
+// many shadow blocks show the codec's grid so far; when the scan ends it gives the share and the next step (clean the
+// shadows, or check the whole shot). A click on the picture inspects that block. Nothing changes the picture or a render.
 //
 // A block is blocky when it is mostly shadow (half its pixels under code 64) and, lifted +3 EV, the step across its
 // right and bottom edges is more than 1.5 times the step inside it (as tools/step15 and the mockup measured).
@@ -69,26 +69,42 @@ class PixelScanView : public QWidget {
 public:
     explicit PixelScanView(QWidget* parent = nullptr);
     // Start on this frame (RGB): the blocks are measured at once, the scan then shows them over `seconds`.
+    // seconds <= 0 (1.5 final, design audit): no scan, the result at once.
     void start(const QImage& frame, const QString& title, double seconds = 15.0);
+    // After a clean (1.5 final): the same frame before and after, the result of each at once, a Before | After clean
+    // switch over the panel, and the share of blocky shadow blocks before -> after. `level` is the strength used.
+    void show_compare(const QImage& before, const QImage& after, const QString& title, const QString& level);
+    bool comparing() const { return compare_; }
+    bool showing_after() const { return compare_ && side_after_; }
+    void show_side(bool after);
+    // A clean is running (Clean skies starts one when a compressed shot opens): the card says so, its button waits,
+    // and the window brings the check back Before | After when the clean is done.
+    void set_cleaning(bool on);
+    bool cleaning() const { return cleaning_; }
+    const QImage& frame() const { return frame_; }
+    double before_share() const { return before_share_; }
+    double after_share() const { return after_share_; }
     void stop();                                   // hidden, nothing running
     bool active() const { return active_; }
     bool finished() const { return progress_ >= double(order_.size()); }
-    void finish_now();                             // the whole picture, the card (tests; the End key)
+    void finish_now();                             // the whole picture, the verdict (Skip to result; the End key)
     void set_paused(bool on);
     bool paused() const { return paused_; }
     const BlockScan& result() const { return scan_; }
     int selected_block() const { return sel_; }
     void select_block(int index);                  // pauses on it
     void select_worst();
-    PixelInspector* inspector() const { return insp_; }
+    PixelInspector* inspector() const { return insp_; }   // the loupe
     bool inspector_shown() const;
-    void set_inspector_shown(bool on);             // remembered (pixelScan/inspector)
+    void set_inspector_shown(bool on);             // remembered (pixelScan/inspector); the I key
     QRectF picture_rect() const;                   // where the frame is drawn
+    QRectF block_rect(int index) const;            // a block on screen
     int counted_clean() const { return seen_[1]; }
     int counted_blocky() const { return seen_[2]; }
     int counted_skip() const { return seen_[0]; }
-    std::function<void()> clean_requested;         // the card's button
-    std::function<void()> closed;                  // Close or Esc
+    std::function<void()> clean_requested;         // the verdict's button
+    std::function<void(const QString&)> strength_changed;   // the card's Auto / Light / Standard / Strong (clean/shadows)
+    std::function<void()> closed;                  // Close, Not now or Esc
 
 protected:
     void paintEvent(class QPaintEvent* e) override;
@@ -97,60 +113,65 @@ protected:
     void keyPressEvent(class QKeyEvent* e) override;
 
 private:
+    void load(const QImage& frame);                // measures the frame: the blocks, the lifted picture, the maps
+    void sync_strength();
     void tick();
     void place_children();
     void count_to(double progress);
     int front_block() const;                       // the block the scan has reached
-    void show_card();
-    void sync_bar();
+    void sync_panel();
     void set_cursor(int index);
-    QRectF block_rect(int index) const;
-    QPointF block_centre(int index) const;
 
     bool active_ = false, paused_ = false;
-    int overlay_ = 0;                              // 0 block map, 1 heat, 2 lifted only
+    int overlay_ = 0;                              // 0 block map, 1 heat, 2 lifted only (the M key)
     int speed_ = 1;
     QImage frame_, lifted_, map_, heat_;
     std::vector<std::uint8_t> luma_;
     BlockScan scan_;
-    std::vector<int> order_;                       // the blocks in scan order (bands, serpentine)
+    std::vector<int> order_;                       // the blocks in scan order (rows, serpentine)
     std::vector<int> rank_;                        // block -> its place in order_
-    int band_rows_ = 4;
     double progress_ = 0.0, rate_ = 1000.0;        // blocks done; blocks a second
-    double hop_ = 0.0;                             // seconds since the cursor last moved
+    double hop_ = 0.0;                             // seconds the cursor still dwells
     int sel_ = -1, cursor_ = -1, worst_ = -1;
     int seen_[3] = {0, 0, 0};
     int counted_ = 0;                              // blocks of order_ counted into seen_
     QString title_;
     QTimer* timer_ = nullptr;
     qint64 last_ms_ = 0;
-    PixelInspector* insp_ = nullptr;
-    QPushButton* pill_ = nullptr;
-    QWidget* bar_ = nullptr;
-    QPushButton *play_ = nullptr, *map_btn_ = nullptr, *speed_btn_ = nullptr;
-    QLabel* count_ = nullptr;
     double frame_grid_ = 1.0;
-    bool narrow_ = false;
-    QWidget* card_ = nullptr;
-    QLabel* card_title_ = nullptr;
+    PixelInspector* insp_ = nullptr;
+    QWidget* panel_ = nullptr;                     // the right-hand panel
+    QLabel *big_ = nullptr, *big_sub_ = nullptr, *say_ = nullptr, *legend_ = nullptr, *what_ = nullptr;
+    QWidget* bar_ = nullptr;                       // clean / blocky / not read yet
+    QWidget* reading_ = nullptr;                   // Pause, Skip to result
+    QPushButton *play_ = nullptr, *skip_ = nullptr;
+    QWidget* card_ = nullptr;                      // the verdict's card
+    QWidget* strength_ = nullptr;                  // the card's strength row
+    QLabel* strength_note_ = nullptr;
+    QWidget* compare_bar_ = nullptr;               // Before | After clean
+    QPushButton *side_before_ = nullptr, *side_after_btn_ = nullptr;
+    bool compare_ = false, side_after_ = true, cleaning_ = false;
+    QImage before_frame_, after_frame_;
+    double before_share_ = 0, after_share_ = 0;
+    QString compare_level_;
     QLabel* card_text_ = nullptr;
     QPushButton* card_go_ = nullptr;
-    int corner_ = -1;                              // -1: on its own (top right, out of the cursor's way)
     friend class PixelInspector;
 };
 
-// The mini viewer over the picture: the 16 x 16 pixels around the selected block.
+// The loupe: the 16 x 16 pixels around the cursor's block, lifted +3 EV, magnified, its 8 x 8 edges in amber, and
+// the block's verdict under it.
 class PixelInspector : public QWidget {
 public:
     explicit PixelInspector(PixelScanView* view);
     void set_block(int index);
-    const BlockDetail& detail() const { return detail_; }
     int block() const { return block_; }
-    QPushButton* corner_button() const { return corner_; }
-    QPushButton* hide_button() const { return hide_; }
-    QString verdict_text() const;
-    void fit(int height);                          // smaller cells (and no codes, no profile) in a short viewer
-    int cell() const { return cell_; }
+    const BlockDetail& detail() const { return detail_; }
+    QString verdict_text() const;                  // "Blocky: edge steps 4.3x the inside", "Clean: ...", "Not shadow: ..."
+    void set_zoom(int zoom);                       // screen pixels per picture pixel (6 to 14: the loupe fits the picture)
+    int zoom() const { return zoom_; }
+    QRect loupe_rect() const;                      // the pixels, in the widget (the verdict pill is under them)
+    static constexpr int kCells = 16, kCaption = 34, kPillWidth = 260;
 
 protected:
     void paintEvent(class QPaintEvent* e) override;
@@ -159,10 +180,8 @@ protected:
 private:
     PixelScanView* view_;
     int block_ = -1;
-    QPushButton *corner_ = nullptr, *hide_ = nullptr;
+    int zoom_ = 14;
     BlockDetail detail_;
-    int cell_ = 15;
-    bool plot_ = true;
 };
 
 }  // namespace rudra::app

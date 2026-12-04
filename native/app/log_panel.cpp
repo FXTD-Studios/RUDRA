@@ -220,6 +220,7 @@ void LogPanel::add(const QString& text, Level level, const QString& source) {
         e.source = source;
         e.text = line;
         entries_.push_back(std::move(e));
+        if (logged) logged(level);
         if (entries_.size() > kMaxEntries) {
             entries_.erase(entries_.begin(), entries_.begin() + std::ptrdiff_t(entries_.size() - kMaxEntries));
             if (open_) rebuild_view();

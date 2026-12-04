@@ -201,6 +201,7 @@ TEST(AppSourceInspection, StillProfileAndFallbackAreExplicitAndPlainText) {
 #include "qc_report.hpp"
 #include "model_dialogs.hpp"
 #include "pixel_scan.hpp"
+#include "dead_pixels_view.hpp"
 #include <QStackedWidget>
 #include "system_check.hpp"
 #include "rudra/core/view.hpp"
@@ -249,6 +250,7 @@ std::string id_of(const QAction* a) {
 // A menu as the spec writes it: ids, "-", ">Title" and "<".
 void flatten(const QMenu* m, std::vector<std::string>& out) {
     for (const QAction* a : m->actions()) {
+        if (a->property("appOwn").toBool()) continue;   // 1.5 final: View > Simple / Full workspace, Probe; File > Export
         if (a->isSeparator()) out.push_back("-");
         else if (a->menu()) {
             out.push_back(">" + a->menu()->title().toStdString());
@@ -535,6 +537,13 @@ TEST(AppLayout, EveryPageElementHasItsWidget) {
 
 // Where the Pro boards put a page element somewhere else, and why.
 const std::map<std::string, std::string> kProPlaced = {
+    // 1.5 final (second design audit, 5 Dec 2026): the viewer's pill (Wipe, SDR, HDR only, Exposure) under the picture;
+    // the full bar over it is the pill's ⋯ (View > All viewer controls). Full's strip is one row: Play, no frame steps.
+    {"viewMode", "1.5 final, second audit: the pill's Wipe / SDR / HDR only; RUDRA | Baseline in All viewer controls"},
+    {"wipeBtn", "1.5 final, second audit: the pill's Wipe"},
+    {"zoomSeg", "1.5 final, second audit: double-click fits, All viewer controls has Fit and 1:1"},
+    {"btnPrev", "1.5 final, second audit: Left; Full's strip is the timecode, Play and the filmstrip"},
+    {"btnNext", "1.5 final, second audit: Right; Full's strip is the timecode, Play and the filmstrip"},
     {"srcInfo", "1.5: Simple's timeline bar; Full has the shot in the toolbar and the frame beside the timecode"},
     {"btnMaster", "on the Deliver tab (the board's Delivery inspector), and the toolbar's Export sheet"},
     {"btnReprocess", "on the Deliver tab, beside Master EXR"},
@@ -578,6 +587,17 @@ const std::map<std::string, std::string> kProPlaced = {
     {"framesEmpty", "1.2.6: the Media panel's empty bin"},
     {"browseBtn", "1.2.6: the Media panel's + (Import)"},
     {"chromaHint", "1.2.6: a Deliver switch's line is its tooltip (user feedback: too much text)"},
+    // 1.5 final (4 Dec 2026, design audit approved by Ahmed): one toolbar; these are in the menus (AppLayout.OneToolbarAndOneBlueButton).
+    {"device", "1.5 final: the machine pill is Help > Check this computer's"},
+    {"lamp", "1.5 final: the machine pill is Help > Check this computer's"},
+    {"iHelp", "1.5 final: Help > Keyboard shortcuts (?)"},
+    {"iScopes", "1.5 final: Window > Scopes (S)"},
+    {"probeBtn", "1.5 final: View > Probe"},
+    {"wsFull", "1.5 final: View > Full workspace"},
+    {"wsSimple", "1.5 final: View > Simple workspace"},
+    {"wsswitch", "1.5 final: View > Simple workspace / Full workspace"},
+    {"guideBtn", "1.5 final: in the viewer pill's Overlays \u25be panel (Framing)"},
+    {"zoomVal", "1.5 final: the zoom is on Fit and 1:1's tooltip; the pill keeps to one line"},
 };
 // The page's panel labels as the boards name their sections and cards.
 const std::map<std::string, std::string> kProLabels = {{"Media", "Shots"}, {"Frame", "This frame"}};
@@ -783,12 +803,12 @@ TEST(AppLayout, TheFrameIsTheProBoards) {
         EXPECT_EQ(win.shown(win.get("railLeft")), rails) << state;
         EXPECT_EQ(win.shown(win.get("railRight")), rails) << state;
         if (rails) {
-            EXPECT_EQ(side[2], 264) << state;   // 1.5: the Media panel's header and kind filter (was 240)
+            EXPECT_EQ(side[2], 240) << state;   // 1.5 final, second audit: the Photos sidebar (the full panel: 264)
             EXPECT_EQ(side[0], 0) << state;
             EXPECT_EQ(insp[2], 320) << state;
             EXPECT_EQ(insp[0] + insp[2], W) << state;
-            EXPECT_EQ(centre[0], 264) << state;
-            EXPECT_EQ(centre[2], W - 264 - 320 - dock) << state;
+            EXPECT_EQ(centre[0], 240) << state;
+            EXPECT_EQ(centre[2], W - 240 - 320 - dock) << state;
         } else {
             EXPECT_EQ(centre[0], 0) << state;
             EXPECT_EQ(centre[2], W - dock) << state;
@@ -807,13 +827,22 @@ TEST(AppLayout, TheFrameIsTheProBoards) {
         EXPECT_EQ(pipe[1], viewer[1] + viewer[3]) << state;
         EXPECT_EQ(pipe[3], 30) << state;
         EXPECT_EQ(time[1], pipe[1] + pipe[3]) << state;
-        EXPECT_EQ(time[3], 240) << state;   // 1.5: the viewer-style timeline (was 128)
+        EXPECT_EQ(time[3], 88) << state;   // 1.5 final, second audit: one row (was 160; 1.5: 240, before it 128)
         EXPECT_EQ(time[1] + time[3], centre[1] + centre[3]) << state;
         // The compare bar sits in the middle of the surround when the badges
         // leave it room, and between them always.
+        // 1.5 final, second audit: the pill, centred under the picture; the bar over it only with All viewer controls.
+        {
+            const auto pill = box("viewerPill");
+            EXPECT_TRUE(win.shown(win.get("viewerPill"))) << state;
+            EXPECT_LE(std::abs((pill[0] + pill[2] / 2) - (viewer[0] + viewer[2] / 2)), 2) << state;
+            EXPECT_LE(pill[1] + pill[3], viewer[1] + viewer[3]) << state;
+            EXPECT_FALSE(win.shown(win.get("hud"))) << state;
+        }
         const auto hud = box("hud"), hdr = box("hdrBadge"), cll = box("cllBadgeWrap");
-        if (!rails || !one_row) { EXPECT_LE(std::abs((hud[0] + hud[2] / 2) - (tools[0] + tools[2] / 2)), 2) << state; }
-        if (one_row) {
+        if (win.shown(win.get("hud")) && (!rails || !one_row)) { EXPECT_LE(std::abs((hud[0] + hud[2] / 2) - (tools[0] + tools[2] / 2)), 2) << state; }
+        if (!win.shown(win.get("hud"))) {
+        } else if (one_row) {
             EXPECT_GE(hud[0], hdr[0] + hdr[2]) << state;
             EXPECT_LE(hud[0] + hud[2], cll[0]) << state;
         } else {
@@ -3488,8 +3517,9 @@ TEST(AppTimeline, TheTimelineMarksPlaysAndRemembers) {
         auto* bar = dynamic_cast<app::ScrubBar*>(w.findChild<QWidget*>("scrub"));
         ASSERT_NE(bar, nullptr);
         EXPECT_FALSE(bar->compact());
-        EXPECT_TRUE(win.shown(win.get("timelineKey")));
-        EXPECT_TRUE(win.shown(win.get("timelineMarkIn")));   // the shuttle and zoom give way in a narrow centre
+        EXPECT_FALSE(win.shown(win.get("timelineKey")));   // 1.5 final: View > Timeline key
+        EXPECT_FALSE(win.shown(win.get("timelineMarkIn")));   // 1.5 final, second audit: I and O mark; the strip shows them
+        EXPECT_TRUE(win.shown(win.get("timelineCount")));
         // the measures kept per frame (the tooltip reads them), and a paint without trouble
         bar->set_measure(1, 3.5, 11.0);
         EXPECT_DOUBLE_EQ(bar->clipped_at(1), 3.5);
@@ -3584,7 +3614,7 @@ TEST(AppTimeline, SimpleKeepsTheShortTimeline) {
     EXPECT_EQ(win.box(win.get("transport"))[3], 128);
     w.set_workspace("full");
     EXPECT_FALSE(bar->compact());
-    EXPECT_EQ(win.box(win.get("transport"))[3], 240);
+    EXPECT_EQ(win.box(win.get("transport"))[3], 88);   // 1.5 final, second audit: one row (was 160, 240)
     QSettings().clear();
 }
 
@@ -3766,6 +3796,7 @@ int main(int argc, char** argv) {
     // 1.5: Clean skies' compression check on opening runs ffmpeg and may swap the shot for a cleaned copy; off in the
     // tests but the one that checks it (CleanCompression.CleanSkiesChecksACompressedShotOnceAsItOpens).
     app::set_auto_clean_for_tests(false);
+    app::set_dead_watch_default_for_tests(false);   // 1.5 final: no background dead pixel finder unless a test asks
     // 1.5: the playback disk cache in a folder of this run's own, never the user's (and never a frame from a run before).
     const auto frames_dir = std::filesystem::temp_directory_path() /
                             ("rudra-app-tests-frames-" + std::to_string(QCoreApplication::applicationPid()));
@@ -3836,7 +3867,7 @@ TEST(AppVideo, AFolderOfFramesExportsToAMovie) {
     for (const auto& format : {"hlg", "ffv1rgb16", "rgb16mov", "prores422hq", "prores4444"}) {
         SCOPED_TRACE(format);
         w.findChild<QLineEdit*>("renderName")->setText(format);
-        ASSERT_TRUE(w.export_frames_to_movie(format, 24.0));
+        ASSERT_TRUE(w.export_frames_to_movie(format, 24.0)) << status_of(w).toStdString();
         const auto output = out / (std::string(format) + "_" + format +
                                   (std::string(format) == "ffv1rgb16" ? ".mkv" : std::string(format) == "hlg" ? ".mp4" : ".mov"));
         ASSERT_TRUE(wait_for([&] { return !w.mastering() && !w.encoding_movie() && std::filesystem::exists(output); }, 60000))
@@ -6006,7 +6037,7 @@ TEST(AppBatch, EveryControlOfTheOldDialogHasAHomeInTheTab) {
     page->set_filter("attention");
     EXPECT_TRUE(list->topLevelItem(0)->isHidden());
     EXPECT_FALSE(list->topLevelItem(1)->isHidden());
-    EXPECT_EQ(list->topLevelItem(1)->text(1), "Failed");
+    EXPECT_EQ(list->topLevelItem(1)->text(2), "Failed");   // 1.5 final: the status after the output picker
     page->set_filter("all");
     EXPECT_FALSE(list->topLevelItem(0)->isHidden());
     // Retry and Remove (the right-click menu, Delete) act on the queue the list shows.
@@ -8304,6 +8335,8 @@ TEST(AppViewerToolbar, ControlsDriveTheSessionAndNeverTheGrade) {
     ASSERT_NE(tool, nullptr);
     // Inside the viewer's box, so the Pro boards' frame keeps its geometry.
     EXPECT_EQ(tool->parentWidget(), w.findChild<QWidget*>("viewer"));
+    w.findChild<QPushButton*>("pillMore")->click();   // 1.5 final, second audit: the bar is the pill's ⋯
+    struct ForgetAllControls { ~ForgetAllControls() { QSettings().remove(QStringLiteral("viewer/allControls")); } } forget_all_controls;
     auto* badge = w.findChild<QLabel*>("vtBadge");
     EXPECT_FALSE(badge->isVisibleTo(&w));
     w.findChild<QPushButton*>("vtBracket-2")->click();
@@ -9440,6 +9473,11 @@ bool inside(QWidget* x, const char* ancestor_id) {
 // exposure extras; every control is still there, still named, and still does what it did.
 TEST(AppLayout, TheViewerBarIsThreeButtonsAndNothingIsLost) {
     Window win("full");
+    // 1.5 final, second audit: the bar is one click from the pill (its ⋯), and it is all there.
+    EXPECT_FALSE(win.shown(win.get("vtOverlays")));
+    win.w.findChild<QPushButton*>("pillMore")->click();
+    struct ForgetAllControls { ~ForgetAllControls() { QSettings().remove(QStringLiteral("viewer/allControls")); } } forget_all_controls;
+    QApplication::processEvents();
     for (const char* id : {"vtOverlays", "vtColourBtn", "vtMore"}) EXPECT_TRUE(win.shown(win.get(id))) << id;
     for (const char* id : {"changesBtn", "inventedBtn", "viewLayer", "vtClamp", "vtClip", "vtRange", "vtChecksGroup"}) {
         EXPECT_TRUE(inside(win.get(id), "vtOverlaysPanel")) << id;
@@ -9466,7 +9504,9 @@ TEST(AppLayout, TheViewerBarIsThreeButtonsAndNothingIsLost) {
     EXPECT_EQ(win.w.findChild<QPushButton*>("vtOverlays")->text(), "Overlays · 2 ▾");
     win.get("vtOverlaysPanel")->hide();
     // The colour button names the view in use; the gamma button shows a gamma that is not 1.
-    EXPECT_TRUE(win.w.findChild<QPushButton*>("vtColourBtn")->text().startsWith("Colour: RUDRA view"));
+    // 1.5 final: one word on the pill, the view in use on hover
+    EXPECT_EQ(win.w.findChild<QPushButton*>("vtColourBtn")->text(), QString::fromUtf8("Colour \u25be"));
+    EXPECT_TRUE(win.w.findChild<QPushButton*>("vtColourBtn")->toolTip().startsWith("Colour: RUDRA view"));
     win.w.session().set_view_gamma(1.2);
     QApplication::processEvents();
     EXPECT_TRUE(win.w.findChild<QPushButton*>("vtMore")->text().contains("1.20"))
@@ -9489,13 +9529,19 @@ TEST(AppLayout, TheSidePanelsShowWhatIsInUse) {
     EXPECT_TRUE(win.shown(win.get("probePanelWrap")));
     win.w.findChild<QPushButton*>("probeBtn")->click();
     EXPECT_FALSE(win.shown(win.get("probePanelWrap")));
-    // 1.5: the Log is the panel along the bottom: folded to its bar until opened (a click on the bar), remembered.
-    EXPECT_TRUE(win.shown(win.get("logBar")));
-    EXPECT_FALSE(win.shown(win.get("logView")));
-    QTest::mouseClick(win.get("logBar"), Qt::LeftButton, {}, QPoint(20, 10));
+    // 1.5: the Log is the panel along the bottom, remembered open or folded. 1.5 final (design audit): folded with
+    // nothing to say it is not there at all; View > Log (Ctrl+L) opens it, a click on its bar folds it, and a warning
+    // brings the bar back by itself.
+    EXPECT_FALSE(win.shown(win.get("logBar")));
+    win.w.findChild<QAction*>("showLog")->trigger();
     EXPECT_TRUE(win.shown(win.get("logView")));
     EXPECT_TRUE(QSettings().value("ui/logPanelOpen").toBool());
     QTest::mouseClick(win.get("logBar"), Qt::LeftButton, {}, QPoint(20, 10));
+    EXPECT_FALSE(win.shown(win.get("logView")));
+    EXPECT_FALSE(win.shown(win.get("logBar")));
+    win.w.log_panel()->add("a frame could not be read", app::LogPanel::Level::Warning, "app");
+    QApplication::processEvents();
+    EXPECT_TRUE(win.shown(win.get("logBar")));
     EXPECT_FALSE(win.shown(win.get("logView")));
     EXPECT_TRUE(win.shown(win.get("frameSummary")));
     EXPECT_FALSE(win.shown(win.get("measA")));
@@ -9522,7 +9568,8 @@ TEST(AppDeliver, UnusableChoicesAreNotOffered) {
     EXPECT_FALSE(out->button("movie")->isEnabled());   // and still refused if reached another way
     EXPECT_FALSE(win.shown(win.get("btnReprocess")));
     EXPECT_FALSE(win.shown(win.get("deliverAiShowMask")));   // the preview's view, once there is a preview
-    EXPECT_TRUE(win.shown(win.get("btnMaster")));            // the main action stays, greyed, to say what is next
+    EXPECT_TRUE(win.shown(win.get("btnBatchAdd")));          // 1.5 final: Full's one action, Add to Batch
+    EXPECT_FALSE(win.shown(win.get("btnMaster")));            // every render starts in Batch
 }
 
 // Item 10: the settings most shots never touch fold behind "More ▸" in their cards.
@@ -10845,7 +10892,7 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     w.open_media(a);   // lossless: no compression artifacts
     ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
     EXPECT_FALSE(row->isHidden());
-    EXPECT_EQ(btn->text(), "Check compression");
+    EXPECT_EQ(btn->text(), "Check");   // 1.5 final: the Picture health row's word
     EXPECT_TRUE(line->text().isEmpty());   // not checked yet
     btn->click();
     // 1.5 (4 Dec 2026): the pixel check on the frame on screen first; its card goes on to the whole shot's check.
@@ -10862,7 +10909,8 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
         EXPECT_EQ(line->text(), "Not checked: ffmpeg is not on the PATH");
         EXPECT_EQ(line->property("state").toString(), "warn");
     } else {
-        EXPECT_TRUE(line->text().startsWith("OK")) << line->text().toStdString();
+        // 1.5 final: the measuring runs off the window's thread (the window stays live): its line arrives a moment later
+        EXPECT_TRUE(wait_for([&] { return line->text().startsWith("OK"); }, 60000)) << line->text().toStdString();
         EXPECT_TRUE(line->text().contains("no compression artifacts"));
         EXPECT_EQ(line->property("state").toString(), "ok");
         w.sync_compression_status();   // the same shot: the line stays
@@ -10872,7 +10920,7 @@ TEST(CleanCompression, TheSourceCardChecksTheShotAndSaysWhatItFound) {
     ASSERT_TRUE(wait_for([&] { return !w.frames().empty() && QFileInfo(app::from_path(w.frames()[0])) == QFileInfo(b); }));
     w.sync_compression_status();
     EXPECT_TRUE(line->text().isEmpty());
-    EXPECT_EQ(btn->text(), "Check compression");
+    EXPECT_EQ(btn->text(), "Check");   // 1.5 final: the Picture health row's word
 }
 #endif
 
@@ -11441,9 +11489,13 @@ TEST(PixelScan, TheScanCountsEveryBlockAndEndsOnACard) {
     v->start(scan_test_frame(), "test", 5.0);
     EXPECT_TRUE(v->active());
     EXPECT_FALSE(v->finished());
-    EXPECT_TRUE(v->inspector()->isVisible());   // shown the first time
-    v->finish_now();
+    EXPECT_FALSE(v->inspector()->isVisible());   // the loupe waits for the scan's first block
+    EXPECT_TRUE(v->findChild<QPushButton*>("scanSkip")->isVisible());
+    v->findChild<QPushButton*>("scanSkip")->click();   // Skip to result
     EXPECT_TRUE(v->finished());
+    EXPECT_TRUE(v->inspector()->isVisible());   // on the worst block
+    EXPECT_TRUE(v->inspector()->verdict_text().startsWith("Blocky"));
+    EXPECT_FALSE(v->findChild<QPushButton*>("scanSkip")->isVisible());
     EXPECT_EQ(v->counted_blocky(), v->result().blocky);
     EXPECT_EQ(v->counted_clean(), v->result().clean);
     EXPECT_EQ(v->counted_skip(), v->result().skip);
@@ -11459,12 +11511,11 @@ TEST(PixelScan, TheScanCountsEveryBlockAndEndsOnACard) {
     v->select_worst();
     EXPECT_EQ(v->result().kind[std::size_t(v->selected_block())], app::kBlockBlocky);
     EXPECT_TRUE(v->inspector()->verdict_text().startsWith("Blocky"));
-    // Hidden: a pill instead, and remembered.
-    v->inspector()->hide_button()->click();
+    // The I key hides the loupe, and it is remembered.
+    QTest::keyClick(v, Qt::Key_I);
     EXPECT_FALSE(v->inspector()->isVisible());
-    EXPECT_TRUE(v->findChild<QPushButton*>("scanPill")->isVisible());
     EXPECT_FALSE(QSettings().value("pixelScan/inspector", true).toBool());
-    v->findChild<QPushButton*>("scanPill")->click();
+    QTest::keyClick(v, Qt::Key_I);
     EXPECT_TRUE(v->inspector()->isVisible());
     // A click on the inspector is not a click on the picture under it.
     const int before = v->selected_block();
@@ -11480,7 +11531,7 @@ TEST(PixelScan, TheScanCountsEveryBlockAndEndsOnACard) {
     EXPECT_FALSE(v->active());
 }
 
-TEST(PixelScan, TheInspectorKeepsOutOfTheCursorsWay) {
+TEST(PixelScan, TheLoupeSitsBesideItsBlockInsideThePicture) {
     QSettings().clear();
     QWidget host;
     host.resize(1200, 760);
@@ -11491,14 +11542,17 @@ TEST(PixelScan, TheInspectorKeepsOutOfTheCursorsWay) {
     img.fill(QColor(20, 20, 20));
     v->start(img, "flat", 5.0);
     const auto& s = v->result();
-    v->select_block(s.index(s.cols - 2, 1));   // under the top right corner
-    EXPECT_LT(v->inspector()->x(), v->width() / 2);
-    v->select_block(s.index(1, 1));            // top left: it goes back
-    EXPECT_GT(v->inspector()->x(), v->width() / 2);
-    v->inspector()->corner_button()->click();  // pinned top left, whatever the cursor
-    EXPECT_LT(v->inspector()->x(), v->width() / 2);
-    EXPECT_LT(v->inspector()->y(), v->height() / 2);
-    EXPECT_LE(v->inspector()->geometry().bottom(), int(v->picture_rect().bottom()));
+    const QRect pic = v->picture_rect().toAlignedRect();
+    for (const int b : {s.index(1, 1), s.index(s.cols - 2, 1), s.index(1, s.rows - 2), s.index(s.cols - 2, s.rows - 2),
+                        s.index(s.cols / 2, s.rows / 2)}) {
+        v->select_block(b);
+        const QRect l = v->inspector()->geometry();
+        EXPECT_TRUE(pic.adjusted(-1, -1, 1, 1).contains(l)) << b;           // never off the picture
+        EXPECT_FALSE(l.intersects(v->block_rect(b).toAlignedRect())) << b;   // never over its own block
+        const QPoint d = l.center() - v->block_rect(b).center().toPoint();
+        EXPECT_LT(std::hypot(d.x(), d.y()), 420.0) << b;                    // and near it
+    }
+    EXPECT_FALSE(v->inspector()->verdict_text().isEmpty());
 }
 
 TEST(PixelScan, CheckCompressionShowsThePixelCheckFirst) {
@@ -11518,4 +11572,358 @@ TEST(PixelScan, CheckCompressionShowsThePixelCheckFirst) {
     QTest::keyClick(scan, Qt::Key_Escape);
     EXPECT_FALSE(scan->active());
     EXPECT_NE(stack->currentWidget(), scan);
+}
+
+// ---- 1.5 final (4 Dec 2026, design audit approved by Ahmed) -----------------------------------------------------------
+
+// Check compression opens on the result: no scan line to wait for, and the card's strength is the Shadows setting.
+TEST(PixelScan, OpensOnTheResultWithTheStrengthOnTheCard) {
+    QSettings().clear();
+    QWidget host;
+    host.resize(1200, 760);
+    auto* v = new app::PixelScanView(&host);
+    v->setGeometry(0, 0, 1200, 760);
+    host.show();
+    QString picked;
+    v->strength_changed = [&](const QString& id) { picked = id; };
+    v->start(scan_test_frame(), "test", 0.0);
+    EXPECT_TRUE(v->finished());
+    EXPECT_FALSE(v->findChild<QPushButton*>("scanSkip")->isVisible());
+    EXPECT_TRUE(v->findChild<QPushButton*>("scanGo")->isVisible());
+    EXPECT_TRUE(v->findChild<QPushButton*>("scanStrength_auto")->isChecked());
+    v->findChild<QPushButton*>("scanStrength_standard")->click();
+    EXPECT_EQ(picked, "standard");
+    EXPECT_EQ(QSettings().value("clean/shadows").toString(), "standard");
+    EXPECT_TRUE(v->findChild<QPushButton*>("scanStrength_standard")->isChecked());
+    EXPECT_FALSE(v->findChild<QPushButton*>("scanStrength_auto")->isChecked());
+    EXPECT_FALSE(v->findChild<QWidget*>("pixelScanCompare")->isVisible());
+}
+
+// After a clean: the same frame before and after, Before | After clean, and the share before -> after.
+TEST(PixelScan, AfterACleanItComparesTheSameFrame) {
+    QSettings().clear();
+    QWidget host;
+    host.resize(1200, 760);
+    auto* v = new app::PixelScanView(&host);
+    v->setGeometry(0, 0, 1200, 760);
+    host.show();
+    const QImage before = scan_test_frame();
+    QImage after(before.size(), QImage::Format_RGB888);
+    after.fill(QColor(20, 20, 20));   // cleaned flat: no block shows
+    v->show_compare(before, after, "test, frame 1", "Standard");
+    EXPECT_TRUE(v->comparing());
+    EXPECT_TRUE(v->showing_after());
+    EXPECT_GT(v->before_share(), 0.10);
+    EXPECT_LT(v->after_share(), v->before_share());
+    EXPECT_TRUE(v->findChild<QWidget*>("pixelScanCompare")->isVisible());
+    EXPECT_EQ(v->result().blocky, 0);
+    v->findChild<QPushButton*>("scanSideBefore")->click();
+    EXPECT_FALSE(v->showing_after());
+    EXPECT_GT(v->result().blocky, 0);
+    auto* go = v->findChild<QPushButton*>("scanGo");
+    EXPECT_EQ(go->text(), "Done");
+    bool cleaned = false, closed = false;
+    v->clean_requested = [&] { cleaned = true; };
+    v->closed = [&] { closed = true; };
+    go->click();
+    EXPECT_FALSE(cleaned);   // Done closes; it does not clean again
+    EXPECT_TRUE(closed);
+}
+
+namespace {
+// A short sequence of PNG frames whose scene moves, with a hot pixel and a stuck red one in every frame.
+std::vector<std::filesystem::path> dead_pixel_frames(const std::filesystem::path& dir, int n = 6) {
+    std::filesystem::create_directories(dir);
+    std::vector<std::filesystem::path> out;
+    for (int i = 0; i < n; ++i) {
+        QImage img(96, 64, QImage::Format_RGB888);
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const int v = 40 + ((x + 5 * i) * 120) / img.width() + ((x * 7 + y * 13 + i) % 5);
+                img.setPixelColor(x, y, QColor(v, v, v));
+            }
+        img.setPixelColor(20, 10, QColor(255, 255, 255));
+        img.setPixelColor(70, 40, QColor(255, 20, 20));
+        const auto f = dir / QStringLiteral("dp_%1.png").arg(i + 1, 4, 10, QChar('0')).toStdString();
+        img.save(QString::fromStdString(f.string()));
+        out.push_back(f);
+    }
+    return out;
+}
+}  // namespace
+
+TEST(DeadPixelsApp, FindsTheSensorsPixelsAndFixesThemInEveryFrame) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.resize(1600, 1000);
+    w.show();
+    w.add_files(dead_pixel_frames(fresh_dir("dead-pixels")));
+    ASSERT_EQ(w.frames().size(), 6u);
+    ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+    auto* row = w.findChild<QPushButton*>("healthDead");
+    ASSERT_NE(row, nullptr);
+    EXPECT_EQ(row->text(), "Find");
+    auto* stack = w.findChild<QStackedWidget*>("viewerStack");
+    auto* view = static_cast<app::DeadPixelView*>(w.findChild<QWidget*>("deadPixels"));
+    ASSERT_NE(view, nullptr);
+    row->click();
+    EXPECT_EQ(stack->currentWidget(), view);
+    ASSERT_TRUE(wait_for([&] { return !w.dead_pixels_found().empty(); }, 20000));
+    ASSERT_EQ(w.dead_pixels_found().size(), 2u);
+    ASSERT_TRUE(wait_for([&] { return view->pixels().size() == 2u; }, 5000));
+    EXPECT_EQ(view->pixels()[0].x, 20);
+    EXPECT_EQ(view->pixels()[0].kind, DeadPixelKind::Hot);
+    EXPECT_EQ(view->pixels()[1].kind, DeadPixelKind::Stuck);
+    EXPECT_EQ(w.findChild<QLabel*>("deadHead")->text(), "2 dead pixels found");
+    auto* fix = view->findChild<QPushButton*>("deadFix");
+    EXPECT_EQ(fix->text(), "Fix 2 pixels in every frame");
+    fix->click();
+    EXPECT_TRUE(w.dead_pixel_fix_on());
+    EXPECT_TRUE(view->showing_after());
+    EXPECT_EQ(fix->text(), "Undo the fix");
+    EXPECT_TRUE(w.findChild<QLabel*>("healthDeadLine")->text().startsWith("Fixed: 2 pixels"));
+    // The frames decode again with the fix: the hot pixel is its neighbours' now.
+    ASSERT_TRUE(wait_for([&] {
+        const SdrImage* s = w.frame_sdr();
+        return s && s->buffer().at(0, 10, 20) < 0.9f;
+    }, 20000));
+    // Kept with the shot, for the next time it is opened.
+    bool kept = false;
+    for (const QString& k : QSettings().allKeys()) kept = kept || k.startsWith("deadPixels/fix/");
+    EXPECT_TRUE(kept);
+    QTest::keyClick(view, Qt::Key_Escape);
+    EXPECT_NE(stack->currentWidget(), view);
+    w.set_dead_pixel_fix(false);
+    EXPECT_FALSE(w.dead_pixel_fix_on());
+}
+
+TEST(DeadPixelsApp, AStillCannotTell) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.add_files({decode_dir() / "png8_rgb.png"});
+    ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+    w.open_dead_pixels();
+    auto* view = static_cast<app::DeadPixelView*>(w.findChild<QWidget*>("deadPixels"));
+    ASSERT_TRUE(wait_for([&] { return w.findChild<QLabel*>("deadHead")->text() == "No dead pixels found"; }, 20000));
+    EXPECT_TRUE(view->pixels().empty());
+    EXPECT_FALSE(view->findChild<QPushButton*>("deadFix")->isVisible());
+}
+
+// The toolbar is one row: the shot, the tabs, Auto and the one blue button; the rest is in the menus.
+TEST(AppLayout, OneToolbarAndOneBlueButton) {
+    QSettings().clear();
+    Window win("full");
+    auto* render = win.w.findChild<QPushButton*>("tbRender");
+    auto* autob = win.w.findChild<QPushButton*>("tbAuto");
+    ASSERT_NE(render, nullptr);
+    ASSERT_NE(autob, nullptr);
+    EXPECT_TRUE(win.shown(render));
+    EXPECT_TRUE(win.shown(autob));
+    EXPECT_EQ(render->property("role").toString(), "primary");
+    QWidget* bar = win.get("toolbar");
+    int primaries = 0;
+    for (auto* b : bar->findChildren<QPushButton*>())
+        if (win.shown(b) && b->property("role").toString() == "primary") ++primaries;
+    EXPECT_EQ(primaries, 1);
+    for (const char* id : {"probeBtn", "wsSimple", "devicePill", "iScopes", "iExport", "iCheck", "iHelp"})
+        EXPECT_FALSE(win.shown(win.get(id))) << id;
+    for (const char* id : {"workspace_simple", "workspace_full", "showProbe", "showLog", "fileExport"})
+        EXPECT_NE(win.w.findChild<QAction*>(id), nullptr) << id;
+    win.w.findChild<QAction*>("workspace_simple")->trigger();
+    EXPECT_EQ(win.w.workspace(), "simple");
+    win.w.findChild<QAction*>("workspace_full")->trigger();
+    EXPECT_EQ(win.w.workspace(), "full");
+    // Source: the curve is one menu; Picture health holds Check compression and Dead pixels.
+    auto* curve = win.w.findChild<QComboBox*>("sourceCurveCombo");
+    ASSERT_NE(curve, nullptr);
+    auto* health = win.get("recHealthCard");
+    ASSERT_NE(health, nullptr);
+    EXPECT_TRUE(health->isAncestorOf(win.get("sourceCompression")));
+    EXPECT_TRUE(health->isAncestorOf(win.get("healthDead")));
+}
+
+// ── 1.5 final, the second design audit (5 Dec 2026): the window as the Reconstruct board draws it ──
+TEST(AppSecondAudit, TheWindowIsTheReconstructBoard) {
+    Window win("full");
+    auto& w = win.w;
+    // The sidebar as Photos has it: LIBRARY, then the artist's bins, then CLIPS, and the model at its foot.
+    auto* panel = w.findChild<app::MediaPanel*>("mediaPanel");
+    ASSERT_NE(panel, nullptr);
+    EXPECT_TRUE(panel->sidebar());
+    EXPECT_EQ(win.box(win.get("railLeft"))[2], 240);
+    EXPECT_TRUE(win.shown(win.get("mediaClipsHead")));
+    for (const char* id : {"mediaHead", "mediaSearch", "mediaKind", "mediaInfoBtn"}) EXPECT_FALSE(win.shown(win.get(id))) << id;
+    EXPECT_TRUE(win.shown(win.get("bin:all")));
+    EXPECT_TRUE(win.shown(win.get("bin:smart:clipped")) || win.get("bin:smart:clipped") == nullptr);
+    EXPECT_TRUE(win.shown(win.get("modelCard")));
+    // The full panel is one menu entry away, and comes back.
+    panel->set_sidebar(false);
+    EXPECT_TRUE(win.shown(win.get("mediaSearch")));
+    EXPECT_EQ(win.box(win.get("railLeft"))[2], 264);
+    panel->set_sidebar(true);
+    EXPECT_FALSE(win.shown(win.get("mediaSearch")));
+
+    // The viewer's pill drives the session: Wipe (SDR | RUDRA), SDR, HDR only and the view exposure, never the grade.
+    const std::string params = w.session().params_json();
+    w.findChild<QPushButton*>("pillHdr")->click();
+    EXPECT_FALSE(w.session().wipe.has_value());
+    EXPECT_EQ(w.session().show, "model");
+    w.findChild<QPushButton*>("pillWipe")->click();
+    EXPECT_TRUE(w.session().wipe.has_value());
+    EXPECT_EQ(w.session().wipe_left, "sdr");
+    EXPECT_EQ(w.session().wipe_right, "model");
+    EXPECT_TRUE(w.findChild<QPushButton*>("pillWipe")->isChecked());
+    w.findChild<QPushButton*>("pillWipe")->click();   // off again: the HDR
+    EXPECT_FALSE(w.session().wipe.has_value());
+    w.findChild<QSlider*>("pillEv")->setValue(-20);
+    EXPECT_DOUBLE_EQ(w.session().view_ev, -2.0);
+    EXPECT_EQ(w.findChild<QLabel*>("pillEvValue")->text(), "-2.0 EV");
+    w.session().reset_viewer();
+    EXPECT_EQ(w.session().params_json(), params);
+
+    // The strip: one row, 88 px: the timecode, Play, the filmstrip, the count.
+    auto* bar = win.get("timelineBar");
+    EXPECT_EQ(win.box(win.get("transport"))[3], 88);
+    EXPECT_EQ(win.get("scrub")->parentWidget(), bar);
+    EXPECT_TRUE(win.shown(win.get("btnPlay")));
+    EXPECT_FALSE(win.shown(win.get("timelineLoop")));
+
+    // The inspector: Source, Picture health (Check, Find), Highlights' three switches, and Render at its foot.
+    EXPECT_EQ(w.findChild<QPushButton*>("sourceCheckCompression")->text(), "Check");
+    EXPECT_TRUE(w.findChild<QWidget*>("healthIconCompression") != nullptr);
+    EXPECT_TRUE(w.findChild<QWidget*>("healthIconDead") != nullptr);
+    for (const char* id : {"recHighlightsCard", "hlCleanSkies", "hlSuperWhites", "hlAiFill"}) EXPECT_TRUE(win.shown(win.get(id))) << id;
+    const bool skies = w.session().grade.clean_skies;
+    auto* cs = dynamic_cast<app::CheckRow*>(win.get("hlCleanSkies"));
+    ASSERT_NE(cs, nullptr);
+    EXPECT_EQ(cs->on(), skies);
+    QTest::mouseClick(cs, Qt::LeftButton);
+    QApplication::processEvents();
+    EXPECT_EQ(w.session().grade.clean_skies, !skies);
+    EXPECT_EQ(cs->on(), !skies);
+    QTest::mouseClick(cs, Qt::LeftButton);
+    EXPECT_EQ(w.session().grade.clean_skies, skies);
+    auto* render = w.findChild<QPushButton*>("inspectorRender");
+    ASSERT_NE(render, nullptr);
+    EXPECT_TRUE(win.shown(render));
+    EXPECT_TRUE(render->text().startsWith("Add to Batch"));   // every render starts in Batch
+    EXPECT_EQ(w.findChild<QPushButton*>("tbRender")->text(), "Add to Batch");
+    EXPECT_FALSE(render->isEnabled());   // no shot open
+    // Simple keeps its own flow: no pill, no Render at the inspector's foot.
+    w.set_workspace("simple");
+    QApplication::processEvents();
+    EXPECT_FALSE(win.shown(win.get("viewerPill")));
+    EXPECT_FALSE(win.shown(render));
+    w.set_workspace("full");
+    QSettings().clear();
+}
+
+// 1.5 final (Ahmed, 5 Dec 2026: every render starts in Batch): Batch renders the analytic route too, without the
+// learned model: the shot takes its analytic settings with it, and its EXR sequence is written on the CPU.
+TEST(AppSecondAudit, TheMKeyAddsToBatchInFull) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";
+#else
+    const auto root = fresh_dir("m-key");
+    std::filesystem::create_directories(root / "shot");
+    for (int i = 0; i < 2; ++i) {
+        QImage img(16, 9, QImage::Format_RGB888);
+        img.fill(QColor(90, 90, 90));
+        ASSERT_TRUE(img.save(QString::fromStdString((root / "shot" / ("f_" + std::to_string(i + 1) + ".png")).string())));
+    }
+    app::MainWindow w(false);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    w.set_workspace("full");
+    w.open_source(QString::fromStdString((root / "shot").string()), true);
+    ASSERT_TRUE(wait_for([&] { return w.frames().size() == 2; }));
+    w.set_deliver("source", "analytic");
+    w.set_deliver("output", "sequence");
+    QSettings().setValue("batch/renderDir", QString::fromStdString((root / "renders").string()));
+    for (const auto& j : w.batch_queue().jobs()) w.batch_queue().remove({j.id});
+    ASSERT_TRUE(w.action("master")->isEnabled());
+    w.action("master")->trigger();   // M: into Batch, nothing rendered here
+    EXPECT_FALSE(w.mastering());
+    ASSERT_EQ(w.batch_queue().jobs().size(), 1u);
+    EXPECT_TRUE(w.batch_queue().jobs().front().analytic);
+    EXPECT_FALSE(std::filesystem::exists(root / "renders"));
+    w.batch_queue().remove({w.batch_queue().jobs().front().id});
+    QSettings().clear();
+    std::filesystem::remove_all(root);
+#endif
+}
+
+TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";
+#else
+    const auto root = fresh_dir("batch-analytic");
+    const auto shot = root / "shot";
+    std::filesystem::create_directories(shot);
+    for (int i = 0; i < 3; ++i) {   // three frames with a blown highlight, so the fill has work
+        QImage img(32, 18, QImage::Format_RGB888);
+        img.fill(QColor(60 + 20 * i, 70, 80));
+        for (int y = 4; y < 10; ++y)
+            for (int x = 10; x < 20; ++x) img.setPixelColor(x, y, QColor(255, 255, 255));
+        ASSERT_TRUE(img.save(QString::fromStdString((shot / ("f_" + std::to_string(i + 1) + ".png")).string())));
+    }
+    app::MainWindow w(false);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    w.open_source(QString::fromStdString(shot.string()), true);
+    ASSERT_TRUE(wait_for([&] { return w.frames().size() == 3; }));
+    w.set_deliver("source", "analytic");
+    w.set_deliver("output", "sequence");
+    w.findChild<QLineEdit*>("renderName")->setText("plate");
+    const QString out = QString::fromStdString((root / "renders").string());
+    QSettings().setValue("batch/renderDir", out);
+    for (const auto& j : w.batch_queue().jobs()) w.batch_queue().remove({j.id});
+    QString why;
+    ASSERT_TRUE(w.batch_add_current(&why)) << why.toStdString();
+    const app::BatchJob job = w.batch_queue().jobs().back();
+    EXPECT_TRUE(job.analytic);
+    EXPECT_TRUE(job.request.contains("\"source_curve\"")) << job.request.toStdString();
+    // It survives the queue file, and it needs no model to start.
+    app::BatchQueue again(w.batch_queue().file());
+    EXPECT_TRUE(again.jobs().back().analytic);
+    EXPECT_EQ(again.jobs().back().request, job.request);
+    {   // the Batch board: Before it starts, and the row's output picker
+        app::BatchPage* page = w.batch_page();
+        page->refresh();
+        EXPECT_EQ(page->findChild<QLabel*>("batchBeforeShots")->text(), "1");
+        EXPECT_EQ(page->findChild<QLabel*>("batchBeforeFrames")->text(), "3");
+        EXPECT_EQ(page->findChild<QLabel*>("batchBeforeExr")->text(), "1");
+        EXPECT_EQ(page->findChild<QLabel*>("batchBeforeMovies")->text(), "0");
+        auto* pick = page->findChild<QComboBox*>("batchRowOutput");
+        ASSERT_NE(pick, nullptr);
+        EXPECT_EQ(pick->count(), 1);   // a sequence of stills on the analytic route: its EXR
+        EXPECT_TRUE(pick->currentText().startsWith("ACES 2065-1 EXR")) << pick->currentText().toStdString();
+        // A movie on the analytic route is offered HDR10, HLG and ProRes too, HDR10 as the export's hdr10.
+        app::BatchJob movie = job;
+        movie.shot.kind = "movie";
+        const auto outs = app::batch_row_outputs(movie);
+        ASSERT_EQ(outs.size(), 4u);
+        EXPECT_EQ(app::batch_analytic_movie_format(outs[1].choice), "hdr10");
+        EXPECT_EQ(app::batch_analytic_movie_format(outs[2].choice), "hlg");
+        EXPECT_EQ(app::batch_analytic_movie_format(outs[3].choice), "prores4444");
+    }
+    auto& r = w.batch_runner();
+    EXPECT_TRUE(r.can_run(job));
+    ASSERT_TRUE(r.start(&why)) << why.toStdString();
+    ASSERT_TRUE(wait_for([&] { return !r.running(); }, 60000));
+    const app::BatchJob* done = w.batch_queue().find(job.id);
+    ASSERT_NE(done, nullptr);
+    EXPECT_EQ(done->status, "done") << done->error.toStdString();
+    EXPECT_EQ(done->done, 3);
+    std::string listing;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root)) listing += e.path().string() + "\n";
+    for (int i = 0; i < 3; ++i) {
+        const auto exr = root / "renders" / ("plate.00000" + std::to_string(job.start + i) + ".exr");   // from Deliver's start
+        EXPECT_TRUE(std::filesystem::exists(exr)) << exr << "\n" << listing;
+    }
+    EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate.qc.html")) << listing;
+    w.batch_queue().remove({job.id});
+    QSettings().clear();
+    std::filesystem::remove_all(root);
+#endif
 }
