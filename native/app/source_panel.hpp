@@ -22,6 +22,11 @@
 
 namespace rudra::app {
 
+// 1.5 final (second design audit): a Picture health row's icon, a 28 px tile in the row's colour: "compression"
+// (orange, four blocks) or "dead" (violet, a sensor with one pixel lit).
+QLabel* health_icon(const QString& kind, QWidget* parent);
+
+
 class Seg;
 
 // The plot: SDR code on x, nits on a log y; the ACES inverse in grey, the
@@ -95,6 +100,7 @@ private:
     };
     void emit_anchor(int slot, int code);
     Seg* seg_ = nullptr;
+    QComboBox* curve_combo_ = nullptr;        // 1.5 final: the curve as one menu (seg_ stays, hidden, for what reads it)
     QLabel* inspection_ = nullptr;            // the whole report (Details)
     // 1.5 (4 Dec 2026, UI review: the report was one wall of text over the curve buttons): what the source is, as
     // rows; one line for what to watch; the suggested curve; the whole report folded under Details.

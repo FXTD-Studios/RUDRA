@@ -18,7 +18,12 @@
 #include <QStorageInfo>
 #include <QStatusBar>
 
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QTimer>
+
 #include <algorithm>
+#include <fstream>
 
 #include "aces_engine.hpp"
 #include "paths.hpp"
@@ -26,6 +31,18 @@
 #include "batch_preflight.hpp"
 #include "genfill_job.hpp"
 #include "edl.hpp"
+#include "widgets.hpp"
+#include <QPushButton>
+#include "video_queues.hpp"
+#include "rudra/core/composite.hpp"
+#include "rudra/deliver/master.hpp"
+#include "rudra/engine/master_job.hpp"
+#include "rudra/media/sequence.hpp"
+#include "rudra/core/masks.hpp"
+#include "rudra/media/still_metadata.hpp"
+#ifdef RUDRA_HAVE_STILL_DECODE
+#include "rudra/media/still.hpp"
+#endif
 
 #include "main_window.hpp"
 
@@ -41,6 +58,7 @@ BatchQueue& MainWindow::batch_queue() {
         batch_ = std::make_unique<BatchQueue>(to_path(file));
         batch_->changed = [this] { batch_changed(); };
         if (!batch_->load_warning().isEmpty()) log("Batch: " + batch_->load_warning());
+        sync_batch_count();
     }
     return *batch_;
 }
@@ -93,6 +111,11 @@ BatchRunner& MainWindow::batch_runner() {
             return !probe.isEmpty() && si.isValid() ? si.bytesAvailable() : -1;
         };
         // A shot's AI fill after its master (29 Oct 2026): the window's genfill job, into <out>_aifill.
+        // 1.5 final: the analytic shots, rendered here (no model, no GPU lane).
+        batch_runner_->analytic = [this](BatchJob& j, std::function<void(int, int)> progress,
+                                         std::function<void(const QJsonObject&)> done, QString* why) {
+            return batch_run_analytic(j, std::move(progress), std::move(done), why);
+        };
         batch_runner_->fill = [this](const BatchJob& j, QString* why, std::function<void(bool, const QString&)> done) {
             return start_genfill_with(j.out, j.choice.ai, j.out,
                                       [done](bool ok, const QString& text) { done(ok, text); }, why);
@@ -103,6 +126,15 @@ BatchRunner& MainWindow::batch_runner() {
 
 void MainWindow::batch_changed() {
     if (batch_page_) batch_page_->refresh();
+    sync_batch_count();
+}
+
+void MainWindow::sync_batch_count() {
+    if (!tabs_ || !batch_) return;
+    int waiting = 0;
+    for (const auto& j : batch_->jobs()) waiting += j.status == "pending" || j.status == "running" ? 1 : 0;
+    if (QPushButton* b = tabs_->button("batch"))
+        b->setText(waiting > 0 ? QStringLiteral("Batch \u00b7 %1").arg(waiting) : QStringLiteral("Batch"));
 }
 
 BatchPage* MainWindow::batch_page() {
@@ -130,7 +162,7 @@ int MainWindow::render_start() const {
     return s ? s->value() : 1001;
 }
 
-bool MainWindow::batch_add_current(QString* why, const QString& dir) {
+bool MainWindow::batch_add_current(QString* why, const QString& dir, const QString& export_format) {
     auto refuse = [why](const QString& w) {
         if (why) *why = w;
         return false;
@@ -154,10 +186,43 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir) {
         shot.kind = "still";
         shot.sources = {frames_[std::size_t(std::clamp(current_, 0, int(frames_.size()) - 1))]};
     }
+    // 1.5 final (every render starts in Batch): the analytic route's shot takes its settings of this moment with it.
+    const bool from_sheet = !export_format.isEmpty();
+    if (from_sheet && export_format != QLatin1String("exr") && shot.kind != "movie")
+        return refuse(QStringLiteral("A movie from a folder of frames renders from the Export sheet itself."));
+    const bool analytic = from_sheet || !deliver_aces();
+    QString request;
+    if (analytic) {
+        if (!from_sheet && deliver_learned_wanted())
+            return refuse(QStringLiteral("The learned ACES 2.0 model is not ready: load it, or choose Analytic on the Deliver tab."));
+        if (session_.grade.headroom_policy != HeadroomPolicy::Disabled)
+            return refuse(QStringLiteral("Keep super-whites renders on its own: turn it off to add this shot to the batch."));
+        MasterRequest mq = master_request();
+        mq.mattes = deliver_effective().mattes;
+        mq.brackets = deliver_effective().brackets;
+        mq.output_size = deliver_effective().size.toStdString();
+        if (mq.masks) {   // the painted masks go with it, in the batch's own folder
+            const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/batch_masks");
+            QDir().mkpath(dir);
+            const fs::path file = to_path(dir) / (std::to_string(QDateTime::currentMSecsSinceEpoch()) + ".masks.png");
+            if (auto w = write_mask_set(file, *mq.masks); !w) return refuse(QString::fromStdString(w.error().message));
+            mq.masks_file = file.string();
+        }
+        request = QString::fromStdString(master_request_json(mq));
+    }
+    DeliverChoice choice = deliver_;
+    if (from_sheet) {   // the sheet's export, not the Deliver tab's output
+        choice.source = "analytic";
+        choice.ai_fill = false;
+        choice.output = export_format == QLatin1String("exr") ? (deliver_.output == "still" ? "still" : "sequence") : "movie";
+    }
     auto& q = batch_queue();
-    const auto ids = q.add({shot}, deliver_, folder, render_start(),
+    const auto ids = q.add({shot}, choice, folder, render_start(),
                            {aces_trims_.strength, aces_trims_.saturation, aces_trims_.peak_nits, aces_trims_.exposure_ev, aces_trims_.contrast});
     if (BatchJob* j = q.find(ids.front())) {   // the conform's timecode and reel, as the Deliver tab has them
+        j->analytic = analytic;
+        j->request = request;
+        if (from_sheet && export_format != QLatin1String("exr")) j->movie_format = export_format;
         if (deliver_.output == "still" && shot.kind == "movie") j->first = j->last = current_;
         j->timecode = render_timecode();
         j->reel = render_reel();
@@ -170,6 +235,142 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir) {
     log(QStringLiteral("Batch: added %1 (%2 in the queue)").arg(shot.title).arg(q.jobs().size()));
     if (statusBar()) statusBar()->showMessage(QStringLiteral("Added %1 to the batch queue").arg(shot.title), 5000);
     return true;
+}
+
+std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<void(int, int)> progress,
+                                                     std::function<void(const QJsonObject&)> done, QString* why) {
+    auto refuse = [why](const QString& w) {
+        if (why) *why = w;
+        return std::function<void()>{};
+    };
+#ifdef RUDRA_HAVE_STILL_DECODE
+    auto parsed = master_request_from_json(j.request.toStdString());
+    if (!parsed) return refuse(QStringLiteral("Its settings could not be read: ") + QString::fromStdString(parsed.error().message));
+    MasterRequest q = *parsed;
+    q.analytic = true;
+    q.checkpoint.clear();
+    const DeliverChoice& c = j.choice;
+    const QString folder = j.render_dir.trimmed();
+    if (folder.isEmpty()) return refuse(QStringLiteral("It has no render folder."));
+    QString name = j.name.trimmed();
+    if (name.isEmpty()) name = QFileInfo(j.shot.title).completeBaseName();
+    if (name.isEmpty()) name = QStringLiteral("shot");
+    const QPointer<MainWindow> self(this);
+    const QString jid = j.id;
+
+    if (c.output == "movie") {   // a MOV of a movie: the video export, on this job's settings
+        if (j.shot.kind != "movie")
+            return refuse(QStringLiteral("A MOV of an image sequence is made on the learned route; on the analytic route, render "
+                                         "it as an EXR sequence."));
+        if (!queues_) return refuse(QStringLiteral("The video export is not available here."));
+        // HDR10 is the export's hdr10, as the Export sheet's; a job from the sheet keeps the sheet's own format
+        const QString format = j.movie_format.isEmpty() ? batch_analytic_movie_format(c) : j.movie_format;
+        const bool prores = format.startsWith(QStringLiteral("prores")), mov16 = format == QLatin1String("rgb16mov");
+        const QString ext = format == QLatin1String("ffv1rgb16") ? QStringLiteral(".mkv") : prores || mov16 ? QStringLiteral(".mov") : QStringLiteral(".mp4");
+        std::error_code ec;
+        fs::create_directories(to_path(folder), ec);
+        fs::path output = to_path(folder) / to_path(name + QLatin1Char('_') + format + ext);
+        for (int k = 2; fs::exists(output, ec); ++k)
+            output = to_path(folder) / to_path(QStringLiteral("%1_%2 %3%4").arg(name, format).arg(k).arg(ext));
+        fs::path grade = output;
+        grade += ".settings.json";
+        {
+            std::ofstream gf(grade, std::ios::binary);
+            gf << master_request_json(q) << "\n";
+            if (!gf) return refuse(QStringLiteral("Could not write its settings beside the movie."));
+        }
+        auto queue = write_export_queue(j.shot.sources.front(), output, {}, format.toStdString(), grade, std::nullopt);
+        if (!queue) return refuse(QString::fromStdString(queue.error().message));
+        j.out = from_path(output);
+        queues_->run({*queue, (j.shot.title + QStringLiteral(" \u2192 ") + format).toStdString()}, queue_options());
+        const fs::path qpath = *queue;
+        auto timer = std::make_shared<QPointer<QTimer>>(new QTimer(this));
+        (*timer)->setInterval(500);
+        connect(*timer, &QTimer::timeout, this, [self, qpath, progress, done, timer, out = j.out] {
+            if (!self) return;
+            const QueueJobState s = read_queue_state(qpath);
+            progress(s.frames_done, s.frames_total);
+            const bool ended = s.status == "complete" || s.status == "failed" || s.status == "interrupted";
+            if (!ended) return;
+            if (*timer) (*timer)->deleteLater();
+            QJsonObject reply{{"ok", s.status != "failed"}, {"cancelled", s.status == "interrupted"},
+                              {"frames", s.frames_done}, {"out", out}};
+            if (s.status == "failed") reply.insert("error", QString::fromStdString(s.error.empty() ? std::string("the export failed") : s.error));
+            done(reply);
+        });
+        (*timer)->start();
+        return [self, qpath] {
+            if (self && self->queues_ && self->queues_->current() == qpath) self->queues_->stop();
+            else if (self && self->queues_) self->queues_->forget(qpath);
+        };
+    }
+
+    // EXR: a still, or the frames of a sequence or a movie (in to out when it has them).
+    std::vector<fs::path> frames = j.shot.sources;
+    if (j.shot.kind == "movie") {
+        auto seq = open_sequence(j.shot.sources.front().string());
+        if (!seq || seq->frames.empty())
+            return refuse(QStringLiteral("The movie could not be read: ") +
+                          (seq ? QStringLiteral("no frames") : QString::fromStdString(seq.error().message)));
+        frames = seq->frames;
+    }
+    const int n_all = int(frames.size());
+    int a = 0, b = n_all - 1;
+    if (j.first >= 0 && j.last >= j.first) a = std::clamp(j.first, 0, n_all - 1), b = std::clamp(j.last, a, n_all - 1);
+    const bool sequence = c.output != "still";
+    std::vector<fs::path> sources = sequence ? std::vector<fs::path>(frames.begin() + a, frames.begin() + b + 1)
+                                             : std::vector<fs::path>{frames[std::size_t(a)]};
+    RenderPlan plan;
+    plan.render_dir = folder.toStdString();
+    plan.render_name = name.toStdString();
+    plan.render_count = int(sources.size());
+    plan.frame_start = j.start + (sequence ? a : 0);
+    plan.sequence = sequence;
+    auto targets = master_targets(plan);
+    if (!targets) return refuse(QString::fromStdString(targets.error().message));
+    j.out = folder;
+    j.total = int(sources.size());
+    const ExrInput exr = exr_input_;
+    PrepareMasterFrame prepare = [sources, q, exr](std::size_t i) -> Result<MasterFrame> {
+        auto file = ensure_frame_file(sources[i]);
+        if (!file) return file.error();
+        auto d = decode_sdr_file(*file, exr);
+        if (!d) return d.error();
+        SdrImage sdr = clean_skies_frame(d->rgb, q, d->bits);
+        Fields fields = analytic_fields_for(sdr, q);
+        return MasterFrame{std::move(sdr), d->bits, std::move(fields), FrameScalars{}, *file, false,
+                           primaries_id(d->colour.primaries), std::move(d->alpha)};
+    };
+    batch_master_ = std::make_shared<MasterJob>(kAnalyticConstants, q, *targets, std::move(prepare));
+    const std::weak_ptr<MasterJob> weak = batch_master_;
+    const auto written = *targets;
+    batch_master_->start(
+        [](std::size_t) {},
+        [self, progress](const MasterProgress& p) {
+            QMetaObject::invokeMethod(qApp, [self, progress, d = int(p.done), t = int(p.total)] {
+                if (self) progress(d, t);
+            }, Qt::QueuedConnection);
+        },
+        [self, done, folder, written](const MasterOutcome& o) {
+            QMetaObject::invokeMethod(qApp, [self, done, folder, written, o] {
+                if (!self) return;
+                QJsonObject reply{{"ok", !o.error.has_value()}, {"cancelled", o.cancelled}, {"frames", int(o.completed)}, {"out", folder}};
+                if (o.error) reply.insert("error", QString::fromStdString(o.error->message));
+                if (o.completed > 0) {   // the QC report of what was written, as the Render button's
+                    std::vector<fs::path> got(written.begin(), written.begin() + std::min(o.completed, written.size()));
+                    (void)self->write_render_qc(folder, got, QStringLiteral("Analytic reconstruction"));
+                }
+                self->batch_master_.reset();
+                done(reply);
+            }, Qt::QueuedConnection);
+        });
+    return [weak] {
+        if (auto m = weak.lock()) m->cancel();
+    };
+#else
+    (void)j, (void)progress, (void)done;
+    return refuse(QStringLiteral("This build has no still decode."));
+#endif
 }
 
 int MainWindow::batch_import_edl(const QString& edl, const QString& media_folder, int handles, const QString& render_dir,

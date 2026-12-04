@@ -53,9 +53,10 @@ bool listed(const std::vector<std::string>& suffixes, const QString& path) {
 
 // The theme's hues (ui/theme.css): gold for clipped, the accent for crushed, ok for delivered.
 QColor smart_dot(const char* key) {
-    return theme_colour(QString(key) == MediaLibrary::kClipped   ? QStringLiteral("gold")
-                        : QString(key) == MediaLibrary::kCrushed ? QStringLiteral("accent")
-                                                                 : QStringLiteral("ok"));
+    return theme_colour(QString(key) == MediaLibrary::kClipped      ? QStringLiteral("gold")
+                        : QString(key) == MediaLibrary::kCrushed    ? QStringLiteral("accent")
+                        : QString(key) == MediaLibrary::kDeadPixels ? QStringLiteral("bad")
+                                                                    : QStringLiteral("ok"));
 }
 
 QString thumb_dir() {
@@ -265,7 +266,7 @@ std::vector<const MediaClip*> MediaLibrary::in(const QString& bin, const QString
     std::vector<const MediaClip*> out;
     for (const auto& c : clips_) {
         const bool member = bin == kAll || (bin == kClipped && c.clipped) || (bin == kCrushed && c.crushed) ||
-                            (bin == kDelivered && c.delivered) || c.bins.contains(bin);
+                            (bin == kDelivered && c.delivered) || (bin == kDeadPixels && c.dead_pixels) || c.bins.contains(bin);
         if (member && (search.isEmpty() || c.name().contains(search, Qt::CaseInsensitive) ||
                        c.file_name().contains(search, Qt::CaseInsensitive) || c.meta_text("reel").contains(search, Qt::CaseInsensitive)))
             out.push_back(&c);
@@ -280,6 +281,7 @@ QJsonObject MediaLibrary::to_json() const {
         if (!c.bins.isEmpty()) o["bins"] = QJsonArray::fromStringList(c.bins);
         if (c.clipped) o["clipped"] = true;
         if (c.crushed) o["crushed"] = true;
+        if (c.dead_pixels) o["dead_pixels"] = true;
         if (c.delivered) o["delivered"] = true;
         if (!c.info.isEmpty()) o["info"] = c.info;
         if (!c.length.isEmpty()) o["length"] = c.length;
@@ -315,6 +317,7 @@ void MediaLibrary::from_json(const QJsonObject& j) {
             if (bins_.contains(b.toString())) c.bins << b.toString();
         c.clipped = o.value("clipped").toBool();
         c.crushed = o.value("crushed").toBool();
+        c.dead_pixels = o.value("dead_pixels").toBool();
         c.delivered = o.value("delivered").toBool();
         c.info = o.value("info").toString();
         c.length = o.value("length").toString();
@@ -577,6 +580,8 @@ MediaPanel::MediaPanel(MediaLibrary* library, QWidget* parent) : QWidget(parent)
     v->setSpacing(6);
 
     auto* head = new QWidget(this);
+    head_ = head;
+    head->setObjectName("mediaHead");
     auto* hh = new QHBoxLayout(head);
     hh->setContentsMargins(4, 0, 4, 0);
     hh->setSpacing(4);
@@ -663,7 +668,41 @@ MediaPanel::MediaPanel(MediaLibrary* library, QWidget* parent) : QWidget(parent)
     bins_v_->setSpacing(1);
     v->addWidget(bins_box_);
 
+    // 1.5 final: the sidebar's CLIPS heading, with Import (+) and the panel's menu (⋯) beside it.
+    clips_head_ = new QWidget(this);
+    clips_head_->setObjectName("mediaClipsHead");
+    {
+        auto* ch = new QHBoxLayout(clips_head_);
+        ch->setContentsMargins(6, 10, 2, 2);
+        ch->setSpacing(2);
+        auto* t = new QLabel(QStringLiteral("CLIPS"), clips_head_);
+        t->setObjectName("mediaClipsTitle");
+        t->setProperty("role", "media-section");
+        ch->addWidget(t, 1);
+        auto small = [this, ch](const char* id, const QString& text, const QString& tip) {
+            auto* b = new QPushButton(text, clips_head_);
+            b->setObjectName(QString::fromLatin1(id));
+            b->setProperty("role", "media-add");
+            b->setToolTip(tip);
+            b->setFixedSize(22, 20);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setCursor(Qt::PointingHandCursor);
+            ch->addWidget(b);
+            return b;
+        };
+        auto* plus = small("mediaClipsImport", QStringLiteral("+"), QStringLiteral("Import videos, images or image sequences (Ctrl+I)"));
+        connect(plus, &QPushButton::clicked, this, [this] {
+            if (import_media) import_media();
+            else if (import_files) import_files();
+        });
+        auto* more = small("mediaClipsMore", QStringLiteral("⋯"), QStringLiteral("Search, sort, show as a list, relink, clip info"));
+        connect(more, &QPushButton::clicked, this, [this, more] { panel_menu(more->mapToGlobal(QPoint(0, more->height()))); });
+    }
+    clips_head_->hide();
+    v->addWidget(clips_head_);
+
     auto* ih = new QWidget(this);
+    bin_head_ = ih;
     auto* ihh = new QHBoxLayout(ih);
     ihh->setContentsMargins(4, 6, 4, 0);
     bin_title_ = new QLabel(this);
@@ -785,23 +824,32 @@ MediaPanel::MediaPanel(MediaLibrary* library, QWidget* parent) : QWidget(parent)
     sort_ = QSettings().value(QStringLiteral("media/sort"), QStringLiteral("newest")).toString();
     set_list_mode(false);
     if (QSettings().value(QStringLiteral("media/listMode"), false).toBool())   // the view last used, once the window is up
-        QMetaObject::invokeMethod(this, [this] { set_list_mode(true); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this] { if (!sidebar_) set_list_mode(true); }, Qt::QueuedConnection);
     rebuild_bins();
     show_info(QSettings().value(QStringLiteral("media/infoOpen"), false).toBool());
 }
 
 void MediaPanel::set_list_mode(bool list) {
+    if (sidebar_ && list) {   // the table needs a wide rail: it leaves the sidebar for it
+        set_sidebar(false);
+        QSettings().setValue(QStringLiteral("media/sidebar"), false);
+    }
     const bool was = list_;
     list_ = list;
     if (list != was) QSettings().setValue(QStringLiteral("media/listMode"), list);
     grid_btn_->setChecked(!list);
     list_btn_->setChecked(list);
-    if (zoom_row_) zoom_row_->setVisible(!list);
+    if (zoom_row_) zoom_row_->setVisible(!list && !sidebar_);
     if (list) {
         list_view_->setViewMode(QListView::ListMode);
         list_view_->setIconSize(QSize(64, 40));
         list_view_->setGridSize(QSize());
         list_view_->setSpacing(2);
+    } else if (sidebar_) {   // 1.5 final: rows, a 64 x 36 frame beside the name
+        list_view_->setViewMode(QListView::ListMode);
+        list_view_->setIconSize(QSize(64, 36));
+        list_view_->setGridSize(QSize());
+        list_view_->setSpacing(1);
     } else {
         list_view_->setViewMode(QListView::IconMode);
         list_view_->setSpacing(0);
@@ -826,6 +874,28 @@ void MediaPanel::set_list_mode(bool list) {
         }
     }
     refresh();
+}
+
+void MediaPanel::set_sidebar(bool on) {
+    if (on && list_) set_list_mode(false);
+    sidebar_ = on;
+    setProperty("sidebar", on);
+    for (QWidget* w : std::initializer_list<QWidget*>{head_, search_, kind_seg_, zoom_row_, bin_head_, info_btn_}) {
+        if (w) w->setVisible(!on);
+    }
+    if (on) {
+        info_box_->hide();
+        if (auto* sc = findChild<QScrollArea*>(QStringLiteral("mediaInspectorScroll"))) sc->hide();
+        if (search_) search_->clear();
+        if (kind_ != QLatin1String("all")) show_kind(QStringLiteral("all"));
+    } else {
+        show_info(QSettings().value(QStringLiteral("media/infoOpen"), false).toBool());
+    }
+    clips_head_->setVisible(on);
+    if (QWidget* rail = parentWidget(); rail && rail->objectName() == QLatin1String("railLeft"))
+        rail->setFixedWidth(on ? 240 : 264);   // the board's sidebar; the full panel's header needs 264
+    set_list_mode(false);   // the rows (on) or the cards (off)
+    rebuild_bins();
 }
 
 void MediaPanel::set_open_path(const QString& path) {
@@ -959,7 +1029,7 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
     if (offline) {
         p.fillRect(QRect(QPoint(0, 0), sz), QColor(0x5a, 0x10, 0x14, 190));
         QFont of = p.font();
-        of.setPixelSize(list_ ? 8 : 11);
+        of.setPixelSize(list_ || sidebar_ ? 8 : 11);
         of.setBold(true);
         p.setFont(of);
         p.setPen(QColor(0xff, 0xd0, 0xd0));
@@ -984,6 +1054,11 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
     // 1.5: the clip colour, a band along the foot.
     if (const QColor cc = clip_colour(c.colour); cc.isValid()) p.fillRect(QRect(0, sz.height() - 4, sz.width(), 4), cc);
     p.setClipping(false);
+    // 1.5 final: in the sidebar the frame is the clip; its length is on the row, and the bins say the rest.
+    if (sidebar_) {
+        p.end();
+        return QIcon(pm);
+    }
     // The type, top left.
     QFont f = p.font();
     f.setPixelSize(list_ ? 8 : 9);
@@ -1009,8 +1084,8 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
     }
     // The smart bins it is in, top right.
     int x = sz.width() - 10;
-    for (auto [on, key] : {std::pair{c.delivered, MediaLibrary::kDelivered}, std::pair{c.crushed, MediaLibrary::kCrushed},
-                           std::pair{c.clipped, MediaLibrary::kClipped}})
+    for (auto [on, key] : {std::pair{c.delivered, MediaLibrary::kDelivered}, std::pair{c.dead_pixels, MediaLibrary::kDeadPixels},
+                           std::pair{c.crushed, MediaLibrary::kCrushed}, std::pair{c.clipped, MediaLibrary::kClipped}})
         if (on) {
             p.setPen(QPen(QColor(0, 0, 0, 140), 1));
             p.setBrush(smart_dot(key));
@@ -1073,13 +1148,19 @@ void MediaPanel::refresh() {
         });
     list_view_->clear();
     const QFontMetrics fm(list_view_->font());
-    const int text_w = list_ ? std::max(60, list_view_->viewport()->width() - 90) : std::max(40, list_view_->gridSize().width() - 12);
+    const int text_w = list_ || sidebar_ ? std::max(60, list_view_->viewport()->width() - 90) : std::max(40, list_view_->gridSize().width() - 12);
     for (const MediaClip* c : shown) {
         const QString what = c->kind == "folder" ? QStringLiteral("Image sequence")
                              : c->kind == "movie" ? QStringLiteral("Video")
                                                   : QStringLiteral("Image");
         // 1.5: the name on one line (elided, whole on hover), then its size; the list adds its kind and length.
         QString sub = c->offline() ? QStringLiteral("Offline") : !c->info.isEmpty() ? c->info : what;
+        if (sidebar_ && !c->offline()) {   // "0:30 · 1920 × 1080"
+            QStringList parts;
+            if (!c->length.isEmpty()) parts << c->length;
+            parts << (!c->info.isEmpty() ? c->info : what);
+            sub = parts.join(QStringLiteral(" · "));
+        }
         if (list_) {
             QStringList parts{what};
             if (!c->info.isEmpty()) parts << c->info;
@@ -1098,7 +1179,8 @@ void MediaPanel::refresh() {
                        .arg(c->clipped_pct, 0, 'f', c->clipped_pct < 1.0 ? 2 : 1)
                        .arg(c->crushed_pct, 0, 'f', c->crushed_pct < 1.0 ? 2 : 1);
         it->setToolTip(tip + QStringLiteral("\nDrag onto the viewer, or double-click, to open"));
-        if (!list_) it->setSizeHint(list_view_->gridSize());
+        if (sidebar_) it->setSizeHint(QSize(list_view_->viewport()->width() - 4, 46));
+        else if (!list_) it->setSizeHint(list_view_->gridSize());
         if (keep.isEmpty() ? c->path == open_path_ : keep.contains(c->path)) it->setSelected(true);
     }
     fill_table(shown);
@@ -1112,6 +1194,7 @@ void MediaPanel::refresh() {
                    : bin_ == MediaLibrary::kClipped ? QStringLiteral("Clipped highlights")
                    : bin_ == MediaLibrary::kCrushed ? QStringLiteral("Crushed shadows")
                    : bin_ == MediaLibrary::kDelivered ? QStringLiteral("Delivered")
+                   : bin_ == MediaLibrary::kDeadPixels ? QStringLiteral("Dead pixels")
                                                       : MediaLibrary::bin_leaf(bin_);
     bin_title_->setText(name);
     bin_title_->setToolTip(bin_.startsWith("smart:") || bin_ == MediaLibrary::kAll ? QString() : bin_);
@@ -1335,18 +1418,32 @@ void MediaPanel::rebuild_bins() {
         r->setAcceptDrops(!key.startsWith("smart:"));   // a clip can be filed in a bin (All media holds it already)
         bins_v_->addWidget(r);
     };
+    if (sidebar_) {   // 1.5 final: LIBRARY (All media and what RUDRA found), then the artist's bins
+        section(QStringLiteral("LIBRARY"), false);
+        row(MediaLibrary::kAll, QStringLiteral("All media"), std::nullopt, 0);
+        row(MediaLibrary::kClipped, QStringLiteral("Clipped highlights"), smart_dot(MediaLibrary::kClipped), 0);
+        row(MediaLibrary::kDeadPixels, QStringLiteral("Dead pixels"), smart_dot(MediaLibrary::kDeadPixels), 0);
+        row(MediaLibrary::kDelivered, QStringLiteral("Delivered"), smart_dot(MediaLibrary::kDelivered), 0);
+        if (bin_ == MediaLibrary::kCrushed)
+            row(MediaLibrary::kCrushed, QStringLiteral("Crushed shadows"), smart_dot(MediaLibrary::kCrushed), 0);
+        section(QStringLiteral("BINS"), true);
+        for (const QString& b : lib_->bins_in_order()) row(b, MediaLibrary::bin_leaf(b), std::nullopt, MediaLibrary::bin_depth(b));
+    } else {
     section(QStringLiteral("BINS"), true);
     row(MediaLibrary::kAll, QStringLiteral("All media"), std::nullopt, 0);
     for (const QString& b : lib_->bins_in_order()) row(b, MediaLibrary::bin_leaf(b), std::nullopt, 1 + MediaLibrary::bin_depth(b));
     section(QStringLiteral("SMART BINS"), false);
     row(MediaLibrary::kClipped, QStringLiteral("Clipped highlights"), smart_dot(MediaLibrary::kClipped), 0);
     row(MediaLibrary::kCrushed, QStringLiteral("Crushed shadows"), smart_dot(MediaLibrary::kCrushed), 0);
+    row(MediaLibrary::kDeadPixels, QStringLiteral("Dead pixels"), smart_dot(MediaLibrary::kDeadPixels), 0);
     row(MediaLibrary::kDelivered, QStringLiteral("Delivered"), smart_dot(MediaLibrary::kDelivered), 0);
+    }
     // 1.2.6: what each smart bin holds, on hover (each clip is scanned when it is imported)
     const std::pair<const char*, const char*> tips[] = {
         {MediaLibrary::kClipped, "Clips with blown highlights (0.05 % of the picture or more at code 254+): "
                                  "the shots RUDRA and the AI fill have work in. Found when a clip is imported"},
         {MediaLibrary::kCrushed, "Clips with crushed blacks (0.5 % or more at code 0-1, black bars left out)"},
+        {MediaLibrary::kDeadPixels, "Clips where the dead pixel finder found the camera sensor's hot, stuck or dead pixels"},
         {MediaLibrary::kDelivered, "Clips you have rendered a master or a movie of"}};
     for (QWidget* r : findChildren<QWidget*>())
         for (const auto& [key, tip] : tips)
@@ -1355,7 +1452,7 @@ void MediaPanel::rebuild_bins() {
 
 // 1.5: scrubbing a card: the frame under the mouse, from the 8 the scan kept, and a playhead.
 void MediaPanel::hover_at(const QPoint& pos) {
-    if (list_) return;
+    if (list_ || sidebar_) return;
     QListWidgetItem* it = list_view_->itemAt(pos);
     const QString p = it ? it->data(Qt::UserRole).toString() : QString();
     auto restore = [this] {
@@ -1656,6 +1753,16 @@ void MediaPanel::panel_menu(const QPoint& global) {
     QAction* info = m.addAction(QStringLiteral("Clip info"), this, [this](bool on) { show_info(on); });
     info->setCheckable(true);
     info->setChecked(!info_box_->isHidden());
+    info->setEnabled(!sidebar_);
+    // 1.5 final: the sidebar (Photos) or the full panel (search, the kind filter, cards and the table).
+    QAction* side = m.addAction(QStringLiteral("Simple sidebar"), this, [this](bool on) {
+        set_sidebar(on);
+        QSettings().setValue(QStringLiteral("media/sidebar"), on);
+    });
+    side->setObjectName(QStringLiteral("mediaSidebarAction"));
+    side->setCheckable(true);
+    side->setChecked(sidebar_);
+    if (sidebar_) m.addAction(QStringLiteral("Show as a list"), this, [this] { set_list_mode(true); });
     int offline = 0;
     for (const MediaClip& c : lib_->clips()) offline += c.offline() ? 1 : 0;
     if (relink_offline) {

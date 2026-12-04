@@ -74,6 +74,8 @@ private:
     QCheckBox* p_ai_ = nullptr;
     QWidget *p_settings_ = nullptr, *p_details_box_ = nullptr;
     QLineEdit *p_range_ = nullptr, *p_name_ = nullptr;
+    // 1.5 final (the Batch board): "Before it starts", what the waiting shots will write
+    QLabel *b_shots_ = nullptr, *b_frames_ = nullptr, *b_exr_ = nullptr, *b_mov_ = nullptr, *b_folder_ = nullptr;
     QString filter_ = QStringLiteral("all");
     QString shown_;                               // the panel's row: a job id or an export's queue file
     QHash<QString, QPixmap> thumbs_;

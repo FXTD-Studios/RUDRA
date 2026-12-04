@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 #include "pixel_scan.hpp"
+#include "dead_pixels_view.hpp"
 #include "log_panel.hpp"
 #include "batch_queue.hpp"
 #include "rudra/deliver/video_encode.hpp"
@@ -409,7 +410,17 @@ void MainWindow::bind_handlers() {
     h["still-compare"] = [this] { set_reference_compare(!ref_compare_); };
     h["batch-add"] = [this] {
         QString why;
-        if (!batch_add_current(&why)) log("Batch: " + why);
+        const bool ok = batch_add_current(&why);
+        if (!ok) {
+            log("Batch: " + why);
+            if (statusBar()) statusBar()->showMessage(QStringLiteral("Not added to Batch: ") + why, 8000);
+        }
+        // 1.5 final (every render starts in Batch): the button says so for a moment, the Batch tab counts it.
+        if (auto* tb = findChild<QPushButton*>("tbRender"); tb && ok) {
+            tb->setText(QStringLiteral("Added \u2713"));
+            QTimer::singleShot(1600, tb, [tb] { tb->setText(QStringLiteral("Add to Batch")); });
+        }
+        sync_batch_count();
     };
     h["first-run"] = [this] { open_first_run(); };
     // Through close(), so unsaved work is asked about and the settings and the autosave are written.
@@ -601,7 +612,12 @@ void MainWindow::build_menus() {
             }
         }
         const std::string id(spec.id);
-        connect(a, &QAction::triggered, this, [this, id] { run(id); });
+        connect(a, &QAction::triggered, this, [this, id] {
+            // 1.5 final (Ahmed, 5 Dec 2026: every render starts in Batch): in Full, M and Deliver > Master EXR add the
+            // shot to Batch; Simple's Deliver step still renders it here. run("master") itself still renders.
+            if (id == "master" && workspace_ != "simple") return run("batch-add");
+            run(id);
+        });
         actions_[id] = a;
         addAction(a);   // shortcuts work with the menubar hidden too
     }
@@ -725,6 +741,7 @@ void MainWindow::sync_checks() {
     }
     set("clean-compression", shot_clean_sidecar().has_value());   // 1.3: a cleaned copy is the shot
     sync_compression_status();                                       // and the Source card's line says so
+    sync_dead_pixel_status();                                        // 1.5 final: Picture health's dead pixel line
     maybe_auto_clean_compression();                                  // 1.5: Clean skies checks a compressed shot once
     for (SourceCurve c : all_source_curves())
         set("source-" + std::string(source_curve_id(c)), grade.source == source_curve_id(c));
@@ -1460,6 +1477,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
             log(QString::fromStdString("trims of this shot: " + aces_v2::trims_text(*t)));
         }
     }
+    load_dead_pixel_fix();   // 1.5 final: the shot's kept dead pixel fix, applied below as each frame decodes
     auto* backend = use_model_ ? backend_.get() : nullptr;
     const ModelConstants model = frame_constants();
     engine_clip_ = session_clip_options();
@@ -1471,7 +1489,8 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     source_sizes_->size.assign(files.size(), {0, 0});
     source_sizes_->colour.resize(files.size());
     engine_ = std::make_unique<FrameEngine>(
-        [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_](int i) -> Result<SdrImage> {
+        [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_,
+         dead = dead_fix_](int i) -> Result<SdrImage> {
 #ifdef RUDRA_HAVE_STILL_DECODE
             // Playing a movie: the decoder that runs in order (MovieFeeder).
             std::shared_ptr<MovieFeeder> feeder;
@@ -1480,11 +1499,19 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
                 feeder = slot->feeder;
             }
             if (feeder && feeder->covers(i))
-                if (auto img = feeder->take(i)) return std::move(*img);
+                if (auto img = feeder->take(i)) {
+                    std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, where its pixels land at this size
+                    if (!dead->pixels.empty()) fix_dead_pixels(img->buffer(), dead->pixels, dead->w, dead->h);
+                    return std::move(*img);
+                }
             auto file = ensure_frame_file(files[std::size_t(i)]);   // a movie's frame is extracted on first use
             if (!file) return file.error();
             auto d = decode_sdr_file(*file, exr);
             if (!d) return d.error();
+            {
+                std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, at the frame's own size
+                if (!dead->pixels.empty()) fix_dead_pixels(d->rgb.buffer(), dead->pixels, dead->w, dead->h);
+            }
             {
                 std::lock_guard lock(sizes->mu);
                 sizes->size[std::size_t(i)] = {d->rgb.width(), d->rgb.height()};
@@ -2043,7 +2070,32 @@ void MainWindow::refresh_view_region() {
 #endif
 }
 
+void MainWindow::sync_inspector_card() {
+    if (!hl_clean_skies_) return;
+    if (!batch_) batch_queue();   // 1.5 final: the queue file, once, so the Batch tab counts what waits
+    const auto& g = session_.grade;
+    const bool sw = g.headroom_policy != HeadroomPolicy::Disabled;
+    hl_clean_skies_->set_on(g.clean_skies);
+    hl_clean_skies_->set_hint(g.clean_skies ? QStringLiteral("on: banding smoothed") : QStringLiteral("off"));
+    hl_super_whites_->set_on(sw);
+    hl_super_whites_->set_hint(sw ? QStringLiteral("on: detail above white kept") : QStringLiteral("off: rebuilt"));
+    hl_ai_fill_->set_on(ai_generation_);
+    const bool nothing = measure_ && measure_->range && measure_->range->clamped_pixels == 0;
+    hl_ai_fill_->set_hint(ai_generation_ ? QStringLiteral("on") : nothing ? QStringLiteral("off \u00b7 nothing to fill") : QStringLiteral("off"));
+    if (insp_render_) {   // 1.5 final: "Add to Batch · HDR10 · 1,000 nits": what the shot will become there
+        const QString p = deliver_preset();
+        QString t = QStringLiteral("Add to Batch");
+        if (p == QLatin1String("hdr10")) t += QStringLiteral(" \u00b7 HDR10 \u00b7 %1 nits").arg(QLocale(QLocale::English).toString(deliver_.pq_peak));
+        else if (p == QLatin1String("hlg")) t += QStringLiteral(" \u00b7 HLG");
+        else if (p == QLatin1String("master")) t += QStringLiteral(" \u00b7 ACES master");
+        insp_render_->setText(t);
+        insp_render_->setEnabled(!frames_.empty());
+        if (QWidget* foot = insp_render_->parentWidget()) foot->setVisible(workspace_ != "simple");
+    }
+}
+
 void MainWindow::sync_ui() {
+    sync_inspector_card();
     const auto& g = session_.grade;
     mode_seg_->set_on(QString::fromStdString(g.mode));
     // The exposure the frames and masters are composed at (analytic or the package's).
@@ -2105,6 +2157,7 @@ void MainWindow::sync_ui() {
     view_mode_->set_on(session_.wipe ? "#wipeBtn" : QString::fromStdString(session_.show));
     // Which side is which while the wipe is up: the original on the left, RUDRA on the right.
     hold_hint_->setText(session_.wipe ? QStringLiteral("Wipe: SDR left | RUDRA right") : QStringLiteral("Hold B for the original SDR"));
+    if (auto* ab = findChild<QWidget*>("viewerAbRow")) ab->setVisible(session_.wipe.has_value());   // 1.5 final: A and B with the wipe
     view_layer_->set_on(QString::number(session_.view_layer));
     guide_btn_->setChecked(guides_on_);
     changes_btn_->setChecked(session_.show_changes);
@@ -2162,7 +2215,9 @@ void MainWindow::sync_ui() {
     btn_reprocess_->setVisible(ready && workspace_ != "simple");   // 1.2.6: offered once there is a frame to reprocess
     if (pixel_scan_ && pixel_scan_->active() && n == 0) close_pixel_scan();   // the shot went: the check with it
     const bool has_view = viewer_stack_->count() > 1 && viewer_stack_->widget(1) != pixel_scan_;   // no viewer in tests
-    if (!(pixel_scan_ && pixel_scan_->active())) viewer_stack_->setCurrentIndex(n > 0 && has_view ? 1 : 0);
+    if (dead_view_ && dead_view_->active() && n == 0) close_dead_pixels();
+    if (!(pixel_scan_ && pixel_scan_->active()) && !(dead_view_ && dead_view_->active()))
+        viewer_stack_->setCurrentIndex(n > 0 && has_view ? 1 : 0);
     sync_deliver();
     sync_aces_trims();
     sync_simple();
@@ -2264,6 +2319,9 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     note_frame_in_strip(current_);
     run_stats();   // adopt(): computeStats at once for a new frame
     maybe_auto_clean_compression();   // 1.5: the shot's size is known now
+    maybe_show_clean_compare();       // 1.5 final: a clean asked from the pixel check shows before and after
+    maybe_find_dead_pixels();         // 1.5 final: the dead pixel finder, once a shot (deadPixels/watch)
+    sync_dead_pixel_status();
 }
 
 void MainWindow::schedule_stats() {
@@ -2703,11 +2761,15 @@ const SdrImage* MainWindow::frame_sdr() const { return current_frame_ ? &current
 PrepareMasterFrame MainWindow::master_prepare(std::vector<std::filesystem::path> sources, const MasterRequest& q) const {
 #ifdef RUDRA_HAVE_STILL_DECODE
     return [sources = std::move(sources), backend = use_model_ ? backend_.get() : nullptr, mu = backend_mutex_,
-            q, exr = exr_input_](std::size_t i) -> Result<MasterFrame> {
+            q, exr = exr_input_, dead = dead_fix_](std::size_t i) -> Result<MasterFrame> {
         auto file = ensure_frame_file(sources[i]);
         if (!file) return file.error();
         auto d = decode_sdr_file(*file, exr);
         if (!d) return d.error();
+        {
+            std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix goes into the master
+            if (!dead->pixels.empty()) fix_dead_pixels(d->rgb.buffer(), dead->pixels, dead->w, dead->h);
+        }
         if (!backend) {   // the analytic reconstruction: no network, the clip fill unless it is off
             SdrImage sdr = clean_skies_frame(d->rgb, q, d->bits);   // Step 15 (1.5): an 8-bit still, debanded
             Fields fields = analytic_fields_for(sdr, q);

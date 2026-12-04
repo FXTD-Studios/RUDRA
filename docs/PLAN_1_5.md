@@ -23,6 +23,13 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 - **Super-whites ship in 1.5, no 1.3.4** (revised later on 30 Nov 2026). Finish them on feature/1.5: Windows validation on a real Rec.709 clip with codes 236 to 254, still and log exports, the switched-off controls, then drop the experimental label. This needs a qualifying clip from Ahmed.
 - **The repo stays public.**
 
+## Decisions, 4 Dec 2026 (Ahmed)
+
+- **The blind viewing and the paper update follow the release.** 1.5 is released without them; the blind viewing at
+  1,000 nits (RUDRA's HDR against the SDR original) and the paper update with its results come after v1.5.0, on the
+  released build. The release notes make no claim that depends on them.
+- **Step 17 is out of 1.5** (failed its gates A and B on 4 Dec; `configs/experiments/step17_fill_detail_on_master_1_5.json`).
+
 ## Decisions, 2 Dec 2026 (Ahmed)
 
 - **No competitor comparison in 1.5.** The head-to-head and its uploads are dropped; the blind viewing compares RUDRA's
@@ -399,8 +406,8 @@ what it had.
 - [x] ~~Budget and OK for uploads to the four competitors~~ dropped (Ahmed, 2 Dec 2026)
 - [x] ~~Head-to-head against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX~~ dropped (Ahmed, 2 Dec 2026)
 - [ ] Part S (Steps 13 to 18) done or its failed steps left out
-- [ ] Blind viewing at 1,000 nits: RUDRA's HDR against the SDR original
-- [ ] Update the paper with the results
+- [ ] Blind viewing at 1,000 nits: RUDRA's HDR against the SDR original (after the release: Ahmed, 4 Dec 2026)
+- [ ] Update the paper with the results (after the release: Ahmed, 4 Dec 2026)
 - [ ] Release notes, user guide, website, models on Hugging Face
 - [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
 

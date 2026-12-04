@@ -201,7 +201,7 @@ QJsonObject BatchJob::to_json() const {
                                   {"exposure_ev", exposure_ev}, {"contrast", contrast}}},
             {"timecode", timecode}, {"reel", reel}, {"source_display", source_display}, {"edl", edl}, {"first", first}, {"last", last}, {"maxcll", maxcll},
             {"maxfall", maxfall}, {"status", status}, {"done", done},
-            {"total", total}, {"out", out}, {"error", error}, {"note", note}};
+            {"total", total}, {"out", out}, {"error", error}, {"note", note}, {"analytic", analytic}, {"request", request}, {"movie_format", movie_format}};
 }
 
 std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
@@ -235,6 +235,9 @@ std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
     j.out = o.value("out").toString();
     j.error = o.value("error").toString();
     j.note = o.value("note").toString();
+    j.analytic = o.value("analytic").toBool(false);
+    j.request = o.value("request").toString();
+    j.movie_format = o.value("movie_format").toString();
     return j;
 }
 
@@ -280,6 +283,64 @@ std::vector<BatchPreset> batch_builtin_presets() {
     return v;
 }
 
+QString batch_analytic_movie_format(const DeliverChoice& c) {
+    if (c.codec == "hevc10" && c.encoding == "pq") return QStringLiteral("hdr10");
+    return analytic_movie_format(c);
+}
+
+std::vector<BatchRowOutput> batch_row_outputs(const BatchJob& j, const QJsonArray& saved_presets) {
+    std::vector<BatchRowOutput> v;
+    const bool movie_shot = j.shot.kind == "movie";
+    const QString frames = j.choice.output == "still" ? QStringLiteral("still") : QStringLiteral("sequence");
+    if (j.analytic) {
+        DeliverChoice exr = j.choice;
+        exr.output = j.choice.output == "still" ? "still" : "sequence";
+        exr.image = "exr32";
+        exr.gamut = "ap0";
+        exr.ai_fill = false;
+        v.push_back({QStringLiteral("ACES 2065-1 EXR \u00b7 float") + (frames == QLatin1String("still") ? QStringLiteral(" \u00b7 still") : QString()), exr, false});
+        if (movie_shot) {
+            auto mov = [&](const char* name, const char* codec, const char* encoding) {
+                DeliverChoice m = j.choice;
+                m.output = "movie";
+                m.codec = codec;
+                m.encoding = encoding;
+                m.bits = 10;
+                m.pq_peak = 1000;
+                m.ai_fill = false;
+                v.push_back({QString::fromUtf8(name), m, true});
+            };
+            mov("HDR10 MP4 \u00b7 PQ", "hevc10", "pq");
+            mov("HLG MP4 \u00b7 iPhone, YouTube", "hevc10", "hlg");
+            mov("ProRes 4444 MOV \u00b7 PQ", "prores4444", "pq");
+        }
+        return v;
+    }
+    for (const auto& p : batch_presets(saved_presets)) {
+        if (p.choice.output == "movie" && !movie_shot && j.shot.kind != "sequence") continue;   // a still makes no movie
+        DeliverChoice c = p.choice;
+        if (c.output != "movie" && j.choice.output == "still") c.output = "still";
+        v.push_back({p.builtin ? p.name : p.name + QStringLiteral(" (yours)"), c, c.output == "movie"});
+    }
+    return v;
+}
+
+int batch_row_output_index(const BatchJob& j, const std::vector<BatchRowOutput>& outs) {
+    const DeliverChoice& a = j.choice;
+    for (std::size_t i = 0; i < outs.size(); ++i) {
+        const DeliverChoice& b = outs[i].choice;
+        if (a.output != b.output || a.ai_fill != b.ai_fill) continue;
+        if (a.output == "movie") {
+            if (j.analytic ? batch_analytic_movie_format(a) == batch_analytic_movie_format(b)
+                           : (a.codec == b.codec && a.encoding == b.encoding && a.bits == b.bits && a.pq_peak == b.pq_peak))
+                return int(i);
+        } else if (j.analytic || (a.image == b.image && a.gamut == b.gamut && a.encoding == b.encoding)) {
+            return int(i);
+        }
+    }
+    return -1;
+}
+
 std::vector<BatchPreset> batch_presets(const QJsonArray& saved) {
     std::vector<BatchPreset> v = batch_builtin_presets();
     for (const auto& x : saved) {
@@ -313,7 +374,9 @@ DeliverChoice batch_effective(const BatchJob& j) {
 QString batch_output_text(const BatchJob& j) {
     const DeliverChoice c = batch_effective(j);
     QString t = deliver_pipe_label(c, false);   // the words without "learned ACES 2.0 →"
-    if (t.isEmpty() || c.output != "movie") {
+    if (j.analytic && c.output != "movie") {   // 1.5 final: the analytic route writes float ACES 2065-1 (or its linear)
+        t = QStringLiteral("ACES 2065-1 EXR, float32");
+    } else if (t.isEmpty() || c.output != "movie") {
         if (c.image == "dpx10")
             t = QStringLiteral("DPX 10-bit, ") + deliver_encoding_words(c);
         else
@@ -328,6 +391,7 @@ QString batch_output_text(const BatchJob& j) {
     if (j.strength != 1.0 || j.saturation != 1.0 || j.peak_nits > 0 || j.exposure_ev != 0.0 || j.contrast != 1.0)
         t += QStringLiteral(" \u00b7 trimmed");
     if (c.ai_fill) t += QStringLiteral(" + AI fill");
+    if (j.analytic) t += QStringLiteral(" \u00b7 analytic");
     // 1.5: say so when a movie was asked for but one still cannot make one (it renders an EXR still instead).
     if (j.choice.output == "movie" && c.output != "movie") t += QStringLiteral(" (a movie needs a movie or a sequence)");
     return t;
@@ -454,7 +518,8 @@ std::vector<QString> BatchQueue::add(const std::vector<BatchShot>& shots, const 
         j.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
         j.shot = s;
         j.choice = choice;
-        j.choice.source = "aces";
+        j.choice.source = j.analytic ? "analytic" : "aces";   // 1.5 final: an analytic shot stays analytic
+        j.movie_format.clear();                                 // the new choice says the format
         j.render_dir = render_dir;
         j.name = batch_clean_name(s.title);
         j.start = start;
@@ -591,15 +656,23 @@ bool BatchRunner::start(QString* why) {
         return false;
     };
     if (running_) return refuse(QStringLiteral("The batch is already rendering."));
-    AcesEngine* e = engine_ ? engine_() : nullptr;
-    if (!e || e->state() != AcesEngine::State::Ready)
-        return refuse(QStringLiteral("The learned ACES 2.0 model is not loaded (Deliver > Learned ACES 2.0 master… loads it)."));
-    if (!queue_.next_pending()) return refuse(QStringLiteral("Nothing is waiting in the queue."));
+    const auto first = queue_.next_pending();
+    if (!first) return refuse(QStringLiteral("Nothing is waiting in the queue."));
+    // 1.5 final: the next shot decides what is needed: the learned model for a learned shot, nothing for an analytic one.
+    if (const BatchJob* j = queue_.find(*first); j && !can_run(*j))
+        return refuse(j->analytic ? QStringLiteral("Analytic shots cannot be rendered in this build.")
+                                  : QStringLiteral("The learned ACES 2.0 model is not loaded (Deliver > Learned ACES 2.0 master… loads it)."));
     running_ = true;
     stop_after_ = stop_now_ = false;
     if (log) log(QStringLiteral("Batch started"));
     run_next();
     return true;
+}
+
+bool BatchRunner::can_run(const BatchJob& j) const {
+    if (j.analytic) return bool(analytic);
+    AcesEngine* e = engine_ ? engine_() : nullptr;
+    return e && e->state() == AcesEngine::State::Ready;
 }
 
 void BatchRunner::stop_after_current() {
@@ -625,18 +698,23 @@ void BatchRunner::stop_now() {
         run_next();
         return;
     }
-    if (AcesEngine* e = engine_ ? engine_() : nullptr) e->cancel_master(request_id_);
+    if (analytic_stop_) analytic_stop_();   // 1.5 final: an analytic shot stops after its frame in hand
+    else if (AcesEngine* e = engine_ ? engine_() : nullptr) e->cancel_master(request_id_);
     if (changed) changed();
 }
 
 void BatchRunner::run_next() {
     for (;;) {
+        analytic_stop_ = {};
         const auto id = stop_after_ ? std::nullopt : queue_.next_pending();
         AcesEngine* e = engine_ ? engine_() : nullptr;
-        if (!id || !e || e->state() != AcesEngine::State::Ready || e->busy()) {
+        const BatchJob* next = id ? queue_.find(*id) : nullptr;
+        const bool analytic_next = next && next->analytic && analytic;   // 1.5 final: no model, no GPU lane
+        if (!id || (!analytic_next && (!e || e->state() != AcesEngine::State::Ready || e->busy()))) {
             if (id && log)
-                log(e && e->busy() ? QStringLiteral("Batch stopped: ") + AcesEngine::busy_text()
-                                   : QStringLiteral("Batch stopped: the learned ACES 2.0 model is not loaded"));
+                log(next && next->analytic ? QStringLiteral("Batch stopped: analytic shots cannot be rendered in this build")
+                    : e && e->busy()       ? QStringLiteral("Batch stopped: ") + AcesEngine::busy_text()
+                                           : QStringLiteral("Batch stopped: the learned ACES 2.0 model is not loaded"));
             running_ = false;
             waiting_gpu_ = checking_gpu_ = load_ready_ = false;
             ++load_gen_;
@@ -650,6 +728,54 @@ void BatchRunner::run_next() {
             return;
         }
         BatchJob* j = queue_.find(*id);
+        if (analytic_next) {   // 1.5 final: the window renders it (the analytic reconstruction on the CPU)
+            if (gpu_lane) gpu_lane(false);
+            waiting_gpu_ = false;
+            wait_reason_.clear();
+            j->status = "running";
+            j->note.clear();
+            j->error.clear();
+            j->done = 0;
+            current_ = j->id;
+            queue_.touch();
+            const QString jid = j->id;
+            const std::weak_ptr<bool> alive = alive_;
+            QString why;
+            auto stop = analytic(
+                *j,
+                [this, alive, jid](int done, int total) {
+                    if (!(alive.lock() && *alive.lock())) return;
+                    if (BatchJob* job = queue_.find(jid)) {
+                        job->done = done;
+                        if (total > 0) job->total = total;
+                        if (changed) changed();
+                    }
+                },
+                [this, alive, jid](const QJsonObject& o) {
+                    if (!(alive.lock() && *alive.lock())) return;
+                    if (BatchJob* job = queue_.find(jid); job && o.contains("out")) job->out = o.value("out").toString();
+                    analytic_stop_ = {};
+                    finished(jid, o);
+                },
+                &why);
+            if (!stop) {
+                if (BatchJob* job = queue_.find(jid)) {
+                    job->status = "failed";
+                    job->error = why;
+                    if (log) log(job->shot.title + ": " + why);
+                }
+                current_.clear();
+                queue_.touch();
+                continue;
+            }
+            // done() may already have run (a job with nothing to do): only a job still in hand keeps its stop
+            if (current_ == jid) {
+                analytic_stop_ = std::move(stop);
+                if (const BatchJob* job = queue_.find(jid); job && log)
+                    log(job->shot.title + QStringLiteral(" (analytic) → ") + QDir::toNativeSeparators(job->out));
+            }
+            return;
+        }
         // 1.5: the GPU lane waits while another program uses the GPU, or an export runs the model.
         {
             QString reason;

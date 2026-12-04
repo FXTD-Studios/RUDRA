@@ -16,6 +16,11 @@
 #include <QStatusBar>
 #include <QStorageInfo>
 #include <QTimer>
+#include <QApplication>
+#include <QLabel>
+#include <QPushButton>
+#include <QSize>
+#include <thread>
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +37,9 @@
 #include "rudra/media/still.hpp"
 #endif
 #include "source_panel.hpp"
+#include "dead_pixels_view.hpp"
+#include "media_library.hpp"
+#include "rudra/media/sequence.hpp"
 
 namespace rudra::app {
 
@@ -327,7 +335,7 @@ void set_auto_clean_for_tests(bool on) { g_auto_clean = on; }
 bool auto_clean_compression_enabled() { return g_auto_clean; }
 
 void MainWindow::maybe_auto_clean_compression() {
-    if (!g_auto_clean || cleaning_ || frames_.empty() || !session_.grade.clean_skies || use_model_ ||
+    if (!g_auto_clean || cleaning_ || clean_measuring_ || frames_.empty() || !session_.grade.clean_skies || use_model_ ||
         session_.grade.headroom_policy != HeadroomPolicy::Disabled || play_state_->playing.load())
         return;   // not while playing: the check holds the window for a few seconds
     const QString shot = same_path(shot_source(shot_video_, frames_));
@@ -343,7 +351,7 @@ void MainWindow::maybe_auto_clean_compression() {
     auto_clean_checked_.push_back(shot);
     QPointer<MainWindow> self(this);
     QTimer::singleShot(0, this, [self, shot] {
-        if (!self || self->cleaning_ || self->frames_.empty() || same_path(shot_source(self->shot_video_, self->frames_)) != shot)
+        if (!self || self->cleaning_ || self->clean_measuring_ || self->frames_.empty() || same_path(shot_source(self->shot_video_, self->frames_)) != shot)
             return;
         self->log(QStringLiteral("Clean skies: checking %1 for compression artifacts (Reconstruct > Clean skies)")
                       .arg(QDir::toNativeSeparators(shot)));
@@ -366,27 +374,100 @@ QImage frame_codes(const SdrImage& sdr) {
 }
 }  // namespace
 
+namespace {
+// A frame of the shot as the file has it, at its own size (8-bit codes): the codec's 8 x 8 grid lines up with the
+// check's blocks only at the file's own size, not in the viewer's fitted preview.
+QImage file_frame_codes(const std::filesystem::path& frame, ExrInput exr) {
+#ifdef RUDRA_HAVE_STILL_DECODE
+    if (auto file = ensure_frame_file(frame))
+        if (auto d = decode_sdr_file(*file, exr)) return frame_codes(d->rgb);
+#else
+    (void)frame, (void)exr;
+#endif
+    return {};
+}
+// The same frame of a cleaned copy's original (a movie, a still or a folder of frames).
+QImage original_frame_codes(const QString& original, int index, ExrInput exr) {
+    auto seq = open_sequence(original.toStdString());
+    if (!seq || seq->frames.empty()) {
+        QImage img(original);   // a single still
+        return img.isNull() ? QImage() : img.convertToFormat(QImage::Format_RGB888);
+    }
+    const int i = std::clamp(index, 0, seq->count() - 1);
+    auto file = sequence_frame_file(*seq, i);
+    return file ? file_frame_codes(*file, exr) : QImage();
+}
+}  // namespace
+
 void MainWindow::check_compression_visual() {
-    const SdrImage* s = frame_sdr();
-    // Straight to the check: a running clean, a cleaned copy on screen (the button goes back to the original), no
-    // frame yet, or the pixel check turned off (Settings: pixelScan/show).
-    if (!pixel_scan_ || cleaning_ || frames_.empty() || !s || shot_clean_sidecar() ||
-        !QSettings().value(QStringLiteral("pixelScan/show"), true).toBool()) {
+    // 1.5 final (4 Dec 2026, Ahmed: "the compression scanner does not work"): the check always shows. It used to go
+    // straight to the clean (or back to the original) whenever a clean was running, which Clean skies starts by itself
+    // when a compressed shot opens, or when the cleaned copy was the shot, so the check was seldom seen.
+    if (!pixel_scan_ || frames_.empty() || !QSettings().value(QStringLiteral("pixelScan/show"), true).toBool()) {
         clean_compression();
         return;
     }
-    const QImage img = frame_codes(*s);
+    QImage img = current_ >= 0 && current_ < int(frames_.size()) ? file_frame_codes(frames_[std::size_t(current_)], exr_input_) : QImage();
+    if (img.isNull())
+        if (const SdrImage* s = frame_sdr()) img = frame_codes(*s);
     if (img.width() < 16 || img.height() < 16) {
         clean_compression();
         return;
     }
     if (viewer_stack_->currentWidget() != pixel_scan_) pixel_scan_back_ = viewer_stack_->currentIndex();
-    const QString name = QFileInfo(shot_source(shot_video_, frames_)).fileName();
-    pixel_scan_->start(img, QStringLiteral("%1, frame %2").arg(name).arg(current_ + 1),
-                       QSettings().value(QStringLiteral("pixelScan/seconds"), 9.0).toDouble());
+    if (dead_view_ && dead_view_->active()) dead_view_->stop();
+    const auto side = shot_clean_sidecar();
+    const QString name = QFileInfo(side ? side->original : shot_source(shot_video_, frames_)).fileName();
+    const QString title = QStringLiteral("%1, frame %2").arg(name).arg(current_ + 1);
+    if (side) {   // the cleaned copy is the shot: the original's same frame beside it
+        const QImage before = original_frame_codes(side->original, current_, exr_input_);
+        if (!before.isNull() && before.size() == img.size()) {
+            QString level = side->shadows == ShadowClean::Off ? QStringLiteral("block grid only") : shadow_clean_id(side->shadows);
+            if (!level.isEmpty()) level[0] = level[0].toUpper();
+            pixel_scan_->show_compare(before, img, title, level);
+            viewer_stack_->setCurrentWidget(pixel_scan_);
+            log(QStringLiteral("Check compression: frame %1 of the original and of the cleaned copy (%2): blocky shadow "
+                               "blocks %3% -> %4%")
+                    .arg(current_ + 1).arg(level).arg(pixel_scan_->before_share() * 100, 0, 'f', 0)
+                    .arg(pixel_scan_->after_share() * 100, 0, 'f', 0));
+            return;
+        }
+    }
+    // 1.5 final (design audit, 4 Dec 2026): the result at once, no scan line (pixelScan/seconds > 0 brings the scan back).
+    pixel_scan_->start(img, title, QSettings().value(QStringLiteral("pixelScan/seconds"), 0.0).toDouble());
+    if (cleaning_ || clean_measuring_) {   // a clean is running (Clean skies starts one on open): Before | After when done
+        pixel_scan_->set_cleaning(true);
+        clean_before_frame_ = img;
+        clean_before_index_ = current_;
+        clean_compare_pending_ = true;
+    }
     viewer_stack_->setCurrentWidget(pixel_scan_);
     log(QStringLiteral("Check compression: the pixel check on frame %1 (%2 shadow blocks, %3 blocky)")
             .arg(current_ + 1).arg(pixel_scan_->result().clean + pixel_scan_->result().blocky).arg(pixel_scan_->result().blocky));
+}
+
+void MainWindow::maybe_show_clean_compare() {
+    if (!clean_compare_pending_ || !pixel_scan_ || cleaning_) return;
+    const auto side = shot_clean_sidecar();
+    const SdrImage* s = frame_sdr();
+    if (!side || !s || frames_.empty()) return;   // the cleaned copy is not the shot yet
+    if (clean_before_index_ >= 0 && clean_before_index_ < int(frames_.size()) && current_ != clean_before_index_) {
+        step_to(clean_before_index_);   // the same frame as before the clean; called again when it lands
+        return;
+    }
+    clean_compare_pending_ = false;
+    QImage after = file_frame_codes(frames_[std::size_t(std::clamp(current_, 0, int(frames_.size()) - 1))], exr_input_);
+    if (after.isNull()) after = frame_codes(*s);
+    if (after.size() != clean_before_frame_.size()) return;
+    QString level = side->shadows == ShadowClean::Off ? QStringLiteral("block grid only") : shadow_clean_id(side->shadows);
+    if (!level.isEmpty()) level[0] = level[0].toUpper();
+    if (viewer_stack_->currentWidget() != pixel_scan_) pixel_scan_back_ = viewer_stack_->currentIndex();
+    pixel_scan_->show_compare(clean_before_frame_, after,
+                              QStringLiteral("%1, frame %2").arg(QFileInfo(side->original).fileName()).arg(current_ + 1), level);
+    viewer_stack_->setCurrentWidget(pixel_scan_);
+    log(QStringLiteral("Check compression: frame %1 before and after the clean (%2): blocky shadow blocks %3% -> %4%")
+            .arg(current_ + 1).arg(level).arg(pixel_scan_->before_share() * 100, 0, 'f', 0)
+            .arg(pixel_scan_->after_share() * 100, 0, 'f', 0));
 }
 
 void MainWindow::close_pixel_scan() {
@@ -404,6 +485,10 @@ void MainWindow::clean_compression() {
     }
     if (cleaning_) {
         statusBar()->showMessage(QStringLiteral("Clean compression: already cleaning this shot"), 5000);
+        return;
+    }
+    if (clean_measuring_) {
+        statusBar()->showMessage(QStringLiteral("Clean compression: already measuring this shot"), 5000);
         return;
     }
     if (const auto side = shot_clean_sidecar()) {   // a cleaned copy on screen: back to the original
@@ -465,48 +550,77 @@ void MainWindow::clean_compression() {
         compression_status(QStringLiteral("Not checked yet: show a frame first"), QStringLiteral("warn"));
         return;
     }
-    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    statusBar()->showMessage(QStringLiteral("Clean compression: measuring the block grid on %1 frames…").arg(kCleanSamples));
-    compression_status(QStringLiteral("Checking %1 frames for compression artifacts\u2026").arg(kCleanSamples), QStringLiteral("busy"));
-    if (source_panel_) {
-        source_panel_->set_compression_busy(true);
-        source_panel_->repaint();   // the measuring below holds the event loop for a few seconds
+    // 1.5 final (4 Dec 2026, Ahmed: "the app is slow"): the 5 frames are measured off the window's thread. This held
+    // the window, with a wait cursor, for several seconds, and Clean skies starts it by itself on every compressed shot
+    // that opens. The window stays live; when the numbers are in, the clean goes on from here.
+    if (!(clean_measure_ && clean_measure_->source == source && clean_measure_->w == w && clean_measure_->h == h)) {
+        if (clean_measuring_) {
+            statusBar()->showMessage(QStringLiteral("Clean compression: already measuring this shot"), 5000);
+            return;
+        }
+        clean_measuring_ = true;
+        statusBar()->showMessage(QStringLiteral("Clean compression: measuring the block grid on %1 frames\u2026").arg(kCleanSamples));
+        compression_status(QStringLiteral("Checking %1 frames for compression artifacts\u2026").arg(kCleanSamples), QStringLiteral("busy"));
+        if (source_panel_) source_panel_->set_compression_busy(true);
+        // What each sample reads: a movie at a time, a still by its file.
+        std::vector<std::pair<QString, double>> samples;
+        for (int k = 0; k < kCleanSamples; ++k) {
+            if (movie) {
+                const double fps = shot_video_->fps.value_or(24.0);
+                const int count = std::max(1, int(frames_.size()));
+                samples.emplace_back(source, (count * (0.1 + 0.2 * k)) / std::max(fps, 1.0));
+            } else {
+                if (stills.empty()) break;
+                samples.emplace_back(stills[std::size_t(std::llround(double(k) * double(stills.size() - 1) / std::max(1, kCleanSamples - 1)))], -1.0);
+                if (k > 0 && stills.size() == 1) break;
+            }
+        }
+        QPointer<MainWindow> self(this);
+        std::thread([self, samples = std::move(samples), ffmpeg, source, w, h] {
+            CleanMeasure m;
+            m.source = source, m.w = w, m.h = h;
+            const int n = int(std::size(kCleanQps));
+            m.sum.assign(std::size_t(n), 0.0);
+            for (const auto& [src, seek] : samples) {
+                QProcess p;
+                p.start(ffmpeg, clean_probe_arguments(src, seek));
+                if (!p.waitForFinished(120000) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
+                    const QString err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+                    m.no_spp = m.no_spp || err.contains(QStringLiteral("No such filter: 'spp'"));
+                    m.last_error = err.section('\n', -1);
+                    continue;
+                }
+                const QByteArray raw = p.readAllStandardOutput();
+                const auto grids = clean_stack_grids(raw, w, h, n);
+                if (grids.size() != std::size_t(n)) continue;
+                for (int i = 0; i < n; ++i) m.sum[std::size_t(i)] += grids[std::size_t(i)];
+                m.shadow_sum += shadow_block_grid(reinterpret_cast<const std::uint8_t*>(raw.constData()), w, h, w);
+                ++m.measured;
+            }
+            QMetaObject::invokeMethod(qApp, [self, m = std::move(m)]() mutable {
+                if (!self) return;
+                self->clean_measuring_ = false;
+                if (self->source_panel_) self->source_panel_->set_compression_busy(false);
+                const QString now = self->frames_.empty() ? QString() : shot_source(self->shot_video_, self->frames_);
+                if (now != m.source) {   // another shot meanwhile: this one is not cleaned now
+                    self->statusBar()->clearMessage();
+                    return;
+                }
+                self->clean_measure_ = std::move(m);
+                self->clean_compression();   // goes on with the numbers
+            }, Qt::QueuedConnection);
+        }).detach();
+        return;
     }
+    const CleanMeasure took = *clean_measure_;
+    clean_measure_.reset();
     const int n = int(std::size(kCleanQps));
-    std::vector<double> sum(std::size_t(n), 0.0);
-    double shadow_sum = 0.0;   // 1.5: the block grid of the shadows lifted +3 stops, on the same frames
-    int measured = 0;
-    QString last_error;   // ffmpeg's own words when a frame could not be measured
-    bool no_spp = false;  // an ffmpeg without the GPL filters (an LGPL build on the PATH)
-    for (int k = 0; k < kCleanSamples; ++k) {
-        QString src = source;
-        double seek = -1.0;
-        if (movie) {
-            const double fps = shot_video_->fps.value_or(24.0);
-            const int count = std::max(1, int(frames_.size()));
-            seek = (count * (0.1 + 0.2 * k)) / std::max(fps, 1.0);
-        } else {
-            if (stills.empty()) break;
-            src = stills[std::size_t(std::llround(double(k) * double(stills.size() - 1) / std::max(1, kCleanSamples - 1)))];
-            if (k > 0 && stills.size() == 1) break;
-        }
-        QProcess p;
-        p.start(ffmpeg, clean_probe_arguments(src, seek));
-        if (!p.waitForFinished(120000) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) {
-            const QString err = QString::fromUtf8(p.readAllStandardError()).trimmed();
-            no_spp = no_spp || err.contains(QStringLiteral("No such filter: 'spp'"));
-            last_error = err.section('\n', -1);
-            continue;
-        }
-        const QByteArray raw = p.readAllStandardOutput();
-        const auto grids = clean_stack_grids(raw, w, h, n);
-        if (grids.size() != std::size_t(n)) continue;
-        for (int i = 0; i < n; ++i) sum[std::size_t(i)] += grids[std::size_t(i)];
-        shadow_sum += shadow_block_grid(reinterpret_cast<const std::uint8_t*>(raw.constData()), w, h, w);   // the uncleaned frame
-        ++measured;
-    }
-    QGuiApplication::restoreOverrideCursor();
-    if (source_panel_) source_panel_->set_compression_busy(false);
+    std::vector<double> sum = took.sum;
+    const double shadow_sum = took.shadow_sum;
+    const int measured = took.measured;
+    const QString last_error = took.last_error;
+    const bool no_spp = took.no_spp;
+    (void)n;
     if (!measured) {
         log(QStringLiteral("Clean compression: ffmpeg could not measure %1%2").arg(QDir::toNativeSeparators(source))
                 .arg(last_error.isEmpty() ? QString() : QStringLiteral(": ") + last_error));
@@ -679,6 +793,280 @@ void MainWindow::clean_compression() {
         p->start(ffmpeg, (*jobs)[std::size_t(i)]);
     };
     (*next)(0);
+}
+
+}  // namespace rudra::app
+
+namespace rudra::app {
+
+// ---- 1.5 final (4 Dec 2026, design audit): the dead pixel fixer --------------------------------------------------------
+
+namespace {
+bool g_dead_watch_default = true;
+}  // namespace
+void set_dead_watch_default_for_tests(bool on) { g_dead_watch_default = on; }
+bool dead_watch_default() { return g_dead_watch_default; }
+
+namespace {
+QString dead_fix_key(const QString& shot) {
+    return QStringLiteral("deadPixels/fix/") + QString::fromLatin1(QCryptographicHash::hash(shot.toUtf8(), QCryptographicHash::Sha1).toHex());
+}
+}  // namespace
+
+QString MainWindow::dead_pixel_shot() const {
+    if (const auto side = shot_clean_sidecar()) return same_path(side->original);   // a cleaned copy: its original's fix
+    return same_path(shot_source(shot_video_, frames_));
+}
+
+bool MainWindow::dead_pixel_fix_on() const {
+    std::lock_guard lock(dead_fix_->mu);
+    return !dead_fix_->pixels.empty();
+}
+
+void MainWindow::sync_dead_pixel_status() {
+    // Called with every frame and every sync: the widgets are found once, and the line is worked out again only when
+    // something it says has changed (it read the clean's sidecar from the disk each time).
+    if (!health_dead_line_) health_dead_line_ = findChild<QLabel*>(QStringLiteral("healthDeadLine"));
+    if (!health_dead_btn_) health_dead_btn_ = findChild<QPushButton*>(QStringLiteral("healthDead"));
+    auto* line = health_dead_line_;
+    auto* btn = health_dead_btn_;
+    if (!line || !btn) return;
+    std::size_t fixed = 0;
+    {
+        std::lock_guard lock(dead_fix_->mu);
+        fixed = dead_fix_->pixels.size();
+    }
+    const QString raw = frames_.empty() ? QString() : shot_source(shot_video_, frames_);
+    const QString key = QStringLiteral("%1|%2|%3|%4|%5").arg(raw).arg(dead_busy_).arg(fixed).arg(dead_read_shot_).arg(dead_found_.size());
+    if (key == dead_status_key_) return;
+    dead_status_key_ = key;
+    const QString shot = frames_.empty() ? QString() : dead_pixel_shot();
+    QString say, go;
+    if (shot.isEmpty()) say = QStringLiteral("Open a shot"), go = QStringLiteral("Find");
+    else if (dead_busy_) say = QStringLiteral("Reading frames…"), go = QStringLiteral("Show");
+    else if (dead_pixel_fix_on()) {
+        std::lock_guard lock(dead_fix_->mu);
+        const int n = int(dead_fix_->pixels.size());
+        say = n == 1 ? QStringLiteral("Fixed: 1 pixel in every frame") : QStringLiteral("Fixed: %1 pixels in every frame").arg(n);
+        go = QStringLiteral("Show");
+    } else if (dead_read_shot_ == shot) {
+        const int n = int(dead_found_.size());
+        say = n == 0 ? QStringLiteral("None found on the sensor")
+                     : n == 1 ? QStringLiteral("1 found on the sensor") : QStringLiteral("%1 found on the sensor").arg(n);
+        go = n == 0 ? QStringLiteral("Show") : QStringLiteral("Fix");
+    } else {
+        say = QStringLiteral("Stuck sensor pixels"), go = QStringLiteral("Find");
+    }
+    line->setText(say);
+    btn->setText(go);
+}
+
+void MainWindow::open_dead_pixels() {
+    if (!dead_view_) return;
+    if (frames_.empty()) {
+        statusBar()->showMessage(QStringLiteral("Dead pixels: open a shot first"), 5000);
+        return;
+    }
+    if (viewer_stack_->currentWidget() != dead_view_ && viewer_stack_->currentWidget() != pixel_scan_)
+        pixel_scan_back_ = viewer_stack_->currentIndex();
+    if (pixel_scan_ && pixel_scan_->active()) pixel_scan_->stop();
+    const QString shot = dead_pixel_shot();
+    const QString name = QFileInfo(shot).fileName();
+    if (dead_read_shot_ != shot || dead_busy_) {
+        dead_view_->show_busy(name);
+        viewer_stack_->setCurrentWidget(dead_view_);
+        if (!dead_busy_) find_dead_pixels(true);
+        else dead_show_when_done_ = true;
+        return;
+    }
+    // The frame as the file has it, at its own size and before any fix: the viewer's copy is a fitted preview (a pixel
+    // is averaged away in it) and has the fix in it once it is on.
+    QImage img;
+#ifdef RUDRA_HAVE_STILL_DECODE
+    if (current_ >= 0 && current_ < int(frames_.size()))
+        if (auto file = ensure_frame_file(frames_[std::size_t(current_)]))
+            if (auto d = decode_sdr_file(*file, exr_input_)) img = frame_codes(d->rgb);
+#endif
+    if (img.isNull())
+        if (const SdrImage* s = frame_sdr()) img = frame_codes(*s);
+    dead_view_->show_result(img, dead_src_w_, dead_src_h_, dead_found_, dead_frames_read_, dead_pixel_fix_on(),
+                            QStringLiteral("%1, frame %2").arg(name).arg(current_ + 1));
+    viewer_stack_->setCurrentWidget(dead_view_);
+}
+
+void MainWindow::close_dead_pixels() {
+    if (!dead_view_) return;
+    if (dead_view_->active()) dead_view_->stop();
+    if (viewer_stack_->currentWidget() == dead_view_)
+        viewer_stack_->setCurrentIndex(std::clamp(pixel_scan_back_, 0, viewer_stack_->count() - 1));
+    if (viewer_stack_->currentWidget() == dead_view_ || viewer_stack_->currentWidget() == pixel_scan_)
+        viewer_stack_->setCurrentIndex(0);
+}
+
+void MainWindow::maybe_find_dead_pixels() {
+    // With every frame: once a shot has been tried, nothing more is read (no setting, no sidecar from the disk).
+    if (dead_busy_ || frames_.empty()) return;
+    const QString raw = shot_source(shot_video_, frames_);
+    if (raw == dead_watch_tried_) return;
+    if (!QSettings().value(QStringLiteral("deadPixels/watch"), dead_watch_default()).toBool()) {
+        dead_watch_tried_ = raw;
+        return;
+    }
+    if (play_state_->playing.load() || cleaning_ || clean_measuring_) return;   // not while playing, nor beside a clean
+    const QString shot = dead_pixel_shot();
+    dead_watch_tried_ = raw;
+    if (shot.isEmpty() || shot == dead_read_shot_) return;
+    find_dead_pixels(false);
+}
+
+void MainWindow::find_dead_pixels(bool show) {
+#ifdef RUDRA_HAVE_STILL_DECODE
+    if (dead_busy_ || frames_.empty()) return;
+    const QString shot = dead_pixel_shot();
+    // Up to 12 frames spread over the shot (all of a short one); a still or a pair cannot tell.
+    const int n = int(frames_.size());
+    const int want = std::min(n, QSettings().value(QStringLiteral("deadPixels/frames"), 12).toInt());
+    std::vector<std::filesystem::path> picks;
+    for (int k = 0; k < want; ++k) picks.push_back(frames_[std::size_t(want > 1 ? int(std::lround(double(k) * (n - 1) / (want - 1))) : 0)]);
+    dead_busy_ = true;
+    dead_show_when_done_ = show;
+    sync_dead_pixel_status();
+    log(QStringLiteral("Dead pixels: reading %1 frames of %2").arg(picks.size()).arg(QDir::toNativeSeparators(shot)));
+    QPointer<MainWindow> self(this);
+    const ExrInput exr = exr_input_;
+    // 1.5 final (4 Dec 2026, Ahmed: "the app is slow"): a movie is read once, its keyframes only, as raw codes through
+    // one ffmpeg (about 0.2 s for a 30 s 1080p clip, where 12 seeks to PNG took 7 s of every core). Any frame shows a
+    // sensor's pixels, so keyframes are as good as any. Too few of them: the frames picked above, one by one.
+    QString movie;
+    int mw = 0, mh = 0;
+    if (shot_video_ && shot_video_->stream) {
+        movie = from_path(shot_video_->path);
+        mw = shot_video_->stream->width, mh = shot_video_->stream->height;
+    }
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    std::thread([self, picks = std::move(picks), exr, shot, movie, mw, mh, ffmpeg] {
+        DeadPixelFinder finder;
+        int w = 0, h = 0;
+        QString problem;
+        if (!movie.isEmpty() && !ffmpeg.isEmpty() && mw > 2 && mh > 2) {
+            QProcess p;
+            p.start(ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-threads"),
+                             QStringLiteral("2"), QStringLiteral("-skip_frame"), QStringLiteral("nokey"), QStringLiteral("-i"), movie,
+                             QStringLiteral("-vsync"), QStringLiteral("0"), QStringLiteral("-frames:v"), QStringLiteral("12"),
+                             QStringLiteral("-s"), QStringLiteral("%1x%2").arg(mw).arg(mh), QStringLiteral("-f"),
+                             QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"), QStringLiteral("rgb24"), QStringLiteral("-")});
+            if (p.waitForFinished(60000)) {
+                const QByteArray all = p.readAllStandardOutput();
+                const qsizetype one = qsizetype(mw) * mh * 3;
+                for (qsizetype at = 0; at + one <= all.size(); at += one) {
+                    PlanarBuffer b(3, mh, mw);
+                    const auto* px = reinterpret_cast<const unsigned char*>(all.constData() + at);
+                    for (int c = 0; c < 3; ++c) {
+                        float* pl = b.plane(c);
+                        for (qsizetype i = 0, n = qsizetype(mw) * mh; i < n; ++i) pl[i] = px[i * 3 + c] / 255.f;
+                    }
+                    finder.add(b);
+                }
+                w = mw, h = mh;
+            } else {
+                p.kill();
+                p.waitForFinished(2000);
+            }
+        }
+        if (finder.frames() < 4) finder = DeadPixelFinder{};   // too few keyframes to tell: the picked frames
+        for (const auto& f : picks) {
+            if (finder.frames() >= 4 && !movie.isEmpty()) break;
+            auto file = ensure_frame_file(f);
+            if (!file) {
+                problem = QString::fromStdString(file.error().message);
+                continue;
+            }
+            auto d = decode_sdr_file(*file, exr);
+            if (!d) {
+                problem = QString::fromStdString(d.error().message);
+                continue;
+            }
+            w = d->rgb.width(), h = d->rgb.height();
+            finder.add(d->rgb.buffer());
+        }
+        auto found = finder.result();
+        const int read = finder.frames();
+        QMetaObject::invokeMethod(qApp, [self, shot, found = std::move(found), read, w, h, problem]() mutable {
+            if (!self) return;
+            self->dead_busy_ = false;
+            self->dead_read_shot_ = shot;
+            self->dead_found_ = std::move(found);
+            self->dead_frames_read_ = read;
+            self->dead_src_w_ = w, self->dead_src_h_ = h;
+            if (!problem.isEmpty()) self->log(QStringLiteral("Dead pixels: a frame could not be read: %1").arg(problem));
+            QStringList where;
+            for (const auto& d : self->dead_found_)
+                if (where.size() < 8) where << QStringLiteral("%1 at %2,%3").arg(QString::fromLatin1(dead_pixel_kind_name(d.kind))).arg(d.x).arg(d.y);
+            self->log(QStringLiteral("Dead pixels: %1 frames read, %2 found%3").arg(read).arg(self->dead_found_.size())
+                          .arg(where.isEmpty() ? QString() : QStringLiteral(" (") + where.join(QStringLiteral("; ")) + QStringLiteral(")")));
+            self->sync_dead_pixel_status();
+            if (self->library_)   // 1.5 final: the Dead pixels smart bin
+                if (MediaClip* c = self->library_->find(shot); c && c->dead_pixels != !self->dead_found_.empty()) {
+                    c->dead_pixels = !self->dead_found_.empty();
+                    self->save_library();
+                    self->refresh_library();
+                }
+            const bool show = self->dead_show_when_done_ || (self->dead_view_ && self->dead_view_->active());
+            self->dead_show_when_done_ = false;
+            if (show && !self->frames_.empty() && self->dead_pixel_shot() == shot) self->open_dead_pixels();
+        }, Qt::QueuedConnection);
+    }).detach();
+#else
+    (void)show;
+    statusBar()->showMessage(QStringLiteral("Dead pixels: this build has no still decode"), 5000);
+#endif
+}
+
+void MainWindow::set_dead_pixel_fix(bool on) {
+    const QString shot = dead_pixel_shot();
+    if (shot.isEmpty()) return;
+    {
+        std::lock_guard lock(dead_fix_->mu);
+        dead_fix_->pixels = on ? dead_found_ : std::vector<DeadPixel>{};
+        dead_fix_->w = dead_src_w_, dead_fix_->h = dead_src_h_;
+    }
+    QSettings st;
+    if (on && !dead_found_.empty()) {
+        st.setValue(dead_fix_key(shot), QString::fromStdString(dead_pixels_json(dead_found_)));
+        st.setValue(dead_fix_key(shot) + QStringLiteral("_size"), QSize(dead_src_w_, dead_src_h_));
+    } else {
+        st.remove(dead_fix_key(shot));
+        st.remove(dead_fix_key(shot) + QStringLiteral("_size"));
+    }
+    log(on ? QStringLiteral("Dead pixels: %1 fixed in every frame of %2 (the source file is not changed)")
+                 .arg(dead_found_.size()).arg(QFileInfo(shot).fileName())
+           : QStringLiteral("Dead pixels: the fix is off for %1").arg(QFileInfo(shot).fileName()));
+    sync_dead_pixel_status();
+    // The frames decode again with it (the viewer, the next render).
+    if (!frames_.empty()) start_engine(frames_, current_);
+}
+
+void MainWindow::load_dead_pixel_fix() {
+    const QString shot = frames_.empty() ? QString() : dead_pixel_shot();
+    std::vector<DeadPixel> px;
+    int w = 0, h = 0;
+    if (!shot.isEmpty()) {
+        QSettings st;
+        if (st.contains(dead_fix_key(shot))) {
+            px = dead_pixels_from_json(st.value(dead_fix_key(shot)).toString().toStdString());
+            const QSize sz = st.value(dead_fix_key(shot) + QStringLiteral("_size")).toSize();
+            w = sz.width(), h = sz.height();
+            if (dead_read_shot_ != shot) {   // a fix kept from before: the page shows it
+                dead_read_shot_ = shot;
+                dead_found_ = px;
+                dead_frames_read_ = 0;
+                dead_src_w_ = w, dead_src_h_ = h;
+            }
+        }
+    }
+    std::lock_guard lock(dead_fix_->mu);
+    dead_fix_->pixels = std::move(px);
+    dead_fix_->w = w, dead_fix_->h = h;
 }
 
 }  // namespace rudra::app

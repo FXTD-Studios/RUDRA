@@ -78,6 +78,7 @@ void MainWindow::sync_timeline_bar() {
 void MainWindow::tl_sync_position() {
     if (!tl_pos_) return;
     const int n = int(frames_.size());
+    if (tl_count_) tl_count_->setText(n == 0 ? QString() : QStringLiteral("%1 / %2").arg(current_ + 1).arg(n));
     if (n == 0) {
         tl_pos_->setText(QString());
         return;

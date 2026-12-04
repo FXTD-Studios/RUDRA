@@ -56,6 +56,12 @@ struct BatchJob {
     QString status = "pending";    // pending, running, done, failed, stopped
     int done = 0, total = 0;       // frames
     QString out, error, note;      // the folder written; why it failed; "interrupted"
+    // 1.5 final (Ahmed, 5 Dec 2026: every render starts in Batch): a shot on the analytic route, no model. `request` is
+    // the analytic reconstruction's settings when it was added (master_request_json: the Source curve, the clip fill,
+    // Clean skies, the region, the masks ...), rendered by the window (BatchRunner::analytic) without the engine.
+    bool analytic = false;
+    QString request;
+    QString movie_format;          // the Export sheet's own format (hdr10, prores4444_logc4, rgb16mov ...), when added from it
     QJsonObject to_json() const;
     static std::optional<BatchJob> from_json(const QJsonObject& o);
 };
@@ -66,6 +72,20 @@ struct BatchJob {
 constexpr int kBatchGpuWaitMb = 6144;
 constexpr int kBatchGpuWaitPct = 50;
 bool batch_gpu_should_wait(int util_pct, int other_mb);
+
+// 1.5 final (the Batch board): what a row's output picker offers for this job, and which of them it has now (-1: its own,
+// as it was added). An analytic job: the ACES 2065-1 EXR the analytic route writes, and for a movie its HDR10, HLG and
+// ProRes 4444 PQ exports; a learned job: the built-in and saved presets. Each keeps the job's own frames (a still stays
+// a still).
+struct BatchRowOutput {
+    QString name;
+    DeliverChoice choice;
+    bool movie = false;
+};
+std::vector<BatchRowOutput> batch_row_outputs(const BatchJob& j, const QJsonArray& saved_presets = {});
+int batch_row_output_index(const BatchJob& j, const std::vector<BatchRowOutput>& outs);
+// The export format of an analytic movie job (the video export's --format): hdr10 for HEVC PQ, else the Deliver tab's.
+QString batch_analytic_movie_format(const DeliverChoice& c);
 
 // A job's choice in the queue file, and back (also the presets' format).
 QJsonObject batch_choice_json(const DeliverChoice& c);
@@ -182,6 +202,15 @@ public:
     // VideoQueues::gpu_lane_busy. Never two GPU jobs at once.
     std::function<bool(bool claim)> gpu_lane;
     QString wait_reason() const { return wait_reason_; }
+    // 1.5 final: an analytic job (BatchJob::analytic) is rendered by the window, not the engine: it starts the render
+    // and returns a function that stops it, or returns {} with `why` when it cannot. `progress(done, total)` and
+    // `done(reply)` (the engine's reply: ok, cancelled, frames, error, out) are called on the window's thread. No model
+    // and no GPU lane are needed for it, so a queue of analytic shots runs without the learned model.
+    using AnalyticRender = std::function<std::function<void()>(BatchJob& job, std::function<void(int, int)> progress,
+                                                               std::function<void(const QJsonObject&)> done, QString* why)>;
+    AnalyticRender analytic;
+    // What start() needs: the learned model for a learned job; nothing more for an analytic one.
+    bool can_run(const BatchJob& j) const;
 
 private:
     void run_next();
@@ -197,6 +226,7 @@ private:
     std::pair<int, int> load_{-1, -1};
     int load_gen_ = 0;     // an answer acts only for the check it was asked for
     int request_id_ = 0;   // the engine's master request for the running job
+    std::function<void()> analytic_stop_;   // the running analytic job's stop
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 
