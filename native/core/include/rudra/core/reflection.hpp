@@ -28,6 +28,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include "rudra/core/image.hpp"
@@ -125,5 +126,26 @@ ReflectionShotReport separate_reflection_shot(int frames, const std::function<Re
                                               const ReflectionSource& codes, const ReflectionSettings& settings,
                                               std::uint32_t seed,
                                               const std::function<void(int, ReflectionLayers&&)>& out);
+
+// ---- A drawn window (1.5, 5 Dec 2026) --------------------------------------------------------------------------
+// The app's region for Reflection: automatic detection missed its gate (configs/experiments/
+// step24_reflection_detector_1_5.json), so the user draws where the glass is. An ellipse or a rectangle, rotated, in
+// frame fractions (cx, w across the width; cy, h down the height), with a soft edge `feather` (a share of the frame
+// height) that fades from 1 inside to 0 at feather beyond the edge. The same window at any frame size gives the same
+// region, so the viewer's preview and the export agree.
+struct ReflectionWindow {
+    bool ellipse = true;
+    float cx = 0.5f, cy = 0.5f;     // centre, 0..1 of width / height
+    float w = 0.4f, h = 0.4f;       // size, 0..1 of width / height
+    float angle_deg = 0.0f;         // clockwise
+    float feather = 0.03f;          // soft edge, a share of the frame height (0: hard)
+    bool operator==(const ReflectionWindow&) const = default;
+};
+
+// Empty when valid: finite values, size in (0, 2], centre in [-0.5, 1.5], feather in [0, 0.5].
+std::string reflection_window_error(const ReflectionWindow& win);
+
+// The window's weights (0..1), width x height, row major.
+std::vector<float> reflection_window_weights(const ReflectionWindow& win, int width, int height);
 
 }  // namespace rudra

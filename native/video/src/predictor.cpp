@@ -81,6 +81,7 @@ Result<VideoPrediction> VideoPredictor::predict_graded(const SdrImage& rgb, cons
     // export's settings say (the app writes own_codes for the frames it reads itself).
     MasterRequest qc = q;
     qc.own_codes = false;
+    qc.reflection.seed = graded_frames_++;   // 1.5: a new grain each frame where Reflection had to invent the base
     auto g = grade_master(frame, fields, scalars, model, qc, settle);
     if (!g) return g.error();
     PlanarBuffer hdr(3, frame.height(), frame.width());
