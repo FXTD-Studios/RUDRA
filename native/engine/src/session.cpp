@@ -559,6 +559,39 @@ void Session::toggle_clean_skies() {
     notify(Grade);
 }
 
+namespace {
+ReflectionState clamped(ReflectionState r) {
+    auto fin = [](double v, double d) { return std::isfinite(v) ? v : d; };
+    r.amount = std::clamp(fin(r.amount, 1.0), 0.0, 1.0);
+    r.glass_falloff = std::clamp(fin(r.glass_falloff, 2.0), 0.0, 6.0);
+    if (r.view != "picture" && r.view != "base" && r.view != "specular") r.view = "picture";
+    ReflectionWindow& w = r.window;
+    auto ff = [](float v, float d) { return std::isfinite(v) ? v : d; };
+    w.cx = std::clamp(ff(w.cx, 0.5f), -0.5f, 1.5f), w.cy = std::clamp(ff(w.cy, 0.5f), -0.5f, 1.5f);
+    w.w = std::clamp(ff(w.w, 0.4f), 0.005f, 2.0f), w.h = std::clamp(ff(w.h, 0.4f), 0.005f, 2.0f);
+    w.angle_deg = std::remainder(ff(w.angle_deg, 0.0f), 360.0f);
+    w.feather = std::clamp(ff(w.feather, 0.03f), 0.0f, 0.5f);
+    return r;
+}
+}  // namespace
+
+void Session::set_reflection(ReflectionState r) {
+    r = clamped(std::move(r));
+    if (r == grade.reflection) return;
+    push_undo();
+    grade.reflection = std::move(r);
+    notify(Grade);
+}
+
+void Session::reflection_press() { push_undo(); }
+
+void Session::reflection_input(ReflectionState r) {
+    r = clamped(std::move(r));
+    if (r == grade.reflection) return;
+    grade.reflection = std::move(r);
+    notify(Grade);
+}
+
 void Session::set_clip_peak(double x, double y, double nits) {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(nits)) return;
     x = std::clamp(x, 0.0, 1.0);

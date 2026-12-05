@@ -1302,4 +1302,53 @@ ReflectionShotReport separate_reflection_shot(int frames, const std::function<Re
     return rep;
 }
 
+// ---- A drawn window (1.5, 5 Dec 2026) --------------------------------------------------------------------------
+
+std::string reflection_window_error(const ReflectionWindow& win) {
+    const float v[] = {win.cx, win.cy, win.w, win.h, win.angle_deg, win.feather};
+    for (float x : v)
+        if (!std::isfinite(x)) return "the reflection window's values must be finite";
+    if (!(win.w > 0.0f && win.w <= 2.0f && win.h > 0.0f && win.h <= 2.0f)) return "the reflection window's size must be in (0, 2]";
+    if (win.cx < -0.5f || win.cx > 1.5f || win.cy < -0.5f || win.cy > 1.5f) return "the reflection window's centre must be in [-0.5, 1.5]";
+    if (win.feather < 0.0f || win.feather > 0.5f) return "the reflection window's feather must be in [0, 0.5]";
+    return {};
+}
+
+std::vector<float> reflection_window_weights(const ReflectionWindow& win, int width, int height) {
+    std::vector<float> out(std::size_t(std::max(width, 0)) * std::size_t(std::max(height, 0)), 0.0f);
+    if (width <= 0 || height <= 0 || !reflection_window_error(win).empty()) return out;
+    // In pixels: the window's half sizes, its centre, and the feather; distances are signed (inside < 0).
+    const double W = width, H = height;
+    const double hx = 0.5 * double(win.w) * W, hy = 0.5 * double(win.h) * H;
+    const double cx = double(win.cx) * W, cy = double(win.cy) * H;
+    const double f = double(win.feather) * H;
+    const double a = double(win.angle_deg) * 3.14159265358979323846 / 180.0;
+    const double ca = std::cos(a), sa = std::sin(a);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x) {
+            const double dx = (x + 0.5) - cx, dy = (y + 0.5) - cy;
+            const double u = ca * dx + sa * dy, v = -sa * dx + ca * dy;   // into the window's own axes
+            double d;   // signed distance to the edge, pixels
+            if (win.ellipse) {
+                // Distance along the ray through the point, scaled to the ellipse: exact on the axes, close elsewhere.
+                const double r = std::sqrt((u / hx) * (u / hx) + (v / hy) * (v / hy));
+                const double len = std::sqrt(u * u + v * v);
+                d = r > 1e-12 ? len * (1.0 - 1.0 / r) : -std::min(hx, hy);
+            } else {
+                const double qx = std::abs(u) - hx, qy = std::abs(v) - hy;
+                const double outside = std::sqrt(std::max(qx, 0.0) * std::max(qx, 0.0) + std::max(qy, 0.0) * std::max(qy, 0.0));
+                d = outside + std::min(std::max(qx, qy), 0.0);
+            }
+            float wgt;
+            if (f <= 1e-9) {
+                wgt = d <= 0.0 ? 1.0f : 0.0f;
+            } else {
+                const double t = std::clamp(1.0 - d / f, 0.0, 1.0);   // 1 at the edge and inside, 0 at feather outside
+                wgt = float(t * t * (3.0 - 2.0 * t));
+            }
+            out[std::size_t(y) * std::size_t(width) + std::size_t(x)] = wgt;
+        }
+    return out;
+}
+
 }  // namespace rudra

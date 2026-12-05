@@ -330,3 +330,145 @@ TEST(Reflection, ShotIsDeterministic) {
         EXPECT_TRUE(std::memcmp(a.layers[std::size_t(t)].base.span().data(), b.layers[std::size_t(t)].base.span().data(),
                                 a.layers[std::size_t(t)].base.span().size_bytes()) == 0);
 }
+
+// ---- 1.5 (5 Dec 2026): Reflection in a drawn window (core reflection_window_weights, deliver ReflectionRequest) ------
+
+#include "rudra/core/fields.hpp"
+#include "rudra/deliver/master.hpp"
+
+TEST(ReflectionWindow, AnEllipseIsOneInsideZeroOutsideAndTheSameAtAnySize) {
+    ReflectionWindow win;
+    win.cx = 0.5f, win.cy = 0.5f, win.w = 0.5f, win.h = 0.5f, win.feather = 0.05f;
+    for (int scale : {1, 2}) {
+        const int w = 160 * scale, h = 90 * scale;
+        const auto m = reflection_window_weights(win, w, h);
+        ASSERT_EQ(m.size(), std::size_t(w) * std::size_t(h));
+        EXPECT_FLOAT_EQ(m[std::size_t(h / 2) * w + w / 2], 1.0f);
+        EXPECT_FLOAT_EQ(m[0], 0.0f);
+        // Just past the right edge (by half the feather): partly in, the same share at both sizes.
+        const int x = int(std::lround((0.75 + 0.5 * 0.05 * 90.0 / 160.0) * w));
+        const float mid = m[std::size_t(h / 2) * w + std::size_t(x)];
+        EXPECT_GT(mid, 0.2f);
+        EXPECT_LT(mid, 0.8f);
+    }
+    ReflectionWindow rect = win;
+    rect.ellipse = false, rect.feather = 0.0f;
+    const auto r = reflection_window_weights(rect, 160, 90);
+    EXPECT_FLOAT_EQ(r[std::size_t(23) * 160 + 41], 1.0f);   // a corner of the rectangle, inside
+    ReflectionWindow bad = win;
+    bad.w = 0.0f;
+    EXPECT_FALSE(reflection_window_error(bad).empty());
+}
+
+namespace {
+
+// A dial (fine texture) under a smooth bright veil in the middle, and a plain frame around it.
+SdrImage veiled_dial(int w, int h) {
+    PlanarBuffer p(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float dial = 0.35f + 0.08f * float(((x / 2) + (y / 2)) % 2);
+            const float dx = (x - w / 2) / float(w), dy = (y - h / 2) / float(h);
+            const float veil = 0.45f * std::exp(-(dx * dx + dy * dy) / 0.02f);
+            for (int c = 0; c < 3; ++c) p.at(c, y, x) = std::min(dial + veil, 1.0f);
+        }
+    return SdrImage(std::move(p));
+}
+
+MasterRequest analytic_bt1886() {
+    MasterRequest q;
+    q.analytic = true;
+    q.clip_fill = false;
+    q.settle_grain = false;
+    q.source_curve = "bt1886";
+    q.own_codes = true;
+    return q;
+}
+
+}  // namespace
+
+TEST(ReflectionRequest, OffOrAtOneTheMasterIsBitForBit) {
+    const SdrImage sdr = veiled_dial(96, 64);
+    const Fields f = analytic_fields(sdr.height(), sdr.width());
+    const MasterRequest plain = analytic_bt1886();
+    MasterRequest at_one = plain;
+    at_one.reflection.enabled = true;   // a window, but Reflection at 1, no Glass, the picture
+    EXPECT_FALSE(reflection_acts(at_one.reflection));
+    auto a = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, plain);
+    auto b = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, at_one);
+    ASSERT_TRUE(a && b);
+    const auto sa = a->nits.span(), sb = b->nits.span();
+    ASSERT_EQ(sa.size(), sb.size());
+    for (std::size_t i = 0; i < sa.size(); ++i) ASSERT_EQ(sa[i], sb[i]) << i;
+}
+
+TEST(ReflectionRequest, AtZeroTheVeilInsideTheWindowFallsAndOutsideNothingMoves) {
+    const SdrImage sdr = veiled_dial(96, 64);
+    const Fields f = analytic_fields(sdr.height(), sdr.width());
+    const MasterRequest plain = analytic_bt1886();
+    MasterRequest q = plain;
+    q.reflection.enabled = true;
+    q.reflection.amount = 0.0;
+    q.reflection.window.w = 0.5f, q.reflection.window.h = 0.5f, q.reflection.window.feather = 0.0f;
+    ASSERT_TRUE(reflection_acts(q.reflection));
+    auto a = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, plain);
+    auto b = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q);
+    ASSERT_TRUE(a && b);
+    const int w = sdr.width(), h = sdr.height();
+    EXPECT_LT(b->nits.at(1, h / 2, w / 2), a->nits.at(1, h / 2, w / 2) * 0.95);   // the veil's centre came down
+    for (int c = 0; c < 3; ++c) {
+        EXPECT_EQ(b->nits.at(c, 2, 2), a->nits.at(c, 2, 2));                       // outside: the master's own value
+        EXPECT_EQ(b->nits.at(c, h - 3, w - 3), a->nits.at(c, h - 3, w - 3));
+    }
+}
+
+TEST(ReflectionRequest, TheJsonCarriesItOnlyWhenOnAndReadsItBack) {
+    MasterRequest q = analytic_bt1886();
+    EXPECT_EQ(master_request_json(q).find("reflection"), std::string::npos);
+    q.reflection.enabled = true;
+    q.reflection.amount = 0.25;
+    q.reflection.glass = true;
+    q.reflection.view = "base";
+    q.reflection.source_bits = 10;
+    q.reflection.window.ellipse = false;
+    q.reflection.window.cx = 0.3f, q.reflection.window.angle_deg = 12.0f;
+    auto back = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(back) << back.error().message;
+    q.reflection.seed = back->reflection.seed;   // runtime only
+    EXPECT_EQ(back->reflection, q.reflection);
+    auto bad = master_request_from_json(R"({"reflection": {"amount": 2}})");
+    EXPECT_FALSE(bad);
+}
+
+#include "rudra/engine/project.hpp"
+#include "rudra/engine/session.hpp"
+
+TEST(ReflectionState, ASessionChangeIsOneUndoStepAndBadValuesAreClamped) {
+    Session s;
+    EXPECT_FALSE(s.grade.reflection.enabled);
+    ReflectionState r;
+    r.enabled = true;
+    r.amount = 3.0;               // clamped to 1
+    r.view = "nonsense";          // back to the picture
+    r.window.feather = 9.0f;      // clamped to 0.5
+    s.set_reflection(r);
+    EXPECT_TRUE(s.grade.reflection.enabled);
+    EXPECT_EQ(s.grade.reflection.amount, 1.0);
+    EXPECT_EQ(s.grade.reflection.view, "picture");
+    EXPECT_FLOAT_EQ(s.grade.reflection.window.feather, 0.5f);
+    s.undo();
+    EXPECT_FALSE(s.grade.reflection.enabled);
+}
+
+TEST(ReflectionState, AProjectKeepsItOnlyWhenOn) {
+    Project p;
+    EXPECT_EQ(project_json(p, "/tmp/x.rudra").find("\"reflection\""), std::string::npos);
+    p.grade.reflection.enabled = true;
+    p.grade.reflection.amount = 0.3;
+    p.grade.reflection.view = "specular";
+    p.grade.reflection.window.ellipse = false;
+    p.grade.reflection.window.cx = 0.25f;
+    auto back = parse_project(project_json(p, "/tmp/x.rudra"), "/tmp/x.rudra");
+    ASSERT_TRUE(back) << back.error().message;
+    EXPECT_EQ(back->grade.reflection, p.grade.reflection);
+}

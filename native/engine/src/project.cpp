@@ -172,6 +172,13 @@ std::string project_json(const Project& p, const fs::path& project_file) {
         }
     }
     if (!p.grade.clean_skies) j["grade"]["clean_skies"] = false;   // 1.5: only when off, so older projects read the same
+    if (p.grade.reflection.enabled) {   // 1.5 (5 Dec 2026): only when on, so older projects read the same
+        const ReflectionState& r = p.grade.reflection;
+        j["grade"]["reflection"] = {{"window", {{"shape", r.window.ellipse ? "ellipse" : "rectangle"}, {"cx", r.window.cx},
+                                                {"cy", r.window.cy}, {"w", r.window.w}, {"h", r.window.h},
+                                                {"angle", r.window.angle_deg}, {"feather", r.window.feather}}},
+                                    {"amount", r.amount}, {"glass", r.glass}, {"glass_falloff", r.glass_falloff}, {"view", r.view}};
+    }
     if (p.grade.region.enabled)   // spec rev 2: only when on, so older projects read the same
         j["grade"]["reconstruction_region"] = json::parse(reconstruction_region_json(p.grade.region));
     if (p.grade.headroom_policy != HeadroomPolicy::Disabled) {
@@ -256,6 +263,26 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
         p.grade.clip_fill = g.value("clip_fill", true);   // projects before 12 Oct 2026: on, the default
         p.grade.highlight_detail = g.value("highlight_detail", 1.0);   // projects before 9 Nov 2026: off
         p.grade.clean_skies = g.value("clean_skies", true);   // projects before 1.5: on, the default
+        if (g.contains("reflection") && g["reflection"].is_object()) {   // 1.5 (5 Dec 2026)
+            const json& rj = g["reflection"];
+            ReflectionState& r = p.grade.reflection;
+            r.enabled = true;
+            if (rj.contains("window") && rj["window"].is_object()) {
+                const json& w = rj["window"];
+                r.window.ellipse = w.value("shape", std::string("ellipse")) != "rectangle";
+                r.window.cx = w.value("cx", 0.5f), r.window.cy = w.value("cy", 0.5f);
+                r.window.w = w.value("w", 0.4f), r.window.h = w.value("h", 0.4f);
+                r.window.angle_deg = w.value("angle", 0.0f), r.window.feather = w.value("feather", 0.03f);
+            }
+            r.amount = rj.value("amount", 1.0);
+            r.glass = rj.value("glass", false);
+            r.glass_falloff = rj.value("glass_falloff", 2.0);
+            r.view = rj.value("view", std::string("picture"));
+            if (!reflection_window_error(r.window).empty() || !std::isfinite(r.amount) || r.amount < 0.0 || r.amount > 1.0 ||
+                !std::isfinite(r.glass_falloff) || r.glass_falloff < 0.0 || r.glass_falloff > 6.0 ||
+                (r.view != "picture" && r.view != "base" && r.view != "specular"))
+                return make_error(ErrorCode::ParseError, "Invalid project reflection");
+        }
         if (!std::isfinite(p.grade.highlight_detail) || p.grade.highlight_detail < kHighlightDetailMin ||
             p.grade.highlight_detail > kHighlightDetailMax)
             return make_error(ErrorCode::ParseError, "Invalid project highlight_detail");
