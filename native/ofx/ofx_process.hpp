@@ -130,7 +130,7 @@ std::string input_conversion(const Settings& s);
 // with rows 4 * width floats apart.
 std::vector<float> srgb_display_to_bt1886(const float* rgba, std::ptrdiff_t row, int width, int height);
 
-std::vector<std::string> source_ids();      // the Source menu, in order
+std::vector<std::string> source_ids();      // the Source menu, in the plug-in's append-only order (a host stores the index)
 std::vector<std::string> source_labels();
 int default_source();                       // BT.1886's index
 

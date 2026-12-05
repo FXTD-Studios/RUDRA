@@ -90,6 +90,7 @@ const std::vector<ActionSpec> kActions = {
     {"source-aces", "Source: ACES", "", "source:aces", O::Native, E::Always, ""},
     {"source-hable", "Source: filmic (Hable)", "", "source:hable", O::Native, E::Always, ""},
     {"source-reinhard", "Source: Reinhard", "", "source:reinhard", O::Native, E::Always, ""},   // 1.5
+    {"source-aces2_sdr", "Source: ACES 2 (SDR 100 nits)", "", "source:aces2_sdr", O::Native, E::Always, ""},   // 1.5, 5 Dec
     {"source-agx", "Source: AgX", "", "source:agx", O::Native, E::Always, ""},
     {"source-camera_log", "Source: camera log", "", "source:camera_log", O::Native, E::Always, ""},
     {"source-clip", "Source: sRGB, plain clip", "", "source:clip", O::Native, E::Always, ""},

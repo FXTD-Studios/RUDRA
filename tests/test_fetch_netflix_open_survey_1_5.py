@@ -52,3 +52,19 @@ def test_the_survey_lists_every_folder_and_probes_only_new_sequences(tmp_path, m
     assert (tmp_path / "dest" / "_probe" / "survey" / "CosmosLaundromat/exr/cosmos_00015.exr").stat().st_size == 10_000_000
     assert json.loads(out.read_text())["folders"]["Nocturne/x"]["files"] == 5
     assert "CosmosLaundromat/exr/" in out.with_suffix(".txt").read_text()
+
+
+def test_step19_titles_fetch_whole_movies_and_skip_frames_already_held(tmp_path, monkeypatch, capsys):
+    held = tmp_path / "held"
+    held.mkdir()
+    (held / "Chimera_DCI4k2398p_HDR_P3PQ_00012.tif").write_bytes(b"x")
+    keys = {"SolLevante/sdr/": 0, "SolLevante/sdr/SolLevante_SDR_UHD_24fps.mov": 16,
+            **{f"Chimera/tif_DCI4k2398p/Chimera_DCI4k2398p_HDR_P3PQ_{n:05d}.tif": 5 for n in range(30)}}
+    monkeypatch.setattr(f, "list_keys", lambda prefix, opener=None: [(k, s) for k, s in sorted(keys.items()) if k.startswith(prefix)])
+    monkeypatch.setitem(f.TITLES["chimera2398"], "have", str(held))
+    assert f.main(["--dest", str(tmp_path / "d"), "--titles", "sol_levante_sdr", "chimera2398", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "sol_levante_sdr: 0 of 2 frames" in out and "0.0 GB" in out
+    assert "chimera2398: 1 files already held" in out          # frame 12 is held; 0 and 24 are fetched
+    assert "chimera2398: 3 of 30 frames (every 12th)" in out
+    assert "step19" not in f.TITLES and set(f.STEP19) <= set(f.TITLES)

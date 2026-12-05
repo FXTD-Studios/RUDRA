@@ -54,7 +54,29 @@ TITLES = {
                  "fps": 120.0, "encoding": "P3-D65 PQ (ST 2084), Dolby Vision 4000-nit grade", "kind": "exr"},
     "meridian": {"prefix": "Meridian/tiffs/", "frame_re": r"_(\d{5})\.tif$", "stride": 30, "extras": [],
                  "fps": 59.94, "encoding": "P3-D65 PQ (ST 2084), UHD", "kind": "tiff"},
+    # 1.5 Step 19 (5 Dec 2026), from the survey reports/netflix_open_survey_2026-12-05_0442.txt. Probe frames read in
+    # the VM: Chimera (both cuts) 16-bit PQ codes 0..0.94/1.0, Cosmos PQ EXR -0.06..1.04 (clipped at ingest).
+    "chimera5994": {"prefix": "Chimera/tif_DCI4k5994p/", "frame_re": r"_(\d{6})\.tif$", "stride": 30,
+                    "extras": ["Chimera/creative-commons-attribution-4-intl-public-license.txt"], "fps": 59.94,
+                    "encoding": "P3-D65 PQ (ST 2084), DCI 4K 59.94p, 16-bit TIFF; 110,935 frames (30.9 min)", "kind": "tiff"},
+    "chimera2398": {"prefix": "Chimera/tif_DCI4k2398p/", "frame_re": r"_(\d{5})\.tif$", "stride": 12,
+                    "extras": ["Chimera/creative-commons-attribution-4-intl-public-license.txt"], "fps": 23.976,
+                    "encoding": "P3-D65 PQ (ST 2084), DCI 4K 23.976p, 16-bit TIFF; 8,929 frames (6.2 min)", "kind": "tiff",
+                    "have": "G:/datasets/sources/netflix_chimera"},   # frames 120-5536 held since Sep: not fetched again
+    "cosmos": {"prefix": "CosmosLaundromat/exr/", "frame_re": r"_(\d{5})\.exr$", "stride": 12,
+               "extras": ["CosmosLaundromat/creative-commons-attribution-4-intl-public-license.txt"], "fps": 24.0,
+               "encoding": "P3-D65 PQ (ST 2084), 2048x858 (2.39:1), EXR; 18,192 frames (12.6 min), CG (Blender)", "kind": "exr"},
+    "sol_levante_hdr10": {"prefix": "SolLevante/hdr10/", "frame_re": r"(?!)", "stride": 1,
+                          "extras": ["SolLevante/creative-commons-attribution-4-intl-public-license.txt"], "fps": 24.0,
+                          "encoding": "HDR10: BT.2020 PQ, UHD 24p, 1000 nits (one .mov)", "kind": "movie"},
+    "sol_levante_sdr": {"prefix": "SolLevante/sdr/", "frame_re": r"(?!)", "stride": 1, "extras": [], "fps": 24.0,
+                        "encoding": "Netflix's own SDR master of Sol Levante, UHD 24p (one .mov)", "kind": "movie"},
+    "sparks_sdr": {"prefix": "sparks/sdr/", "frame_re": r"(?!)", "stride": 1, "extras": [], "fps": 59.94,
+                   "encoding": "Netflix's own SDR master of Sparks, 4096x2160 59.94p (one .mov)", "kind": "movie"},
+    "meridian_sdr": {"prefix": "TechblogAssets/Meridian/encodes/", "frame_re": r"(?!)", "stride": 1, "extras": [],
+                     "fps": 59.94, "encoding": "Netflix's SDR encode of Meridian, 3840x2160 59.94p (one .mp4)", "kind": "movie"},
 }
+STEP19 = ("meridian_sdr", "cosmos", "chimera2398", "sol_levante_sdr", "sol_levante_hdr10", "sparks_sdr", "chimera5994")
 LICENCE = {"licence": "CC BY 4.0", "licence_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
            "source": "https://opencontent.netflix.com/", "checked": "2026-11-29",
            "status": "used under CC BY 4.0 with attribution (LEGAL_QUESTIONS Q1, decided 2026-11-30)"}
@@ -82,11 +104,13 @@ def pick(keys, frame_re: str, stride: int):
     rx = re.compile(frame_re)
     frames, other = [], []
     for k, s in keys:
+        if k.endswith("/"):        # a folder marker, not a file
+            continue
         m = rx.search(k)
         (frames if m else other).append((int(m.group(1)) if m else -1, k, s))
     frames.sort()
-    if not frames:
-        return [], other
+    if not frames:              # a folder of whole files (a movie master): every file, as (key, size)
+        return [], [(k, s) for _, k, s in other]
     first = frames[0][0]
     return [(k, s) for n, k, s in frames if (n - first) % stride == 0], [(k, s) for _, k, s in other]
 
@@ -166,13 +190,16 @@ def survey(dest: Path, out: Path, probe: bool, opener=urllib.request.urlopen) ->
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dest", required=True, type=Path)
-    ap.add_argument("--titles", nargs="+", default=list(TITLES), choices=list(TITLES))
+    ap.add_argument("--titles", nargs="+", default=["nocturne", "meridian"], choices=list(TITLES) + ["step19"],
+                    help="titles; step19 = every title added on 5 Dec 2026, smallest first")
     ap.add_argument("--stride", type=int, default=None, help="override every title's frame stride")
     ap.add_argument("--max-gb", type=float, default=200.0, help="stop before going over this many GB in total")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--survey", type=Path, default=None, help="list every title's folders into this JSON (and .txt); no fetch")
     ap.add_argument("--probe", action="store_true", help="with --survey: the middle frame of each new image sequence")
     a = ap.parse_args(argv)
+    if "step19" in a.titles:
+        a.titles = [t for t in a.titles if t != "step19"] + [t for t in STEP19 if t not in a.titles]
     if a.survey:
         survey(a.dest, a.survey, a.probe)
         return 0
@@ -184,6 +211,11 @@ def main(argv=None) -> int:
         frames, other = pick(keys, cfg["frame_re"], stride)
         extras = [(k, s) for k, s in list_keys(cfg["extras"][0])] if cfg["extras"] else []
         todo = frames + other + extras
+        if cfg.get("have") and Path(cfg["have"]).is_dir():
+            held = {p.name for p in Path(cfg["have"]).iterdir()}
+            n0 = len(todo)
+            todo = [(k, sz) for k, sz in todo if k.rsplit("/", 1)[-1] not in held]
+            print(f"{t}: {n0 - len(todo)} files already held in {cfg['have']}, not fetched again", flush=True)
         gb = sum(s for _, s in todo) / 1e9
         print(f"{t}: {len(frames)} of {len(keys)} frames (every {stride}th), {gb:.1f} GB", flush=True)
         if a.dry_run:

@@ -84,6 +84,14 @@ Everything Auto sets can be changed afterwards.
 
 - A new session starts on **BT.1886 shoulder** (since 1.3.3). The Source panel suggests a source curve from the
   file's tags once the frame's colour has been read (**Suggested Source: …**) and says why.
+- **Source › ACES 2 (SDR 100 nits)**: for SDR made with the ACES 2.0 SDR view, the inverse of that view's neutral
+  axis, taken from OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it is closer to the HDR than the
+  default by 7.3 dB PU21 at -3 EV (95 % interval +2.7 to +11.7) and 6.8 dB at +3 EV. The older **ACES** entry (a
+  curve fit) stays as it was. ACES 1 and BT.2390 were tried the same way and did not pass on *Meridian*, so they are
+  not in the menu. `configs/experiments/source_menu_curves_1_5.json`.
+- **Resolve and Nuke projects keep their Source.** A project saved with 1.3 whose Source was AgX, Camera log or sRGB
+  would have opened in a 1.5 build with the curve one place up the list (AgX as Reinhard); the plug-in's list now only
+  grows at the end.
 - **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
   sets the region from it, for the reconstruction and the fill.
 - **Known limit: bright colours on BT.1886 shoulder.** The shoulder lifts each colour channel on its own above code
