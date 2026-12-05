@@ -239,6 +239,14 @@ A **Batch** tab renders a list of shots, on either route.
   closer to the HDR (colour error -1.09) and brightness and flicker were the same or better, but skin, though better
   on average, did not pass its limit with enough certainty. So the shoulder stays as it is in 1.5
   (`configs/experiments/shoulder_hue_kept_1_5.json`).
+- **Lamps lifted apart from white surfaces.** The idea was to sort the SDR's near-white areas into light (lamps, the
+  sun, reflections) and surface (paper, walls, shirts) and lift only the light above the shoulder. Rules on each area's
+  size, contrast, falloff and saturation could not tell the two apart on the development footage: how far an area
+  sits above the shoulder in the HDR depends mostly on the curve that made the SDR, which the picture does not reveal.
+  A small network (about 30,000 weights) that looks at a small picture around each area was then trained. On the
+  validation footage it gained 0.16 dB PU21-PSNR at -3 EV (95 % interval -0.33 to +0.66), short of the +0.3 dB it
+  needed before the held-out test, so it was not scored on *Meridian* and the shoulder stays as it is
+  (`configs/experiments/step13_light_surface_1_5.json`, result_2026_12_05).
 - **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
   ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
   1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).
@@ -261,4 +269,4 @@ A **Batch** tab renders a list of shots, on either route.
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
 above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
 provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full
-notices: [NOTICE](../NOTICE). <!-- Checked 4 Dec 2026: the models 1.5 ships or downloads are RUDRA_ACES_2 and AI fill v5 (CC0 Poly Haven and ambientCG, authored Blender scenes, FXTD footage; research_genfill_v5_data_20261122 "commercial_clean"); the packagers refuse the Beta 2 sdr2hdr_* weights, and checkpoints/models.json only serves the Python web UI. TODO if Step 13 ships: its small model is trained on development pairs that include Netflix Nocturne (step13_light_surface_1_5.json), so this sentence must then name it instead. -->
+notices: [NOTICE](../NOTICE). <!-- Checked 4 Dec 2026: the models 1.5 ships or downloads are RUDRA_ACES_2 and AI fill v5 (CC0 Poly Haven and ambientCG, authored Blender scenes, FXTD footage; research_genfill_v5_data_20261122 "commercial_clean"); the packagers refuse the Beta 2 sdr2hdr_* weights, and checkpoints/models.json only serves the Python web UI. Step 13's small model (trained on development pairs that include Netflix Nocturne) did not ship: it missed its val trigger on 5 Dec 2026, so this sentence stands. -->

@@ -23,6 +23,12 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 - **Super-whites ship in 1.5, no 1.3.4** (revised later on 30 Nov 2026). Finish them on feature/1.5: Windows validation on a real Rec.709 clip with codes 236 to 254, still and log exports, the switched-off controls, then drop the experimental label. This needs a qualifying clip from Ahmed.
 - **The repo stays public.**
 
+## Decisions, 5 Dec 2026
+
+- **Step 13 is out of 1.5** (the small model missed its val trigger on 5 Dec: +0.16 dB PU21 at -3 EV, interval -0.33
+  to +0.66, against at least +0.3 dB with the interval above 0; as registered, the gate was not run and the fixed
+  BT.1886 shoulder stays; `configs/experiments/step13_light_surface_1_5.json` result_2026_12_05).
+
 ## Decisions, 4 Dec 2026 (Ahmed)
 
 - **The blind viewing and the paper update follow the release.** 1.5 is released without them; the blind viewing at
@@ -352,13 +358,18 @@ what it had.
 
 ### Step 13: lamps glow, white surfaces stay (CPU; a small model on the GPU only if rules miss the gate)
 
-- [ ] Register: the near-white areas sorted into light (lamps, sun, speculars) and surface (paper, walls, shirts); the
+- [x] Register: the near-white areas sorted into light (lamps, sun, speculars) and surface (paper, walls, shirts); the
       1.5 shoulder steered by that map, light lifted further and surfaces kept near the grade's white
-- [ ] Study: labels from the HDR truth (true level against the SDR white), rules first (size, falloff, contrast with the
-      surround, saturation); a tiny model only if the rules miss the gate
-- [ ] Engine: the class map and the steered shoulder in core, deterministic, smoothed over time; tests
-- [ ] Gate: PU21-PSNR at -3 EV inside the near-white areas better than the shoulder (Meridian, bootstrap over shots);
-      surfaces no further from the truth than with the shoulder; below the knee unchanged; flicker 0.10 EV or less
+      (`configs/experiments/step13_light_surface_1_5.json`, 2 Dec 2026)
+- [x] Study: labels from the HDR truth (true level against the SDR white), rules first (size, falloff, contrast with the
+      surround, saturation); a tiny model only if the rules miss the gate (4 Dec: the rules miss, a constant beats
+      them; the small model registered by amendment before training)
+- [x] ~~Engine: the class map and the steered shoulder in core, deterministic, smoothed over time; tests~~ not built:
+      the small model missed its val trigger (5 Dec 2026)
+- [x] ~~Gate: PU21-PSNR at -3 EV inside the near-white areas better than the shoulder (Meridian, bootstrap over shots);
+      surfaces no further from the truth than with the shoulder; below the knee unchanged; flicker 0.10 EV or less~~
+      not run: val +0.16 dB (interval -0.33 to +0.66) against the +0.3 dB trigger. **Not in 1.5:** closed on
+      5 Dec 2026, the fixed BT.1886 shoulder stays (result_2026_12_05)
 
 ### Step 14: colour kept in highlights (CPU)
 
