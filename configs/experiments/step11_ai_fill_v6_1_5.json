@@ -128,8 +128,8 @@
     "unchanged": "O, T, the pass rule (O true, T not false, C not false), tolerances"
   },
   "decision_2026_12_05_fp8": {
-    "decision": "Ahmed, 5 Dec 2026: FP8 is not in 1.5. Step 7's speed item is closed at 20 steps (decision of 1 Dec) with the pipelined fill (2 Dec: the same output; 04 7.9, 01V 9.1, 03V 6.6 minutes at 20 steps, reports/v5_fresh_fills_1_5_2026-12-02_1922.txt)",
+    "decision": "Ahmed, 5 Dec 2026: FP8 is not part of Step 7. Step 7's speed item is closed at 20 steps (decision of 1 Dec) with the pipelined fill (2 Dec: the same output; 04 7.9, 01V 9.1, 03V 6.6 minutes at 20 steps, reports/v5_fresh_fills_1_5_2026-12-02_1922.txt)",
     "why": "FP8 was never built (no FP8 option in rudra/genfill; tmp/STEPS_TEST_1_5.ps1 tests step counts only) and would speed the model's part only. reports/steps_test_1_5_2026-12-05_0411.txt is a reprint of the 1 Dec fills, not a new run",
-    "later": "docs/PLAN_1_5.md '1.6: model work': fast v5 mode (8 Euler steps) by its own registration; profile the pipelined fill; FP8 only if the transformer is the largest share"
+    "later": "docs/PLAN_1_5.md Part M, Step 21 (in 1.5, Ahmed 5 Dec 2026): profile the pipelined fill; fast v5 mode (8 Euler steps) by its own registration; FP8 only if the profile shows the transformer is the largest share"
   }
 }
