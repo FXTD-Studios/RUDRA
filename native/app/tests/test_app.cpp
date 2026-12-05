@@ -11420,6 +11420,70 @@ TEST(CleanCompression, TheShadowCleanWritesTenBitsAndTakesTheLiftedBlocksAway) {
     std::filesystem::remove_all(dir);
 }
 
+// ---- 5 Dec 2026 (Ahmed: "remove full compression"): the motion clean between two ffmpegs ----
+TEST(CleanCompression, TheMotionCleanIsForLossyMoviesAndKeepsTheSourcesSoundTagsAndRate) {
+    EXPECT_TRUE(app::motion_clean_applies("h264", "yuv420p"));
+    EXPECT_TRUE(app::motion_clean_applies("hevc", "yuv420p10le"));
+    EXPECT_TRUE(app::motion_clean_applies("mpeg2video", "yuv422p"));
+    EXPECT_FALSE(app::motion_clean_applies("prores", "yuv422p10le"));   // a mezzanine codec: the spatial clean only
+    EXPECT_FALSE(app::motion_clean_applies("ffv1", "yuv420p10le"));
+    EXPECT_FALSE(app::motion_clean_applies("h264", "yuv444p"));         // not what the raw pipe is sized for
+    EXPECT_FALSE(app::motion_clean_applies("h264", "rgb24"));
+    EXPECT_FLOAT_EQ(app::motion_clean_sigma(app::ShadowClean::Standard), 3.0f);
+    const QStringList d = app::clean_decode_arguments("in.mp4", 4, "420");
+    EXPECT_EQ(d.value(d.indexOf("-vf") + 1), "spp=quality=3:qp=4,format=yuv420p16le");
+    EXPECT_EQ(d.value(d.indexOf("-pix_fmt") + 1), "yuv420p16le");
+    EXPECT_EQ(d.value(d.indexOf("-vsync") + 1), "0");   // every frame once
+    EXPECT_EQ(d.last(), "-");
+    EXPECT_EQ(app::clean_decode_arguments("in.mp4", 0, "422").value(d.indexOf("-vf") + 1), "format=yuv422p16le");
+    const QStringList e = app::clean_encode_arguments("in.mp4", "out.mkv", 1920, 1080, "24000/1001", app::ShadowClean::Standard,
+                                                      "420", {"-color_primaries", "bt709"});
+    EXPECT_EQ(e.value(e.indexOf("-s") + 1), "1920x1080");
+    EXPECT_EQ(e.value(e.indexOf("-r") + 1), "24000/1001");
+    EXPECT_TRUE(e.contains("1:a?"));                           // the source's sound
+    EXPECT_EQ(e.value(e.indexOf("-map_metadata") + 1), "1");  // and its timecode
+    EXPECT_EQ(e.value(e.indexOf("-color_primaries") + 1), "bt709");
+    EXPECT_EQ(e.value(e.indexOf("-c:v") + 1), "ffv1");
+    EXPECT_TRUE(e.value(e.indexOf("-filter_complex") + 1).contains("yuv420p10le"));   // 10 bits, the shadow clean after it
+    EXPECT_EQ(e.last(), "out.mkv");
+    // Its own cache folder: a copy made without it is not taken for one made with it.
+    EXPECT_NE(app::clean_cache_dir("D:/video/01V.mp4", 0, app::ShadowClean::Standard, true),
+              app::clean_cache_dir("D:/video/01V.mp4", 0, app::ShadowClean::Standard, false));
+}
+
+TEST(CleanCompression, TheMotionCleanMakesATenBitCopyWithEveryFrame) {
+    const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
+    const auto dir = fresh_dir("motion-clean");
+    std::filesystem::create_directories(dir);
+    const QString src = QString::fromStdString((dir / "web.mp4").string()), out = QString::fromStdString((dir / "clean.mkv").string());
+    QProcess make;   // a moving, noisy picture squeezed by x264, with sound
+    make.start(ffmpeg, {"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x192:d=1:r=24,noise=alls=12:allf=t", "-f", "lavfi",
+                        "-i", "sine=d=1", "-c:v", "libx264", "-crf", "32", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", src});
+    ASSERT_TRUE(make.waitForFinished(60000));
+    if (make.exitCode() != 0) GTEST_SKIP() << make.readAllStandardError().toStdString();
+    int seen = 0;
+    const QString err = app::run_motion_clean(ffmpeg, app::clean_decode_arguments(src, 0, "420"),
+                                              app::clean_encode_arguments(src, out, 320, 192, "24/1", app::ShadowClean::Off, "420", {}),
+                                              320, 192, "420", 3.0f, QString::fromStdString(dir.string()), [&](int f) { seen = f; return true; });
+    ASSERT_TRUE(err.isEmpty()) << err.toStdString();
+    EXPECT_EQ(seen, 24);
+    QProcess probe;
+    probe.start(QStandardPaths::findExecutable("ffprobe"), {"-v", "error", "-count_frames", "-show_entries",
+                                                           "stream=codec_type,pix_fmt,nb_read_frames", "-of", "default=nw=1", out});
+    ASSERT_TRUE(probe.waitForFinished(30000));
+    const QString info = QString::fromUtf8(probe.readAllStandardOutput());
+    EXPECT_TRUE(info.contains("pix_fmt=yuv420p10le")) << info.toStdString();
+    EXPECT_TRUE(info.contains("nb_read_frames=24")) << info.toStdString();
+    EXPECT_TRUE(info.contains("codec_type=audio")) << info.toStdString();
+    // Stopped by its caller: it says so, and leaves nothing running.
+    EXPECT_EQ(app::run_motion_clean(ffmpeg, app::clean_decode_arguments(src, 0, "420"),
+                                    app::clean_encode_arguments(src, out, 320, 192, "24/1", app::ShadowClean::Off, "420", {}),
+                                    320, 192, "420", 3.0f, QString::fromStdString(dir.string()), [](int f) { return f < 5; }),
+              "stopped");
+    std::filesystem::remove_all(dir);
+}
+
 // The whole action on a real shot (RUDRA_HARD_CLIP: an 8-bit web H.264 with dark shadows): Check compression finds the
 // shadows, picks a strength, and the shot becomes a 10-bit cleaned copy whose sidecar says what was done.
 #ifdef RUDRA_HAVE_STILL_DECODE
@@ -11702,6 +11766,45 @@ TEST(DeadPixelsApp, FindsTheSensorsPixelsAndFixesThemInEveryFrame) {
     EXPECT_FALSE(w.dead_pixel_fix_on());
 }
 
+// 5 Dec 2026 (accuracy review): a spot the finder cannot tell from the scene is listed, marked, and left out of the fix
+// until it is ticked.
+TEST(DeadPixelsApp, ASpotThatCouldBeTheSceneIsLeftOutUntilTicked) {
+    QSettings().clear();
+    app::DeadPixelView view;
+    view.resize(1200, 800);
+    QImage frame(96, 64, QImage::Format_RGB888);
+    frame.fill(QColor(90, 90, 90));
+    DeadPixel sure{20, 10, DeadPixelKind::Hot, 1.f, 1.f, 1.f, 12};
+    DeadPixel maybe{70, 40, DeadPixelKind::Hot, 1.f, 1.f, 1.f, 12};
+    maybe.doubt = DeadPixelDoubt::StillArea;
+    std::vector<bool> fixes;
+    view.fix_changed = [&](bool on) { fixes.push_back(on); };
+    view.show_result(frame, 96, 64, {sure, maybe}, 12, false, "test");
+    ASSERT_EQ(view.pixels().size(), 2u);
+    EXPECT_TRUE(view.included(0));
+    EXPECT_FALSE(view.included(1));
+    ASSERT_EQ(view.chosen().size(), 1u);
+    EXPECT_EQ(view.chosen()[0].x, 20);
+    auto* fix = view.findChild<QPushButton*>("deadFix");
+    ASSERT_NE(fix, nullptr);
+    EXPECT_EQ(fix->text(), "Fix 1 pixel in every frame");
+    EXPECT_TRUE(view.findChild<QLabel*>("deadIntro")->text().contains("could be small lights"));
+    view.select(1);
+    auto* tick = view.findChild<QCheckBox*>("deadInclude");
+    ASSERT_NE(tick, nullptr);
+    EXPECT_FALSE(tick->isChecked());
+    tick->setChecked(true);   // the user looked: it is the sensor's
+    EXPECT_TRUE(view.included(1));
+    EXPECT_EQ(fix->text(), "Fix 2 pixels in every frame");
+    fix->click();
+    ASSERT_FALSE(fixes.empty());
+    EXPECT_TRUE(fixes.back());
+    // Reopened with the fix on: what is in the fix is ticked, whatever the doubt.
+    view.show_result(frame, 96, 64, {sure, maybe}, 12, true, "test", {maybe});
+    EXPECT_FALSE(view.included(0));
+    EXPECT_TRUE(view.included(1));
+}
+
 TEST(DeadPixelsApp, AStillCannotTell) {
     QSettings().clear();
     app::MainWindow w(false);
@@ -11752,7 +11855,7 @@ TEST(AppSecondAudit, TheWindowIsTheReconstructBoard) {
     Window win("full");
     auto& w = win.w;
     // The sidebar as Photos has it: LIBRARY, then the artist's bins, then CLIPS, and the model at its foot.
-    auto* panel = w.findChild<app::MediaPanel*>("mediaPanel");
+    auto* panel = find<app::MediaPanel>(w, "mediaPanel");   // no Q_OBJECT: findChild<app::MediaPanel*> does not compile (Qt 6.8)
     ASSERT_NE(panel, nullptr);
     EXPECT_TRUE(panel->sidebar());
     EXPECT_EQ(win.box(win.get("railLeft"))[2], 240);
