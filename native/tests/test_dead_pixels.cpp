@@ -17,10 +17,10 @@ PlanarBuffer frame(int seed, bool faults = true, int w = 64, int h = 64) {
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c)
                 b.at(c, y, x) = std::clamp(0.15f + 0.3f * float(x + seed) / w + noise(rng), 0.f, 1.f);
-    for (int y = 44; y < 58; ++y)
-        for (int x = 18; x < 32; ++x)
+    for (int y = 44; y < std::min(58, h); ++y)   // the bright patch, clipped to a smaller frame (no write outside it)
+        for (int x = 18; x < std::min(32, w); ++x)
             for (int c = 0; c < 3; ++c) b.at(c, y, x) = 0.7f + noise(rng);
-    if (faults) {
+    if (faults && w >= 64 && h >= 64) {   // the planted faults sit up to row 50: only in a frame that holds them
         for (int c = 0; c < 3; ++c) b.at(c, 9, 12) = 1.f;
         b.at(0, 30, 40) = 1.f;
         for (int c = 0; c < 3; ++c) b.at(c, 50, 25) = 0.f;

@@ -604,6 +604,9 @@ void BatchPage::add_paths(const QStringList& paths) {
 void BatchPage::folder_chosen() {
     const QString d = dir_->text().trimmed();
     QSettings().setValue("batch/renderDir", d);
+    // 1.5 final (one place to render): the Deliver tab's folder is this one too (Simple and Master EXR read it)
+    if (auto* rd = w_->findChild<QLineEdit*>("renderDir"); rd && !d.isEmpty() && rd->text() != d) rd->setText(d);
+    w_->sync_batch_count();
     if (d.isEmpty()) return;
     int n = 0;
     for (const auto& j : w_->batch_queue().jobs()) n += j.status == "pending" && j.render_dir != d;

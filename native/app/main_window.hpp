@@ -1113,6 +1113,7 @@ private:
     QWidget* viewer_pill_ = nullptr;
     QLabel* tl_count_ = nullptr;   // "175 / 754", the strip's frame count
     QPushButton *pill_wipe_ = nullptr, *pill_sdr_ = nullptr, *pill_hdr_ = nullptr, *pill_more_ = nullptr;
+    QPushButton *pill_reset_ = nullptr, *pill_scopes_ = nullptr;   // 1.5 final: Exposure back to 0; the scopes
     QSlider* pill_ev_ = nullptr;
     QLabel* pill_ev_val_ = nullptr;
     bool viewer_all_controls_ = false;

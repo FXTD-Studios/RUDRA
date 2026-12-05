@@ -602,24 +602,26 @@ QPushButton[role="tl-cache"] { background: transparent; border: 0; color: var(--
 QPushButton[role="tl-cache"]:hover { color: var(--ink); }
 
 /* 1.5 final (second design audit): the viewer's pill, under the picture */
-QWidget#viewerPill { background: rgba(44,44,46,0.92); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; }
+QWidget#viewerPill { background: var(--bar); border: 1px solid var(--line-2); border-radius: 12px; }
 QWidget#viewerPill QLabel { background: transparent; }
 QPushButton[role="pill-mode"] { background: transparent; border: 0; border-radius: 7px; color: var(--ink-2); padding: 0 12px; font-size: 12px; }
-QPushButton[role="pill-mode"]:hover { background: rgba(255,255,255,0.06); }
-QPushButton[role="pill-mode"]:checked { background: #48484a; color: var(--ink); }
+QPushButton[role="pill-mode"]:hover { background: var(--raise); }
+QPushButton[role="pill-mode"]:checked { background: var(--raise-2); color: var(--ink); }
 QPushButton[role="pill-mode"]:disabled { color: var(--ink-4); }
-QWidget[role="pill-sep"] { background: #48484a; }
+QWidget[role="pill-sep"] { background: var(--raise-2); }
 QLabel[role="pill-word"] { color: var(--ink-3); font-size: 12px; }
 QLabel[role="pill-value"] { color: var(--ink); font-size: 12px; font-family: "Geist Mono", "JetBrains Mono", monospace; }
 QPushButton#pillMore { padding: 0; }
 QLabel[role="tl-count"] { color: var(--ink-3); font-size: 12px; background: transparent; }
 QPushButton[role="row-link"] { background: transparent; border: 0; color: var(--accent); font-size: 13px; padding: 2px 4px; }
-QPushButton[role="row-link"]:hover { color: #409cff; }
+QPushButton[role="row-link"]:hover { color: var(--accent-line); }
 QPushButton[role="row-link"]:disabled { color: var(--ink-4); }
 QFrame#healthRule { background: var(--line); border: 0; }
 QLabel[role="health-icon"] { background: transparent; }
-QPushButton[role="primary-big"] { background: var(--accent); color: #ffffff; border: 0; border-radius: 10px; font-size: 15px; font-weight: 600; }
-QPushButton[role="primary-big"]:hover { background: #409cff; }
+QPushButton[role="primary-big"] { background: var(--accent); color: var(--white); border: 0; border-radius: 10px; font-size: 15px; font-weight: 600; }
+QPushButton[role="primary-big"]:hover { background: var(--accent-line); }
 QPushButton[role="primary-big"]:disabled { background: var(--raise); color: var(--ink-4); }
 QWidget#batchBefore { background: var(--card); border-radius: 12px; }
 QWidget#batchBefore QLabel { background: transparent; }
+QPlainTextEdit[role="prompt"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; color: var(--ink); font-size: 12px; }
+QPlainTextEdit[role="prompt"]:focus { border-color: var(--accent); }

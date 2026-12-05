@@ -3,6 +3,7 @@
 #include <map>
 
 #include <QDateTime>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -21,6 +22,7 @@
 #include <cmath>
 
 #include "clean_compression.hpp"
+#include "theme.hpp"
 
 namespace rudra::app {
 
@@ -201,31 +203,39 @@ constexpr int kPanelWidth = 320;
 constexpr int kFoot = 40;
 constexpr int kMargin = 24;
 const char* kViewStyle = R"(
-#pixelScanPanel { background: #1c1c1c; border-left: 1px solid #000; }
-QScrollArea#pixelScanPanel > QWidget > QWidget { background: #1c1c1c; }
-#pixelScan QPushButton { background: #2a2a2a; color: #f5f5f5; border: 1px solid #3a3a3a; border-radius: 10px;
+#pixelScanPanel { background: {panel}; border-left: 1px solid {line}; }
+QScrollArea#pixelScanPanel > QWidget > QWidget { background: {panel}; }
+#pixelScan QPushButton { background: {card}; color: {ink}; border: 1px solid {raise}; border-radius: 10px;
     padding: 0px 14px; font-family: "Geist"; font-size: 14px; min-height: 40px; }
-#pixelScan QPushButton:hover { background: #3a3a3a; }
-#pixelScan QPushButton#scanSkip { background: transparent; color: #d1d1d1; }
-#pixelScan QPushButton#scanGo { background: #0a84ff; border: 0; color: #ffffff; font-weight: 600; }
-#pixelScan QPushButton#scanGo:hover { background: #409cff; }
-#pixelScan QPushButton#scanCardClose { background: transparent; border: 0; color: #a1a1a1; font-size: 13px; min-height: 32px; }
-#pixelScan QPushButton#scanClose { background: transparent; border: 0; color: #a1a1a1; font-size: 13px; min-height: 28px; padding: 0px 6px; }
-#pixelScan QPushButton#scanClose:hover { color: #f5f5f5; }
-#pixelScanTitle { color: #f5f5f5; font-family: "Geist"; font-size: 20px; font-weight: 600; }
-#pixelScanIntro, #pixelScanLegend, #pixelScanWhat { color: #8e8e8e; font-family: "Geist"; font-size: 13px; }
-#pixelScanBig { color: #f5f5f5; font-family: "Geist"; font-size: 48px; font-weight: 600; }
-#pixelScanBigSub { color: #f5f5f5; font-family: "Geist"; font-size: 15px; font-weight: 500; }
-#pixelScanSay { color: #f5f5f5; font-family: "Geist"; font-size: 14px; font-weight: 500; }
-#pixelScanSayCard, #pixelScanCard { background: #232323; border-radius: 12px; }
-#pixelScanCardText { color: #8e8e8e; font-family: "Geist"; font-size: 12px; }
-#pixelScanCardTitle { color: #f5f5f5; font-family: "Geist"; font-size: 14px; font-weight: 500; }
-#pixelScanStrength, #pixelScanCompare { background: #111113; border-radius: 8px; }
+#pixelScan QPushButton:hover { background: {raise}; }
+#pixelScan QPushButton#scanSkip { background: transparent; color: {ink-2}; }
+#pixelScan QPushButton#scanGo { background: {accent}; border: 0; color: {white}; font-weight: 600; }
+#pixelScan QPushButton#scanGo:hover { background: {accent-line}; }
+#pixelScan QPushButton#scanCardClose { background: transparent; border: 0; color: {ink-3}; font-size: 13px; min-height: 32px; }
+#pixelScan QPushButton#scanClose { background: transparent; border: 0; color: {ink-3}; font-size: 13px; min-height: 28px; padding: 0px 6px; }
+#pixelScan QPushButton#scanClose:hover { color: {ink}; }
+#pixelScanTitle { color: {ink}; font-family: "Geist"; font-size: 20px; font-weight: 600; }
+#pixelScanIntro, #pixelScanLegend, #pixelScanWhat { color: {ink-4}; font-family: "Geist"; font-size: 13px; }
+#pixelScanBig { color: {ink}; font-family: "Geist"; font-size: 48px; font-weight: 600; }
+#pixelScanBigSub { color: {ink}; font-family: "Geist"; font-size: 15px; font-weight: 500; }
+#pixelScanSay { color: {ink}; font-family: "Geist"; font-size: 14px; font-weight: 500; }
+#pixelScanSayCard, #pixelScanCard { background: {side}; border-radius: 12px; }
+#pixelScanCardText { color: {ink-4}; font-family: "Geist"; font-size: 12px; }
+#pixelScanCardTitle { color: {ink}; font-family: "Geist"; font-size: 14px; font-weight: 500; }
+#pixelScanStrength, #pixelScanCompare { background: {bg}; border-radius: 8px; }
 #pixelScanStrength QPushButton, #pixelScanCompare QPushButton { background: transparent; border: 0; border-radius: 6px;
-    color: #d1d1d1; font-size: 12px; min-height: 28px; padding: 0px 6px; }
-#pixelScanStrength QPushButton:checked, #pixelScanCompare QPushButton:checked { background: #3a3a3c; color: #f5f5f5; }
-#pixelScanStrengthNote { color: #8e8e8e; font-family: "Geist"; font-size: 12px; }
+    color: {ink-2}; font-size: 12px; min-height: 28px; padding: 0px 6px; }
+#pixelScanStrength QPushButton:checked, #pixelScanCompare QPushButton:checked { background: {raise}; color: {ink}; }
+#pixelScanStrengthNote { color: {ink-4}; font-family: "Geist"; font-size: 12px; }
 )";
+
+// 1.5 final: the page's colours are the theme's: "{name}" in a style or a label's HTML is that token's colour.
+QString themed(QString s) {
+    static const QRegularExpression token(QStringLiteral("\\{([a-z0-9-]+)\\}"));
+    QRegularExpressionMatch m;
+    while ((m = token.match(s)).hasMatch()) s.replace(m.capturedStart(), m.capturedLength(), theme_colour(m.captured(1)).name());
+    return s;
+}
 
 // The clean / blocky / not-read-yet bar.
 class ShareBar : public QWidget {
@@ -256,7 +266,7 @@ private:
 
 PixelScanView::PixelScanView(QWidget* parent) : QWidget(parent) {
     setObjectName(QStringLiteral("pixelScan"));
-    setStyleSheet(QString::fromLatin1(kViewStyle));
+    setStyleSheet(themed(QString::fromLatin1(kViewStyle)));
     setFocusPolicy(Qt::StrongFocus);
     timer_ = new QTimer(this);
     timer_->setInterval(16);
@@ -631,12 +641,12 @@ void PixelScanView::sync_panel() {
     const int done = std::clamp(int(progress_), 0, total);
     const int shadow = seen_[1] + seen_[2];
     static const QString legend =
-        QStringLiteral("<span style='color:#30d158'>■</span> Clean&nbsp;&nbsp;&nbsp;<span style='color:#ffb340'>■</span> "
-                       "Blocky&nbsp;&nbsp;&nbsp;<span style='color:#3a3a3a'>■</span> %1");
+        themed(QStringLiteral("<span style='color:{ok}'>■</span> Clean&nbsp;&nbsp;&nbsp;<span style='color:{gold}'>■</span> "
+                              "Blocky&nbsp;&nbsp;&nbsp;<span style='color:{raise}'>■</span> %1"));
     if (!finished()) {
         const int pct = total ? int(std::floor(100.0 * done / total)) : 0;
-        big_->setText(QStringLiteral("%1<span style='font-size:24px'>%</span> <span style='font-size:15px; color:#8e8e8e; "
-                                     "font-weight:400'>read</span>").arg(pct));
+        big_->setText(themed(QStringLiteral("%1<span style='font-size:24px'>%</span> <span style='font-size:15px; color:{ink-4}; "
+                                     "font-weight:400'>read</span>").arg(pct)));
         big_sub_->hide();
         // The bar: of all blocks, the clean and blocky ones read so far; the rest not read yet (or not shadow).
         static_cast<ShareBar*>(bar_)->set(total ? double(seen_[1]) / total : 0.0, total ? double(seen_[2]) / total : 0.0);
@@ -664,21 +674,21 @@ void PixelScanView::sync_panel() {
     reading_->hide();
     const QString grid = QStringLiteral("Shadow block grid %1; a clean picture stays under 1.15.").arg(frame_grid_, 0, 'f', 2);
     if (all == 0) {
-        big_->setText(QStringLiteral("<span style='color:#8e8e8e'>—</span>"));
+        big_->setText(themed(QStringLiteral("<span style='color:{ink-4}'>—</span>")));
         big_sub_->setText(QStringLiteral("No shadows on this frame to read"));
         say_->setText(QStringLiteral("No block of this frame is mostly under code 64."));
         what_->setText(QStringLiteral("The check reads five frames of the shot and the whole picture's block grid too."));
         card_text_->setText(QStringLiteral("Measures the shot and cleans it if it needs it. Your file is not touched."));
         card_go_->setText(QStringLiteral("Check the whole shot"));
     } else if (share >= 0.10) {
-        big_->setText(QStringLiteral("<span style='color:#ffb340'>%1<span style='font-size:24px'>%</span></span>").arg(pct));
+        big_->setText(themed(QStringLiteral("<span style='color:{gold}'>%1<span style='font-size:24px'>%</span></span>").arg(pct)));
         big_sub_->setText(QStringLiteral("of the shadow blocks are blocky"));
         say_->setText(QStringLiteral("Fine at normal exposure. Raise the shadows in a grade and they turn to squares."));
         what_->setText(QStringLiteral("%1 of %2 shadow blocks. %3").arg(thousands(scan_.blocky), thousands(all), grid));
         card_text_->setText(QStringLiteral("A lossless cleaned copy. Your file is not touched; highlights and mid-tones stay as they are."));
         card_go_->setText(QStringLiteral("Clean the shadows"));
     } else {
-        big_->setText(QStringLiteral("<span style='color:#30d158'>%1<span style='font-size:24px'>%</span></span>").arg(pct));
+        big_->setText(themed(QStringLiteral("<span style='color:{ok}'>%1<span style='font-size:24px'>%</span></span>").arg(pct)));
         big_sub_->setText(QStringLiteral("of the shadow blocks are blocky"));
         say_->setText(QStringLiteral("The shadows look clean on this frame."));
         what_->setText(QStringLiteral("%1 of %2 shadow blocks. %3 The check reads five frames of the shot.")
@@ -691,9 +701,9 @@ void PixelScanView::sync_panel() {
     sync_strength();
     if (compare_) {   // after a clean: before -> after
         const int b = int(std::lround(before_share_ * 100)), a = int(std::lround(after_share_ * 100));
-        big_->setText(QStringLiteral("<span style='color:#8e8e8e; font-size:28px'>%1%</span> <span style='font-size:28px'>"
+        big_->setText(themed(QStringLiteral("<span style='color:{ink-4}; font-size:28px'>%1%</span> <span style='font-size:28px'>"
                                      "\u2192</span> <span style='color:%3'>%2<span style='font-size:24px'>%</span></span>")
-                          .arg(b).arg(a).arg(a < b ? QStringLiteral("#30d158") : QStringLiteral("#ffb340")));
+                          .arg(b).arg(a).arg(a < b ? QStringLiteral("{ok}") : QStringLiteral("{gold}"))));
         big_sub_->setText(side_after_ ? QStringLiteral("of the shadow blocks are blocky, after the clean")
                                       : QStringLiteral("of the shadow blocks are blocky, before the clean"));
         say_->setText(a < b ? QStringLiteral("Cleaned at %1. Highlights and mid-tones were not touched.").arg(compare_level_)

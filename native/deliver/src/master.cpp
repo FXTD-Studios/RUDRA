@@ -784,7 +784,13 @@ Result<std::vector<std::filesystem::path>> master_targets(const RenderPlan& plan
     if (!plan.sequence && count != 1) return make_error(ErrorCode::InvalidArgument, "Image render requires one frame");
     std::vector<fs::path> targets;
     for (long long i = 0; i < count; ++i)
-        targets.push_back(folder / (plan.sequence ? name + "." + six(int(start + i)) + ".exr" : name + ".exr"));
+        targets.push_back(folder / (!plan.sequence ? name + ".exr"
+                                    : plan.padding == 6 ? name + "." + six(int(start + i)) + ".exr"
+                                                        : [&] {
+                                                              char num[24];
+                                                              std::snprintf(num, sizeof num, "%0*lld", std::clamp(plan.padding, 1, 10), start + i);
+                                                              return name + "." + num + ".exr";
+                                                          }()));
     for (const auto& out : targets) {
         fs::path side = out;
         side.replace_extension(".json");

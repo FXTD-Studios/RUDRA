@@ -44,6 +44,7 @@
 #include <QVBoxLayout>
 
 #include "main_window.hpp"
+#include "theme.hpp"
 #include "media_library.hpp"
 #include "pixel_scan.hpp"
 #include "dead_pixels_view.hpp"
@@ -920,6 +921,31 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         pill_ev_val_->setProperty("role", "pill-value");
         pill_ev_val_->setFixedWidth(52);
         ph->addWidget(pill_ev_val_);
+        // 1.5 final (Ahmed, 5 Dec 2026): Exposure back to 0 in one click, shown while it is not 0 (Alt+0 too)
+        pill_reset_ = new QPushButton(QStringLiteral("\u21ba"), viewer_pill_);
+        pill_reset_->setObjectName("pillEvReset");
+        pill_reset_->setProperty("role", "pill-mode");
+        pill_reset_->setFixedSize(28, 28);
+        pill_reset_->setFocusPolicy(Qt::NoFocus);
+        pill_reset_->setToolTip(QStringLiteral("Exposure back to 0.0 EV (Alt+0)"));
+        connect(pill_reset_, &QPushButton::clicked, this, [this] { session_.set_view_ev(0.0); });
+        ph->addWidget(pill_reset_);
+        auto* sep2 = new QWidget(viewer_pill_);
+        sep2->setProperty("role", "pill-sep");
+        sep2->setFixedSize(1, 18);
+        ph->addSpacing(2);
+        ph->addWidget(sep2);
+        ph->addSpacing(2);
+        // and the scopes, in sight (Window > Scopes, S)
+        pill_scopes_ = new QPushButton(QStringLiteral("Scopes"), viewer_pill_);
+        pill_scopes_->setObjectName("pillScopes");
+        pill_scopes_->setProperty("role", "pill-mode");
+        pill_scopes_->setCheckable(true);
+        pill_scopes_->setFixedHeight(28);
+        pill_scopes_->setFocusPolicy(Qt::NoFocus);
+        pill_scopes_->setToolTip(QStringLiteral("Waveform, histogram, vectorscope and RGB parade beside the viewer (S)"));
+        connect(pill_scopes_, &QPushButton::clicked, this, [this] { run("scopes"); });
+        ph->addWidget(pill_scopes_);
         pill_more_ = new QPushButton(QStringLiteral("\u22ef"), viewer_pill_);
         pill_more_->setObjectName("pillMore");
         pill_more_->setProperty("role", "pill-mode");
@@ -1053,10 +1079,10 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
             const char* text;
             const char* colour;
         };
-        for (const K& k : {K{ScrubBar::Highlights, "timelineKeyClipped", "Clipped highlights", "#ffb340"},
-                           K{ScrubBar::Shadows, "timelineKeyCrushed", "Crushed shadows", "#0a84ff"},
-                           K{ScrubBar::AiFill, "timelineKeyFill", "AI fill", "#bf5af2"},
-                           K{ScrubBar::Cached, "timelineKeyCache", "Cached (RAM \u00b7 disk)", "#30d158"}}) {
+        for (const K& k : {K{ScrubBar::Highlights, "timelineKeyClipped", "Clipped highlights", "gold"},   // theme tokens
+                           K{ScrubBar::Shadows, "timelineKeyCrushed", "Crushed shadows", "accent"},
+                           K{ScrubBar::AiFill, "timelineKeyFill", "AI fill", "violet"},
+                           K{ScrubBar::Cached, "timelineKeyCache", "Cached (RAM \u00b7 disk)", "ok"}}) {
             scrub_->set_lane_visible(k.f, (shown & k.f) != 0);
             QPixmap sw(10, 4);
             sw.fill(Qt::transparent);
@@ -1064,7 +1090,7 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
                 QPainter sp(&sw);
                 sp.setRenderHint(QPainter::Antialiasing);
                 sp.setPen(Qt::NoPen);
-                sp.setBrush(QColor(QLatin1String(k.colour)));
+                sp.setBrush(theme_colour(QLatin1String(k.colour)));
                 sp.drawRoundedRect(QRectF(0, 0, 10, 4), 2, 2);
             }
             auto* b = new QPushButton(QIcon(sw), QString::fromUtf8(k.text), key);
@@ -1703,10 +1729,11 @@ QWidget* MainWindow::build_right_rail() {
                 bv->addWidget(r);
             };
             auto line = [&](const char* id, const QString& key, const QString& head, const QString& placeholder) {
-                auto* le = new QLineEdit(box);
+                auto* le = new PromptEdit(box, 4);   // 1.5 final: the whole prompt in sight, four lines, wrapped
                 le->setObjectName(id);
                 le->setPlaceholderText(placeholder);
-                connect(le, &QLineEdit::editingFinished, this, [this, le, key] { set_deliver(key, le->text()); });
+                le->setToolTip(QStringLiteral("Ctrl+Enter or a click elsewhere keeps it"));
+                le->finished = [this, le, key] { set_deliver(key, le->text()); };
                 bv->addWidget(label(head, QString::fromLatin1(id) + QStringLiteral("Label"), "note", box));
                 bv->addWidget(le);
             };
@@ -2062,8 +2089,9 @@ QWidget* MainWindow::build_right_rail() {
             rh->addWidget(autob);
             rh->addStretch(1);
             kcv->addWidget(row);
-            auto* note = new QLabel(kc);
-            note->setObjectName("deliverAutoNote");
+            // 1.5 final (Ahmed, 5 Dec: the line was cut off): a NoteLabel, as tall as its text; the short reason, the whole
+            // one on hover (run_auto)
+            auto* note = new NoteLabel({}, "deliverAutoNote", "note", kc);
             note->setProperty("class", "small");
             note->setWordWrap(true);
             note->hide();
@@ -2317,7 +2345,7 @@ QWidget* MainWindow::build_right_rail() {
     auto* start = new QSpinBox(rendc);
     start->setObjectName("renderStart");
     start->setRange(0, 9999999);
-    start->setValue(1);
+    start->setValue(1001);   // 1.5 final: the VFX start frame (was 1)
     // The timecode and reel a render carries (28 Oct 2026): a movie's own by
     // default; for stills and sequences, a start timecode typed here.
     auto* tcode = new QLineEdit(rendc);
@@ -2333,6 +2361,7 @@ QWidget* MainWindow::build_right_rail() {
     // number as ####, a Browse… beside it, and Create directories. The folder and
     // name fields stay (hidden) as what Master EXR, the settings and projects read.
     auto* file_row = new QWidget(rendc);
+    file_row->setObjectName("renderFileRow");
     auto* frh = new QHBoxLayout(file_row);
     frh->setContentsMargins(0, 0, 0, 0);
     frh->setSpacing(6);
@@ -2365,6 +2394,22 @@ QWidget* MainWindow::build_right_rail() {
             field->hide();
         }
         if (field == file_row) {
+            // 1.5 final (Ahmed, 5 Dec: "one place to render"): in Full the shot renders from Batch, into Batch's folder,
+            // as <folder>/<shot>/<shot>.####.exr; this line says where, and the path above is Simple's own.
+            auto* where = new QWidget(rendc);
+            where->setObjectName("renderWhere");
+            auto* wh = new QHBoxLayout(where);
+            wh->setContentsMargins(0, 0, 0, 0);
+            wh->setSpacing(8);
+            auto* wtext = new ElideLabel({}, "renderWhereText", "note", Qt::ElideMiddle, where);
+            wh->addWidget(wtext, 1);
+            auto* wgo = new QPushButton(QStringLiteral("Batch \u203a"), where);
+            wgo->setObjectName("renderWhereBatch");
+            wgo->setToolTip(QStringLiteral("The render folder is set on the Batch tab, for every shot"));
+            connect(wgo, &QPushButton::clicked, this, [this] { open_batch(); });
+            wh->addWidget(wgo);
+            where->hide();
+            form->addWidget(where);
             form->addWidget(mkdirs);
             // 1.5: the frames a sequence or movie render takes: the whole shot, or the timeline's in to out
             auto* rlab = label(QStringLiteral("Frames"), {}, "note", rendc);
@@ -2514,7 +2559,7 @@ QWidget* MainWindow::build_right_rail() {
     n3->setTextFormat(Qt::RichText);
     n3->setWordWrap(true);
     n3->setToolTip(n3->text());   // 1.2.6: one line; the whole note on hover
-    n3->setText(QStringLiteral("HDR10 and HLG movies: Export on the toolbar."));
+    n3->setText(QStringLiteral("HDR10 and HLG movies: File \u203a Export\u2026"));
     notes_.push_back(n3);
     dv->addWidget(n3);
     n3->setProperty("keep", true);   // one short line: it stays

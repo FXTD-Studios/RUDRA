@@ -22,6 +22,7 @@
 #include "rudra/video/ffmpeg_check.hpp"
 #include "rudra/deliver/sequence_encode.hpp"
 
+#include <QRegularExpression>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
@@ -1752,7 +1753,7 @@ void MainWindow::start_feeder(int at) {
         if ((*f)->scaled()) played_scaled_ = true;
         feeder_slot_->feeder = std::move(*f);
     }
-    else log("playback decodes frame by frame: " + qs(f.error().message));
+    else log("playback decodes frame by frame: " + qs(f.error().message).replace(QRegularExpression(QStringLiteral("; specify --input-\\w+")), QStringLiteral(": the movie does not say it")));
 #else
     (void)at;
 #endif
@@ -2073,6 +2074,8 @@ void MainWindow::refresh_view_region() {
 void MainWindow::sync_inspector_card() {
     if (!hl_clean_skies_) return;
     if (!batch_) batch_queue();   // 1.5 final: the queue file, once, so the Batch tab counts what waits
+    if (auto* rule = findChild<QWidget*>(QStringLiteral("healthRule")))   // the line between two rows, only when both are there
+        if (auto* comp = findChild<QWidget*>(QStringLiteral("sourceCompression"))) rule->setVisible(!comp->isHidden());
     const auto& g = session_.grade;
     const bool sw = g.headroom_policy != HeadroomPolicy::Disabled;
     hl_clean_skies_->set_on(g.clean_skies);
@@ -2090,7 +2093,8 @@ void MainWindow::sync_inspector_card() {
         else if (p == QLatin1String("master")) t += QStringLiteral(" \u00b7 ACES master");
         insp_render_->setText(t);
         insp_render_->setEnabled(!frames_.empty());
-        if (QWidget* foot = insp_render_->parentWidget()) foot->setVisible(workspace_ != "simple");
+        // Deliver has its own Add to Batch in its Render card: one button per page
+        if (QWidget* foot = insp_render_->parentWidget()) foot->setVisible(workspace_ != "simple" && shown_tab() != "deliver");
     }
 }
 

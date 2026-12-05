@@ -23,7 +23,7 @@ namespace rudra::app {
 
 QLabel* health_icon(const QString& kind, QWidget* parent) {
     const bool dead = kind == QLatin1String("dead");
-    const QColor c = dead ? QColor(0xbf, 0x5a, 0xf2) : QColor(0xff, 0x9f, 0x0a);
+    const QColor c = theme_colour(dead ? QStringLiteral("violet") : QStringLiteral("warn"));   // the theme's hues
     const qreal dpr = 2.0;
     QPixmap pm(QSize(28, 28) * dpr);
     pm.setDevicePixelRatio(dpr);
@@ -590,8 +590,8 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     calibrate_ = cal;
     cal->setObjectName("calibrate");
     auto* cv = new QVBoxLayout(cal);
-    cv->setContentsMargins(0, 8, 0, 0);
-    cv->setSpacing(6);
+    cv->setContentsMargins(0, 16, 0, 0);
+    cv->setSpacing(10);
     auto* head = new QWidget(cal);
     auto* hh = new QHBoxLayout(head);
     hh->setContentsMargins(0, 0, 0, 0);
@@ -605,8 +605,8 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     cv->addWidget(head);
     auto* grid = new QGridLayout;
     grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(6);
-    grid->setVerticalSpacing(4);
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(8);   // 1.5 final (Ahmed, 5 Dec): the rows were drawn over each other on Windows
     static const char* kLabels[kMaxCalibrationPoints] = {"Black", "18% grey", "Highlight"};
     for (int i = 0; i < kMaxCalibrationPoints; ++i) {
         Row& r = rows_[i];
@@ -639,7 +639,16 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         r.delta->setObjectName(QString("calDelta%1").arg(i));
         r.delta->setProperty("role", "note");
         r.delta->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        grid->addWidget(r.pick, i, 0);
+        // Each row its own height, and no label wraps (the pinned column wraps labels by default): one line each.
+        for (QWidget* w : std::initializer_list<QWidget*>{lab, r.code, r.delta}) {
+            w->setProperty("nowrap", true);
+            w->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+            w->setMinimumHeight(26);
+        }
+        r.nits->setFixedHeight(26);
+        r.nits->setMinimumWidth(70);
+        grid->setRowMinimumHeight(i, 28);
+        grid->addWidget(r.pick, i, 0, Qt::AlignVCenter);
         grid->addWidget(lab, i, 1);
         grid->addWidget(r.code, i, 2);
         grid->addWidget(r.nits, i, 3);
@@ -670,8 +679,8 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     auto* ref = new QWidget(this);
     ref->setObjectName("reference");
     auto* rv2 = new QVBoxLayout(ref);
-    rv2->setContentsMargins(0, 8, 0, 0);
-    rv2->setSpacing(6);
+    rv2->setContentsMargins(0, 16, 0, 0);
+    rv2->setSpacing(8);
     auto* rhead = new QWidget(ref);
     auto* rhh = new QHBoxLayout(rhead);
     rhh->setContentsMargins(0, 0, 0, 0);
@@ -697,6 +706,7 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     ref_file_->setObjectName("refFile");
     ref_file_->setProperty("role", "file");
     ref_file_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    ref_file_->setMinimumHeight(34);
     rrh->addWidget(ref_file_, 1);
     rv2->addWidget(rrow);
     ref_stats_ = new QWidget(ref);

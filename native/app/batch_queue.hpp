@@ -73,6 +73,11 @@ constexpr int kBatchGpuWaitMb = 6144;
 constexpr int kBatchGpuWaitPct = 50;
 bool batch_gpu_should_wait(int util_pct, int other_mb);
 
+// 1.5 final (Ahmed, 5 Dec 2026: "organised as the VFX industry does"): where a shot renders: <root>/<shot>, and when
+// that is already there <shot>_v002, <shot>_v003 ... Its files carry the folder's name (<shot>.1001.exr, <shot>.mov) and
+// each pass has a folder of its own inside it (mattes, <shot>_aifill). Empty when 999 versions are there.
+std::filesystem::path batch_shot_folder(const std::filesystem::path& root, const QString& name);
+
 // 1.5 final (the Batch board): what a row's output picker offers for this job, and which of them it has now (-1: its own,
 // as it was added). An analytic job: the ACES 2065-1 EXR the analytic route writes, and for a movie its HDR10, HLG and
 // ProRes 4444 PQ exports; a learned job: the built-in and saved presets. Each keeps the job's own frames (a still stays

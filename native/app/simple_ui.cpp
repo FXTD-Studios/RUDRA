@@ -206,6 +206,23 @@ void MainWindow::build_simple_parts() {
             connect(allc, &QAction::triggered, this, [this](bool on) { set_viewer_all_controls(on); });
             connect(view, &QMenu::aboutToShow, this, [this, allc] { allc->setChecked(viewer_all_controls_); });
             view->addAction(allc);
+#ifdef _WIN32
+            // 1.5 final (Ahmed, 5 Dec: "where is the title bar"): Windows' own caption and menu row instead of the dark
+            // bar the toolbar makes of them; from the next start (title_bar.cpp reads window/mergedTitleBar)
+            auto* sys = new QAction("Windows title bar", view);
+            sys->setObjectName("useSystemTitleBar");
+            sys->setCheckable(true);
+            sys->setProperty("appOwn", true);
+            sys->setStatusTip("Windows' own title bar and the menu row (from the next start of RUDRA)");
+            connect(sys, &QAction::triggered, this, [this](bool on) {
+                QSettings().setValue(QStringLiteral("window/mergedTitleBar"), !on);
+                statusBar()->showMessage(on ? QStringLiteral("Windows' title bar and the menus come back when RUDRA starts again")
+                                            : QStringLiteral("The dark title bar comes back when RUDRA starts again"),
+                                         8000);
+            });
+            connect(view, &QMenu::aboutToShow, this, [sys] { sys->setChecked(!QSettings().value(QStringLiteral("window/mergedTitleBar"), true).toBool()); });
+            view->addAction(sys);
+#endif
         }
         // and the toolbar's Export icon is File > Export (HDR10 and HLG movies).
         for (QAction* m : menuBar()->actions())
@@ -428,7 +445,11 @@ void MainWindow::sync_simple() {
                            "renderReelLabel"})
         vis(id, !simple);
     vis("btnReprocess", !simple && btn_reprocess_ && btn_reprocess_->isEnabled());   // 1.2.6: once there is a frame
-    vis("deliverActs", simple);   // 1.5 final: Full renders from Batch (Add to Batch); Simple's Deliver step renders here
+    vis("deliverActs", simple);
+    vis("renderFileRow", simple);       // 1.5 final: Full renders into Batch's folder (renderWhere says where)
+    vis("renderFileLabel", simple);
+    vis("renderWhere", !simple);
+    if (!simple) sync_batch_count();   // 1.5 final: Full renders from Batch (Add to Batch); Simple's Deliver step renders here
     // The inspector: the tab's page only.
     vis("frameStats", !simple);
     vis("logCard", !simple);
