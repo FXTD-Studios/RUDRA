@@ -32,8 +32,11 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
   speeds the model's part only: it is built only if Step 21's profile shows the model is the largest share.
   `configs/experiments/step11_ai_fill_v6_1_5.json` decision_2026_12_05_fp8.
 - **Every fix and the new models go into 1.5** (Ahmed, 5 Dec, replacing "no v6 training for 1.5" said earlier the
-  same morning): [Part M](#part-m-models-made-right-in-15-ahmed-5-dec-2026), Steps 19 to 23, before the release.
+  same morning): [Part M](#part-m-models-made-right-in-15-ahmed-5-dec-2026), Steps 19 to 24, before the release.
   Training data to 2 h of real footage first; the missing Netflix titles downloaded; Sparks and Chimera into the mix.
+- **Reflections on glass go into 1.5, in the desktop app, found automatically with no mask needed** (Ahmed;
+  replaces the region-first decision of 4 Dec): Step 24. Its detector is registered and gated like a model; a Mask
+  or window stays as an optional override and as the fallback if detection fails its gate.
 
 ## Decisions, 4 Dec 2026 (Ahmed)
 
@@ -493,6 +496,37 @@ test set and does not count. All of Netflix gets training to about 0.8 h; the re
 - [ ] The OFX mask in Resolve
 - [ ] Clean installs on Windows, macOS and Linux; the checks on real machines (Ahmed)
 - [ ] Step 18's showcase clips
+
+### Step 24: reflections on glass in the desktop app, found automatically (CPU; a small model on the GPU if needed)
+
+Today the reflection split (core/reflection.hpp, 4 Dec 2026) is in the Resolve / Nuke plug-in only, one frame at a time,
+and acts only inside a Mask the colorist draws. Ahmed, 5 Dec 2026: in 1.5, in the desktop app, found automatically, no
+mask needed. The engine's split stays; what is new is the detection. The brightness-based detector of the prototype is
+not enough: on four shots without glass it took backlit fog and a fireball for reflections (34-81 % of the frame) and
+missed real shop-window reflections (`D:\v03\reflection_survey\SURVEY.md`). With Reflection at 1 (the default) the
+picture is the master bit for bit wherever the detector looks, so a wrong detection only shows when the user dims it.
+
+- [ ] Footage (Ahmed): 10 or more real glass shots (watches, shop windows, phone screens, car paint, car windows; 8-bit
+      and 10-bit; still and moving camera), each with a hand-drawn reflection matte for scoring only. Negatives: 001
+      (fog), 003 (sky), 004 (fireball), 005 (sunlit trunk), the ten check shots, Meridian frames
+- [ ] Training and val data without hand work: reflections composited onto real plates the way glass does it (added
+      light, a layer that moves unlike the surface under it, Fresnel falloff), from HDRIs and plates, so Base and
+      Specular are known exactly
+- [ ] Register the detector and its gate before any code: a reflection test, not a brightness test: (a) motion: a layer
+      moving unlike the surface it sits on; (b) structure under it continuous with the surroundings; (c) a small
+      learned classifier on (a), (b) and the picture, only if (a) and (b) miss on val
+- [ ] Engine: the detected region (soft, per shot, steady over time) feeds `separate_reflection_shot`; the Mask, where
+      given, still overrides (add or remove), nothing more
+- [ ] App: a Reflection panel (Reflection, Follows Exposure, Glass falloff, Show Picture / Base / Specular, Source bit
+      depth), the detected reflection shown as an overlay, Shot mode from the shot the app holds (real pixels from the
+      frames that saw the glass clear, the temporal filter), layers stored per shot so playback stays live; QC report:
+      what the reflection fill drew
+- [ ] Plug-in: the same automatic region (Mask optional), Shot mode through the fill store
+- [ ] Gate: on held-out glass shots the detected region matches the hand mattes (registered recall and precision);
+      on the negatives the region stays under a registered share of the frame (fog, fire, sky, lamps left alone); on
+      the composites Base is closer to the known truth than the master; flicker 0.10 EV or less; Reflection at 1 is the
+      master bit for bit; time per frame recorded. If detection fails, 1.5 ships the region from a Mask (plug-in) and
+      a drawn window (app) instead
 
 ## Part C: proof and release (weeks 16 to 18)
 
