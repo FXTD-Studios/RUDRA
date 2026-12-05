@@ -56,7 +56,9 @@ void clear_row(QWidget* row) {
 
 void MainWindow::use_prompt_suggestion(const PromptSuggestion& p) {
     const bool shadow = p.region == "shadow";
-    if (auto* le = findChild<PromptEdit*>(shadow ? "deliverAiPromptShadow" : "deliverAiPromptHighlight")) le->setText(p.text);
+    // PromptEdit has no Q_OBJECT, which Qt 6.8's findChild<T> requires: found as a QPlainTextEdit, then cast.
+    if (auto* le = dynamic_cast<PromptEdit*>(findChild<QPlainTextEdit*>(shadow ? "deliverAiPromptShadow" : "deliverAiPromptHighlight")))
+        le->setText(p.text);
     set_deliver(shadow ? "ai_prompt_shadow" : "ai_prompt_highlight", p.text);
     log("AI fill prompt: " + p.text + (p.reason.isEmpty() ? QString() : " (" + p.reason + ")"));
     statusBar()->showMessage(QStringLiteral("AI fill %1 prompt: %2 (Preview AI fill to see it)")

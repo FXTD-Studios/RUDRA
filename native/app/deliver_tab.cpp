@@ -603,7 +603,9 @@ void MainWindow::sync_deliver() {
     if (auto* rn = findChild<QLabel*>("deliverAiRegion"))   // the grade's region reaches the fill
         rn->setVisible(ai_generation_ && !c.ai.region_json.isEmpty());
     for (const auto& [id, v] : {std::pair{"deliverAiPromptHighlight", c.ai.prompt_highlight}, std::pair{"deliverAiPromptShadow", c.ai.prompt_shadow}})
-        if (auto* pe = findChild<PromptEdit*>(QString::fromLatin1(id)); pe && pe->text() != v.simplified() && !pe->hasFocus()) {
+        // PromptEdit has no Q_OBJECT (Qt 6.8 findChild<T> needs one): found as a QPlainTextEdit, then cast.
+        if (auto* pe = dynamic_cast<PromptEdit*>(findChild<QPlainTextEdit*>(QString::fromLatin1(id)));
+            pe && pe->text() != v.simplified() && !pe->hasFocus()) {
             const QSignalBlocker b(pe);
             pe->setText(v);
         }
