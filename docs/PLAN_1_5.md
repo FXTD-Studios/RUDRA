@@ -28,10 +28,12 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 - **Step 13 is out of 1.5** (the small model missed its val trigger on 5 Dec: +0.16 dB PU21 at -3 EV, interval -0.33
   to +0.66, against at least +0.3 dB with the interval above 0; as registered, the gate was not run and the fixed
   BT.1886 shoulder stays; `configs/experiments/step13_light_surface_1_5.json` result_2026_12_05).
-- **Step 7 closed at 20 steps; FP8 is not in 1.5** (Ahmed). FP8 would need new code and a GPU run with gates, and
-  it speeds the model's part only. `configs/experiments/step11_ai_fill_v6_1_5.json` decision_2026_12_05_fp8.
-- **No v6 training for 1.5** (AI fill stays v5 at 20 steps, as decided 2 Dec). The model work after 1.5 is planned
-  in [1.6: model work](#16-model-work-recommended-5-dec-2026) below.
+- **Step 7 closed at 20 steps; FP8 moves to Step 21** (Ahmed). FP8 needs new code and a GPU run with gates, and it
+  speeds the model's part only: it is built only if Step 21's profile shows the model is the largest share.
+  `configs/experiments/step11_ai_fill_v6_1_5.json` decision_2026_12_05_fp8.
+- **Every fix and the new models go into 1.5** (Ahmed, 5 Dec, replacing "no v6 training for 1.5" said earlier the
+  same morning): [Part M](#part-m-models-made-right-in-15-ahmed-5-dec-2026), Steps 19 to 23, before the release.
+  Training data to 2 h of real footage first; the missing Netflix titles downloaded; Sparks and Chimera into the mix.
 
 ## Decisions, 4 Dec 2026 (Ahmed)
 
@@ -308,7 +310,7 @@ Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.
 - [x] AI fill speed with today's v5: fewer steps and FP8 on the check shots; keep the fastest setting that still passes the flicker and mask gates.
       Closed 5 Dec 2026 at **20 steps** (Ahmed, 1 Dec: 15 passed with no margin on stripes, 12 failed them;
       `reports/steps_test_1_5_2026-12-01_1818.txt`) plus the pipelined fill (2 Dec: same output; 04 7.9, 01V 9.1, 03V 6.6
-      minutes). ~~FP8~~ dropped from 1.5 (5 Dec 2026): never built or tested; see 1.6 below
+      minutes). FP8 moved to Step 21 (5 Dec 2026): never built or tested
 - [ ] Auto button, first version: Step 5's curve and shoulder, the route, AI fill by its own checks, a preset, the reason in one line
 - [ ] OFX 1.5 colour management, so the host hands RUDRA the right input
 
@@ -416,22 +418,11 @@ what it had.
 - [ ] Viewer: side A can show the SDR at 100 nits, as it was graded
 - [ ] Showcase clips for the website (Ahmed picks, Claude renders and checks them)
 
-## Part C: proof and release (weeks 16 to 18)
+## Part M: models made right, in 1.5 (Ahmed, 5 Dec 2026)
 
-### Step 12: prove it and release 1.5
-
-- [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship
-- [x] ~~Budget and OK for uploads to the four competitors~~ dropped (Ahmed, 2 Dec 2026)
-- [x] ~~Head-to-head against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX~~ dropped (Ahmed, 2 Dec 2026)
-- [ ] Part S (Steps 13 to 18) done or its failed steps left out
-- [ ] Blind viewing at 1,000 nits: RUDRA's HDR against the SDR original (after the release: Ahmed, 4 Dec 2026)
-- [ ] Update the paper with the results (after the release: Ahmed, 4 Dec 2026)
-- [ ] Release notes, user guide, website, models on Hugging Face
-- [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
-
-If a Part B gate fails, 1.5 still ships with Part A's work and whatever passed: the fixed BT.1886 shoulder stands in for Step 9 (Step 5's rule did not beat it, and Step 9 closed as level), the current routes for Step 10, v5 at Step 7's speed for Step 11.
-
-## 1.6: model work (recommended 5 Dec 2026)
+Every fix and every new model goes into 1.5; nothing ships that fails a gate registered before training and scored on
+real held-out footage. No training starts before Step 19 passes. Each training step is registered first, has a val
+trigger, then its gate, and has the GPU to itself. 1.5's release (Step 12) comes after this part, so its date moves.
 
 Every trained model tried for 1.5 is closed: Step 9 (learned shoulder, level), Step 10 (time-aware highlights, failed),
 Step 11 (AI fill v6, no better than v5 at 8 steps), Step 13 (lamps against surfaces, failed val), Step 16 (source
@@ -451,30 +442,70 @@ three causes, to fix before the next training run.
 3. **Gates that can barely pass.** On Meridian the 95 % intervals are about +/-0.3 to 0.6 dB; the effects measured
    were 0.1 to 0.2 dB.
 
-### Speed, no training
+### Step 19: training data to 2 hours (CPU; downloads on Ahmed's PC)
 
-- [ ] **Fast v5 mode**: v5 at 8 Euler steps (it matched the trained v6 student, `step11_ai_fill_v6_1_5.json`
+Hours are the real running time of the footage, training splits only. Counted 5 Dec 2026: Nocturne 11.1 min (in
+training), Sparks 3.8 and Chimera 3.5 (held, not yet in the mix), Sol Levante about 4 (anime, the only real SDR + HDR
+pair; not held), Cosmos Laundromat about 12 (CG; not held), FXTD camera + camera moves about 13; Meridian 12.0 is the
+test set and does not count. All of Netflix gets training to about 0.8 h; the rest has to come from other sources.
+
+- [ ] Sparks and Chimera into the mix (`rudra_1_5_mix2`): shots, splits, pairs; the data report counts them
+- [ ] The missing Netflix Open Content titles downloaded (`pipeline/fetch_netflix_open_1_5.py`, run on Ahmed's PC):
+      Sol Levante's SDR + HDR pair (held out as the real-SDR test set) and Cosmos Laundromat
+- [ ] <FXTD archive> (SetA, Set B, SETC): the originals listed (camera, format, length); Ahmed confirms the
+      training rights per production; SetA stays held out
+- [ ] Open sources: Blender Studio *Singularity* (CC BY 4.0), *Tears of Steel* (CC BY 3.0), more 4K sky HDRIs
+- [ ] If still short: buy a dataset licensed for AI training (Ahmed)
+- [ ] Gate: `configs/data_gate_1_5.json` back to 2 h and 5 cameras (training only); the data report passes
+
+### Step 20: measure it right (CPU, no training)
+
+- [ ] Curve-aware scoring: each Meridian frame also scored with the Source that matches the curve that made its SDR;
+      v5, the shoulder and the closed models re-scored, so curve error and model error are measured apart
+- [ ] Sol Levante's real SDR against its HDR as a test set (no SDR made by us)
+- [ ] Each gate sized before training: from the expected gain and the test set's interval width, check it can pass
+
+### Step 21: AI fill speed (GPU, no training)
+
+- [ ] Profile the pipelined fill on the ten check shots (model, VAE, finishing, writing)
+- [ ] Fast v5 mode: v5 at 8 Euler steps (it matched the trained v6 student, `step11_ai_fill_v6_1_5.json`
       result_2026_12_02 note_for_later). Own registration and gates: stripes 0.03 stop or less (12 UniPC steps
       already failed them), flicker under 0.10 EV, nothing changed outside the mask, Meridian against v5 at 20 steps
-- [ ] **Profile the pipelined fill** on the ten check shots (model, VAE, finishing, writing), before any FP8 work
 - [ ] FP8 only if the profile shows the transformer is the largest share; its own registration and the same gates
 
-### AI fill v6, if trained again
+### Step 22: retrain with the fixes (GPU; after Steps 19 and 20)
 
-- [ ] The GPU to itself for the whole run: the 2 Dec run got 496 steps in its 10 hours, about 6 of them at a quarter
-      speed with something else on the GPU
-- [ ] A steadier run: several clips per optimiser step (gradient accumulation), a falling learning rate, an averaged
-      copy of the weights, at least 32 dev clips instead of 8, and far more steps (the dev gap swung 0.013 -> 0.059 ->
-      0.013)
-- [ ] A val trigger before the gate, as Step 13 had: the student's dev gap clearly below v5 at 8 Euler steps (the
-      margin set at registration), else stop
-- [ ] Keep the 5-minute gate only with the profile's numbers in hand: the steps alone do not reach it
+- [ ] A highlight model that takes the curve as an input (the Source menu at run time; the successor to Steps 9, 10
+      and 13), trained on the 2 h set; scored per curve with its own Source
+- [ ] AI fill v6 again with a fixed recipe: several clips per optimiser step, a falling learning rate, an averaged
+      copy of the weights, at least 32 dev clips, far more steps (the 2 Dec run: 496 steps in 10 h, about 6 h at a
+      quarter speed with something else on the GPU; the dev gap swung 0.013 -> 0.059 -> 0.013); a val trigger
+      against v5 at 8 Euler steps; the 5-minute gate only with the profile's numbers in hand
 
-### Any model meant to beat the HDR truth
+### Step 23: the app fixes still open (CPU)
 
-- [ ] **Give the model the curve**: train with the curve as an input; at run time read it from the Source menu (the
-      exact inverses are already there); score each curve with its own Source, so curve error and model error are
-      measured apart
-- [ ] **More real footage before training**: Netflix *Chimera* and *Sparks* (CC BY 4.0), FXTD plates; the SetA shots
-      stay held out. Raise the data gate back toward 2 h and 5 cameras
-- [ ] **Size each gate before training**: from the expected gain and Meridian's interval width, check the gate can pass
+- [ ] Clean compression and its detection scored on known encodes (levels picked against the truth; the clean
+      against the 10-bit masters at +0 and +3 stops); report
+- [ ] The master's own flicker above 0.10 stop on 01V, 02V, 03V, Porch and fire
+- [ ] The shoulder's colour shift in bright saturated areas (03V +75 %, 04 +40 % against plain BT.1886), with a rule
+      that leaves skin alone (Step 14 and its confirmation failed on skin only)
+- [ ] The 09V specks left on the shoulder (about 119): the colour near clip
+- [ ] The OFX mask in Resolve
+- [ ] Clean installs on Windows, macOS and Linux; the checks on real machines (Ahmed)
+- [ ] Step 18's showcase clips
+
+## Part C: proof and release (weeks 16 to 18)
+
+### Step 12: prove it and release 1.5
+
+- [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship
+- [x] ~~Budget and OK for uploads to the four competitors~~ dropped (Ahmed, 2 Dec 2026)
+- [x] ~~Head-to-head against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX~~ dropped (Ahmed, 2 Dec 2026)
+- [ ] Part S (Steps 13 to 18) done or its failed steps left out
+- [ ] Blind viewing at 1,000 nits: RUDRA's HDR against the SDR original (after the release: Ahmed, 4 Dec 2026)
+- [ ] Update the paper with the results (after the release: Ahmed, 4 Dec 2026)
+- [ ] Release notes, user guide, website, models on Hugging Face
+- [ ] Netflix credit (CC BY 4.0, section 3) in the release notes and the model card for every shipped model trained on Netflix footage
+- [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
+
+If a Part B gate fails, 1.5 still ships with Part A's work and whatever passed: the fixed BT.1886 shoulder stands in for Step 9 (Step 5's rule did not beat it, and Step 9 closed as level), the current routes for Step 10, v5 at Step 7's speed for Step 11.

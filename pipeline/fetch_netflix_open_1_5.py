@@ -17,6 +17,13 @@ finished or restarted. Standard library only (urllib), so it runs with any Pytho
 
     python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --titles nocturne meridian
     python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --dry-run   (sizes only)
+    python pipeline/fetch_netflix_open_1_5.py --dest G:\\datasets\\sources\\netflix_open --survey reports\\netflix_open_survey.json --probe
+
+1.5 Step 19 (5 Dec 2026): --survey lists every folder of every Open Content title (files, size, extensions, first and
+last name) into a JSON and a text table, so the titles FXTD does not hold yet (Sol Levante's SDR and HDR masters,
+Cosmos Laundromat, Chimera's 59.94p cut, El Fuente) are added here by their exact folders, not guessed. --probe also
+fetches the middle frame of each image sequence under those titles into <dest>/_probe/survey/, so its encoding (PQ
+codes or scene-linear) is read before anything large is downloaded.
 
 Licence status in this repo: used under CC BY 4.0, as the Open Content site states (docs/LEGAL_QUESTIONS.md Q1,
 decided 30 Nov 2026). Anything RUDRA shares that is made from these frames carries the Section 3(a)(1) attribution:
@@ -35,6 +42,7 @@ import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections import defaultdict
 from pathlib import Path
 
 BUCKET = "https://s3.amazonaws.com/download.opencontent.netflix.com"
@@ -106,6 +114,55 @@ def fetch(key: str, size: int, dest: Path, opener=urllib.request.urlopen, retrie
     raise SystemExit(f"could not fetch {key}")
 
 
+SURVEY_ROOTS = ("SolLevante/", "CosmosLaundromat/", "Chimera/", "ElFuente/", "sparks/", "Nocturne/", "Meridian/",
+                "TechblogAssets/", "aom_test_materials/")
+PROBE_ROOTS = ("SolLevante/", "CosmosLaundromat/", "Chimera/", "ElFuente/", "TechblogAssets/CosmosLaundromat/")
+IMAGE_EXT = {".exr", ".tif", ".tiff", ".dpx", ".tga", ".png", ".j2k", ".jp2"}
+
+
+def survey(dest: Path, out: Path, probe: bool, opener=urllib.request.urlopen) -> dict:
+    """Every folder under SURVEY_ROOTS: files, bytes, extensions, first and last name. With probe, the middle frame of
+    each image sequence (24 frames or more) under PROBE_ROOTS into <dest>/_probe/survey/<key>."""
+    folders: dict[str, dict] = {}
+    seq: dict[str, list] = defaultdict(list)
+    for root in SURVEY_ROOTS:
+        n = 0
+        for k, s in list_keys(root, opener):
+            n += 1
+            d, _, name = k.rpartition("/")
+            f = folders.setdefault(d, {"files": 0, "bytes": 0, "ext": {}, "first": name, "last": name})
+            f["files"] += 1
+            f["bytes"] += s
+            e = Path(name).suffix.lower()
+            f["ext"][e] = f["ext"].get(e, 0) + 1
+            f["first"], f["last"] = min(f["first"], name), max(f["last"], name)
+            if k.startswith(PROBE_ROOTS) and e in IMAGE_EXT:
+                seq[d].append((k, s))
+        print(f"{root}: {n} objects", flush=True)
+    probes = []
+    if probe:
+        for d, ks in sorted(seq.items()):
+            if len(ks) < 24:
+                continue
+            ks.sort()
+            k, s = ks[len(ks) // 2]
+            fetch(k, s, dest / "_probe" / "survey", opener)
+            probes.append({"folder": d, "key": k, "bytes": s, "file": str(dest / "_probe" / "survey" / k)})
+            print(f"probe: {k} ({s / 1e6:.0f} MB)", flush=True)
+    res = {"bucket": BUCKET, "when": time.strftime("%Y-%m-%d %H:%M"), "roots": list(SURVEY_ROOTS),
+           "folders": {d: {**f, "gb": round(f["bytes"] / 1e9, 3)} for d, f in sorted(folders.items())},
+           "probes": probes}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(res, indent=1), encoding="utf-8")
+    lines = []
+    for d, f in sorted(folders.items()):
+        ext = ", ".join(f"{e or 'none'} {c}" for e, c in sorted(f["ext"].items()))
+        lines.append(f"{f['files']:>8} {f['bytes'] / 1e9:>9.2f} GB  {d}/  [{ext}]  {f['first']} .. {f['last']}")
+    out.with_suffix(".txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"{len(folders)} folders, {sum(f['bytes'] for f in folders.values()) / 1e12:.2f} TB -> {out} and {out.with_suffix('.txt')}")
+    return res
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dest", required=True, type=Path)
@@ -113,7 +170,12 @@ def main(argv=None) -> int:
     ap.add_argument("--stride", type=int, default=None, help="override every title's frame stride")
     ap.add_argument("--max-gb", type=float, default=200.0, help="stop before going over this many GB in total")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--survey", type=Path, default=None, help="list every title's folders into this JSON (and .txt); no fetch")
+    ap.add_argument("--probe", action="store_true", help="with --survey: the middle frame of each new image sequence")
     a = ap.parse_args(argv)
+    if a.survey:
+        survey(a.dest, a.survey, a.probe)
+        return 0
     total = 0
     for t in a.titles:
         cfg = TITLES[t]
