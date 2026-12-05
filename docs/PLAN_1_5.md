@@ -28,6 +28,10 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 - **Step 13 is out of 1.5** (the small model missed its val trigger on 5 Dec: +0.16 dB PU21 at -3 EV, interval -0.33
   to +0.66, against at least +0.3 dB with the interval above 0; as registered, the gate was not run and the fixed
   BT.1886 shoulder stays; `configs/experiments/step13_light_surface_1_5.json` result_2026_12_05).
+- **Step 7 closed at 20 steps; FP8 is not in 1.5** (Ahmed). FP8 would need new code and a GPU run with gates, and
+  it speeds the model's part only. `configs/experiments/step11_ai_fill_v6_1_5.json` decision_2026_12_05_fp8.
+- **No v6 training for 1.5** (AI fill stays v5 at 20 steps, as decided 2 Dec). The model work after 1.5 is planned
+  in [1.6: model work](#16-model-work-recommended-5-dec-2026) below.
 
 ## Decisions, 4 Dec 2026 (Ahmed)
 
@@ -301,7 +305,10 @@ Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.
 
 ### Step 7: speed and ease without training (weeks 4 to 7)
 
-- [ ] AI fill speed with today's v5: fewer steps and FP8 on the check shots; keep the fastest setting that still passes the flicker and mask gates
+- [x] AI fill speed with today's v5: fewer steps and FP8 on the check shots; keep the fastest setting that still passes the flicker and mask gates.
+      Closed 5 Dec 2026 at **20 steps** (Ahmed, 1 Dec: 15 passed with no margin on stripes, 12 failed them;
+      `reports/steps_test_1_5_2026-12-01_1818.txt`) plus the pipelined fill (2 Dec: same output; 04 7.9, 01V 9.1, 03V 6.6
+      minutes). ~~FP8~~ dropped from 1.5 (5 Dec 2026): never built or tested; see 1.6 below
 - [ ] Auto button, first version: Step 5's curve and shoulder, the route, AI fill by its own checks, a preset, the reason in one line
 - [ ] OFX 1.5 colour management, so the host hands RUDRA the right input
 
@@ -423,3 +430,51 @@ what it had.
 - [ ] Branch release run green on all three, merge, tag `v1.5.0` (Ahmed)
 
 If a Part B gate fails, 1.5 still ships with Part A's work and whatever passed: the fixed BT.1886 shoulder stands in for Step 9 (Step 5's rule did not beat it, and Step 9 closed as level), the current routes for Step 10, v5 at Step 7's speed for Step 11.
+
+## 1.6: model work (recommended 5 Dec 2026)
+
+Every trained model tried for 1.5 is closed: Step 9 (learned shoulder, level), Step 10 (time-aware highlights, failed),
+Step 11 (AI fill v6, no better than v5 at 8 steps), Step 13 (lamps against surfaces, failed val), Step 16 (source
+curve detector, could not tell the curves apart), Step 17 (AI fill only on blown areas, failed A and B). They share
+three causes, to fix before the next training run.
+
+### What the six results have in common
+
+1. **The SDR's curve decides the answer, and no model is given it.** The Meridian test frames are made from the HDR
+   through eight curves (the fill gate's 145 frames: BT.2390 28, ACES 1 22, AgX 13, Hable 11, clip 8, camera log 8,
+   ACES 2 7, Reinhard 2, plus 46 camera moves); the master assumes the BT.1886 shoulder. Step 16: the curve cannot
+   be told from the picture. Step 13: a near-white area's truth over the shoulder runs from about -1.0 stop (ACES 1)
+   to +1.4 (BT.2390). That spread is larger than any model's gain, so every interval is wide.
+2. **Too little real footage.** 0.58 h from 2 named cameras (the Step 8 gate was lowered from 2 h and 5 cameras to
+   pass). Step 9 gained only on the Poly Haven renders; Step 10 gained on Meridian but not on the moves; Step 13's val
+   loss rose from step 1,000.
+3. **Gates that can barely pass.** On Meridian the 95 % intervals are about +/-0.3 to 0.6 dB; the effects measured
+   were 0.1 to 0.2 dB.
+
+### Speed, no training
+
+- [ ] **Fast v5 mode**: v5 at 8 Euler steps (it matched the trained v6 student, `step11_ai_fill_v6_1_5.json`
+      result_2026_12_02 note_for_later). Own registration and gates: stripes 0.03 stop or less (12 UniPC steps
+      already failed them), flicker under 0.10 EV, nothing changed outside the mask, Meridian against v5 at 20 steps
+- [ ] **Profile the pipelined fill** on the ten check shots (model, VAE, finishing, writing), before any FP8 work
+- [ ] FP8 only if the profile shows the transformer is the largest share; its own registration and the same gates
+
+### AI fill v6, if trained again
+
+- [ ] The GPU to itself for the whole run: the 2 Dec run got 496 steps in its 10 hours, about 6 of them at a quarter
+      speed with something else on the GPU
+- [ ] A steadier run: several clips per optimiser step (gradient accumulation), a falling learning rate, an averaged
+      copy of the weights, at least 32 dev clips instead of 8, and far more steps (the dev gap swung 0.013 -> 0.059 ->
+      0.013)
+- [ ] A val trigger before the gate, as Step 13 had: the student's dev gap clearly below v5 at 8 Euler steps (the
+      margin set at registration), else stop
+- [ ] Keep the 5-minute gate only with the profile's numbers in hand: the steps alone do not reach it
+
+### Any model meant to beat the HDR truth
+
+- [ ] **Give the model the curve**: train with the curve as an input; at run time read it from the Source menu (the
+      exact inverses are already there); score each curve with its own Source, so curve error and model error are
+      measured apart
+- [ ] **More real footage before training**: Netflix *Chimera* and *Sparks* (CC BY 4.0), FXTD plates; the SetA shots
+      stay held out. Raise the data gate back toward 2 h and 5 cameras
+- [ ] **Size each gate before training**: from the expected gain and Meridian's interval width, check the gate can pass
