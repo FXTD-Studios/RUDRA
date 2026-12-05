@@ -386,3 +386,14 @@ TEST(OfxProcess, GlassFollowsExposureInsideTheMaskOnly) {
     plain.exposure_ev = 0.0;
     EXPECT_EQ(render_reflection(s, f), render_reflection(plain, f));
 }
+
+// 5 Dec 2026: a host stores the Source choice's index, so the plug-in's order never moves (1.3.x's nine first, then
+// appended). Reinhard had been put in the middle on 3 Dec: a project saved with AgX opened as Reinhard.
+TEST(OfxProcess, TheSourceChoiceKeepsItsIndicesAcrossVersions) {
+    const auto ids = rudra_ofx::source_ids();
+    const std::vector<std::string> want = {"unknown", "bt1886", "bt1886_shadows", "bt1886_shoulder", "aces", "hable", "agx",
+                                           "camera_log", "clip", "reinhard", "aces2_sdr"};
+    EXPECT_EQ(ids, want);
+    EXPECT_EQ(rudra_ofx::source_labels().size(), want.size());
+    EXPECT_EQ(rudra_ofx::default_source(), 1);   // BT.1886, as in 1.3.x
+}

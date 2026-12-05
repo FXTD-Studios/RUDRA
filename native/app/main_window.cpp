@@ -652,6 +652,7 @@ void MainWindow::build_menus() {
                 {"act:source-unknown", "rec"},    {"act:source-bt1886", "rec"},   {"act:source-aces", "rec"},
                 {"act:source-bt1886_shadows", "rec"},   {"act:source-bt1886_shoulder", "rec"},
                 {"act:source-hable", "rec"},        {"act:source-reinhard", "rec"},
+                {"act:source-aces2_sdr", "rec"},
                 {"act:source-agx", "rec"},        {"act:source-camera_log", "rec"}, {"act:source-clip", "rec"},
                 {"act:exposure-up", "rec"},      {"act:exposure-down", "rec"},  {"act:exposure-reset", "rec"},
                 {"act:strength-up", "rec"},       {"act:strength-down", "rec"},    {"act:reset-recon", "rec"}};

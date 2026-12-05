@@ -12,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <random>
 #include <thread>
@@ -387,21 +388,32 @@ rudra::ofx_fill::FillRequest fill_request(const Settings& s, const rudra::OfxGra
 
 }  // namespace
 
+// 5 Dec 2026: a host stores the Source choice as its index, so the plug-in's order is append-only and its own, not the
+// app's picker order. 1.3.x had the first nine in this order; Reinhard (3 Dec) had been put in the middle of the picker,
+// which moved AgX, Camera log and sRGB one place in a project saved before it (AgX opened as Reinhard). New entries go
+// at the end only.
+std::span<const rudra::SourceCurve> ofx_source_order() {
+    using S = rudra::SourceCurve;
+    static constexpr std::array<S, 11> kOrder = {S::Unknown, S::Bt1886, S::Bt1886Shadows, S::Bt1886Shoulder, S::Aces, S::Hable,
+                                                 S::Agx,     S::CameraLog, S::Clip,       S::Reinhard,       S::Aces2Sdr};
+    return kOrder;
+}
+
 std::vector<std::string> source_ids() {
     std::vector<std::string> v;
-    for (auto c : rudra::all_source_curves()) v.emplace_back(rudra::source_curve_id(c));
+    for (auto c : ofx_source_order()) v.emplace_back(rudra::source_curve_id(c));
     return v;
 }
 
 std::vector<std::string> source_labels() {
     std::vector<std::string> v;
-    for (auto c : rudra::all_source_curves()) v.emplace_back(rudra::source_curve_label(c));
+    for (auto c : ofx_source_order()) v.emplace_back(rudra::source_curve_label(c));
     return v;
 }
 
 int default_source() {
     int i = 0;
-    for (auto c : rudra::all_source_curves()) {
+    for (auto c : ofx_source_order()) {
         if (c == rudra::SourceCurve::Bt1886) return i;
         ++i;
     }

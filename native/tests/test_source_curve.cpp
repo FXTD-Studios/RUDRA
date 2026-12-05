@@ -37,7 +37,7 @@ constexpr Pin kPins[] = {
 TEST(SourceCurve, IdsRoundTrip) {
     for (SourceCurve c : all_source_curves()) EXPECT_EQ(parse_source_curve(source_curve_id(c)), c);
     EXPECT_FALSE(parse_source_curve("narkowicz"));
-    EXPECT_EQ(all_source_curves().size(), 10u);   // 1.5: Reinhard
+    EXPECT_EQ(all_source_curves().size(), 11u);   // 1.5: Reinhard; ACES 2 (5 Dec 2026)
     EXPECT_EQ(source_curve_id(SourceCurve::Bt1886), "bt1886");
     EXPECT_EQ(source_curve_id(SourceCurve::Bt1886Shadows), "bt1886_shadows");
     // Appended last: every stored enum value keeps its meaning.
@@ -397,4 +397,37 @@ TEST(SourceCurve, SuggestionFromTags) {
     EXPECT_FALSE(suggest_source_curve(false, {}, "cicp", "cICP colour primaries 1, transfer 1").hdr);
     EXPECT_EQ(suggest_source_curve(false, {}, "").curve, kSuggestedVideoCurve);
     EXPECT_FALSE(suggest_source_curve(false, {}, "").hdr);
+}
+
+// 1.5 (5 Dec 2026, configs/experiments/source_menu_curves_1_5.json): ACES 2, a table at the 256 video codes
+// (tools/source_menu_tables_1_5.py), read as video codes like BT.1886. ACES 1 and BT.2390 failed the gate: not entries.
+TEST(SourceCurve, Aces2IsTheBakedNeutralAxisAtEachVideoCode) {
+    EXPECT_EQ(int(SourceCurve::Aces2Sdr), 10);   // appended: stored indices keep their meaning
+    EXPECT_EQ(source_curve_id(SourceCurve::Aces2Sdr), "aces2_sdr");
+    EXPECT_EQ(parse_source_curve("aces2_sdr"), SourceCurve::Aces2Sdr);
+    EXPECT_FALSE(parse_source_curve("aces1_sdr"));
+    EXPECT_FALSE(parse_source_curve("bt2390_1000"));
+    EXPECT_TRUE(reads_video_codes(SourceCurve::Aces2Sdr));
+    const auto read_of = [](int code) {   // the BT.709 light of a video code, as BT.1886 reads it
+        const float v = float(code) / 255.0f;
+        return v < 0.081f ? v / 4.5f : std::pow((v + 0.099f) / 1.099f, 1.0f / 0.45f);
+    };
+    // configs/source_menu_tables_1_5.json at codes 64, 128, 200 (OpenColorIO 2.6.0). Gate part (1): within 0.01 stop.
+    const std::pair<int, float> pins[] = {{64, -3.576009f}, {128, -1.608401f}, {200, 0.538777f}};
+    for (const auto& [code, want] : pins) {
+        const float y = source_curve_inverse(SourceCurve::Aces2Sdr, read_of(code));
+        EXPECT_NEAR(std::log2(y), want, 2e-3f) << code;
+        EXPECT_NEAR(source_curve_forward(SourceCurve::Aces2Sdr, y), read_of(code), 2e-4f) << code;   // forward undoes it
+    }
+    float last = 0.0f;
+    for (int code = 1; code < 255; ++code) {
+        const float y = source_curve_inverse(SourceCurve::Aces2Sdr, read_of(code));
+        EXPECT_GT(y, last) << code;
+        last = y;
+    }
+    EXPECT_EQ(source_curve_params(SourceCurve::Aces2Sdr).size(), std::size_t(1 + kSourceCurveKnots));
+    EXPECT_EQ(source_curve_params(SourceCurve::Aces2Sdr, true).size(), std::size_t(1 + kSourceCurveKnots));
+    // The old entries are untouched: ACES is still the Narkowicz fit, the suggestion still BT.1886 shoulder.
+    EXPECT_TRUE(source_curve_params(SourceCurve::Aces).empty());
+    EXPECT_EQ(kSuggestedVideoCurve, SourceCurve::Bt1886Shoulder);
 }

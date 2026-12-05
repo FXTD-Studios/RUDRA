@@ -25,7 +25,10 @@ import torch
 # "bt1886_shadows" (14 Oct 2026, opt-in) is appended last so existing indices keep their meaning; so is
 # "bt1886_shoulder" (1.3.1, 25 Nov 2026, opt-in).
 BASELINE_CURVES: tuple[str, ...] = ("unknown", "bt1886", "aces", "hable", "agx", "camera_log", "clip", "bt1886_shadows",
-                                    "bt1886_shoulder", "reinhard")   # 1.5: "reinhard" appended (native SourceCurve::Reinhard)
+                                    "bt1886_shoulder", "reinhard",   # 1.5: "reinhard" appended (native SourceCurve::Reinhard)
+                                    "aces2_sdr")   # 1.5, 5 Dec 2026: appended (native table)
+# 1.5 (5 Dec 2026): ACES 2: native source_curve_tables_1_5.inc, from the same file (ACES 1 and BT.2390 failed their gate).
+VIDEO_TABLE_CURVES = ("aces2_sdr",)
 REINHARD_WHITE = 11.2           # native kReinhardWhite
 # native source_curve.hpp kShoulderKneeCode / kShoulderStops.
 SHOULDER_KNEE_CODE = 165.0 / 255.0
@@ -158,12 +161,24 @@ def _inverse(curve: str, display: np.ndarray) -> np.ndarray:
         return _inverse_bt1886_shoulder(display)
     if curve == "clip":
         return np.clip(display, 0.0, 0.995).astype(np.float32)
+    if curve in VIDEO_TABLE_CURVES:   # native inverse_video_table: the code is bt709_oetf(display), log2-linear between codes
+        t = _video_table(curve)
+        pos = np.clip(_bt709_oetf(np.clip(np.asarray(display, np.float32), 0.0, 1.0)), 0.0, 1.0) * 255.0
+        return np.exp2(np.interp(pos, np.arange(256), t)).astype(np.float32)
     if curve == "reinhard":   # native inverse_reinhard: the exact root of x^2 / W^2 + (1 - d) x - d = 0
         d = np.clip(np.asarray(display, np.float64), 0.0, 0.995)
         a, b = 1.0 / (REINHARD_WHITE * REINHARD_WHITE), 1.0 - d
         return ((-b + np.sqrt(b * b + 4.0 * a * d)) / (2.0 * a)).astype(np.float32)
     forward = {"hable": _forward_hable, "agx": _forward_agx, "camera_log": _forward_camera_log}[curve]
     return _table_inverse(forward, display)
+
+
+@lru_cache(maxsize=None)
+def _video_table(curve: str) -> np.ndarray:
+    import json
+    from pathlib import Path
+    p = Path(__file__).resolve().parents[1] / "configs" / "source_menu_tables_1_5.json"
+    return np.asarray(json.loads(p.read_text(encoding="utf-8"))["tables"][curve], np.float64)
 
 
 @lru_cache(maxsize=None)
