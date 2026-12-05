@@ -46,6 +46,7 @@ VARIANTS = {
     "lossy_source off": {"lossy_source": False},
     "source BT.1886 shoulder": {"source_curve": "bt1886_shoulder"},
     "clean_skies off": {"clean_skies": False},   # 1.5 Step 15: on by default, debands an 8-bit still
+    "partial lift shared on": {"clip_fill_partial_lift_shared": True},   # row 24's rule (5 Dec; off in 1.5, failed its gate)
 }
 
 

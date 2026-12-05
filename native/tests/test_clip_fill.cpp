@@ -841,3 +841,51 @@ TEST(ClipFill, TheFillsGainIsTheSameOnEverySource) {
     }
 }
 
+
+// 1.5 (5 Dec 2026, row 24, configs/experiments/row24_partial_lift_shared_1_5.json): 09V frame 90 around one of the
+// specks left after 3 Dec (row 4, col 4: 253/253/255, a near-white just under a clipped edge). The smoothing lifted its
+// red 0.64 stop and its green not at all: purple. Partly clipped, its own codes carry its colour, so a lift that would
+// change its lowest channel is shared. Fully clipped pixels (254 and up in every channel) keep per-channel lifts.
+// The rule failed its gate on water's flicker (+0.013 stop against +0.01) and is off in 1.5; this test keeps it working.
+TEST(ClipFillLossy, ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple) {
+    static const unsigned char kPatch[3][9][9] = {
+        {{40, 41, 40, 40, 41, 41, 42, 45, 44}, {63, 63, 59, 59, 58, 59, 56, 59, 54}, {118, 112, 104, 102, 101, 101, 105, 104, 93},
+         {225, 218, 208, 202, 201, 204, 216, 216, 196}, {255, 255, 254, 254, 253, 253, 253, 255, 255},
+         {254, 253, 253, 253, 254, 254, 253, 252, 252}, {251, 251, 251, 251, 252, 252, 250, 250, 249},
+         {252, 251, 251, 252, 250, 250, 249, 247, 249}, {249, 249, 249, 249, 250, 250, 247, 247, 249}},
+        {{83, 84, 87, 87, 88, 88, 89, 91, 91}, {87, 87, 87, 87, 87, 88, 87, 89, 88}, {129, 123, 117, 115, 115, 115, 123, 122, 111},
+         {226, 219, 212, 207, 207, 210, 222, 222, 205}, {254, 253, 254, 254, 253, 253, 253, 255, 255},
+         {254, 253, 253, 253, 254, 254, 253, 252, 252}, {253, 253, 253, 253, 254, 254, 252, 252, 251},
+         {254, 253, 253, 254, 255, 255, 254, 253, 254}, {254, 254, 254, 254, 255, 255, 253, 253, 254}},
+        {{108, 109, 110, 110, 111, 111, 112, 115, 115}, {108, 108, 109, 109, 112, 113, 109, 111, 112},
+         {144, 138, 137, 134, 134, 134, 141, 140, 130}, {236, 229, 223, 217, 217, 221, 232, 232, 217},
+         {255, 255, 255, 255, 255, 255, 255, 255, 255}, {254, 253, 255, 255, 255, 255, 253, 252, 252},
+         {253, 253, 253, 253, 254, 254, 252, 252, 251}, {254, 253, 255, 255, 255, 255, 253, 252, 253},
+         {255, 255, 255, 255, 255, 255, 252, 252, 253}}};
+    const int h = 9, w = 9;
+    PlanarBuffer s(3, h, w);
+    for (int c = 0; c < 3; ++c)
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) s.at(c, y, x) = kPatch[c][y][x] / 255.0f;
+    const SdrImage sdr(s);
+    // Green over the lower of red and blue, as the master lights it: under 0.97 is a speck.
+    auto green_ratio = [&](const ClipFill& f, int y, int x) {
+        float v[3];
+        for (int c = 0; c < 3; ++c) v[c] = std::pow(s.at(c, y, x), 2.4f) * std::exp2(f.gain_log2.plane(c)[std::size_t(y) * w + x]);
+        return v[1] / std::min(v[0], v[2]);
+    };
+    const ClipFillOptions before = lossy_source_clip_options({});   // the 1.5 default
+    const ClipFill old_fill = reconstruct_clipped(sdr, kEv, before);
+    ASSERT_FALSE(old_fill.gain_log2.empty());
+    EXPECT_LT(green_ratio(old_fill, 4, 4), 0.97f);   // 3 Dec's fill: the speck
+    ClipFillOptions after = lossy_source_clip_options({});   // off by default in 1.5 (failed its gate): asked for here
+    after.partial_lift_shared = true;
+    const ClipFill f = reconstruct_clipped(sdr, kEv, after);
+    ASSERT_FALSE(f.gain_log2.empty());
+    for (int y = 3; y < h; ++y)
+        for (int x = 1; x < w - 1; ++x) {
+            const int lo = std::min({kPatch[0][y][x], kPatch[1][y][x], kPatch[2][y][x]});
+            if (lo < 249 || lo > 253) continue;   // near-whites the fill classes partly clipped
+            EXPECT_GE(green_ratio(f, y, x), 0.97f) << y << "," << x;
+        }
+}

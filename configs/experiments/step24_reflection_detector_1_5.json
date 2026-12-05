@@ -1,0 +1,43 @@
+{
+  "name": "step24_reflection_detector_1_5",
+  "purpose": "1.5 Step 24 (checklist rows 26-31): find reflections on glass automatically, no mask, so the desktop app and the plug-in can dim them (core/reflection.hpp's split acts inside the found region)",
+  "registered": "2026-12-05, before any detector code and before any composite is generated or looked at",
+  "why_not_brightness": "the 4 Dec prototype keyed on bright smooth layers and took backlit fog (001) and a fireball (004) for reflections (34-81 % of the frame) while missing shop-window reflections (D:/v03/reflection_survey/SURVEY.md)",
+  "detector": {
+    "input": "the shot's SDR codes as the app reads them, 960 wide, every frame (or every 2nd for long shots); no HDR, no model output",
+    "cue_a_motion": "a second layer: dense optical flow (OpenCV DIS, medium preset) on the frame's band-pass texture and on its smooth low-pass separately; where both are reliable (forward-backward error under 1 px) and their motions differ by more than 1.5 px per frame, and the low-pass carries added light (its level above the texture layer's local floor), that pixel votes 'reflection'",
+    "cue_b_continuity": "structure under it continuous with the surroundings: gradient orientation inside a candidate area continues across its border (orientation agreement over a 9 px band) while local contrast inside is lower than outside by a veil: contrast_in = contrast_out x B / (B + S) for some S > 0 (a fitted additive veil, not a darker or blurred surface)",
+    "combine": "region = soft (0..1), per shot, steady over time: votes of (a) and (b), each area kept only if both cues agree on it in at least 30 % of its frames; then a temporal median over 5 frames and a 1/40-height feather. Static camera and static glass (no motion cue): cue (b) alone, with its threshold set on val",
+    "fallback_c": "a small learned classifier on cues (a), (b) and a 64x64 picture of the area, trained on the composites' train split, ONLY if (a)+(b) miss the val targets below; it then needs its own amendment before training",
+    "tuned_on": "composites val split only (thresholds of (a), (b), combine); never the real glass shots, never the negatives",
+    "user_override": "a Mask (plug-in) or drawn window (app) still adds or removes area; Reflection at 1 (default) is the master bit for bit wherever the region is"
+  },
+  "data": {
+    "composites": "tools/step24_glass_composites.py: reflections composited onto real plates the way glass does it: master = base + S, S = r(x) x blur(reflected scene) with r(x) a Fresnel-like falloff across a pane (0.04 at normal incidence up to 0.25 at the grazing edge, colour tint within 5 %), the reflected scene another camera move moving unlike the plate; pane = a soft-edged quadrilateral covering 10-60 % of the frame, or none (20 % of clips: negatives). Plates and reflected scenes from rudra_1_5_mix2/moves (Poly Haven camera moves, CC0), split as the moves are (train / val / test by scene); Base, S and the pane are known exactly",
+    "real_glass": "checklist row 25 (Ahmed): 10 or more real glass shots (watches, shop windows, phone screens, car paint, car windows; 8 and 10-bit; still and moving) with a hand-drawn reflection matte each, for scoring only. Frozen in configs/compare_set_reflection_1_5.json before the first score",
+    "negatives": "001 (fog), 003 (sky), 004 (fireball), 005 (sunlit trunk) from D:/v03, the ten check shots in D:/video, and 50 Meridian frames (configs/compare_set_step10.json, every 3rd shot)"
+  },
+  "success_criteria": {
+    "val_targets_for_a_b": "on the composites' val split, pixel recall and precision of region > 0.5 against pane & (S > 2 % of base): both 0.6 or more (means over clips); detected area on val negatives (no pane) under 2 % of the frame on 90 % of clips. Missed -> fallback (c) by amendment",
+    "gate": "ALL of: (1) real glass shots: mean pixel recall and precision against the hand mattes 0.5 or more each, 95 % interval by bootstrap over shots, lower ends 0.35 or more; (2) negatives: on every negative shot the region's area (soft, summed) under 2 % of the frame at its p95 over frames; (3) composites test split: inside the pane, Base (Reflection 0) closer to the known base than the master is: mean |log2| error after minus before, 95 % interval by bootstrap over clips, upper end below 0; (4) flicker: on the check shots with Reflection 0.5, T p95 (tools/step10_flicker.Meter) no more than the master's + 0.01, and 0.10 or less wherever the master is; (5) Reflection 1: the master bit for bit on every shot (native test); (6) time per 1080p frame recorded",
+    "fallback": "if the gate fails, 1.5 ships the region from a Mask (plug-in) and a drawn window (app) only, as PLAN_1_5 Step 24 says; the automatic region does not ship"
+  },
+  "compute": "CPU (cues, composites); GPU only for fallback (c)",
+  "result_2026_12_05_val_cues": {
+    "composites": "recipes frozen (G:/datasets/corpora/rudra_reflection_composites_1_5/recipes.jsonl: 400 train, 60 val, 60 test, 109 without a pane); val rendered",
+    "cues_a_b": "tools/step24_reflection_detect.py at its first parameters, val (49 panes, 11 negatives): recall 0.060, precision 0.296, negatives under 2 % on 0.64 of clips: targets missed (reports/step24/detect_val.md)",
+    "diagnosis": "on 12 val clips, how well each cue alone ranks pane pixels above the rest (AUC, 0.5 = chance): warp residual after one dense flow 0.64 (0.16-0.92 by clip), the veil (local floor over median) 0.54. The camera moves 10-20 px a frame and both the texture and the smooth layer follow it; the reflection's own drift is a few px: the two-layer motion is weak against flow error, and a bright plate under the glass hides the veil",
+    "next": "fallback (c): a small learned classifier, as registered. It needs its own amendment (inputs, size, training on the train split, the same val targets) before any training, and the GPU. Thresholds of (a)/(b) are not tuned further on val (they could not reach the targets: the best single cue is near chance on a third of clips)"
+  },
+  "amendment_2026_12_05_model": {
+    "written": "5 Dec, after cues (a)+(b) missed the val targets and before any feature export, training or look at the train split; registered fallback (c)",
+    "inputs": "per frame t of a shot, at 480x270: the SDR codes of t-1, t, t+1 (9 channels, /255); |log2 Y_t - log2 Y_(t-1) warped to t| and the same from t+1 (2 channels, DIS medium flow); log2 of cue (b)'s floor-over-median ratio (1 channel). 12 channels. Nothing from the HDR",
+    "target": "the visible reflection: pane > 0.5 and S > 2 % of base (max over channels), per frame",
+    "model": "a small U-Net (3 levels, 24/48/96 channels, about 0.2 M weights), one logit per pixel",
+    "training": "composites train split only (400 clips, 7 frames each), random 192x192 crops, flips, batch 16, AdamW lr 1e-3 with cosine decay, weight decay 1e-4, BCE + soft Dice, 15,000 steps or 60 minutes, seed 20261205. The LAST weights are used: no checkpoint is picked on val",
+    "shot_region": "mean of the per-frame probabilities over the shot, threshold 0.5 (fixed, not tuned), feather 1/40 of the height, at 960x540 for scoring",
+    "val": "the same val targets (recall and precision 0.6 or more; negatives under 2 % on 90 % of clips), scored once. Missed: automatic detection does not ship in 1.5; Mask (plug-in) and drawn window (app) only",
+    "then": "if val passes, the registered gate (1)-(6) unchanged; the real-glass shots (row 25) decide part (1)",
+    "tool": "tools/step24_reflection_model.py export | train | val ; runner tmp/STEP24_MODEL_1_5.ps1"
+  }
+}

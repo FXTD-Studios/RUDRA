@@ -98,6 +98,11 @@ struct ClipFillOptions {
     // 1.5 (3 Dec 2026), acceptance only (configs/experiments/clipfill_composite_gain_1_5.json): hand the fill to
     // composite() as before, a residual against this fill's own baseline, instead of the gain. The gate's "before".
     bool legacy_residual = false;
+    // 1.5 (5 Dec 2026, row 24): with smooth_px > 0, where the smoothing's gain would change a partly clipped pixel's
+    // lowest channel, its lift is one amount for the three channels (as its darkening already is). OFF in 1.5: it
+    // cleared 09V's specks but failed its gate (configs/experiments/row24_partial_lift_shared_1_5.json: water's
+    // flicker +0.013 stop, 95 % interval +0.011 to +0.015, against +0.01). Kept for a later registration.
+    bool partial_lift_shared = false;
     // 1.2.7 (multi-role review of 1.2.6, 20 Nov 2026): stage 1 takes the clipped
     // channel's chroma from the clean pixels around it. Beside a dark silhouette
     // those can be a differently lit surface, and a few partly clipped pixels then

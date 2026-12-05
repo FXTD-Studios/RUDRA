@@ -1,0 +1,43 @@
+{
+  "name": "row24_partial_lift_shared_1_5",
+  "purpose": "1.5 checklist row 24: the 09V specks left on the default Source (119 on the BT.1886 shoulder, 54 on plain BT.1886 after clipfill_composite_gain_1_5)",
+  "registered": "2026-12-05, before any code of this change",
+  "cause": "reports/specks_09v_shoulder_reading.md: near-white source pixels (253/253/253, 251/253/255) not clipped in every channel get about 20 % more red than green from the lossy smoothing's per-channel LIFT; 3 Dec's rule (core/src/clip_fill.cpp reconstruct_crop) shares only the darkening when the gain would change the pixel's lowest channel.",
+  "change": "In reconstruct_crop's lossy smoothing, for a pixel the fill classes partial (cls kPartial: some channels below the clip zone, so its own codes still carry its colour), when the gain would change which channel is lowest (the existing 2.4-gamma test), the lift is shared too: one amount per pixel, the channels' lifts weighted as the darkening is (wsum). Fully clipped pixels (kFull, colour unknown, the fill's colour recovery) and every pixel whose lowest channel stays keep per-channel lifts as today. New ClipFillOptions::partial_lift_shared (on); master param clip_fill_partial_lift_shared=false gives 'before' in the same build. Nothing changes without lossy_source (smooth_px 0).",
+  "fixed_in_advance": "no threshold or weight is new: the reorder test and the weights are 3 Dec's",
+  "success_criteria": {
+    "gate": "ALL of, same build, before = clip_fill_partial_lift_shared false: (1) 09V specks (tools/bisect_09v_specks.py count, fresh renders) on the BT.1886 shoulder no more than 12 (10 % of 119) and on plain BT.1886 no more than 54; (2) truth: tools/clipfill_gate.py part 2, Meridian, Source BT.1886 shoulder, lossy source on: PU21 at -3 EV after minus before lower end above -0.10 dB; (3) flicker: no check shot's T p95 up more than 0.01 stop; (4) colour (tools/clipfill_gate.py colour, 04 / 01V / 03V, lossy source on, BT.1886 shoulder): after's bright saturation change and hue median within 2 points / 0.5 degree of before's, or better; (5) native tests pass, the flame test (ClipFillLossy.CompressionNoiseNearWhiteIsSmoothedNotAmplified) included, and a new test: a partial near-neutral pixel whose neighbours would lift red alone stays neutral",
+    "fallback": "if it fails, the specks stay a known limit in the release notes"
+  },
+  "compute": "CPU (native renders on Windows)",
+  "amendment_2026_12_05_colour": "Made before any result, while writing the runner: criterion (4) now uses the existing colour gate (tools/clipfill_gate.py colour) as 3 Dec's clip-fill change did, instead of a dE ITP bound that tool does not compute.",
+  "runner": "tmp/ROW24_GATE_1_5.ps1 (Windows, CPU): build, native tests, tools/bisect_09v_specks.py on BT.1886 and the shoulder, tools/clipfill_gate.py --experiment row24 truth / colour / flicker / report",
+  "vm_model_2026_12_05": "Not the gate (the clip fill alone, G:/rudra_training/vm_build/specks/row24.py, no composite): 09V frames 1/30/60/90 specks with the lossy fill, before -> after: shoulder 10/59/66/88 -> 0/0/0/0, BT.1886 8/11/50/36 -> 0/0/0/0; 5-8k pixels a frame change, 99th percentile 0.26-0.32 stop on a channel. Flame test 0.426 (needs < 0.5), unchanged.",
+  "result_2026_12_05_part5": {
+    "run": "reports/native_tests_2026-12-05_1642.txt",
+    "core": "634 of 635 pass: ClipFillLossy.ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple, CompressionNoiseNearWhiteIsSmoothedNotAmplified (the flame test) and TheSmoothingsDarkeningDoesNotTurnANearWhitePurple pass",
+    "failed": "VideoGraded.AMovieExportTakesTheShotsDeadPixelsOut ('Missing/unsupported colour transfer; specify --input-transfer'): native/tests/test_video_graded.cpp and native/cli/master.cpp are the other session's uncommitted dead-pixel work, not touched by this change; recorded, not counted against part (5)",
+    "app": "281 pass, 13 skipped (model / GPU), 0 failed"
+  },
+  "result_2026_12_05": {
+    "run": "tmp/ROW24_GATE_1_5.ps1 -SkipTests (5 Dec, 17:12-18:12 Cairo): reports/specks_09v_row24_bt1886*.md, reports/row24_gate/report.md",
+    "part1_specks": "PASS: BT.1886 shoulder 119 -> 0 (limit 12), plain BT.1886 54 -> 0 (limit 54); the 'partial lift shared off' variant reproduces 119 and 54",
+    "part2_truth": "PASS: Meridian, shoulder, lossy on: -0.003 dB [-0.014, +0.011], 97 frames / 64 shots. Reported: moves +0.016 [+0.004, +0.032]; BT.1886 Meridian +0.008, moves -0.004",
+    "part3_flicker": "FAIL on one shot: water T p95 0.140 -> 0.153 (+0.013 against +0.01). Lower on 01V, 02V, 03V, Porch; fire +0.002; the rest unchanged",
+    "part4_colour": "PASS: 04, 01V, 03V unchanged to the reported digits",
+    "part5_tests": "PASS for this change (see result_2026_12_05_part5)",
+    "verdict": "FAIL as registered (part 3, water +0.013). Not shipped unless Ahmed amends; any amendment is post-hoc and is disclosed."
+  },
+  "amendment_2026_12_05_noise": {
+    "written": "5 Dec, after the gate result (part 3 failed on water, +0.013) and before this check ran; post-hoc, disclosed",
+    "asked_by": "Ahmed: measure water's noise first, then decide",
+    "check": "tools/clipfill_gate.py flicker-noise --experiment row24 --shot water: the same before/after renders, T p95 after minus before with a 95 % interval from a moving-block bootstrap over frame pairs (blocks of 8, 2,000 draws, seed 20261205); also each half of the shot",
+    "rule": "If the interval's lower end is at or below +0.01 stop, water's rise is not shown to exceed the limit and part 3 counts as passed under this amendment (release notes say so). If the lower end is above +0.01, the failure stands and the change does not ship."
+  },
+  "result_2026_12_05_noise": {
+    "run": "tmp/ROW24_NOISE_1_5.ps1 (reports/row24_gate/flicker_noise_water.json), 123 frame pairs",
+    "t_p95": "before 0.140, after 0.153; difference +0.013, 95 % interval +0.011 to +0.015; both halves of the shot agree (+0.014, +0.011)",
+    "verdict": "the interval's lower end (+0.011) is above +0.01: under amendment_2026_12_05_noise the part 3 failure STANDS"
+  },
+  "status": "closed: FAIL, not shipped. ClipFillOptions::partial_lift_shared and the master param stay in the code, default off; the native test keeps the rule working for a later registration (it needs a fix for water's flicker first)"
+}
