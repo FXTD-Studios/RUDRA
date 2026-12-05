@@ -40,12 +40,16 @@ import step20_menu_curves as mc  # noqa: E402
 
 CORPUS = "G:\\datasets\\corpora\\rudra_netflix_realsdr_20261001"
 SETS = {"aom": REPO / "configs" / "compare_set_realsdr_1_5.json",
-        "meridian": REPO / "configs" / "compare_set_realsdr_meridian_1_5.json"}
+        "meridian": REPO / "configs" / "compare_set_realsdr_meridian_1_5.json",
+        "dev": REPO / "configs" / "compare_set_realsdr_dev_1_5.json"}
+SET_TITLES = {"aom": ("Meridian", "Sol Levante"), "dev": ("Nocturne", "Sparks", "Cosmos Laundromat")}
+SET_STRIDE = {"aom": 1, "dev": 3}   # dev: every 3rd frame of each shot (row 24a's development set)
 SET = SETS["aom"]
 OUT = REPO / "reports" / "step20"
 CACHE = OUT / "realsdr_rows.jsonl"
 STEM = "realsdr"
 TITLES = ("Meridian", "Sol Levante")
+STRIDE = 1
 WIDTH = 960
 EVS = ("pu_-3ev", "pu_+3ev")
 M2020_709 = np.linalg.inv(s10.M709_2020.astype(np.float64)).astype(np.float32)
@@ -118,6 +122,15 @@ def cmd_freeze(a) -> int:
     rows = [json.loads(l) for l in raw.decode("utf-8").splitlines() if l.strip()]
     items = [{k: r[k] for k in ("asset_id", "title", "shot", "frame_index", "sdr_path", "hdr_path", "sdr_member_crc32",
                                 "hdr_member_crc32")} for r in rows if r["title"] in TITLES and not r.get("excluded")]
+    if STRIDE > 1:
+        seen = defaultdict(int)
+        keep = []
+        for i in items:
+            k = (i["title"], i["shot"])
+            if seen[k] % STRIDE == 0:
+                keep.append(i)
+            seen[k] += 1
+        items = keep
     if SET.exists():
         old = json.loads(SET.read_text(encoding="utf-8"))
         if old["manifest_sha256"] != hashlib.sha256(raw).hexdigest() or [i["asset_id"] for i in old["items"]] != [i["asset_id"] for i in items]:
@@ -126,9 +139,12 @@ def cmd_freeze(a) -> int:
         return 0
     SET.write_text(json.dumps({
         "name": "compare_set_realsdr_1_5", "created": time.strftime("%Y-%m-%d"),
-        "purpose": "held-out REAL SDR (Netflix's Dolby Vision trim pass) against its HDR master: 1.5 Step 20 (checklist row 18)",
+        "purpose": ("development set for row 24a (the default Source): titles never scored for that question"
+                    if a.set == "dev" else "held-out REAL SDR (Netflix's Dolby Vision trim pass) against its HDR master: 1.5 Step 20 (checklist row 18)"),
         "corpus": CORPUS, "manifest_sha256": hashlib.sha256(raw).hexdigest(), "titles": list(TITLES),
-        "rule": "never used to train or to choose a rule, a threshold or a model; Step 22 and later steps must not train on Sol Levante or Meridian",
+        "rule": ("chooses row 24a's default Source; Nocturne and Sparks stay training titles" if a.set == "dev" else
+                 "never used to train or to choose a rule, a threshold or a model; Step 22 and later steps must not train on Sol Levante or Meridian"),
+        "stride": STRIDE,
         "counts": {t: {"frames": sum(1 for i in items if i["title"] == t), "shots": len({i["shot"] for i in items if i["title"] == t})} for t in TITLES},
         "items": items}, indent=1) + "\n", encoding="utf-8")
     print(f"frozen {len(items)} frames -> {SET}")
@@ -219,11 +235,13 @@ def main(argv=None) -> int:
     ap.add_argument("--path-map", action="append", default=[])
     ap.add_argument("--budget", type=float, default=0.0)
     ap.add_argument("--shard", default=None, help="score: k/n, a worker of n (its own cache file)")
-    ap.add_argument("--set", choices=tuple(SETS), default="aom", help="aom: the aom pairs; meridian: every Meridian shot (encode)")
+    ap.add_argument("--set", choices=tuple(SETS), default="aom", help="aom: the aom pairs; meridian: every Meridian shot (encode); dev: row 24a's development titles")
     a = ap.parse_args(argv)
-    global SET, CACHE, STEM
+    global SET, CACHE, STEM, TITLES, STRIDE
     SET = SETS[a.set]
-    STEM = "realsdr" if a.set == "aom" else "realsdr_meridian"
+    STEM = {"aom": "realsdr", "meridian": "realsdr_meridian", "dev": "realsdr_dev"}[a.set]
+    TITLES = SET_TITLES.get(a.set, TITLES)
+    STRIDE = SET_STRIDE.get(a.set, 1)
     CACHE = OUT / f"{STEM}_rows.jsonl"
     s16.MAPS[:] = [tuple(m.split("=", 1)) for m in a.path_map]
     return {"freeze": cmd_freeze, "score": cmd_score, "report": cmd_report}[a.cmd](a)

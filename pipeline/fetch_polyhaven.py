@@ -58,9 +58,10 @@ def get_json(url: str) -> dict:
     raise AssertionError("unreachable")
 
 
-def listing() -> list[str]:
-    """Every HDRI slug, in a stable order so --skip/--limit mean something."""
-    return sorted(get_json(f"{API}/assets?t=hdris"))
+def listing(categories: str | None = None) -> list[str]:
+    """Every HDRI slug (or those in the comma-separated Poly Haven categories, e.g. "skies"), in a stable order so
+    --skip/--limit mean something."""
+    return sorted(get_json(f"{API}/assets?t=hdris" + (f"&c={categories}" if categories else "")))
 
 
 def pick(slug: str, res: str, fmt: str) -> tuple[str, int] | None:
@@ -123,6 +124,8 @@ def main() -> int:
                          "with render_hdri_moves.py --done-file: a fetch / "
                          "render / drop loop otherwise re-fetches every "
                          "panorama the renderer has already deleted.")
+    ap.add_argument("--categories", default=None,
+                    help="only these Poly Haven categories, comma-separated (1.5 row 14: skies)")
     ap.add_argument("--list", action="store_true", help="print the slugs and exit")
     ap.add_argument("--count", action="store_true",
                     help="print how many HDRIs are published, and nothing else. "
@@ -132,7 +135,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="resolve URLs, fetch nothing")
     args = ap.parse_args()
 
-    slugs = args.slugs or listing()
+    slugs = args.slugs or listing(args.categories)
     if args.count:
         print(len(slugs))
         return 0

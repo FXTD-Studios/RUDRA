@@ -619,7 +619,16 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
             const float shared = reorders && wtot > 0.0f
                                      ? (wsum[0][i] * dark[0][i] + wsum[1][i] * dark[1][i] + wsum[2][i] * dark[2][i]) / wtot
                                      : 0.0f;
-            for (int c = 0; c < 3; ++c) out.gain_log2.plane(c)[i] = lift[c][i] + (reorders ? shared : dark[c][i]);
+            // 1.5 (5 Dec 2026, row 24, configs/experiments/row24_partial_lift_shared_1_5.json): the 09V specks left
+            // after 3 Dec are near-whites (253/253/253) the smoothing LIFTS red over green. A partly clipped pixel's
+            // own codes still carry its colour, so there a reordering lift is shared as the darkening is. A fully
+            // clipped pixel keeps per-channel lifts: there the fill recovers a colour the codes lost.
+            const bool share_lift = reorders && wtot > 0.0f && opt.partial_lift_shared && cls[i] == kPartial;
+            const float shared_lift = share_lift
+                                          ? (wsum[0][i] * lift[0][i] + wsum[1][i] * lift[1][i] + wsum[2][i] * lift[2][i]) / wtot
+                                          : 0.0f;
+            for (int c = 0; c < 3; ++c)
+                out.gain_log2.plane(c)[i] = (share_lift ? shared_lift : lift[c][i]) + (reorders ? shared : dark[c][i]);
         });
     }
     return out;

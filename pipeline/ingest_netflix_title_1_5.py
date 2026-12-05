@@ -38,6 +38,16 @@ TITLES = {
                "stride": 30, "encoding": "P3-D65 PQ EXR, 4000-nit grade"},
     "chimera": {"src": "netflix_chimera", "pattern": r"^(Chimera_DCI4k2398p_HDR_P3PQ)_(\d{5})\.tif$", "fps": 23.976,
                 "stride": 12, "encoding": "P3-D65 PQ 16-bit TIFF, DCI 4K"},
+    # 1.5 checklist row 11 (5 Dec): the titles tmp/STEP19_FETCH_1_5.ps1 downloaded. Their files are already every
+    # 12th frame (0.5 s), so the stride keeps each one. Sol Levante is held out (row 18) and the SDR masters are not
+    # HDR: neither is ingested.
+    "cosmos": {"src": "netflix_open/cosmos/CosmosLaundromat/exr",
+               "pattern": r"^(CosmosLaundromat_2k24p_HDR_P3PQ)_(\d{5})\.exr$", "fps": 24.0, "stride": 12,
+               "encoding": "P3-D65 PQ EXR, 2048x858, CG (Blender)"},
+    # Chimera 23.98p frames fetched on 5 Dec that netflix_chimera (row 3's ingest) does not hold.
+    "chimera_more": {"src": "netflix_open/chimera2398/Chimera/tif_DCI4k2398p",
+                     "pattern": r"^(Chimera_DCI4k2398p_HDR_P3PQ)_(\d{5})\.tif$", "fps": 23.976, "stride": 12,
+                     "encoding": "P3-D65 PQ 16-bit TIFF, DCI 4K", "skip_held_in": "netflix_chimera"},
 }
 SPLIT = "train"
 LICENCE = {
@@ -83,6 +93,9 @@ def inventory(title: str, sources: Path = SOURCES, mix: Path = MIX) -> Path:
     if not found:
         raise SystemExit(f"{title}: no frames matching {cfg['pattern']} in {src}")
     keep = pick_frames(list(found), cfg["stride"])
+    if cfg.get("skip_held_in"):   # frames another title's ingest already took (same numbers, same movie)
+        held = {int(m.group(2)) for p in (sources / cfg["skip_held_in"]).iterdir() if (m := rx.match(p.name))}
+        keep = [n for n in keep if n not in held]
     scene = f"{src.as_posix()}::{stem}"
     dst = dst_of(title, mix)
     dst.mkdir(parents=True, exist_ok=True)

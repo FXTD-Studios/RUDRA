@@ -57,7 +57,13 @@ FRESH = Path("G:/rudra_training/v5_fresh_1_5")
 COLOUR_SHOTS = ("v02_04", "01V", "03V")
 GATED_CURVE = "bt1886_shoulder"
 CURVES = ("bt1886_shoulder", "bt1886")
-VARIANTS = {"before": True, "after": False}        # clip_fill_legacy_residual
+VARIANTS = {"before": {"clip_fill_legacy_residual": True}, "after": {}}   # master params on top of the render's own
+TRUTH_LOSSY = False
+# --experiment row24 (configs/experiments/row24_partial_lift_shared_1_5.json): before = 5 Dec's shared lift off, in
+# the same build; the change acts only with lossy source on, so the truth part renders with it too.
+EXPERIMENTS = {"row24": {"variants": {"before": {"clip_fill_partial_lift_shared": False},
+                                      "after": {"clip_fill_partial_lift_shared": True}},
+                         "out": "row24_gate", "truth_lossy": True}}
 PU_LIMIT, FLICKER_LIMIT, SAT_POINTS, HUE_DEG = -0.10, 0.01, 0.02, 0.5
 
 
@@ -74,8 +80,8 @@ def cli_path(arg: str) -> str:
     return arg
 
 
-def render(cli: str, png: Path, exr: Path, curve: str, legacy: bool, lossy: bool) -> None:
-    params = {"source_curve": curve, "container": "acescg", "clip_fill_legacy_residual": legacy, "lossy_source": lossy}
+def render(cli: str, png: Path, exr: Path, curve: str, variant: dict, lossy: bool) -> None:
+    params = {"source_curve": curve, "container": "acescg", "lossy_source": lossy, **variant}
     r = subprocess.run([cli, "master", "analytic", str(png), "--out", str(exr), "--params", json.dumps(params)],
                        capture_output=True, text=True)
     if r.returncode != 0 or not exr.is_file():
@@ -146,7 +152,7 @@ def cmd_truth(a) -> int:
             for name, legacy in VARIANTS.items():
                 exr = work / f"{curve}_{name}.exr"
                 if not exr.is_file():
-                    render(a.cli, png, exr, curve, legacy, False)
+                    render(a.cli, png, exr, curve, legacy, TRUTH_LOSSY)
                 p = nits(read_ap1(exr, size))
                 k = s10.fit(p @ b9.W2020, ty, codes.max(-1))
                 if k is None:
@@ -231,14 +237,78 @@ def cmd_flicker(a) -> int:
     return 0
 
 
+def cmd_flicker_noise(a) -> int:
+    """How much one shot's T p95 moves by chance: the paired before/after difference with a 95 % interval from a
+    moving-block bootstrap over frame pairs (blocks of 8, 2,000 draws, seed 20261205). Same still pixels for both (the
+    mask reads the source codes only). Row 24 amendment_2026_12_05_noise (written before this run)."""
+    import step10_flicker as fl
+    shot = Path(a.video) / a.shot
+    if not shot.is_file():
+        cands = [p for p in Path(a.video).iterdir() if p.stem == a.shot]
+        if not cands:
+            sys.exit(f"no movie {a.shot} in {a.video}")
+        shot = cands[0]
+    bins = fl.BINS
+    hist = {k: [] for k in VARIANTS}
+    work = WORK / "flicker_noise" / shot.stem
+    work.mkdir(parents=True, exist_ok=True)
+    prev = {}
+    for i, codes8 in enumerate(fl.frames(shot, 960)):
+        png = work / f"f_{i:05d}.png"
+        cv2.imwrite(str(png), codes8[..., ::-1])
+        ys = {}
+        for name, variant in VARIANTS.items():
+            exr = work / f"f_{i:05d}_{name}.exr"
+            render(a.cli, png, exr, GATED_CURVE, variant, True)
+            ys[name] = nits(read_ap1(exr)).astype(np.float32) @ fl.W2020
+            exr.unlink()
+        png.unlink()
+        if prev:
+            pc = prev["codes"]
+            still = ((codes8.max(-1) >= fl.CLIP_CODE)
+                     & (np.abs(codes8.astype(np.int16) - pc.astype(np.int16)).max(-1) <= fl.STILL_CODES))
+            for name in VARIANTS:
+                y, py = ys[name], prev[name]
+                m = still & (y > 0) & (py > 0)
+                d = np.abs(np.log2(y[m]) - np.log2(py[m])) if m.any() else np.zeros(0)
+                hist[name].append(np.histogram(np.minimum(d, bins[-1] - 1e-6), bins)[0])
+        prev = {"codes": codes8, **ys}
+    shutil.rmtree(work, ignore_errors=True)
+    H = {k: np.asarray(v, np.int64) for k, v in hist.items()}
+    n = len(H["after"])
+
+    def p95(h):
+        c = np.cumsum(h)
+        return float(bins[min(int(np.searchsorted(c, 0.95 * c[-1])) + 1, len(bins) - 1)]) if c[-1] else float("nan")
+
+    full = {k: p95(H[k].sum(0)) for k in H}
+    rng = np.random.default_rng(20261205)
+    B, L = 2000, 8
+    starts = np.arange(max(1, n - L + 1))
+    diffs = []
+    for _ in range(B):
+        idx = np.concatenate([np.arange(s0, min(s0 + L, n)) for s0 in rng.choice(starts, size=int(np.ceil(n / L)))])[:n]
+        diffs.append(p95(H["after"][idx].sum(0)) - p95(H["before"][idx].sum(0)))
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    halves = {k: [p95(H[k][: n // 2].sum(0)), p95(H[k][n // 2:].sum(0))] for k in H}
+    res = {"shot": shot.stem, "pairs": n, "t_p95": full, "diff": full["after"] - full["before"],
+           "diff_ci95": [float(lo), float(hi)], "halves": halves}
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"flicker_noise_{shot.stem}.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    print(json.dumps(res, indent=1))
+    return 0
+
+
 def load(part: str) -> list:
     p = OUT / f"{part}.jsonl"
     return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()] if p.is_file() else []
 
 
 def cmd_report(a) -> int:
-    out = {"registration": "configs/experiments/clipfill_composite_gain_1_5.json", "parts": {}}
-    md = ["# Clip fill handover: gate parts (2)-(4)", ""]
+    row24 = OUT.name == "row24_gate"
+    out = {"registration": "configs/experiments/" + ("row24_partial_lift_shared_1_5.json" if row24 else "clipfill_composite_gain_1_5.json"),
+           "parts": {}}
+    md = ["# " + ("Row 24, shared lift on partly clipped near-whites" if row24 else "Clip fill handover") + ": gate parts (2)-(4)", ""]
     # (2) truth
     t = load("truth")
     for curve in CURVES:
@@ -302,15 +372,24 @@ def cmd_report(a) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("part", choices=["truth", "colour", "flicker", "report"])
+    ap.add_argument("part", choices=["truth", "colour", "flicker", "report", "flicker-noise"])
+    ap.add_argument("--shot", default="water", help="flicker-noise: the movie's name in --video")
     ap.add_argument("--cli", default=str(REPO / "build" / "native_gate_b" / "cli" / "Release" / "rudra-native.exe"))
     ap.add_argument("--video", default="D:\\video")
     ap.add_argument("--budget", type=float, default=0.0, help="minutes, then stop (run again to go on)")
     ap.add_argument("--keep", action="store_true", help="keep the rendered masters")
+    ap.add_argument("--experiment", choices=["clipfill"] + list(EXPERIMENTS), default="clipfill",
+                    help="clipfill: clipfill_composite_gain_1_5 (3 Dec); row24: row24_partial_lift_shared_1_5")
     a = ap.parse_args(argv)
+    if a.experiment != "clipfill":
+        global VARIANTS, OUT, WORK, TRUTH_LOSSY
+        e = EXPERIMENTS[a.experiment]
+        VARIANTS, TRUTH_LOSSY = e["variants"], e["truth_lossy"]
+        OUT, WORK = REPO / "reports" / e["out"], REPO / "bench" / e["out"]
     if a.part != "report":
         a.cli = cli_path(a.cli)
-    return {"truth": cmd_truth, "colour": cmd_colour, "flicker": cmd_flicker, "report": cmd_report}[a.part](a)
+    return {"truth": cmd_truth, "colour": cmd_colour, "flicker": cmd_flicker, "report": cmd_report,
+            "flicker-noise": cmd_flicker_noise}[a.part](a)
 
 
 if __name__ == "__main__":
