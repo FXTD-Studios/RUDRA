@@ -15,6 +15,7 @@
 #include "rudra/video/ffmpeg_check.hpp"
 #include "rudra/deliver/sequence_encode.hpp"
 
+#include <QRegularExpression>
 #include <QActionGroup>
 #include <QApplication>
 #include <QDialog>
@@ -323,7 +324,8 @@ void MainWindow::headroom_after_present() {
 }
 
 void MainWindow::headroom_failed(const Error& e) {
-    headroom_problem_ = qs(e.message);
+    headroom_problem_ = qs(e.message).replace(QRegularExpression(QStringLiteral("; specify --input-\\w+")),
+                                              QStringLiteral(": the movie does not say it"));   // 1.5 final: no command-line wording
     log(QStringLiteral("headroom preview: ") + headroom_problem_ +
         (e.detail.empty() ? QString() : QStringLiteral(" (") + qs(e.detail) + QStringLiteral(")")));
     // Nothing older and no legacy picture stands in for the refused preview.

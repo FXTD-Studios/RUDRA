@@ -181,6 +181,13 @@ std::vector<BatchShot> batch_shots_from(const std::vector<fs::path>& paths) {
     return out;
 }
 
+fs::path batch_shot_folder(const fs::path& root, const QString& name) {
+    std::error_code ec;
+    fs::path out = root / pq(name);
+    for (int k = 2; fs::exists(out, ec) && k < 1000; ++k) out = root / pq(QStringLiteral("%1_v%2").arg(name).arg(k, 3, 10, QLatin1Char('0')));
+    return fs::exists(out, ec) ? fs::path() : out;
+}
+
 QString batch_clean_name(const QString& title) {
     QString n = title.trimmed();
     // "clip.mov" / "plate.png": the name without the media extension.
@@ -418,9 +425,9 @@ QJsonObject batch_request(const BatchJob& j, QString* why) {
     const fs::path root = pq(j.render_dir.trimmed());
     fs::create_directories(root, ec);
     if (!fs::is_directory(root, ec)) return refuse(QStringLiteral("The render folder cannot be made: ") + j.render_dir);
-    fs::path out = root / pq(name);
-    for (int k = 2; fs::exists(out, ec) && k < 1000; ++k) out = root / pq(name + "_" + QString::number(k));
-    if (fs::exists(out, ec)) return refuse(QStringLiteral("Too many renders called %1 here.").arg(name));
+    const fs::path out = batch_shot_folder(root, name);   // 1.5 final: <root>/<shot>, then <shot>_v002 ...
+    if (out.empty()) return refuse(QStringLiteral("Too many renders called %1 here.").arg(name));
+    name = qp(out.filename());   // the files carry the folder's name: SH010_v002/SH010_v002.1001.exr
     const DeliverChoice c = batch_effective(j);
     QJsonObject req = aces_deliver_fields(c);
     QJsonArray sources;

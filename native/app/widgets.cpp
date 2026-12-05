@@ -1,5 +1,8 @@
 #include "widgets.hpp"
 
+#include <QFocusEvent>
+#include <QKeyEvent>
+
 #include "theme.hpp"
 
 #include <QButtonGroup>
@@ -526,6 +529,30 @@ QPushButton* add_fold(QVBoxLayout* into, QWidget* parent, const QString& id, con
         QSettings().setValue(settings_key, on);
     });
     return fold;
+}
+
+PromptEdit::PromptEdit(QWidget* parent, int lines) : QPlainTextEdit(parent) {
+    setObjectName(QStringLiteral("promptEdit"));
+    setProperty("role", "prompt");
+    setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    setTabChangesFocus(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    const int h = fontMetrics().lineSpacing() * std::max(2, lines) + 18;
+    setMinimumHeight(h);
+    setMaximumHeight(h + fontMetrics().lineSpacing() * 2);
+}
+
+void PromptEdit::focusOutEvent(QFocusEvent* e) {
+    QPlainTextEdit::focusOutEvent(e);
+    if (finished) finished();
+}
+
+void PromptEdit::keyPressEvent(QKeyEvent* e) {
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier)) {
+        if (finished) finished();
+        return;
+    }
+    QPlainTextEdit::keyPressEvent(e);
 }
 
 }  // namespace rudra::app

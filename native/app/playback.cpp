@@ -21,7 +21,9 @@ Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::p
     if (start < 0 || start >= count) return make_error(ErrorCode::InvalidArgument, "playback starts outside the movie");
     auto ffmpeg = find_executable("ffmpeg");
     if (!ffmpeg) return make_error(ErrorCode::NotFound, "ffmpeg is not on PATH");
-    auto video = open_video_source(movie, VideoArgs{});
+    // 1.5 final: an untagged SDR movie plays through this path too (ffmpeg converts to RGB itself; the size is all
+    // that is read here), read as Rec.709 like every other way into the app.
+    auto video = open_video_source_sdr(movie);
     if (!video) return video.error();
     int w = video->stream.width, h = video->stream.height;
     char ss[64];

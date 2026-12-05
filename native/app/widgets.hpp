@@ -7,6 +7,7 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -105,6 +106,20 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* e) override;
+};
+
+// 1.5 final (Ahmed, 5 Dec 2026: "make the prompt section bigger"): a prompt box of a few lines, wrapped, the whole
+// prompt in sight. `finished` when it loses the focus or on Ctrl+Enter (as a line edit's editingFinished).
+class PromptEdit : public QPlainTextEdit {
+public:
+    explicit PromptEdit(QWidget* parent = nullptr, int lines = 4);
+    QString text() const { return toPlainText().simplified(); }   // one prompt: line breaks are spaces
+    void setText(const QString& t) { setPlainText(t); }
+    std::function<void()> finished;
+
+protected:
+    void focusOutEvent(QFocusEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
 };
 
 // .plabel: a panel label with an optional note on the right.

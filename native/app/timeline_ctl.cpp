@@ -1,6 +1,7 @@
 // The editor-style timeline's window side (1.5, 4 Dec 2026): in and out, markers, the J K L shuttle, the loop, the
 // analysis lanes kept current, and the shot's in/out and markers kept between sessions (timeline/<shot>).
 #include "main_window.hpp"
+#include "theme.hpp"
 
 #include <QCheckBox>
 #include <QCryptographicHash>
@@ -224,7 +225,7 @@ void MainWindow::tl_load() {
         const QJsonObject m = v.toObject();
         const int f = m.value("frame").toInt(-1);
         if (f < 0 || f >= int(frames_.size())) continue;
-        marks.push_back({f, QColor(m.value("colour").toString(QStringLiteral("#0a84ff"))), m.value("note").toString(),
+        marks.push_back({f, QColor(m.value("colour").toString(theme_colour(QStringLiteral("accent")).name())), m.value("note").toString(),
                          m.value("who").toString(), qint64(m.value("added").toDouble())});
     }
     scrub_->set_markers(std::move(marks));

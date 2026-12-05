@@ -1124,7 +1124,10 @@ TEST(AppDeliver, AutoChoosesForTheShotAndSaysWhy) {
     EXPECT_TRUE(note->text().startsWith("Auto: ")) << note->text().toStdString();
     // AI generation is off (the default): the fill is said to help, not switched on.
     EXPECT_TRUE(note->text().contains("AI generation is off")) << note->text().toStdString();
-    EXPECT_TRUE(note->text().contains("analytic (not an ACES 2.0 grade)")) << note->text().toStdString();
+    // 1.5 final: the line is short (the reasons in brackets go); the whole reason is on hover
+    EXPECT_FALSE(note->text().contains("(")) << note->text().toStdString();
+    EXPECT_TRUE(note->text().contains("analytic")) << note->text().toStdString();
+    EXPECT_TRUE(note->toolTip().contains("analytic (not an ACES 2.0 grade)")) << note->toolTip().toStdString();
     EXPECT_EQ(w.deliver_choice().source, "analytic");
     EXPECT_EQ(w.deliver_choice().output, "still");
     EXPECT_EQ(w.deliver_choice().image, "exr32");
@@ -5521,7 +5524,9 @@ TEST(Batch, TheQueueKeepsItsJobsAndBuildsTheirRequests) {
     EXPECT_EQ(r["start"].toInt(), 1001);
     EXPECT_EQ(r["out"].toString().toStdString(), (d / "out" / "SH010").string());
     std::filesystem::create_directories(d / "out" / "SH010");
-    EXPECT_EQ(app::batch_request(seq).value("out").toString().toStdString(), (d / "out" / "SH010_2").string());
+    // 1.5 final (the VFX layout): a second render of the shot is its next version, its files named after it
+    EXPECT_EQ(app::batch_request(seq).value("out").toString().toStdString(), (d / "out" / "SH010_v002").string());
+    EXPECT_EQ(app::batch_request(seq).value("name").toString(), "SH010_v002");
     // A movie keeps its own clock; a still of it is its first frame.
     const app::BatchJob& movie = *q.find(ids[1]);
     EXPECT_FALSE(app::batch_request(movie).contains("fps"));
@@ -11918,10 +11923,14 @@ TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
     std::string listing;
     for (const auto& e : std::filesystem::recursive_directory_iterator(root)) listing += e.path().string() + "\n";
     for (int i = 0; i < 3; ++i) {
-        const auto exr = root / "renders" / ("plate.00000" + std::to_string(job.start + i) + ".exr");   // from Deliver's start
+        // 1.5 final (the VFX layout): <folder>/<shot>/<shot>.1001.exr, four digits from Deliver's start (1001)
+        char num[16];
+        std::snprintf(num, sizeof num, "%04d", job.start + i);
+        const auto exr = root / "renders" / "plate" / (std::string("plate.") + num + ".exr");
         EXPECT_TRUE(std::filesystem::exists(exr)) << exr << "\n" << listing;
     }
-    EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate.qc.html")) << listing;
+    EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate" / "plate.qc.html")) << listing;
+    EXPECT_EQ(job.start, 1001);
     w.batch_queue().remove({job.id});
     QSettings().clear();
     std::filesystem::remove_all(root);

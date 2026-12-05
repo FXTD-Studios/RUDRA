@@ -47,6 +47,7 @@
 #include "rudra/deliver/exr.hpp"
 #include "rudra/platform/png8.hpp"
 #include "widgets.hpp"
+#include <QRegularExpression>
 
 namespace fs = std::filesystem;
 
@@ -207,8 +208,12 @@ QString MainWindow::run_auto() {
         text = QString::fromStdString(c.reason);
     }
     log(text);
-    if (auto* n = findChild<QLabel*>("deliverAutoNote")) {
-        n->setText(text);
+    if (auto* n = findChild<QLabel*>("deliverAutoNote")) {   // 1.5 final: short, the reasons in brackets on hover
+        QString shown = text;
+        shown.remove(QRegularExpression(QStringLiteral("\\s*\\([^)]*\\)")));
+        if (auto* nl = dynamic_cast<NoteLabel*>(n)) nl->setText(shown);
+        else n->setText(shown);
+        n->setToolTip(text);
         n->show();
     }
     sync_deliver();
@@ -597,14 +602,11 @@ void MainWindow::sync_deliver() {
     }
     if (auto* rn = findChild<QLabel*>("deliverAiRegion"))   // the grade's region reaches the fill
         rn->setVisible(ai_generation_ && !c.ai.region_json.isEmpty());
-    auto set_line = [this](const char* id, const QString& v) {
-        if (auto* le = findChild<QLineEdit*>(id); le && le->text() != v) {
-            const QSignalBlocker b(le);
-            le->setText(v);
+    for (const auto& [id, v] : {std::pair{"deliverAiPromptHighlight", c.ai.prompt_highlight}, std::pair{"deliverAiPromptShadow", c.ai.prompt_shadow}})
+        if (auto* pe = findChild<PromptEdit*>(QString::fromLatin1(id)); pe && pe->text() != v.simplified() && !pe->hasFocus()) {
+            const QSignalBlocker b(pe);
+            pe->setText(v);
         }
-    };
-    set_line("deliverAiPromptHighlight", c.ai.prompt_highlight);
-    set_line("deliverAiPromptShadow", c.ai.prompt_shadow);
     // AI fill v4 runs with its own fixed settings: v3's controls rest while it is on (12 Nov 2026),
     // so the card does not show thresholds and strengths that are not in use.
     for (const char* id : {"deliverAiTauHigh", "deliverAiTauLow", "deliverAiBrightness", "deliverAiPromptStrength",

@@ -533,6 +533,8 @@ void MainWindow::sync_viewer_pill() {
         pill_ev_->setValue(int(std::lround(std::clamp(session_.view_ev, -6.0, 6.0) * 10.0)));
     }
     pill_ev_val_->setText(QString::number(session_.view_ev, 'f', 1) + QStringLiteral(" EV"));
+    if (pill_reset_) pill_reset_->setVisible(session_.view_ev != 0.0);
+    if (pill_scopes_) pill_scopes_->setChecked(scopes_dock_ && scopes_dock_->isVisible());
 }
 
 bool MainWindow::viewer_has_sdr() const {

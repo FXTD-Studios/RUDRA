@@ -117,7 +117,8 @@ BatchRunner& MainWindow::batch_runner() {
             return batch_run_analytic(j, std::move(progress), std::move(done), why);
         };
         batch_runner_->fill = [this](const BatchJob& j, QString* why, std::function<void(bool, const QString&)> done) {
-            return start_genfill_with(j.out, j.choice.ai, j.out,
+            // 1.5 final (the VFX layout): the fill is a pass inside the shot's folder: <shot>/<shot>_aifill
+            return start_genfill_with(j.out, j.choice.ai, QDir(j.out).filePath(QFileInfo(j.out).fileName()),
                                       [done](bool ok, const QString& text) { done(ok, text); }, why);
         };
     }
@@ -130,6 +131,17 @@ void MainWindow::batch_changed() {
 }
 
 void MainWindow::sync_batch_count() {
+    if (auto* t = findChild<QLabel*>(QStringLiteral("renderWhereText"))) {   // 1.5 final: Deliver says where Batch renders
+        QString root = QSettings().value(QStringLiteral("batch/renderDir")).toString().trimmed();
+        if (root.isEmpty()) root = render_dir();
+        const QString shot = batch_clean_name(shot_title()).isEmpty() ? QStringLiteral("<shot>") : batch_clean_name(shot_title());
+        const QString text = root.isEmpty() ? QStringLiteral("Set the render folder on Batch")
+                                            : QStringLiteral("Renders to %1").arg(QDir::toNativeSeparators(QDir(root).filePath(shot) + QLatin1Char('/')));
+        t->setText(text);
+        t->setToolTip(QStringLiteral("Every shot renders into a folder of its own: %1\\<shot>\\<shot>.1001.exr (or <shot>.mov); "
+                                     "passes in folders inside it; a second render is <shot>_v002")
+                          .arg(QDir::toNativeSeparators(root)));
+    }
     if (!tabs_ || !batch_) return;
     int waiting = 0;
     for (const auto& j : batch_->jobs()) waiting += j.status == "pending" || j.status == "running" ? 1 : 0;
@@ -250,11 +262,17 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     q.analytic = true;
     q.checkpoint.clear();
     const DeliverChoice& c = j.choice;
-    const QString folder = j.render_dir.trimmed();
-    if (folder.isEmpty()) return refuse(QStringLiteral("It has no render folder."));
-    QString name = j.name.trimmed();
-    if (name.isEmpty()) name = QFileInfo(j.shot.title).completeBaseName();
+    const QString root = j.render_dir.trimmed();
+    if (root.isEmpty()) return refuse(QStringLiteral("It has no render folder."));
+    QString name = batch_clean_name(j.name);
+    if (name.isEmpty()) name = batch_clean_name(j.shot.title);
     if (name.isEmpty()) name = QStringLiteral("shot");
+    // 1.5 final (the VFX layout): the shot's own folder, its files named after it, each pass in a folder inside it.
+    const fs::path shot_dir = batch_shot_folder(to_path(root), name);
+    if (shot_dir.empty()) return refuse(QStringLiteral("Too many renders called %1 here.").arg(name));
+    name = from_path(shot_dir.filename());
+    const QString folder = from_path(shot_dir);
+    const int padding = std::clamp(QSettings().value(QStringLiteral("deliver/renderPadding"), 4).toInt(), 1, 10);
     const QPointer<MainWindow> self(this);
     const QString jid = j.id;
 
@@ -268,10 +286,8 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         const bool prores = format.startsWith(QStringLiteral("prores")), mov16 = format == QLatin1String("rgb16mov");
         const QString ext = format == QLatin1String("ffv1rgb16") ? QStringLiteral(".mkv") : prores || mov16 ? QStringLiteral(".mov") : QStringLiteral(".mp4");
         std::error_code ec;
-        fs::create_directories(to_path(folder), ec);
-        fs::path output = to_path(folder) / to_path(name + QLatin1Char('_') + format + ext);
-        for (int k = 2; fs::exists(output, ec); ++k)
-            output = to_path(folder) / to_path(QStringLiteral("%1_%2 %3%4").arg(name, format).arg(k).arg(ext));
+        fs::create_directories(shot_dir, ec);
+        const fs::path output = shot_dir / to_path(name + ext);   // <shot>/<shot>.mov
         fs::path grade = output;
         grade += ".settings.json";
         {
@@ -326,6 +342,8 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     plan.render_count = int(sources.size());
     plan.frame_start = j.start + (sequence ? a : 0);
     plan.sequence = sequence;
+    plan.padding = padding;
+    if (q.mattes) q.mattes_dir = shot_dir / "mattes";   // a pass, in its own folder
     auto targets = master_targets(plan);
     if (!targets) return refuse(QString::fromStdString(targets.error().message));
     j.out = folder;

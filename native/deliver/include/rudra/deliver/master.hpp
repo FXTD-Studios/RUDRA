@@ -208,6 +208,7 @@ struct RenderPlan {
     int render_count = 1;
     int frame_start = 1;
     bool sequence = false;            // render_mode "sequence": name.000001.exr ...; else name.exr
+    int padding = 6;                  // 1.5 final: the frame number's digits (Batch writes name.1001.exr: 4)
 };
 // The files a render will write, in order; refused (with the Studio's
 // message) for a relative folder, a bad name or range, or any file or
