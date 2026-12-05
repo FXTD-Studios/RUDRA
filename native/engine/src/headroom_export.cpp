@@ -219,4 +219,177 @@ Result<HeadroomExportResult> export_headroom_movie(const HeadroomExportRequest& 
     return r;
 }
 
+
+Result<HeadroomExportResult> export_headroom_frames(const HeadroomFramesRequest& req,
+    const std::function<void(const HeadroomExportProgress&)>& progress, const std::atomic<bool>* cancel) {
+    auto say = [&](const char* phase, int done, int total) {
+        if (progress) progress({phase, done, total});
+    };
+    auto stopped = [&] { return cancel && cancel->load(); };
+    if (req.source.empty() || req.folder.empty() || req.name.empty())
+        return make_error(ErrorCode::InvalidArgument, "The headroom EXR export needs a source, a folder and a name");
+    if (req.first < 0 || req.count == 0 || req.count < -1 || req.padding < 1 || req.padding > 10 || req.start < 0)
+        return make_error(ErrorCode::InvalidArgument, "The headroom EXR export's frame range or numbering is not valid");
+    if (req.separator != "." && req.separator != "_" && !req.separator.empty())
+        return make_error(ErrorCode::InvalidArgument, "The frame separator is '.', '_' or none");
+    if (auto valid = validate_headroom_grade(req.grade); !valid) return valid.error();
+    auto file_name = [&](int i) {
+        std::string num = std::to_string(req.start + i);
+        if (int(num.size()) < req.padding) num.insert(0, std::size_t(req.padding) - num.size(), '0');
+        return req.name + req.separator + num + ".exr";
+    };
+    std::error_code ec;
+    const bool made_folder = !fs::exists(req.folder, ec);
+    fs::create_directories(req.folder, ec);
+    if (!fs::is_directory(req.folder, ec))
+        return make_error(ErrorCode::IoError, "The render folder could not be made", req.folder.string());
+    // 4 Dec 2026: an export that publishes nothing leaves nothing, not even the folder it made (it goes only if it is
+    // still empty; declared before the staging folder, so it runs after the staging folder is gone).
+    struct EmptyFolderGuard {
+        fs::path folder;
+        bool armed;
+        ~EmptyFolderGuard() {
+            std::error_code e;
+            if (armed && fs::is_directory(folder, e) && fs::is_empty(folder, e)) fs::remove(folder, e);
+        }
+    } folder_guard{req.folder, made_folder};
+    const fs::path final_sidecar = req.folder / (req.name + ".json");
+    if (fs::exists(final_sidecar, ec) || fs::exists(req.folder / file_name(0), ec))
+        return make_error(ErrorCode::InvalidArgument, "Already there; nothing is replaced. Change the name or version up.",
+                          (req.folder / file_name(0)).string());
+
+    fs::path decoder = req.decoder;
+    if (decoder.empty()) {
+        auto found = require_executable("ffmpeg");
+        if (!found) return found.error();
+        decoder = *found;
+    }
+    auto staging = StagingDir::create(req.folder, ".rudra-headroom-");
+    if (!staging) return staging.error();
+
+    say("prepare", 0, 0);
+    auto sha_before = sha256_file(req.source);
+    if (!sha_before) return sha_before.error();
+    auto prepared = PreparedHeadroomSource::prepare(req.source, HeadroomPolicy::Bt1886V1, decoder);
+    if (!prepared) return prepared.error();
+    const VideoSource& video = (*prepared)->video();
+    const int frames_in_movie = video.clock.frames;
+    if (req.first >= frames_in_movie) return make_error(ErrorCode::InvalidArgument, "The movie has no such frame");
+    const int count = req.count < 0 ? frames_in_movie - req.first : std::min(req.count, frames_in_movie - req.first);
+    for (int i = 1; i < count; ++i)
+        if (fs::exists(req.folder / file_name(i), ec))
+            return make_error(ErrorCode::InvalidArgument, "Already there; nothing is replaced. Change the name or version up.",
+                              (req.folder / file_name(i)).string());
+
+    auto stream = HeadroomStream::open(*prepared);
+    if (!stream) return stream.error();
+    if (auto s = (*stream)->start({req.first, count}); !s) return s.error();
+    MasterRequest q = req.grade;
+    q.source_space = video.contract.primaries;
+    int width = 0, height = 0;
+    const ExrAttributes attrs{{"rudra:policy", std::string(headroom_policy_id(HeadroomPolicy::Bt1886V1))},
+                              {"rudra:units", "linear Rec.2020, 1.0 = 203 nits"}};
+    for (int i = 0; i < count; ++i) {
+        if (stopped()) {
+            (*stream)->cancel();
+            return cancelled();
+        }
+        auto frame = (*stream)->next();
+        for (int busy = 0; !frame && frame.error().code == ErrorCode::Busy && busy < 2000; ++busy) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            if (stopped()) {
+                (*stream)->cancel();
+                return cancelled();
+            }
+            frame = (*stream)->next();
+        }
+        if (!frame) return frame.error();
+        if (frame->index() != req.first + i)
+            return make_error(ErrorCode::IntegrityError, "The decoder returned frames out of order",
+                              std::to_string(frame->index()) + " for " + std::to_string(req.first + i));
+        auto master = render_headroom_frame(frame->pixels(), q, HeadroomPolicy::Bt1886V1);
+        if (!master) return master.error();
+        if (auto valid = (*stream)->validate_preview(*frame); !valid) return valid.error();
+        width = master->linear2020.width();
+        height = master->linear2020.height();
+        if (auto w = write_exr(staging->path() / file_name(i), master->linear2020.buffer(), false, kRec2020Chromaticities,
+                               attrs, nullptr, {}, ExrCompression::Zip);
+            !w)
+            return w.error();
+        say("render", i + 1, count);
+    }
+    auto receipt = (*stream)->finish();
+    if (!receipt) return receipt.error();
+    if (auto valid = (*stream)->validate_completion(*receipt); !valid) return valid.error();
+    if (auto valid = (*prepared)->verify(); !valid) return valid.error();
+    (*stream)->close();
+    auto sha_after = sha256_file(req.source);
+    if (!sha_after) return sha_after.error();
+    if (*sha_after != *sha_before) return make_error(ErrorCode::IntegrityError, "The source changed during the export");
+    if (stopped()) return cancelled();
+
+    nlohmann::json side{
+        {"schema", "rudra-headroom-frames-v1"},
+        {"policy", std::string(headroom_policy_id(HeadroomPolicy::Bt1886V1))},
+        {"reconstruction", "analytic headroom (bt1886-headroom-v1), no model"},
+        {"source", req.source.string()},
+        {"source_sha256", *sha_before},
+        {"source_cache_id", (*prepared)->cache_id()},
+        {"decoder", decoder.string()},
+        {"first", req.first},
+        {"frames", count},
+        {"start", req.start},
+        {"pattern", req.name + req.separator + std::string(std::size_t(req.padding), '#') + ".exr"},
+        {"width", width},
+        {"height", height},
+        {"encoding", "OpenEXR float32, ZIP, linear Rec.2020 (1.0 = 203 nits), no display shoulder"},
+        {"grade", nlohmann::json::parse(master_request_json(q), nullptr, false)},
+        {"app_version", req.app_version},
+        {"build_commit", RUDRA_BUILD_COMMIT},
+        {"qc", {{"decoder_completion_verified", true}, {"source_unchanged", true}}}};
+    {
+        std::ofstream out(staging->path() / "frames.json", std::ios::binary);
+        out << side.dump(2) << '\n';
+        if (!out) return make_error(ErrorCode::IoError, "Could not write the export sidecar");
+    }
+    // Publish: every frame, then the sidecar; a frame that appeared meanwhile is never replaced.
+    say("publish", 0, count);
+    std::vector<fs::path> published;
+    auto undo = [&] {
+        std::error_code uec;
+        for (const auto& p : published) fs::remove(p, uec);
+    };
+    for (int i = 0; i < count; ++i) {
+        const fs::path to = req.folder / file_name(i);
+        if (fs::exists(to, ec)) {
+            undo();
+            return make_error(ErrorCode::InvalidArgument, "A frame appeared in the render folder during the export", to.string());
+        }
+        fs::rename(staging->path() / file_name(i), to, ec);
+        if (ec) {
+            undo();
+            return make_error(ErrorCode::IoError, "Could not publish a frame", ec.message());
+        }
+        published.push_back(to);
+    }
+    if (fs::exists(final_sidecar, ec)) {
+        undo();
+        return make_error(ErrorCode::InvalidArgument, "The sidecar appeared during the export", final_sidecar.string());
+    }
+    fs::rename(staging->path() / "frames.json", final_sidecar, ec);
+    if (ec) {
+        undo();
+        return make_error(ErrorCode::IoError, "Could not publish the sidecar", ec.message());
+    }
+    say("publish", count, count);
+    HeadroomExportResult r;
+    r.file = count == 1 ? req.folder / file_name(0) : req.folder;
+    r.sidecar = final_sidecar;
+    r.frames = count;
+    r.width = width;
+    r.height = height;
+    r.source_sha256 = *sha_before;
+    return r;
+}
+
 }  // namespace rudra

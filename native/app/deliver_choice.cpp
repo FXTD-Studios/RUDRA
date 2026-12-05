@@ -17,8 +17,13 @@ DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bo
     if (c.encoding != "logc4" && c.encoding != "acescct" && c.encoding != "pq" && c.encoding != "hlg" && c.encoding != "sdr")
         c.encoding = "logc4";
     if (c.pq_peak != 1000 && c.pq_peak != 2000 && c.pq_peak != 4000) c.pq_peak = 1000;
-    // HLG, the SDR pass and the 2000 / 4000-nit targets are the learned engine's; the analytic PQ is graded on its tab.
-    if (!aces_source && (c.encoding == "hlg" || c.encoding == "sdr")) c.encoding = "pq";
+    // A movie is made from a movie or a folder of frames, not from one still.
+    if (c.output == "movie" && !shot_movie && !shot_folder) c.output = "still";
+    // The SDR pass and the 2000 / 4000-nit targets are the learned engine's; the analytic PQ is graded on its tab.
+    // 1.5 (3 Dec 2026): HLG on the analytic route too, for a movie made from a movie: the export queue's "hlg"
+    // (HEVC 10-bit, BT.2100 HLG, as the Export sheet writes it). A still or a folder's movie stays PQ.
+    const bool analytic_hlg = !aces_source && c.encoding == "hlg" && c.output == "movie" && shot_movie;
+    if (!aces_source && (c.encoding == "sdr" || (c.encoding == "hlg" && !analytic_hlg))) c.encoding = "pq";
     if (!aces_source) c.pq_peak = 1000;
     if (c.bits != 10 && c.bits != 16) c.bits = 10;
     if (c.codec != "prores422hq" && c.codec != "prores4444" && c.codec != "prores4444xq" && c.codec != "hevc10")
@@ -26,7 +31,10 @@ DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bo
     // ProRes 4444 XQ and HDR10 HEVC are the learned engine's (28 Oct 2026); HEVC is PQ, 10-bit.
     if (!aces_source && c.codec == "prores4444xq") c.codec = "prores4444";
     if (!aces_source && c.codec == "hevc10") c.codec = "prores422hq";
-    if (c.codec == "hevc10") {   // HDR10 is PQ (at its peak), 10-bit
+    if (analytic_hlg) {   // the export queue's HLG is HEVC 10-bit
+        c.codec = "hevc10";
+        c.bits = 10;
+    } else if (c.codec == "hevc10") {   // HDR10 is PQ (at its peak), 10-bit
         if (c.encoding != "pq") c.encoding = "pq";
         c.bits = 10;
     }
@@ -35,8 +43,6 @@ DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bo
     // 1.3.2: any OpenEXR compression this build writes; anything else (or one this build lacks) is ZIP again.
     if (const auto ec = rudra::parse_exr_compression(c.exr_compression.toStdString()); !ec || !rudra::exr_compression_available(*ec))
         c.exr_compression = "zip";
-    // A movie is made from a movie or a folder of frames, not from one still.
-    if (c.output == "movie" && !shot_movie && !shot_folder) c.output = "still";
     c.ai.tau_high = std::clamp(c.ai.tau_high, 128, 256);
     c.ai.tau_low = std::clamp(c.ai.tau_low, -1, 64);
     if (c.ai.tau_low >= c.ai.tau_high) c.ai.tau_low = -1;
@@ -59,6 +65,55 @@ DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bo
     // Its 16-bit movie and a folder's movie are the graded PQ only.
     if (c.output == "movie" && (c.bits == 16 || !shot_movie)) c.encoding = "pq";
     return c;
+}
+
+const std::vector<DeliverPreset>& deliver_presets() {
+    static const std::vector<DeliverPreset> p{
+        {"hdr_tv_1000", "HDR TV · 1,000 nits (HDR10)",
+         "A movie in PQ at a 1,000-nit peak, 10-bit: HEVC HDR10 with MaxCLL / MaxFALL in the file on the learned route, "
+         "ProRes 422 HQ in PQ on the analytic one"},
+        {"phone_web_hlg", "iPhone and YouTube (HLG)",
+         "A movie in HLG (BT.2100, 1,000-nit system gamma), 10-bit: what phones and YouTube play as HDR. ProRes 422 HQ "
+         "on the learned route; HEVC (MP4) on the analytic one. A still or a folder's movie on the analytic route is PQ"},
+        {"aces_master", "ACES master for the colourist",
+         "An OpenEXR sequence in ACES 2065-1 (AP0), half float, uncompressed: the SMPTE ST 2065-4 container a grading "
+         "suite takes (the analytic route writes 32-bit float)"},
+    };
+    return p;
+}
+
+std::vector<std::pair<QString, QString>> deliver_preset_fields(const QString& id, bool shot_movie, bool shot_folder) {
+    const bool moving = shot_movie || shot_folder;
+    if (id == "hdr_tv_1000")
+        return {{"output", moving ? "movie" : "still"}, {"image", "dpx10"}, {"encoding", "pq"}, {"pq_peak", "1000"},
+                {"bits", "10"}, {"codec", "hevc10"}};
+    if (id == "phone_web_hlg")
+        return {{"output", moving ? "movie" : "still"}, {"image", "dpx10"}, {"encoding", "hlg"}, {"bits", "10"},
+                {"codec", "prores422hq"}};
+    if (id == "aces_master")
+        return {{"output", moving ? "sequence" : "still"}, {"image", "exr16"}, {"gamut", "ap0"}, {"exr_compression", "none"}};
+    return {};
+}
+
+DeliverChoice deliver_with_preset(DeliverChoice c, const QString& id, bool aces_source, bool shot_movie, bool shot_folder) {
+    for (const auto& [k, v] : deliver_preset_fields(id, shot_movie, shot_folder)) {
+        if (k == "output") c.output = v;
+        else if (k == "image") c.image = v;
+        else if (k == "encoding") c.encoding = v;
+        else if (k == "pq_peak") c.pq_peak = v.toInt();
+        else if (k == "bits") c.bits = v.toInt();
+        else if (k == "codec") c.codec = v;
+        else if (k == "gamut") c.gamut = v;
+        else if (k == "exr_compression") c.exr_compression = v;
+    }
+    return deliver_fit(c, aces_source, shot_movie, shot_folder);
+}
+
+QString deliver_preset_of(const DeliverChoice& c, bool aces_source, bool shot_movie, bool shot_folder) {
+    const DeliverChoice now = deliver_fit(c, aces_source, shot_movie, shot_folder);
+    for (const DeliverPreset& p : deliver_presets())
+        if (deliver_with_preset(now, p.id, aces_source, shot_movie, shot_folder) == now) return p.id;
+    return QStringLiteral("custom");
 }
 
 bool ai_fill_possible(const DeliverChoice& c, bool aces_source) {
@@ -118,6 +173,7 @@ QJsonObject aces_trims_fields(double strength, double saturation, double peak_ni
 }
 
 QString analytic_movie_format(const DeliverChoice& c) {
+    if (c.encoding == "hlg") return QStringLiteral("hlg");   // 1.5: the export queue's HLG (HEVC 10-bit)
     if (c.bits == 16) return QStringLiteral("rgb16mov");
     const QString base = c.codec == "prores4444" ? QStringLiteral("prores4444") : QStringLiteral("prores422hq");
     return c.encoding == "pq" ? base : base + "_" + c.encoding;
@@ -127,7 +183,8 @@ namespace {
 QString encoding_transfer(const QString& e, bool aces_source, int pq_peak = 1000) {
     if (e == "logc4") return QStringLiteral("ARRI LogC4 (scene-referred)");
     if (e == "acescct") return QStringLiteral("ACEScct (scene-referred)");
-    if (e == "hlg") return QStringLiteral("HLG — ACES 2.0 HDR 1000 nits");
+    if (e == "hlg") return aces_source ? QStringLiteral("HLG — ACES 2.0 HDR 1000 nits")
+                                       : QStringLiteral("HLG — BT.2100, 1,000-nit reference display");
     if (e == "sdr") return QStringLiteral("BT.1886 — ACES 2.0 SDR 100 nits (trim pass)");
     return aces_source ? QStringLiteral("PQ — ACES 2.0 HDR %1 nits").arg(pq_peak) : QStringLiteral("PQ — graded to the peak and knee");
 }
@@ -140,7 +197,7 @@ QString encoding_primaries(const QString& e, bool aces_source) {
 }
 QString codec_words(const DeliverChoice& c) {
     if (c.bits == 16) return QStringLiteral("RGB 16-bit");
-    if (c.codec == "hevc10") return QStringLiteral("HEVC HDR10 (Main 10)");
+    if (c.codec == "hevc10") return c.encoding == "hlg" ? QStringLiteral("HEVC HLG (Main 10)") : QStringLiteral("HEVC HDR10 (Main 10)");
     if (c.codec == "prores4444xq") return QStringLiteral("ProRes 4444 XQ");
     return c.codec == "prores4444" ? QStringLiteral("ProRes 4444") : QStringLiteral("ProRes 422 HQ");
 }

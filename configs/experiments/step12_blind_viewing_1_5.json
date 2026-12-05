@@ -1,0 +1,44 @@
+{
+  "name": "step12_blind_viewing_1_5",
+  "purpose": "Do people prefer RUDRA 1.5's HDR to the SDR it was made from, on a 1,000-nit display, without knowing which is which? The plan's 'published evidence' row for 1.5 (docs/PLAN_1_5.md, Step 12). The head-to-head against other products was dropped on 2 Dec 2026; this compares RUDRA with the SDR original only.",
+  "registered": "2026-12-04, before any clip of part B is chosen, any trial is rendered and any viewer is seen",
+  "status": "registered; runs after the v1.5.0 release, on the released build (Ahmed, 4 Dec 2026)",
+  "build": {
+    "app": "RUDRA v1.5.0 as released (the tag's installer, not a development build); its version and build commit are written into every render's sidecar and copied into the kit's manifest",
+    "settings": "Auto, as a new user gets it: the analytic route with the BT.1886 shoulder, clean skies and the clip fill as Auto sets them; AI fill as Auto decides per shot; Display peak 1,000 nits; nothing tuned per clip. Deliver: HDR10 (PQ, BT.2020, 10-bit), MaxCLL/MaxFALL as the app writes them",
+    "frozen": "the renders are hashed (sha256) into the kit's manifest before the first viewer; a render is never redone after viewing starts"
+  },
+  "conditions": {
+    "rudra": "the HDR10 render above",
+    "sdr": "the SDR original on the same HDR display, in the same PQ container: BT.1886 (gamma 2.4) decoded and placed with SDR white at 203 nits (ITU-R BT.2408), BT.709 primaries inside BT.2020, nothing else done. So the comparison is RUDRA against the SDR as a correctly set-up HDR display shows SDR, not against a dim or a stretched SDR",
+    "anchor_hdr_grade": "part C only (Meridian): the colorist's own HDR grade, shown the same way as RUDRA. Reported, not gated"
+  },
+  "clips": "configs/step12_blind_viewing_clips.json (part A: the ten check shots and v02/04, named; part B: fresh shots chosen by a rule, filled in before any render; part C: Meridian frames chosen by a rule)",
+  "display_and_room": {
+    "display": "an HDR monitor that holds at least 1,000 nits on a 10 % window, PQ input, calibrated (white point D65, PQ tracking within 5 % from 0.1 to 1,000 nits) in the week of the viewing; the calibration report is kept with the results",
+    "room": "dim surround (about 5 lux, ITU-R BT.2100's reference environment), viewing distance about 1.5 picture heights (UHD) or 3 (HD), the same seat for every viewer",
+    "playback": "one side-by-side HDR10 file per trial (3840 x 1080 for HD clips; UHD clips scaled to fit each half), left and right decided by the kit's seed; played full screen with HDR passthrough and no tone mapping (mpv gpu-next or the monitor's own player; the player and its settings are written down before the first viewer)"
+  },
+  "procedure": {
+    "task": "two pictures side by side, playing in a loop (motion clips: 4 s cut from the shot by the clip list; stills: 6 s). The viewer answers, before the next trial: Q1 'Which would you rather watch?' (left / right / no preference); Q2 'Do you see anything wrong in either picture?' (none / left / right / both, with a word on what)",
+    "blinding": "the viewer is told only that both pictures come from the same shot; the operator does not watch the screen during answers and does not know the side (the kit's sheet says it only after the session)",
+    "order": "every viewer sees every trial twice, once each way round, in an order the kit draws per viewer from seed 20261204 + viewer number; no clip twice in a row",
+    "checks": "two catch trials per viewer: the SDR against itself (expected: no preference) and a RUDRA render against itself, one side with a 30 % exposure drop (expected: the brighter side). A viewer who fails both is excluded, and the exclusion is reported",
+    "viewers": "at least 15, recruited before the first session; not FXTD staff and not people who worked on RUDRA; each says whether they grade, do VFX, or neither (reported per group, not gated). About 25 minutes each",
+    "consent": "viewers are told what the study is for and that only their answers and their group are kept"
+  },
+  "measures": {
+    "preference": "per trial: 1 if RUDRA is chosen, 0 if the SDR, 0.5 for no preference",
+    "preference_rate": "the mean over trials",
+    "interval": "95 % by bootstrap over viewers and clips together (both resampled, 20,000 draws, seed 20261204)",
+    "artefacts": "per condition: the share of trials where the viewer saw something wrong in it"
+  },
+  "success_criteria": {
+    "gate": "ALL of, on part B (the fresh shots): (1) the preference rate for RUDRA above 0.5, the interval's lower end above 0.5; (2) RUDRA's artefact share no more than the SDR's + 0.10, the interval's upper end of the difference below 0.15",
+    "reported_not_gated": "part A (the check shots, used while developing 1.5, so not independent); part C (Meridian, with the colorist's grade as an anchor: the share of trials where RUDRA is preferred to the grade, and the grade to the SDR); per clip, per viewer group, the two orders, and Q2's words",
+    "no_claim_beyond": "whatever the result, the paper and the website say what was measured: preference against the SDR original on these clips, this display and these viewers. No claim against other products and no claim about clips like none of these"
+  },
+  "after_pass": "the paper (paper/) gains a viewing section with the numbers, the interval and the limits above; the website and the 1.5 release page link it. After a fail: the same, reported as a fail, with what viewers said (Q2); nothing in the app changes because of this study within 1.5",
+  "after_fail_or_pass": "the raw answers (one row per trial: viewer id, group, clip, sides, answers, time) and the kit's manifest are kept in reports/step12_blind_viewing/ and published with the paper",
+  "compute": "renders on Ahmed's PC from the released build (Deliver, HDR10), then tools/step12_blind_kit.py (to be written): build the side-by-side trial files and each viewer's order and answer sheet, and score the answers. The renders and the kit are made and hashed before the first viewer"
+}

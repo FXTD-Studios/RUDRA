@@ -24,6 +24,11 @@ struct Fields {
     PlanarBuffer residual;    // 3 x h x w, log domain, residual scale folded in
     PlanarBuffer highlight;   // 1 x h x w, in [0,1]
     PlanarBuffer shadow;      // 1 x h x w, in [0,1]
+    // 1.5 (3 Dec 2026, configs/experiments/clipfill_composite_gain_1_5.json): the clip fill's gain, log2 per
+    // channel, 3 x h x w, or empty. composite() multiplies its own baseline by 2^(gain x gate), so the fill's lift
+    // or darkening is the same on every Source; as a residual it was measured against the fill's own baseline and
+    // landed unevenly between channels on BT.1886 and the shoulder (09V's purple specks). Empty: as before.
+    PlanarBuffer gain;
 };
 
 // The analytic reconstruction (no model): no residual and no recovery masks,

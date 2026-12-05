@@ -8,6 +8,8 @@
 
 #include <QString>
 
+#include <functional>
+
 namespace rudra::app {
 
 // The folder the running executable is in (before QApplication exists).
@@ -39,5 +41,9 @@ void app_log_line(const QString& line);
 
 // The installed log file, or empty.
 QString app_log_path();
+
+// 1.5 (4 Dec 2026): Qt's own warnings and errors also go to this, from whichever thread they come on (the Log
+// panel queues them to its own). Empty clears it. Debug and info messages are only in the file.
+void set_app_log_sink(std::function<void(bool error, const QString& message)> sink);
 
 }  // namespace rudra::app

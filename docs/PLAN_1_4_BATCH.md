@@ -83,3 +83,21 @@ use a measure that catches that, such as the T gate's still-clipped p95, run aft
   presets, drag to reorder, the sheet before starting, the GPU lane wait.
 - Tests: `AppBatch.TheBatchTabTakesTheBodyAndGivesItBack`, `AppBatch.EveryControlOfTheOldDialogHasAHomeInTheTab`,
   `Batch.RendersEveryShotThroughTheLoadedModel` (now through the tab; skipped on Windows).
+
+## In 1.5
+
+- Presets (step 4): built-in outputs and the user's own (saved from the Deliver tab's settings) in the settings panel.
+- The sheet before a batch (step 5, `batch_preflight.hpp`): Start refuses only a render drive too small for what the
+  batch writes; names already there, the SDR's display against its tags, a busy GPU, missing sources and shots not
+  measured are said, then the batch starts.
+- The GPU lane (step 2): before each shot the runner waits while another program holds over 6 GB or keeps the GPU
+  50 % busy (RUDRA's own process and engine left out; an engine on the CPU never waits); each shot's disk need is
+  checked against its drive (a shot that cannot fit fails on its own).
+- Two lanes (step 1): exports stay on their own worker beside the batch (the CPU lane). An export that runs the model
+  waits while the batch has a shot on the GPU, and a shot waits while such an export runs, so there are never two
+  GPU jobs at once; analytic-only exports run beside a batch. The exports saved by 1.3 ("queue/entries") are read as
+  before; one whose queue file is gone is said in the log, no longer dropped silently, and a non-ASCII folder now
+  survives the restart on Windows. A 1.3 queue file loads unchanged (test).
+- Not yet: analytic jobs other than movie exports in the queue, drag to reorder, retiring the Queue window.
+- Tests: `BatchSheet.*`, `BatchPresets.BuiltInAndSavedPresets`, `Batch.TheGpuLaneWaitsForAnotherProgramAndAShotThatCannotFitFails`,
+  `Batch.AModelExportWaitsWhileTheBatchHasTheGpu`, `Batch.QueuesFromRudra13AreReadNeverDroppedSilently`.

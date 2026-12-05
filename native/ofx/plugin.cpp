@@ -39,6 +39,11 @@
 namespace {
 
 constexpr const char* kPluginId = "com.fxtdstudios.rudra.SdrToHdr";
+// 1.5 (29 Nov 2026): the same effect with a Mask input that Resolve's Color page shows. Resolve takes the filter
+// context when a plug-in offers it, and the filter context has no Mask; this one offers only the general context, so
+// the node gets a second input (Resolve: right-click the node, Add OFX Input, or the OFX node's second input), and
+// reads the mask from that input's luminance (Resolve hands it as RGB with an opaque alpha).
+constexpr const char* kMaskPluginId = "com.fxtdstudios.rudra.SdrToHdrMask";
 constexpr const char* kRoute = "route";
 constexpr const char* kRoutes[] = {"analytic", "learned"};
 constexpr const char* kSource = "source", *kExposure = "exposure", *kStrength = "strength", *kRecovery = "recovery",
@@ -50,7 +55,15 @@ constexpr const char* kLimitGroup = "limitGroup", *kLimit = "limit", *kHighlight
                       *kShadowsBelow = "shadowsBelow", *kBandFrom = "bandFrom", *kBandTo = "bandTo", *kLimitSoftness = "limitSoftness";
 constexpr const char* kLimits[] = {"off", "highlights", "shadows", "both", "band"};
 constexpr const char* kAlpha = "alphaOut";
-constexpr const char* kAlphas[] = {"source", "limit", "ai_fill"};
+// 4 Dec 2026: the reflection's mattes appended, so a stored index keeps its meaning.
+constexpr const char* kAlphas[] = {"source", "limit", "ai_fill", "reflection", "reflection_fill"};
+constexpr int kAlphaCount = 5;
+// Reflection (4 Dec 2026, core/reflection.hpp): a reflection on glass as its own layer, in the region the Mask marks.
+constexpr const char* kReflGroup = "reflectionGroup", *kMaskUse = "maskUse", *kReflection = "reflection", *kGlass = "reflectionGlass",
+                      *kGlassFalloff = "glassFalloff", *kReflView = "reflectionView", *kSourceBits = "sourceBits";
+constexpr const char* kMaskUses[] = {"reconstruction", "reflection"};
+constexpr const char* kReflViews[] = {"picture", "base", "specular"};
+constexpr int kSourceBitDepths[] = {8, 10, 12};
 constexpr const char* kAiGroup = "aiGroup", *kAiFill = "aiFill", *kAiPrompt = "aiPrompt", *kAiSeed = "aiSeed",
                       *kAiGenerate = "aiGenerate", *kAiCancel = "aiCancel", *kAiRefresh = "aiRefresh", *kAiClear = "aiClear",
                       *kAiStatus = "aiStatus", *kAiShot = "aiShot", *kAiShown = "aiShown", *kAiStart = "aiStart", *kAiSpan = "aiSpan", *kAiSteps = "aiSteps",
@@ -81,7 +94,8 @@ void log_failure(const std::string& why) {
 
 class RudraEffect : public OFX::ImageEffect {
 public:
-    explicit RudraEffect(OfxImageEffectHandle handle) : OFX::ImageEffect(handle) {
+    explicit RudraEffect(OfxImageEffectHandle handle, bool mask_from_luma = false)
+        : OFX::ImageEffect(handle), mask_from_luma_(mask_from_luma) {
         dst_ = fetchClip(kOfxImageEffectOutputClipName);
         src_ = fetchClip(kOfxImageEffectSimpleSourceClipName);
         route_ = fetchChoiceParam(kRoute);
@@ -114,6 +128,13 @@ public:
         ai_to_ = paramExists(kAiTo) ? fetchIntParam(kAiTo) : nullptr;
         ai_strength_ = paramExists(kAiStrength) ? fetchDoubleParam(kAiStrength) : nullptr;
         mask_invert_ = paramExists(kMaskInvert) ? fetchBooleanParam(kMaskInvert) : nullptr;
+        // Reflection (4 Dec 2026): absent in an instance made from an older description; then off.
+        mask_use_ = paramExists(kMaskUse) ? fetchChoiceParam(kMaskUse) : nullptr;
+        reflection_ = paramExists(kReflection) ? fetchDoubleParam(kReflection) : nullptr;
+        glass_ = paramExists(kGlass) ? fetchBooleanParam(kGlass) : nullptr;
+        glass_falloff_ = paramExists(kGlassFalloff) ? fetchDoubleParam(kGlassFalloff) : nullptr;
+        refl_view_ = paramExists(kReflView) ? fetchChoiceParam(kReflView) : nullptr;
+        source_bits_ = paramExists(kSourceBits) ? fetchChoiceParam(kSourceBits) : nullptr;
         if (!ai_strength_ || !ai_span_ || !ai_steps_)
             log_failure("this host describes RUDRA without some of its parameters (an older description in its plug-in "
                         "cache): clear the host's OFX plug-in cache and open the project again.");
@@ -128,7 +149,7 @@ public:
             suggest_prompt(args);
             return;
         }
-        if (name == kRoute || name == kLimit) update_enabled();
+        if (name == kRoute || name == kLimit || name == kGlass || name == kMaskUse) update_enabled();
         rudra_ofx::Settings s = settings_at(args.time, true);
         std::string why;
         bool render_again = false;
@@ -243,6 +264,12 @@ public:
         if (const std::string problem = rudra_ofx::input_problem(s); !problem.empty()) {
             log_note_once(problem);
             say(ticket, OFX::Message::eMessageWarning, "RUDRA: " + problem);
+        } else if (result.note.rfind("Reflection: nothing to act on", 0) == 0) {
+            log_note_once(result.note);
+            say(ticket, OFX::Message::eMessageWarning, "RUDRA: " + result.note);
+        } else if (result.note.rfind("Reflection:", 0) == 0) {
+            log_note_once(result.note);   // the readout: in the log, not on the node
+            say(ticket, OFX::Message::eMessageWarning, "");
         } else if (!result.note.empty() && (result.note.rfind("AI fill failed", 0) == 0 || result.note.find("out of date") != std::string::npos ||
                                      result.note.find("not ") != std::string::npos ||
                                      result.note.find("full-size renders only") != std::string::npos)) {
@@ -300,7 +327,11 @@ private:
         bool invert = false;
         if (mask_invert_) mask_invert_->getValueAtTime(time, invert);
         const int w = sb.x2 - sb.x1, h = sb.y2 - sb.y1;
-        const int comps = m->getPixelComponents() == OFX::ePixelComponentAlpha ? 1 : 4;
+        const OFX::PixelComponentEnum pc = m->getPixelComponents();
+        const int comps = pc == OFX::ePixelComponentAlpha ? 1 : pc == OFX::ePixelComponentRGB ? 3 : 4;
+        // The Mask variant (Resolve's extra input is a picture, its alpha opaque): the input's luminance (Rec.709
+        // weights) is the mask; the Nuke mask input: its alpha, or its only channel.
+        const bool luma = mask_from_luma_ && comps >= 3;
         const OfxRectI mb = m->getBounds();
         std::vector<float> out(std::size_t(w) * std::size_t(h), 0.0f);
         for (int r = 0; r < h; ++r) {
@@ -309,7 +340,8 @@ private:
                 const int X = sb.x1 + x;
                 float v = 0.0f;
                 if (X >= mb.x1 && X < mb.x2 && y >= mb.y1 && y < mb.y2)
-                    if (const auto* p = static_cast<const float*>(m->getPixelAddress(X, y))) v = p[comps - 1];
+                    if (const auto* p = static_cast<const float*>(m->getPixelAddress(X, y)))
+                        v = luma ? 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2] : p[comps - 1];
                 v = std::clamp(std::isfinite(v) ? v : 0.0f, 0.0f, 1.0f);
                 out[std::size_t(r) * std::size_t(w) + std::size_t(x)] = invert ? 1.0f - v : v;
             }
@@ -388,7 +420,19 @@ private:
         s.recovery_mode = kRecoveryModes[clamp_index(recovery, 4)];
         s.output = kOutputs[clamp_index(output, 3)];
         s.limit = kLimits[clamp_index(limit, 5)];
-        s.alpha = kAlphas[clamp_index(alpha, 3)];
+        s.alpha = kAlphas[clamp_index(alpha, kAlphaCount)];
+        if (mask_use_ && reflection_) {   // Reflection (4 Dec 2026)
+            int use = 0, view = 0, bits = 0;
+            mask_use_->getValueAtTime(time, use);
+            reflection_->getValueAtTime(time, s.reflection);
+            if (glass_) glass_->getValueAtTime(time, s.glass);
+            if (glass_falloff_) glass_falloff_->getValueAtTime(time, s.glass_falloff);
+            if (refl_view_) refl_view_->getValueAtTime(time, view);
+            if (source_bits_) source_bits_->getValueAtTime(time, bits);
+            s.mask_use = kMaskUses[clamp_index(use, 2)];
+            s.reflection_view = kReflViews[clamp_index(view, 3)];
+            s.source_bits = kSourceBitDepths[clamp_index(bits, 3)];
+        }
         s.seed = seed;
         // The clip's frames, for AI fill: the source's frame range in the host's own frame numbers.
         const OfxRangeD range = src_->getFrameRange();
@@ -516,6 +560,21 @@ private:
             say_suggestion("Suggest prompt: show a frame of this clip at full size first, then press it again.");
             return;
         }
+        // A colour-managed sRGB picture: the suggester reads the BT.1886 codes AI fill reads, so both find the same
+        // clipped areas (PR #109 review).
+        if (rudra_ofx::input_conversion(s) == "srgb_to_bt1886" && w > 0 && h > 0) {
+            const std::size_t n = std::size_t(w) * std::size_t(h);
+            std::vector<float> rgba(n * 4);
+            for (std::size_t i = 0; i < n; ++i) {
+                for (int c = 0; c < 3; ++c) rgba[i * 4 + std::size_t(c)] = rgb[i * 3 + std::size_t(c)] / 255.0f;
+                rgba[i * 4 + 3] = 1.0f;
+            }
+            const std::vector<float> bt = rudra_ofx::srgb_display_to_bt1886(rgba.data(), std::ptrdiff_t(w) * 4, w, h);
+            for (std::size_t i = 0; i < n; ++i)
+                for (int c = 0; c < 3; ++c)
+                    rgb[i * 3 + std::size_t(c)] =
+                        static_cast<unsigned char>(std::lround(std::clamp(bt[i * 4 + std::size_t(c)], 0.0f, 1.0f) * 255.0f));
+        }
         progressStart("RUDRA: suggesting a prompt");
         const auto r = rudra_ofx::ai_suggest(s, rgb.data(), w, h, kSuggestWait, [this](double f) { return progressUpdate(f); });
         progressEnd();
@@ -579,14 +638,22 @@ private:
         band_from_->setEnabled(l == "band");
         band_to_->setEnabled(l == "band");
         limit_softness_->setEnabled(l != "off");
+        if (glass_ && glass_falloff_) {
+            bool glass = false;
+            glass_->getValue(glass);
+            glass_falloff_->setEnabled(glass);
+        }
     }
 
     OFX::Clip *dst_ = nullptr, *src_ = nullptr, *mask_ = nullptr;
+    bool mask_from_luma_ = false;   // the Mask variant (kMaskPluginId): the Mask input's luminance, not its alpha
     OFX::ChoiceParam *route_ = nullptr, *source_ = nullptr, *recovery_ = nullptr, *output_ = nullptr, *limit_ = nullptr,
                      *alpha_ = nullptr;
     OFX::DoubleParam *exposure_ = nullptr, *strength_ = nullptr, *highlights_from_ = nullptr, *shadows_below_ = nullptr,
                      *band_from_ = nullptr, *band_to_ = nullptr, *limit_softness_ = nullptr;
-    OFX::BooleanParam *clip_fill_ = nullptr, *anchor_ = nullptr, *ai_fill_ = nullptr, *mask_invert_ = nullptr;
+    OFX::BooleanParam *clip_fill_ = nullptr, *anchor_ = nullptr, *ai_fill_ = nullptr, *mask_invert_ = nullptr, *glass_ = nullptr;
+    OFX::ChoiceParam *mask_use_ = nullptr, *refl_view_ = nullptr, *source_bits_ = nullptr;
+    OFX::DoubleParam *reflection_ = nullptr, *glass_falloff_ = nullptr;
     OFX::StringParam *ai_prompt_ = nullptr, *ai_status_ = nullptr, *ai_shot_ = nullptr;
     OFX::IntParam *ai_seed_ = nullptr, *ai_shown_ = nullptr, *ai_start_ = nullptr, *ai_span_ = nullptr, *ai_steps_ = nullptr,
                   *ai_from_ = nullptr, *ai_to_ = nullptr;
@@ -607,9 +674,14 @@ private:
 
 // The factory (mDeclarePluginFactory, written out): its entry point answers OpenFX colour management (1.3.2), which the
 // support library predates, and hands every other action to the support library.
-class RudraFactory : public OFX::PluginFactoryHelper<RudraFactory> {
+// One C++ type per effect (30 Nov 2026): the support library keeps a factory's plug-in ID in a static of
+// FactoryMainEntryHelper<FACTORY>, so two effects made from one type shared the last ID, and every call to the main
+// effect reached the Mask variant (OfxHost.TheBundleLoadsAndDescribesItself crashed on Windows).
+template <bool kMaskVariant>
+class RudraFactoryT : public OFX::PluginFactoryHelper<RudraFactoryT<kMaskVariant>> {
 public:
-    RudraFactory(const std::string& id, unsigned int verMaj, unsigned int verMin) : OFX::PluginFactoryHelper<RudraFactory>(id, verMaj, verMin) {}
+    RudraFactoryT(const std::string& id, unsigned int verMaj, unsigned int verMin)
+        : OFX::PluginFactoryHelper<RudraFactoryT>(id, verMaj, verMin) {}
     void load() override {}
     void unload() override { rudra_ofx::stop_engine(); }
     void describe(OFX::ImageEffectDescriptor& desc) override;
@@ -618,6 +690,7 @@ public:
     OfxPluginEntryPoint* getMainEntry() override { return &entry; }
 
 private:
+    static constexpr bool mask_variant_ = kMaskVariant;   // kMaskPluginId: the general context only, a Mask input Resolve shows
     static RudraEffect* effect_of(const void* handle) {
         try {
             return dynamic_cast<RudraEffect*>(OFX::Private::retrieveImageEffectPointer(static_cast<OfxImageEffectHandle>(const_cast<void*>(handle))));
@@ -635,7 +708,7 @@ private:
                 return kOfxStatFailed;
             }
         }
-        const OfxStatus st = FactoryMainEntryHelper<RudraFactory>::mainEntry(action, handle, in, out);
+        const OfxStatus st = OFX::FactoryMainEntryHelper<RudraFactoryT>::mainEntry(action, handle, in, out);
         if (action && std::strcmp(action, kOfxImageEffectActionGetClipPreferences) == 0 && (st == kOfxStatOK || st == kOfxStatReplyDefault)) {
             try {
                 if (RudraEffect* fx = effect_of(handle); fx && fx->prefer_colourspaces(out)) return kOfxStatOK;
@@ -646,8 +719,10 @@ private:
     }
 };
 
-void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
-    desc.setLabels("RUDRA SDR to HDR", "RUDRA SDR to HDR", "RUDRA SDR to HDR");
+template <bool kMaskVariant>
+void RudraFactoryT<kMaskVariant>::describe(OFX::ImageEffectDescriptor& desc) {
+    if (mask_variant_) desc.setLabels("RUDRA SDR to HDR (Mask)", "RUDRA SDR to HDR (Mask)", "RUDRA SDR to HDR (Mask input)");
+    else desc.setLabels("RUDRA SDR to HDR", "RUDRA SDR to HDR", "RUDRA SDR to HDR");
     desc.setPluginGrouping("RUDRA");
     // The icon files beside the binary (Contents/Resources, by the build): the SVG first, then the PNG. A host
     // without the property finds them by the plug-in's identifier anyway.
@@ -657,7 +732,7 @@ void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
         "SDR to scene-linear or PQ HDR by RUDRA (FXTD Studios): the analytic reconstruction, or the learned "
         "ACES 2.0 model through the RUDRA engine installed on this computer, with AI fill (experimental) drawn by "
         "the RUDRA app's AI fill. Licensed under the Apache License 2.0.");
-    desc.addSupportedContext(OFX::eContextFilter);
+    if (!mask_variant_) desc.addSupportedContext(OFX::eContextFilter);   // the Mask variant: general only (Resolve)
     desc.addSupportedContext(OFX::eContextGeneral);
     desc.addSupportedBitDepth(OFX::eBitDepthFloat);
     desc.setSingleInstance(false);
@@ -674,7 +749,8 @@ void RudraFactory::describe(OFX::ImageEffectDescriptor& desc) {
     desc.getPropertySet().propSetString(kOfxImageEffectPropColourManagementAvailableConfigs, kOfxConfigIdentifier, 0, false);
 }
 
-void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::ContextEnum context) {
+template <bool kMaskVariant>
+void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::ContextEnum context) {
     OFX::ClipDescriptor* src = desc.defineClip(kOfxImageEffectSimpleSourceClipName);
     src->addSupportedComponent(OFX::ePixelComponentRGBA);
     src->setTemporalClipAccess(false);
@@ -689,10 +765,11 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
         OFX::ClipDescriptor* mask = desc.defineClip(kMaskClip);
         mask->addSupportedComponent(OFX::ePixelComponentAlpha);
         mask->addSupportedComponent(OFX::ePixelComponentRGBA);
+        if (mask_variant_) mask->addSupportedComponent(OFX::ePixelComponentRGB);
         mask->setTemporalClipAccess(false);
         mask->setSupportsTiles(false);
         mask->setOptional(true);
-        mask->setIsMask(true);
+        mask->setIsMask(!mask_variant_);   // the Mask variant: an ordinary input, as Resolve's Add OFX Input gives
     }
 
     OFX::ChoiceParamDescriptor* route = desc.defineChoiceParam(kRoute);
@@ -780,7 +857,8 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
     softness->setParent(*limits);
     OFX::BooleanParamDescriptor* invert = desc.defineBooleanParam(kMaskInvert);
     invert->setLabels("Invert mask", "Invert mask", "Invert the Mask input");
-    invert->setHint("With a Mask connected (Nuke): RUDRA acts outside the mask instead of inside it.");
+    invert->setHint("With a Mask connected (Nuke's mask input, or the Mask variant's second input in Resolve): RUDRA acts "
+                    "outside the mask instead of inside it.");
     invert->setDefault(false);
     invert->setAnimates(false);
     invert->setParent(*limits);
@@ -788,9 +866,68 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
     OFX::ChoiceParamDescriptor* alpha = desc.defineChoiceParam(kAlpha);
     alpha->setLabels("Alpha", "Alpha", "Output alpha");
     alpha->setHint("The output's alpha: the source's (as it came in), the luminance limit as a matte (1 where RUDRA "
-                   "reconstructs), or what AI drew (rudra.generated: 1 where AI fill drew).");
-    for (const char* m : {"Source alpha", "Luminance limit", "What AI drew"}) alpha->appendOption(m);
+                   "reconstructs), what AI drew (rudra.generated: 1 where AI fill drew), the reflection (its share of each "
+                   "pixel, inside the region the Mask marks), or where the reflection's fill drew (no frame held the "
+                   "picture under it).");
+    for (const char* m : {"Source alpha", "Luminance limit", "What AI drew", "Reflection", "What the reflection fill drew"})
+        alpha->appendOption(m);
     alpha->setDefault(0);
+
+    // Reflection (4 Dec 2026): a reflection on glass as its own layer. Glass adds light on top of what is under it, so
+    // dimming the reflection shows the picture underneath instead of a flat grey patch.
+    OFX::GroupParamDescriptor* refl = desc.defineGroupParam(kReflGroup);
+    refl->setLabels("Reflection", "Reflection", "Reflection on glass");
+    refl->setOpen(false);
+    OFX::ChoiceParamDescriptor* use = desc.defineChoiceParam(kMaskUse);
+    use->setLabels("Mask is for", "Mask is for", "What the Mask input does");
+    use->setHint("Limits RUDRA: the Mask limits where RUDRA reconstructs (as before). Marks the reflection: the Mask marks "
+                 "a reflection on glass (a window or key around it); RUDRA reconstructs the whole frame and splits the "
+                 "reflection off inside the mask. RUDRA does not look for reflections itself: fog, fire and sky look like "
+                 "one.");
+    use->appendOption("Limits RUDRA");
+    use->appendOption("Marks the reflection");
+    use->setDefault(0);
+    use->setAnimates(false);
+    use->setParent(*refl);
+    OFX::DoubleParamDescriptor* k = desc.defineDoubleParam(kReflection);
+    k->setLabels("Reflection", "Reflection", "Reflection strength");
+    k->setHint("How much of the reflection stays: 1 = as shot (the picture unchanged), 0 = removed, showing what is under "
+               "the glass. Where nothing of the picture was left under it, what shows is filled (Alpha: What the "
+               "reflection fill drew).");
+    k->setDefault(1.0);
+    k->setRange(0.0, 1.0);
+    k->setDisplayRange(0.0, 1.0);
+    k->setParent(*refl);
+    OFX::BooleanParamDescriptor* glass = desc.defineBooleanParam(kGlass);
+    glass->setLabels("Reflection follows Exposure", "Follows Exposure", "The reflection follows Exposure like glass");
+    glass->setHint("Below 0 EV the reflection falls faster than the picture, as when a polariser is turned in: the glass "
+                   "clears and a hard reflection becomes a soft glint instead of a grey patch. At 0 EV nothing changes.");
+    glass->setDefault(false);
+    glass->setParent(*refl);
+    OFX::DoubleParamDescriptor* falloff = desc.defineDoubleParam(kGlassFalloff);
+    falloff->setLabels("Glass falloff", "Glass falloff", "Glass falloff (stops a stop)");
+    falloff->setHint("With Reflection follows Exposure: the stops the reflection loses for each stop Exposure takes away, "
+                     "beyond Exposure's own (2: the reflection falls 3 stops a stop).");
+    falloff->setDefault(2.0);
+    falloff->setRange(0.0, 6.0);
+    falloff->setDisplayRange(0.0, 4.0);
+    falloff->setParent(*refl);
+    OFX::ChoiceParamDescriptor* view = desc.defineChoiceParam(kReflView);
+    view->setLabels("Show", "Show", "Show the picture or one of its layers");
+    view->setHint("Picture: the result. Base: what is under the glass (the reflection removed). Specular: the reflection "
+                  "alone. Base + Specular is the picture.");
+    for (const char* m : {"Picture", "Base (under the glass)", "Specular (the reflection)"}) view->appendOption(m);
+    view->setDefault(0);
+    view->setParent(*refl);
+    OFX::ChoiceParamDescriptor* bits = desc.defineChoiceParam(kSourceBits);
+    bits->setLabels("Source bit depth", "Source bits", "The source's bit depth");
+    bits->setHint("The bit depth the source was recorded in (8-bit for most H.264, 10-bit for ProRes and HEVC 10-bit): how "
+                  "much detail its codes can still hold under a bright reflection. When in doubt, 8-bit (it fills more and "
+                  "trusts the codes less).");
+    for (const char* m : {"8-bit", "10-bit", "12-bit and up"}) bits->appendOption(m);
+    bits->setDefault(0);
+    bits->setAnimates(false);
+    bits->setParent(*refl);
 
     // AI fill (26 Nov 2026), experimental: drawn by the RUDRA app's AI fill v5 beside the host.
     OFX::GroupParamDescriptor* ai = desc.defineGroupParam(kAiGroup);
@@ -909,8 +1046,9 @@ void RudraFactory::describeInContext(OFX::ImageEffectDescriptor& desc, OFX::Cont
     }
 }
 
-OFX::ImageEffect* RudraFactory::createInstance(OfxImageEffectHandle handle, OFX::ContextEnum) {
-    return new RudraEffect(handle);
+template <bool kMaskVariant>
+OFX::ImageEffect* RudraFactoryT<kMaskVariant>::createInstance(OfxImageEffectHandle handle, OFX::ContextEnum) {
+    return new RudraEffect(handle, mask_variant_);
 }
 
 }  // namespace
@@ -918,8 +1056,10 @@ OFX::ImageEffect* RudraFactory::createInstance(OfxImageEffectHandle handle, OFX:
 namespace OFX {
 namespace Plugin {
 void getPluginIDs(OFX::PluginFactoryArray& ids) {
-    static RudraFactory factory(kPluginId, 1, 0);
+    static RudraFactoryT<false> factory(kPluginId, 1, 0);
+    static RudraFactoryT<true> mask_factory(kMaskPluginId, 1, 0);   // 1.5: the same effect with a Mask input for Resolve
     ids.push_back(&factory);
+    ids.push_back(&mask_factory);
 }
 }  // namespace Plugin
 }  // namespace OFX

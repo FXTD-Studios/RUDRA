@@ -1,6 +1,7 @@
 #include "rudra/core/source_curve.hpp"
 
 #include <cctype>
+#include <cstdlib>
 
 #include <algorithm>
 #include <array>
@@ -13,9 +14,14 @@ namespace {
 
 // The picker's order: BT.1886, the app's default from 13 Oct 2026 (BT.1886 shoulder since 1.3.3), beside
 // Unknown; its measured-shadows variant (opt-in) right after it.
-constexpr std::array<SourceCurve, 9> kAll = {SourceCurve::Unknown,   SourceCurve::Bt1886, SourceCurve::Bt1886Shadows,
-                                             SourceCurve::Bt1886Shoulder, SourceCurve::Aces, SourceCurve::Hable,
-                                             SourceCurve::Agx,       SourceCurve::CameraLog, SourceCurve::Clip};
+// 5 Dec 2026: ACES 2 beside ACES. The plug-in keeps its own append-only order (ofx_process.cpp source_ids), since a
+// host stores the choice's index.
+constexpr std::array<SourceCurve, 11> kAll = {SourceCurve::Unknown,   SourceCurve::Bt1886, SourceCurve::Bt1886Shadows,
+                                              SourceCurve::Bt1886Shoulder, SourceCurve::Aces, SourceCurve::Aces2Sdr,
+                                              SourceCurve::Hable,  SourceCurve::Reinhard, SourceCurve::Agx,
+                                              SourceCurve::CameraLog, SourceCurve::Clip};
+
+#include "source_curve_tables_1_5.inc"
 
 // pipeline/sdr_render.py, float32 as numpy runs it; the constants are its.
 float forward_aces(float x) noexcept {
@@ -51,6 +57,19 @@ float forward_camera_log(float x) noexcept {
 
 float forward_clip(float x) noexcept { return std::clamp(x, 0.0f, 1.0f); }
 
+// 1.5: pipeline/sdr_render.py curve_reinhard at the white kReinhardWhite.
+float forward_reinhard(float x) noexcept {
+    x = std::max(x, 0.0f);
+    return std::clamp(x * (1.0f + x / (kReinhardWhite * kReinhardWhite)) / (1.0f + x), 0.0f, 1.0f);
+}
+
+// Its exact inverse: x^2 / W^2 + (1 - d) x - d = 0, the root >= 0 (display clamped to 0.995, as the tables).
+float inverse_reinhard(float display) noexcept {
+    const double d = std::clamp(double(display), 0.0, 0.995);
+    const double a = 1.0 / (double(kReinhardWhite) * double(kReinhardWhite)), b = 1.0 - d;
+    return float((-b + std::sqrt(b * b + 4.0 * a * d)) / (2.0 * a));
+}
+
 // BT.1886 at zero black, 100 % = diffuse white: scene = code^2.4, `code` the
 // BT.709 code of the video. RUDRA reads BT.709 video through the inverse of
 // the BT.709 OETF (canonicalize_sdr "rec709"), so the light it holds is
@@ -58,6 +77,32 @@ float forward_clip(float x) noexcept { return std::clamp(x, 0.0f, 1.0f); }
 float bt709_oetf(float x) noexcept { return x < 0.018f ? 4.5f * x : 1.099f * std::pow(x, 0.45f) - 0.099f; }
 float bt709_inverse_oetf(float v) noexcept { return v < 0.081f ? v / 4.5f : std::pow((v + 0.099f) / 1.099f, 1.0f / 0.45f); }
 float forward_bt1886(float x) noexcept { return bt709_inverse_oetf(std::pow(std::clamp(x, 0.0f, 1.0f), 1.0f / 2.4f)); }
+
+// 1.5 (5 Dec 2026): ACES 2. `read` is the BT.709 light of the video code (as BT.1886 reads it), so the
+// code is bt709_oetf(read); the table is log2 scene-linear at codes 0..255, log2-linear between them.
+const std::array<float, 256>* video_table(SourceCurve c) noexcept {
+    switch (c) {
+        case SourceCurve::Aces2Sdr: return &kAces2SdrLog2;
+        default: return nullptr;
+    }
+}
+
+float inverse_video_table(const std::array<float, 256>& t, float read) noexcept {
+    const float pos = std::clamp(bt709_oetf(std::clamp(read, 0.0f, 1.0f)), 0.0f, 1.0f) * 255.0f;
+    const int i = std::min(int(pos), 254);
+    const float f = pos - float(i);
+    return std::exp2(t[std::size_t(i)] + (t[std::size_t(i + 1)] - t[std::size_t(i)]) * f);
+}
+
+float forward_video_table(const std::array<float, 256>& t, float scene) noexcept {
+    const float lg = std::log2(std::max(scene, 1e-30f));
+    if (lg <= t[0]) return 0.0f;
+    if (lg >= t[255]) return 1.0f;
+    const auto it = std::upper_bound(t.begin(), t.end(), lg);   // the table is increasing (the tool checks it)
+    const int i = int(it - t.begin()) - 1;
+    const float f = (lg - t[std::size_t(i)]) / std::max(t[std::size_t(i + 1)] - t[std::size_t(i)], 1e-12f);
+    return bt709_inverse_oetf((float(i) + f) / 255.0f);
+}
 float inverse_bt1886(float display) noexcept { return std::pow(bt709_oetf(std::clamp(display, 0.0f, 0.995f)), 2.4f); }
 
 // BT.1886 shoulder (1.3.1, source_curve.hpp): BT.1886 times 2^(kShoulderStops t^3) above the knee code, the
@@ -206,6 +251,8 @@ std::string_view source_curve_id(SourceCurve c) noexcept {
         case SourceCurve::Bt1886: return "bt1886";
         case SourceCurve::Bt1886Shadows: return "bt1886_shadows";
         case SourceCurve::Bt1886Shoulder: return "bt1886_shoulder";
+        case SourceCurve::Reinhard: return "reinhard";
+        case SourceCurve::Aces2Sdr: return "aces2_sdr";
         default: return "unknown";
     }
 }
@@ -231,6 +278,8 @@ std::string_view source_curve_label(SourceCurve c) noexcept {
         case SourceCurve::Bt1886: return "BT.1886";
         case SourceCurve::Bt1886Shadows: return "BT.1886 shadows";
         case SourceCurve::Bt1886Shoulder: return "BT.1886 shoulder";
+        case SourceCurve::Reinhard: return "Reinhard";
+        case SourceCurve::Aces2Sdr: return "ACES 2 (SDR 100 nits)";
         default: return "Unknown";
     }
 }
@@ -245,6 +294,8 @@ std::string_view source_curve_detail(SourceCurve c) noexcept {
         case SourceCurve::Bt1886: return "display 2.4";
         case SourceCurve::Bt1886Shadows: return "BT.1886, measured real-SDR blacks below code 40";
         case SourceCurve::Bt1886Shoulder: return "BT.1886, an ACES-style highlight shoulder rolled out above code 165 (+2 stops at white)";
+        case SourceCurve::Reinhard: return "x (1 + x / 11.2\u00b2) / (1 + x), inverted exactly";
+        case SourceCurve::Aces2Sdr: return "the ACES 2.0 SDR 100-nit view (Rec.709), its neutral axis inverted with OpenColorIO";
         default: return "ACES, as before";
     }
 }
@@ -258,6 +309,8 @@ float source_curve_forward(SourceCurve c, float x) noexcept {
         case SourceCurve::Bt1886: return forward_bt1886(x);
         case SourceCurve::Bt1886Shadows: return forward_bt1886_shadows(x);
         case SourceCurve::Bt1886Shoulder: return forward_bt1886_shoulder(x);
+        case SourceCurve::Reinhard: return forward_reinhard(x);
+        case SourceCurve::Aces2Sdr: return forward_video_table(*video_table(c), x);
         default: return forward_aces(x);
     }
 }
@@ -269,27 +322,38 @@ float source_curve_inverse(SourceCurve c, float display) noexcept {
         case SourceCurve::Bt1886: return inverse_bt1886(display);
         case SourceCurve::Bt1886Shadows: return inverse_bt1886_shadows(display);
         case SourceCurve::Bt1886Shoulder: return inverse_bt1886_shoulder(display);
+        case SourceCurve::Reinhard: return inverse_reinhard(display);
+        case SourceCurve::Aces2Sdr: return inverse_video_table(*video_table(c), display);
         default: return table(c).at(display);
     }
 }
 
 bool reads_video_codes(SourceCurve c) noexcept {
-    return c == SourceCurve::Bt1886 || c == SourceCurve::Bt1886Shadows || c == SourceCurve::Bt1886Shoulder;
+    return c == SourceCurve::Bt1886 || c == SourceCurve::Bt1886Shadows || c == SourceCurve::Bt1886Shoulder ||
+           c == SourceCurve::Aces2Sdr;
 }
 
 std::span<const float> source_curve_params(SourceCurve c, bool own_codes) {
     if (own_codes && reads_video_codes(c)) {   // 24 Nov 2026: own codes as video codes (source_curve.hpp)
         static const std::vector<float> bt1886_own = build_params(SourceCurve::Bt1886, true),
                                         bt1886_shadows_own = build_params(SourceCurve::Bt1886Shadows, true),
-                                        bt1886_shoulder_own = build_params(SourceCurve::Bt1886Shoulder, true);
-        return c == SourceCurve::Bt1886 ? bt1886_own : c == SourceCurve::Bt1886Shadows ? bt1886_shadows_own : bt1886_shoulder_own;
+                                        bt1886_shoulder_own = build_params(SourceCurve::Bt1886Shoulder, true),
+                                        aces2_own = build_params(SourceCurve::Aces2Sdr, true);
+        switch (c) {
+            case SourceCurve::Bt1886: return bt1886_own;
+            case SourceCurve::Bt1886Shadows: return bt1886_shadows_own;
+            case SourceCurve::Aces2Sdr: return aces2_own;
+            default: return bt1886_shoulder_own;
+        }
     }
     static const std::vector<float> none;
     static const std::vector<float> hable = build_params(SourceCurve::Hable), agx = build_params(SourceCurve::Agx),
                                     camera = build_params(SourceCurve::CameraLog), clip = build_params(SourceCurve::Clip),
                                     bt1886 = build_params(SourceCurve::Bt1886),
                                     bt1886_shadows = build_params(SourceCurve::Bt1886Shadows),
-                                    bt1886_shoulder = build_params(SourceCurve::Bt1886Shoulder);
+                                    bt1886_shoulder = build_params(SourceCurve::Bt1886Shoulder),
+                                    reinhard = build_params(SourceCurve::Reinhard),
+                                    aces2 = build_params(SourceCurve::Aces2Sdr);
     switch (c) {
         case SourceCurve::Hable: return hable;
         case SourceCurve::Agx: return agx;
@@ -298,6 +362,8 @@ std::span<const float> source_curve_params(SourceCurve c, bool own_codes) {
         case SourceCurve::Bt1886: return bt1886;
         case SourceCurve::Bt1886Shadows: return bt1886_shadows;
         case SourceCurve::Bt1886Shoulder: return bt1886_shoulder;
+        case SourceCurve::Reinhard: return reinhard;
+        case SourceCurve::Aces2Sdr: return aces2;
         default: return none;
     }
 }
@@ -354,7 +420,25 @@ SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer
         return s;
     }
     const std::string tag = lower(still_tag), profile = lower(still_profile);
-    if (tag == "srgb" || profile.find("srgb") != std::string::npos) {
+    // 1.5 (PR #109 review): a PNG's cICP says its transfer (H.273): 16 PQ and 18 HLG are HDR, 13 is sRGB.
+    if (tag == "cicp") {
+        const auto at = profile.find("transfer ");
+        const int tc = at == std::string::npos ? -1 : std::atoi(profile.c_str() + at + 9);
+        if (tc == 16 || tc == 18) {
+            s.hdr = true;
+            s.reason = tc == 16 ? "The still's cICP says PQ (SMPTE ST 2084): it is already HDR, not an SDR source."
+                                : "The still's cICP says HLG (ARIB STD-B67): it is already HDR, not an SDR source.";
+            return s;
+        }
+        if (tc == 13) {
+            s.curve = SourceCurve::Clip;
+            s.reason = "The still's cICP says sRGB (IEC 61966-2-1): sRGB, plain clip reads it as sRGB.";
+            return s;
+        }
+    }
+    // Display P3 (Apple's profile) uses the sRGB transfer with P3 primaries (PR #109 review); DCI-P3 and P3-D65
+    // video stay video.
+    if (tag == "srgb" || profile.find("srgb") != std::string::npos || profile.find("display p3") != std::string::npos) {
         s.curve = SourceCurve::Clip;
         s.reason = "The still says sRGB" + std::string(still_profile.empty() ? "" : " (" + std::string(still_profile) + ")") +
                    ": sRGB, plain clip reads it as sRGB. Frames exported from a video grade are video: then choose "

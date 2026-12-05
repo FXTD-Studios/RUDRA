@@ -21,6 +21,7 @@
 
 #include <QDialog>
 #include <QElapsedTimer>
+#include <QColor>
 #include <QImage>
 #include <QPointer>
 #include <QTimer>
@@ -31,6 +32,7 @@
 
 #include "clean_compression.hpp"
 #include "rudra/core/composite.hpp"
+#include "rudra/core/dead_pixels.hpp"
 #include "rudra/core/fill_region.hpp"
 #include "rudra/core/model_manifest.hpp"
 #include "rudra/core/scopes.hpp"
@@ -45,6 +47,7 @@
 #include "rudra/media/exr_input.hpp"
 #include "rudra/media/sequence.hpp"
 #include "rudra/media/still_metadata.hpp"
+#include "batch_preflight.hpp"
 #include "batch_queue.hpp"
 #include "media_scan.hpp"
 #include "rudra/core/aces_v2_trims.hpp"
@@ -57,7 +60,7 @@
 
 class QAction;
 class QLabel;
-namespace rudra::app { class GenFillJob; class GenFillServer; class MediaLibrary; class MediaPanel; struct QcReport; }
+namespace rudra::app { class DeadPixelView; class PixelScanView; class GenFillJob; class GenFillServer; class LogPanel; class MediaLibrary; class MediaPanel; struct QcReport; }
 class QLineEdit;
 class QMenu;
 class QNetworkAccessManager;
@@ -94,10 +97,12 @@ class MaskPanel;
 class ScopePlot;
 class VectorscopeView;
 class ScrubBar;
+class ShuttleMeter;
 class Seg;
 
 // The Open dialog's filter: stills, every movie the reader opens, projects.
 QString open_file_filter();
+QString media_import_filter();   // 1.5: Media's Import (videos and images)
 
 class MainWindow : public QMainWindow {
 public:
@@ -179,7 +184,15 @@ public:
     QString aces_source_display() const { return aces_source_display_; }
     void set_aces_source_display(const QString& s);
     // The playback cache: how many frames are in, and whether it plays in real time now.
-    int aces_cached_frames() const;
+    int aces_cached_frames() const;   // in RAM or on disk
+    void aces_cache_fresh();
+    bool aces_cache_ram_put(int index, std::shared_ptr<const NetworkLinearImage> model, std::shared_ptr<const NetworkLinearImage> base,
+                            std::shared_ptr<const SdrImage> sdr, std::vector<float> codes);
+    bool aces_frame_ready(int index);
+    void aces_stream_ahead(int from);
+    QString aces_full_disk_id() const;   // 1.5: the disk cache's folder for full-size (paused) frames of this look
+    void open_cache_settings();       // 1.5: the playback cache's RAM and disk
+    void maybe_ask_cache_folder();    // 1.5: once, where the disk cache is (a faster drive?)
     bool aces_realtime_playing() const { return aces_rt_playing_; }
     bool aces_playing() const { return aces_playing_; }   // through the model, frame by frame
     QString aces_cache_key() const;   // the shot, trims, monitor and source display it was made with
@@ -223,6 +236,12 @@ public:
     DeliverChoice deliver_for_batch() const;     // deliver_ as the batch takes it: no AI fill while AI generation is off
     bool ai_generation() const { return ai_generation_; }   // Reconstruct > AI generation (21 Nov 2026)
     bool deliver_aces() const;                   // the learned model renders the files
+    // 1.5 Step 7: the Auto button (core/auto_settings.hpp): curve, route, AI fill and a grading-master
+    // output for the shot on screen, applied, with the reason in one line (returned, logged, shown).
+    QString run_auto();
+    // 1.5 Step 18: a Deliver preset per screen (deliver_choice.hpp deliver_presets), every choice in one click.
+    // Not apply_deliver_preset: that is Simple's Deliver (master, hdr10, hlg, custom).
+    void apply_deliver_for(const QString& id);
     // The learned model is chosen and set up (loading, failed or ready): the
     // Deliver tab then never falls back to the analytic look (28 Oct 2026 review).
     bool deliver_learned_wanted() const;
@@ -311,8 +330,20 @@ public:
     BatchPage* batch_page();                      // the Batch tab's page, made when first shown
     // The shot on screen, with the Deliver tab's choice, name and start frame
     // (Ctrl+B); `dir` overrides the Deliver tab's render folder.
-    bool batch_add_current(QString* why = nullptr, const QString& dir = {});
+    // `export_format` (1.5 final, the Export sheet's Add to Batch): the analytic route with that export's own format
+    // ("exr" for the Master EXR, else the video export's: hdr10, hlg, prores4444_logc4 ...), whatever Deliver says.
+    bool batch_add_current(QString* why = nullptr, const QString& dir = {}, const QString& export_format = {});
+    void sync_batch_count();   // 1.5 final: "Batch · 3" on the tab while shots wait
+    // 1.5 final (every render starts in Batch): an analytic job, rendered here without the model (BatchRunner::analytic):
+    // EXR stills and sequences through a MasterJob (any shot, a movie's frames too), MOVs of a movie through the video
+    // export (the CLI on the job's own settings). Returns its stop, or {} with `why`.
+    std::function<void()> batch_run_analytic(BatchJob& job, std::function<void(int, int)> progress,
+                                             std::function<void(const QJsonObject&)> done, QString* why);
     bool batch_start(QString* why = nullptr);
+    // 1.5: the sheet before a batch (batch_preflight.hpp) for the waiting shots; logged.
+    BatchPreflight batch_check();
+    // 1.5 (#14): the same on a worker; done is called on the window's thread.
+    void batch_check_async(std::function<void(const BatchPreflight&)> done);
     // An EDL into the batch (edl.hpp): one shot per matched video event, only its
     // frames plus `handles`, named <event>_<reel>, as a sequence (or the Deliver
     // tab's MOV). Returns the shots added; `report` says what did not match.
@@ -366,6 +397,7 @@ public:
     const std::vector<std::filesystem::path>& retired_packages() const { return retired_; }
     // "Use the model" was turned off this session because nothing could load (release_unloadable_model).
     bool use_model_released() const { return use_model_released_; }
+    bool package_model_on() const { return use_model_; }   // 1.5 final: a legacy package model renders the shot
     // A still, or a folder of frames: both are a sequence to the engine.
     void open_source(const QString& preset = {}, bool folder = false);
     // The page's addFiles (Open, a drop of images): appended to the frames,
@@ -425,6 +457,7 @@ public:
     QString deliver_preset() const;
     // A line in the Log, as the page's log() writes it.
     void log(const QString& line);
+    LogPanel* log_panel() const { return log_panel_; }
     // The scopes of the frame on screen (drawScopes, drawVector); cleared
     // when there is none.
     void show_scopes(const ScopeData& s, std::optional<double> maxcll, const std::vector<std::uint8_t>& vector_rgba);
@@ -450,6 +483,9 @@ public:
     // picture picks a clipped region and asks for its nits; the options the
     // frame engine was started with, to start it again when they change.
     void arm_clip_peak(bool on);
+    // 1.5: Reconstruct › Limit to a luminance region › Pick from the picture (region_from_pick)
+    void arm_region_pick(bool on);
+    void region_picked(double x, double y);
     void clip_peak_picked(double x, double y);
     ClipFillOptions session_clip_options() const;
     // 18 Nov 2026 (1.2.6): the shot's frames are a lossy codec's (JPEG, WebP, ...):
@@ -469,6 +505,10 @@ public:
     void paint_stroke(double x0, double y0, double x1, double y1, bool erase);
     // The SDR code at a frame pixel, as the pick reads it; nullopt without a frame.
     std::optional<int> sdr_code_at(double x, double y) const;
+    // 1.5 (PR #109 review): the Rec.709 luma (0..1) of the SDR on screen, a 5x5 mean, as the luminance region reads
+    // it: the learned route's own SDR when it renders, else the analytic frame's.
+    const SdrImage* region_sdr() const;
+    std::optional<float> region_luma_at(double x, double y) const;
     QWidget* probe_box() const { return probe_box_; }
 
     // The Deliver tab's Master EXR (the page's master()): the render plan from
@@ -592,7 +632,31 @@ public:
     // 1.3 (24 Nov 2026): Reconstruct > Clean compression (clean_compression.cpp): a cleaned copy of a JPEG or MP4
     // shot opens as the shot; on a cleaned copy it goes back to the original.
     void clean_compression();
+    // 1.5 (4 Dec 2026): Check compression shows the pixel check on the frame on screen first (pixel_scan.hpp); its card
+    // goes on to clean_compression. A cleaned copy on screen, a running clean or no frame: straight to clean_compression.
+    void check_compression_visual();
+    void close_pixel_scan();
+    // 1.5 final (design audit): after a clean asked from the pixel check, the check comes back on the same frame of the
+    // cleaned copy, Before | After clean (pixel_scan.hpp show_compare).
+    void maybe_show_clean_compare();
+    // 1.5 final (design audit): the dead pixel fixer (dead_pixels_view.hpp, rudra/core/dead_pixels.hpp). Open shows the
+    // page and reads frames if the shot was not read yet; the finder runs off the window's thread. The fix is kept per
+    // shot (deadPixels/fix/<file>) and applied to every frame the app decodes for that shot.
+    void open_dead_pixels();
+    void maybe_find_dead_pixels();                // deadPixels/watch: once a shot, in the background
+    void find_dead_pixels(bool show);
+    void set_dead_pixel_fix(bool on);
+    void close_dead_pixels();
+    void load_dead_pixel_fix();                   // the shot's kept fix, for the decode threads (start_engine)
+    QString dead_pixel_shot() const;              // the shot's own file (a cleaned copy's original)
+    void sync_dead_pixel_status();                // the Picture health card's line
+    const std::vector<DeadPixel>& dead_pixels_found() const { return dead_found_; }
+    bool dead_pixel_fix_on() const;
     std::optional<CleanSidecar> shot_clean_sidecar() const;
+    // 1.5 (3 Dec 2026, Ahmed): with Clean skies on (Step 15's frozen "deblock auto"), a compressed shot is checked
+    // once as it opens, on the analytic route: a block grid gets the cleaned copy, a clean picture stays as it is.
+    // Once a shot per session: going back to the original is not undone.
+    void maybe_auto_clean_compression();
     // 1.3 (24 Nov 2026, Ahmed): the Source card's Check compression line: what the check found for this shot, kept
     // while the shot is the same one (a cleaned copy says so itself); a new shot starts unchecked.
     void compression_status(const QString& text, const QString& state, const QString& button = {});
@@ -674,6 +738,7 @@ private:
     bool retired_logged_ = false;
     std::optional<bool> machine_blocked_;   // judged once a run (system_check.hpp)
     bool clip_pick_armed_ = false;
+    bool region_pick_armed_ = false;   // 1.5: the next click on the picture sets the luminance region
     ClipFillOptions engine_clip_;   // what start_engine gave the frames
     // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. A new shot takes
     // what its first EXR's chromaticities say (Linear Rec.709 when they say nothing); a project brings its own.
@@ -780,6 +845,14 @@ public:
 private:
     QStringList scan_queue_;
     bool scan_running_ = false;
+    QString scan_current_;           // 1.5: the clip being looked at (the panel's busy card)
+    int scan_total_ = 0, scan_done_ = 0;   // 1.5: the import's progress
+    void show_scan_progress();
+public:
+    // 1.5: Media's relink: one clip to `to`; every offline clip found by name under `folder`. How many.
+    bool relink_media(const QString& from, const QString& to);
+    int relink_offline_in(const QString& folder);
+private:
     void run_next_scan();
     void apply_media_scan(const MediaScan& s);
     QWidget* build_centre(bool with_viewer);
@@ -869,6 +942,38 @@ private:
     QWidget *rail_left_ = nullptr, *rail_right_ = nullptr, *scopes_ = nullptr, *scopes_dock_ = nullptr;
     QPushButton* scopes_btn_ = nullptr;
     QStackedWidget* viewer_stack_ = nullptr;
+    PixelScanView* pixel_scan_ = nullptr;   // a page of viewer_stack_
+    int pixel_scan_back_ = 1;              // the page to go back to
+    QImage clean_before_frame_;            // the frame the pixel check read before its clean (maybe_show_clean_compare)
+    int clean_before_index_ = -1;
+    bool clean_compare_pending_ = false;
+    DeadPixelView* dead_view_ = nullptr;   // a page of viewer_stack_
+    QLabel* health_dead_line_ = nullptr;   // Picture health's dead pixel line and button (sync_dead_pixel_status)
+    QPushButton* health_dead_btn_ = nullptr;
+    QString dead_status_key_;
+    QString dead_watch_tried_;            // the shot maybe_find_dead_pixels last looked at
+    // 1.5 final: Clean compression's measuring, off the window's thread (clean_compression).
+    struct CleanMeasure {
+        QString source;
+        int w = 0, h = 0, measured = 0;
+        std::vector<double> sum;
+        double shadow_sum = 0.0;
+        QString last_error;
+        bool no_spp = false;
+    };
+    std::optional<CleanMeasure> clean_measure_;
+    bool clean_measuring_ = false;
+    struct DeadFix {                       // read by the decode threads (start_engine, master_prepare)
+        std::mutex mu;
+        std::vector<DeadPixel> pixels;
+        int w = 0, h = 0;                  // the frame size the pixels are in
+    };
+    std::shared_ptr<DeadFix> dead_fix_ = std::make_shared<DeadFix>();
+    QString dead_read_shot_;               // the shot dead_found_ is of
+    std::vector<DeadPixel> dead_found_;
+    int dead_frames_read_ = 0, dead_src_w_ = 0, dead_src_h_ = 0;
+    bool dead_busy_ = false, dead_show_when_done_ = false;
+    std::shared_ptr<bool> dead_alive_ = std::make_shared<bool>(true);   // the finder's thread posts back only while true
     QWidget* panels_ = nullptr;          // the inspector's tab page (#ipanels)
     std::vector<QWidget*> pages_;        // Reconstruct, Grade, Deliver
     SourcePanel* source_panel_ = nullptr;
@@ -880,6 +985,10 @@ private:
     CheckRow *preserve_ = nullptr, *anchor_ = nullptr, *carry_chroma_ = nullptr;
     // Spec rev 2 (RUDRA 1.1): the reconstruction region's switch, kind and sliders.
     CheckRow* region_on_ = nullptr;
+    // 1.5 final (second design audit): the inspector's Highlights card and its Render button
+    CheckRow *hl_clean_skies_ = nullptr, *hl_super_whites_ = nullptr, *hl_ai_fill_ = nullptr;
+    QPushButton* insp_render_ = nullptr;
+    void sync_inspector_card();
     CheckRow* region_show_ = nullptr;                 // tint it on the viewer
     class RegionHistogramView* region_hist_ = nullptr;
     const void* region_hist_frame_ = nullptr;         // the frame and region the histogram was made for
@@ -910,6 +1019,51 @@ private:
     IconButton *i_media_ = nullptr, *i_scopes_ = nullptr, *i_inspector_ = nullptr, *btn_prev_ = nullptr,
                *btn_play_ = nullptr, *btn_next_ = nullptr;
     ScrubBar* scrub_ = nullptr;
+    // 1.5 (4 Dec 2026): the editor-style timeline (timeline.cpp, timeline_ctl.cpp).
+    ShuttleMeter* tl_shuttle_ = nullptr;
+    QLabel *tl_inout_ = nullptr, *tl_pos_ = nullptr, *tl_marker_count_ = nullptr;
+    QPushButton* tl_cache_ = nullptr;   // RAM · disk, opens the cache settings
+    QPushButton *tl_loop_ = nullptr, *tl_in_btn_ = nullptr, *tl_out_btn_ = nullptr;
+    QSlider* tl_zoom_ = nullptr;
+    bool tl_zoom_syncing_ = false;
+    int tl_play_speed_ = 1;           // what Play and L start at
+    int shuttle_ = 0;                 // -3..3: 4x, 2x, 1x backward, stopped, 1x, 2x, 4x forward
+    QTimer* tl_reverse_ = nullptr;    // J: steps backward as frames come
+    QTimer* tl_flags_timer_ = nullptr;   // the cache and AI fill lanes, kept current
+    QString tl_shot_;                 // the shot the in/out and markers belong to
+public:
+    static constexpr int kTimelineFull = 88, kTimelineSimple = 128;   // 1.5 final, second audit: one row of 88 px (was 160, 240)
+    // The timeline's actions (also the tests').
+    void tl_mark_in(int frame);
+    void tl_mark_out(int frame);
+    void tl_set_in_out(int in, int out);
+    void tl_add_marker(int frame, bool ask_note);
+    void tl_edit_marker(int index);
+    void tl_remove_marker(int index);
+    void tl_recolour_marker(int index, QColor c);
+    void tl_shuttle(int dir);         // J -1, K 0, L +1
+    int tl_shuttle_speed() const;     // frames per tick, signed (0 stopped)
+    bool tl_loop() const;
+    ScrubBar* timeline() const { return scrub_; }
+private:
+    bool tl_key(QKeyEvent* e);
+    void tl_stop_reverse();
+    void tl_reverse_tick();
+    void tl_save();
+    void tl_load();
+    void tl_refresh_flags();
+    void tl_sync_cache_button();
+public:
+    QJsonObject tl_json() const;                 // 1.5: in, out and markers, for the project ({} for none)
+    std::pair<int, int> deliver_range() const;   // 1.5: the frames a sequence render takes (in to out, or all)
+    bool deliver_ranged() const;
+private:
+    QJsonObject tl_pending_;            // a project's timeline, for its shot when it opens
+    bool tl_pending_set_ = false;
+    void tl_sync_markers();         // the markers' count under the timeline
+    void tl_sync_position();        // / duration · frame N of M, beside the timecode
+    void sync_timeline_bar();
+    QString tl_shot_key() const;
     ScopePlot *wave_ = nullptr, *hist_ = nullptr;
     class ParadeView* parade_ = nullptr;
     // The learned route's playback cache (28 Oct 2026 review): the first play renders
@@ -924,13 +1078,15 @@ private:
     };
     std::vector<AcesCachedSide> aces_cache_side_;
     QString aces_cache_key_;
+    QString aces_disk_id_;            // 1.5: the disk cache's folder for aces_cache_key_ and the shot
+    int aces_rt_waits_ = 0;           // ticks the disk was late
     std::size_t aces_cache_bytes_ = 0;
     QTimer* aces_rt_timer_ = nullptr;
     bool aces_rt_playing_ = false;
     RegionEditor* regions_ = nullptr;
     VectorscopeView* vector_ = nullptr;
     QLineEdit* seq_path_ = nullptr;
-    QPlainTextEdit* log_ = nullptr;
+    LogPanel* log_panel_ = nullptr;   // 1.5: the Log along the bottom (log_panel.hpp)
     std::vector<QWidget*> notes_;
     // The frame on screen and its measurements (computeStats).
     struct Current {
@@ -951,6 +1107,18 @@ private:
     std::shared_ptr<const FrameMeasure> measure_;
     // View revision 6 (viewer_toolbar.cpp).
     QWidget* vtool_ = nullptr;
+    // 1.5 final (second design audit, 5 Dec 2026): one pill under the picture: Wipe, SDR, HDR only and the view
+    // exposure. Every other viewer control (the bar over the picture, the A | B row) one click away (the pill's ⋯,
+    // View > All viewer controls).
+    QWidget* viewer_pill_ = nullptr;
+    QLabel* tl_count_ = nullptr;   // "175 / 754", the strip's frame count
+    QPushButton *pill_wipe_ = nullptr, *pill_sdr_ = nullptr, *pill_hdr_ = nullptr, *pill_more_ = nullptr;
+    QPushButton *pill_reset_ = nullptr, *pill_scopes_ = nullptr;   // 1.5 final: Exposure back to 0; the scopes
+    QSlider* pill_ev_ = nullptr;
+    QLabel* pill_ev_val_ = nullptr;
+    bool viewer_all_controls_ = false;
+    void set_viewer_all_controls(bool on);
+    void sync_viewer_pill();
     QPushButton *vt_stop_ = nullptr, *vt_reset_ = nullptr, *vt_flip_ = nullptr, *vt_clamp_ = nullptr,
                 *vt_clip_ = nullptr, *vt_range_ = nullptr;
     std::vector<QPushButton*> vt_brackets_;
@@ -984,6 +1152,7 @@ private:
     class ClipBar* clip_bar_ = nullptr;
     QWidget* probe_box_ = nullptr;
     std::unique_ptr<MasterJob> master_job_;
+    std::shared_ptr<MasterJob> batch_master_;   // 1.5 final: the batch's analytic EXR render in hand
     std::shared_ptr<std::mutex> backend_mutex_ = std::make_shared<std::mutex>();   // the engine and the master share it
     void master_finished(const MasterOutcome& o, const QString& folder);
     // 1.2.6: the QC report (qc_report.hpp) of the render that just finished; its path, or "" (off, or nothing to say).
@@ -1058,6 +1227,7 @@ private:
     std::vector<std::filesystem::path> frames_;
     bool cleaning_ = false;   // 1.3: Clean compression is making a copy
     QString compression_status_shot_;   // the shot the Source card's compression line speaks of
+    QStringList auto_clean_checked_;    // 1.5: the shots Clean skies has checked for compression this session
     std::unique_ptr<FrameEngine> engine_;         // declared after the backend: destroyed first
     int engine_gen_ = 0;                          // which engine a delivered frame came from
     // Each frame's size as decoded, before the preview downscale (the header's source_resolution).
@@ -1230,6 +1400,7 @@ private:
     void headroom_finished();
     void stop_headroom();
     void clear_legacy_frame();
+    bool refuse_under_super_whites(const QString& control);   // 1.5: true (and says why) while Keep super-whites is on
     bool refuse_headroom_export(const QString& what);
     bool start_headroom_export(const QString& format);
     std::thread headroom_export_worker_;

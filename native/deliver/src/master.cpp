@@ -186,6 +186,8 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.clip_fill = j.value("clip_fill", true);
         r.highlight_detail = j.value("highlight_detail", 1.0);
         r.lossy_source = j.value("lossy_source", false);
+        r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
+        r.clean_skies = j.value("clean_skies", true);
         if (!std::isfinite(r.highlight_detail) || r.highlight_detail < 0.0 || r.highlight_detail > 4.0)
             return make_error(ErrorCode::InvalidArgument, "highlight_detail must be within 0 and 4", std::to_string(r.highlight_detail));
         r.exposure_ev = j.value("exposure_ev", 0.0);
@@ -251,6 +253,8 @@ std::string master_request_json(const MasterRequest& q) {
     if (!q.clip_fill) j["clip_fill"] = false;
     if (q.highlight_detail != 1.0) j["highlight_detail"] = q.highlight_detail;
     if (q.lossy_source) j["lossy_source"] = true;
+    if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
+    if (!q.clean_skies) j["clean_skies"] = false;
     if (!q.clip_peaks.empty()) {
         auto peaks = nlohmann::json::array();
         for (const auto& c : q.clip_peaks) peaks.push_back({{"x", c.x}, {"y", c.y}, {"nits", c.nits}});
@@ -264,6 +268,7 @@ ClipFillOptions clip_fill_options(const MasterRequest& q) {
     o.enabled = q.clip_fill;
     o.overrides = q.clip_peaks;
     o.detail_gain = q.highlight_detail;
+    o.legacy_residual = q.clip_fill_legacy_residual;
     return q.lossy_source ? lossy_source_clip_options(std::move(o)) : o;
 }
 
@@ -271,6 +276,23 @@ Fields analytic_fields_for(const SdrImage& sdr, const MasterRequest& q, ClipFill
     if (!q.clip_fill) return analytic_fields(sdr.height(), sdr.width());
     return clip_fill_fields(sdr, kAnalyticConstants, clip_fill_options(q), detail);
 }
+
+bool clean_skies_applies(const MasterRequest& q, int source_bits) { return q.analytic && q.clean_skies && source_bits == 8; }
+
+SdrImage clean_skies_frame(const SdrImage& sdr, const MasterRequest& q, int source_bits, TemporalClean* temporal) {
+    if (!clean_skies_applies(q, source_bits)) return sdr;
+    PlanarBuffer x = sdr.buffer();
+    clean_skies_sdr(x, temporal);
+    return SdrImage(std::move(x));
+}
+
+namespace {
+// The sidecar's and the EXR's words for it (analytic masters only).
+std::string clean_skies_text(const MasterRequest& q, int source_bits) {
+    if (!q.clean_skies) return "off";
+    return source_bits == 8 ? "on: 8-bit source debanded before the Source curve" : "on: nothing to do on a deeper source";
+}
+}  // namespace
 
 Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, const FrameScalars& scalars,
                                   const ModelConstants& model, const MasterRequest& q, const HoldSettle& settle_hold) {
@@ -399,6 +421,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     if (q.region.enabled) provenance.emplace_back("rudra:reconstructionRegion", region_to_json(q.region).dump());
     if (!q.exr_half) provenance.emplace_back("rudra:sampleType", "float32");
     if (q.analytic) provenance.emplace_back("rudra:clipFill", clip_fill_text(q));
+    if (q.analytic) provenance.emplace_back("rudra:cleanSkies", clean_skies_text(q, source_bits));
     if (!cp.reference.empty()) provenance.emplace_back("rudra:reference", cp.reference.file);
     if (cp.masks) provenance.emplace_back("rudra:masks", masks_path.filename().string());
     std::filesystem::path mattes_path, regions_path;
@@ -656,6 +679,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     sidecar_dict.emplace_back("light_p99_98_nits", py_round1(stats.percentiles_nits.back()));
     if (q.analytic) sidecar_dict.emplace_back("reconstruction", "analytic (no model)");
     if (q.analytic) sidecar_dict.emplace_back("clip_fill", clip_fill_text(q));
+    if (q.analytic) sidecar_dict.emplace_back("clean_skies", clean_skies_text(q, source_bits));
     if (!cp.calibration.empty()) {
         pyjson::List cal;
         for (const auto& c : cp.calibration)
@@ -760,7 +784,13 @@ Result<std::vector<std::filesystem::path>> master_targets(const RenderPlan& plan
     if (!plan.sequence && count != 1) return make_error(ErrorCode::InvalidArgument, "Image render requires one frame");
     std::vector<fs::path> targets;
     for (long long i = 0; i < count; ++i)
-        targets.push_back(folder / (plan.sequence ? name + "." + six(int(start + i)) + ".exr" : name + ".exr"));
+        targets.push_back(folder / (!plan.sequence ? name + ".exr"
+                                    : plan.padding == 6 ? name + "." + six(int(start + i)) + ".exr"
+                                                        : [&] {
+                                                              char num[24];
+                                                              std::snprintf(num, sizeof num, "%0*lld", std::clamp(plan.padding, 1, 10), start + i);
+                                                              return name + "." + num + ".exr";
+                                                          }()));
     for (const auto& out : targets) {
         fs::path side = out;
         side.replace_extension(".json");

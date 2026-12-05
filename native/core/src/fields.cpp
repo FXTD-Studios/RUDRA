@@ -48,7 +48,8 @@ PlanarBuffer resize_bilinear(const PlanarBuffer& in, int height, int width) {
 
 Fields resize_fields(const Fields& in, int height, int width) {
     return {resize_bilinear(in.residual, height, width), resize_bilinear(in.highlight, height, width),
-            resize_bilinear(in.shadow, height, width)};
+            resize_bilinear(in.shadow, height, width),
+            in.gain.empty() ? PlanarBuffer() : resize_bilinear(in.gain, height, width)};
 }
 
 }  // namespace rudra

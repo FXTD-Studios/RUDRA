@@ -153,6 +153,10 @@ std::string project_json(const Project& p, const fs::path& project_file) {
         {"deliver",
          {{"anchor", p.anchor}, {"anchor_knee", p.anchor_knee}, {"carry_chroma", p.carry_chroma}, {"container", p.container}}},
     };
+    if (!p.timeline_json.empty()) {   // 1.5: the shot's in, out and markers
+        json tl = json::parse(p.timeline_json, nullptr, false);
+        if (tl.is_object()) j["timeline"] = tl;
+    }
     if (!p.media_json.empty()) {   // 1.2.6: the Media panel's bins
         json media = json::parse(p.media_json, nullptr, false);
         if (media.is_object()) {
@@ -167,6 +171,7 @@ std::string project_json(const Project& p, const fs::path& project_file) {
             j["media"] = media;
         }
     }
+    if (!p.grade.clean_skies) j["grade"]["clean_skies"] = false;   // 1.5: only when off, so older projects read the same
     if (p.grade.region.enabled)   // spec rev 2: only when on, so older projects read the same
         j["grade"]["reconstruction_region"] = json::parse(reconstruction_region_json(p.grade.region));
     if (p.grade.headroom_policy != HeadroomPolicy::Disabled) {
@@ -211,6 +216,7 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
             p.settle_grain = j.at("deliver").at("settle_grain").get<bool>();
         }
         p.app_version = j.value("app_version", std::string());
+        if (j.contains("timeline") && j["timeline"].is_object()) p.timeline_json = j["timeline"].dump();   // 1.5
         if (j.contains("media") && j["media"].is_object()) {   // 1.2.6: the Media panel's bins
             json media = j["media"];
             if (media.contains("clips") && media["clips"].is_array())
@@ -249,6 +255,7 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
             return make_error(ErrorCode::ParseError, "Invalid headroom project's painted-mask reference");
         p.grade.clip_fill = g.value("clip_fill", true);   // projects before 12 Oct 2026: on, the default
         p.grade.highlight_detail = g.value("highlight_detail", 1.0);   // projects before 9 Nov 2026: off
+        p.grade.clean_skies = g.value("clean_skies", true);   // projects before 1.5: on, the default
         if (!std::isfinite(p.grade.highlight_detail) || p.grade.highlight_detail < kHighlightDetailMin ||
             p.grade.highlight_detail > kHighlightDetailMax)
             return make_error(ErrorCode::ParseError, "Invalid project highlight_detail");

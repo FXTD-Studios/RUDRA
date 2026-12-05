@@ -111,6 +111,9 @@ int run_headroom_check(MainWindow& w, const HeadroomCheckArgs& a) {
     const int n = int(w.frame_count());
     if (!step("open", {{"frames", n}, {"ms", double(t.elapsed())}}, opened && n >= 3)) return finish();
 
+    // 1.5: the policy reads BT.1886; new sessions start on BT.1886 shoulder (1.3.3), and Keep super-whites sets
+    // BT.1886 the same way.
+    w.run("source-bt1886");
     // The controls v1 refuses, turned off as an artist would; nothing else changes.
     w.set_steady_shots(false);
     if (w.session().anchor) w.session().toggle_anchor();
@@ -204,6 +207,25 @@ int run_headroom_check(MainWindow& w, const HeadroomCheckArgs& a) {
         if (!step("export", {{"seconds", double(t.elapsed()) / 1000.0}, {"file", file}, {"result", w.headroom_export_result()},
                              {"sidecar_frames", side["frames"]}, {"maxcll", side["maxcll"]}, {"policy", side["policy"]}},
                   done && published && side["frames"].toInt() == n && side["policy"].toString() == "bt1886-headroom-v1"))
+            return finish();
+    }
+
+    // 1.5 (2 Dec 2026): the EXR still (the frame on screen, float linear Rec.2020) through export_headroom_frames, and a
+    // log movie refused with its reason (the log outputs are the learned route's), nothing started.
+    {
+        const QString out = QDir::temp().filePath(QStringLiteral("rudra-headroom-still-%1").arg(QDateTime::currentMSecsSinceEpoch()));
+        QDir().mkpath(out);
+        w.findChild<QLineEdit*>("renderDir")->setText(out);
+        w.findChild<QLineEdit*>("renderName")->setText("headroom_still");
+        t.restart();
+        const bool started = w.queue_video_export("exr-still");
+        const bool done = started && wait_for([&] { return !w.exporting_headroom(); }, std::max(a.timeout_ms, 60000));
+        const QString result = w.headroom_export_result();
+        const bool published = done && QFileInfo::exists(result);
+        const bool log_refused = !w.queue_video_export("logc4") && !w.exporting_headroom();
+        if (!step("still_log", {{"seconds", double(t.elapsed()) / 1000.0}, {"exr_still", result}, {"published", published},
+                                {"log_refused", log_refused}},
+                  published && log_refused))
             return finish();
     }
 

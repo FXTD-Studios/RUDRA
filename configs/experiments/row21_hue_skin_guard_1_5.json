@@ -1,0 +1,141 @@
+{
+  "name": "row21_hue_skin_guard_1_5",
+  "purpose": "1.5 checklist rows 21 and 24: the shoulder's colour shift in bright saturated areas (03V +75 %, 04 +40 % saturation against plain BT.1886, release notes 'Known limit'), leaving skin alone; the 09V specks reported beside it",
+  "registered": "2026-12-05, before any scoring of this rule",
+  "why": "Step 14 (frozen a = 0.5, b = 0, chosen on train/val) and its confirmation (shoulder_hue_kept_1_5) improved highlight colour (-1.09 dE ITP colour-only, interval below 0), PU21 and flicker, and failed only the skin bound (Chimera+Sparks -0.20 [-1.02, +0.60]; IRAH -0.56 [-1.96, +0.57]: better on average, interval too wide for +0.5; reports/step20/gate_sizing.md shows why such a bound is hard to meet).",
+  "change": "log2 gain = (1 - a_eff) 2 t_channel^3 + a_eff 2 t_max^3 (tools/step14_highlight_colour.render), a_eff = 0.5 (1 - w_skin); w_skin = 1 on every pixel tools/step14_highlight_colour.skin_mask marks (hue 0-50 degrees, saturation 0.1-0.6 of the SDR codes), so skin is today's shoulder bit for bit, falling to 0 over 10 degrees of hue and 0.05 of saturation outside it (no seam). Below code 165 nothing changes (t = 0). No P3 push (b = 0).",
+  "data": {
+    "gate": [
+      "configs/compare_set_realsdr_meridian_1_5.json (Netflix's SDR encode, every Meridian shot: 1,414 frames, 143 shots)",
+      "configs/compare_set_realsdr_1_5.json, Sol Levante (aom real-SDR pairs, 1,081 frames, 5 shots)"
+    ],
+    "flicker": "the ten check shots in D:/video (tools/step10_flicker.Meter on the python analytic master, as Steps 14/15 measured)",
+    "note": "both real-SDR sets were frozen on 5 Dec and scored for the Source menu's luminance only (reports/step20/realsdr*.md); this rule's colour was never scored on them"
+  },
+  "success_criteria": {
+    "gate": "ALL of, rule minus shoulder, mean over frames, 95 % interval by bootstrap over shots (20,000 draws, seed 20261205), on the two real-SDR sets pooled: (1) highlight colour-only Delta E ITP (max code above 165; tools/step14_highlight_colour.delta_e_itp_colour): upper end below 0; (2) PU21 at -3 EV and at +3 EV: lower ends above -0.10 dB; (3) skin: every skin_mask pixel equal to the shoulder's (by construction; checked); (4) below the knee: every pixel with max code 165 or less equal to the shoulder's; (5) flicker: on each check shot T p95 no more than the shoulder's + 0.01 stop",
+    "reported": "each set apart; dE ITP with intensity; codes 230 and up; the saturation change against plain BT.1886 on 03V and 04 in codes 180-250 (the release notes' measure); row 24: on 09V the share of neutral near-white SDR pixels (max-min under 3 % of max, max code 230+) whose master's R/G or B/G moves more than 3 % from the SDR's display ratio",
+    "fallback": "if it fails, 1.5 keeps the shoulder as it is and the release notes' known limit stays"
+  },
+  "after_pass": "core (source_curve / composite: the guarded max-RGB blend for Source BT.1886 shoulder), app, OFX, CLI; release notes; native parity test against this tool",
+  "compute": "CPU",
+  "result_2026_12_05": {
+    "verdict": "FAIL",
+    "failed": "(2) PU21 at -3 EV: lower end -0.116 dB against -0.10 (mean +0.643 [-0.116, +1.481], pooled, 2,262 frames, 147 shots)",
+    "passed": [
+      "(1) colour-only dE ITP -3.18 [-4.59, -1.33]",
+      "(2) +3 EV +0.48 [-0.09, +1.08]",
+      "(3) skin identical on every frame",
+      "(4) below the knee identical",
+      "(5) flicker: worst +0.006 (07V), better on 01V, Porch, testwindow, water"
+    ],
+    "per_set": {
+      "pooled": {
+        "de_colour": {
+          "diff_ci": [
+            -3.184,
+            -4.592,
+            -1.327
+          ],
+          "shots": 147
+        },
+        "de": {
+          "diff_ci": [
+            -2.749,
+            -5.122,
+            -0.336
+          ],
+          "shots": 147
+        },
+        "pu_-3ev": {
+          "diff_ci": [
+            0.643,
+            -0.116,
+            1.481
+          ],
+          "shots": 148
+        },
+        "pu_+3ev": {
+          "diff_ci": [
+            0.477,
+            -0.088,
+            1.078
+          ],
+          "shots": 148
+        }
+      },
+      "Meridian (encode)": {
+        "de_colour": {
+          "diff_ci": [
+            -0.915,
+            -1.556,
+            -0.391
+          ],
+          "shots": 142
+        },
+        "de": {
+          "diff_ci": [
+            -0.136,
+            -0.646,
+            0.352
+          ],
+          "shots": 142
+        },
+        "pu_-3ev": {
+          "diff_ci": [
+            0.041,
+            -0.009,
+            0.106
+          ],
+          "shots": 143
+        },
+        "pu_+3ev": {
+          "diff_ci": [
+            0.012,
+            0.003,
+            0.026
+          ],
+          "shots": 143
+        }
+      },
+      "Sol Levante": {
+        "de_colour": {
+          "diff_ci": [
+            -6.755,
+            -8.067,
+            -4.979
+          ],
+          "shots": 5
+        },
+        "de": {
+          "diff_ci": [
+            -6.857,
+            -9.449,
+            -2.251
+          ],
+          "shots": 5
+        },
+        "pu_-3ev": {
+          "diff_ci": [
+            1.63,
+            -0.531,
+            2.77
+          ],
+          "shots": 5
+        },
+        "pu_+3ev": {
+          "diff_ci": [
+            1.238,
+            -0.336,
+            2.082
+          ],
+          "shots": 5
+        }
+      }
+    },
+    "reported": "saturation shift against plain BT.1886 in codes 180-250 cut by about a third to a half (03V +37 % -> +23 %, 09V +44 % -> +25 %); the 09V near-white proxy (3 % ratio move) does not separate the two (about 0.99 on both): warm near-whites fall in the skin hue range, where the guard keeps today's shoulder, so row 24 is not addressed by this rule",
+    "decision": "Fails as registered: 1.5 keeps the shoulder; the release notes' known limit stays. Both real-SDR sets are now used for this rule and cannot be used to tune a successor.",
+    "report": "reports/row21/gate.md"
+  },
+  "status": "closed"
+}

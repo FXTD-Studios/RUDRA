@@ -66,8 +66,10 @@ Feed it the SDR's own code values:
   or checking in the host. With a Mask, each is the mask's too.
 - **Mask** (Nuke's mask input): where RUDRA acts, the reconstruction and AI fill alike; outside it the picture is
   the plain inverse, as outside the luminance limit. **Invert mask** (in the Luminance limit group) swaps inside and
-  outside. In Resolve, limit the node with its own Power Window or qualifier instead: Resolve keys an OpenFX node
-  itself.
+  outside. In Resolve, use **RUDRA SDR to HDR (Mask)** (1.5): the same effect with a second input. Right-click the
+  node and choose **Add OFX Input** (or use the OFX node's second input), and connect a matte to it: white where
+  RUDRA acts, black where the plain inverse stays; its brightness is the mask. A Power Window or qualifier on
+  RUDRA's own node does not do this: outside it Resolve passes the node's input, the SDR, not the plain inverse.
 
 ## AI fill (experimental)
 

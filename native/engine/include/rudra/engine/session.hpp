@@ -78,6 +78,9 @@ struct GradeSnapshot {
     // 9 Nov 2026: the clip fill's near-clip detail gain (ClipFillOptions::detail_gain),
     // 1 = off. Undone with the grade; in params() only when not 1.
     double highlight_detail = 1.0;
+    // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): an 8-bit source debanded before the Source curve
+    // in the analytic route, and its 10-bit movie master dithered. On by default; undone with the grade.
+    bool clean_skies = true;
     // 13 Oct 2026: the master exposure in stops (CompositeParams::exposure_ev,
     // MasterRequest::exposure_ev), -3 to +3. Undone with the grade; in
     // params() only when not 0 (the page has none).
@@ -112,7 +115,7 @@ public:
     std::optional<double> wipe;       // off, or 0..1 across the plate
     bool flip_held = false;
     int region_sel = -1;
-    std::string show = "model";       // Compare: "model" (RUDRA), "baseline" or "sdr" (the plate, revision 6)
+    std::string show = "model";       // Compare: "model" (RUDRA), "baseline", "sdr" (the plate, revision 6) or "sdr_graded" (the SDR as graded, 100 nits; 1.5)
     int view_layer = 0;               // Layer: 0 image, 1 false colour, 2 difference, 3 invented, 4 range
     // The viewer's own controls (docs/view.spec.md revision 6, 1 Nov 2026),
     // as Nuke's viewer: never in params(), never undone, never in a master.
@@ -216,7 +219,7 @@ public:
     void toggle_view_ev();                       // Nuke's f/stop click: 0 <-> the last value that was not 0
     void set_view_gamma(double gamma);           // clamped 0.2..5
     void reset_viewer();                         // exposure 0, gamma 1
-    void set_wipe_sources(std::string_view left, std::string_view right);   // "model", "baseline" or "sdr"; starts the wipe at 0.5 when off
+    void set_wipe_sources(std::string_view left, std::string_view right);   // "model", "baseline", "sdr" or "sdr_graded"; starts the wipe at 0.5 when off
     void flip_ab();                              // swaps the wipe's sides; without a wipe, A <-> B as the shown source
     void toggle_clamp_zebra();
     void toggle_clip_zebra();
@@ -228,6 +231,7 @@ public:
     // nits for the clipped region at a normalised point (a click within 2% of
     // an earlier peak replaces it); every peak cleared.
     void toggle_clip_fill();
+    void toggle_clean_skies();   // 1.5 Step 15, an undo step
     void set_clip_peak(double x, double y, double nits);
     void clear_clip_peaks();
     // A saved project's state (engine/project): the grade as one undo step,

@@ -77,7 +77,7 @@ struct GenFillOptions {
     int tau_high = 250;   // 8-bit code: >= is a clipped highlight to fill (256 = none)
     int tau_low = -1;     // 8-bit code: <= is a crushed shadow to fill (-1 = none; v1.1 default off)
     int seed = 0;
-    int steps = 30;
+    int steps = 20;       // 1.5 (steps test, 1 Dec 2026): 30 before; 15 passed only just, 12 showed stripes
     double brightness = 0.0;  // v3: the artist's offset in stops over the estimated brightness (-3..+3)
     QString prompt_highlight, prompt_shadow;
     // RUDRA 1.1 (5 Nov 2026), priority 2. Each is sent only when not its default, so a fill
@@ -106,6 +106,7 @@ struct GenFillOptions {
     // (a floor grating, a railing, a practical lamp) to the master (--rerender-keep-detail,
     // composite.detail_keep_weight). Off = v4.3 as its checks ran.
     bool rerender_keep_detail = false;
+    bool keep_master_layer = false;  // 1.5: the picture before the fill as master.R/G/B (ACEScg frames)
     bool operator==(const GenFillOptions&) const = default;
 };
 
@@ -157,6 +158,12 @@ GenFillPreflight genfill_preflight(int frames, int width, int height, qint64 fre
                                    int gpu_util_pct, int gpu_mem_mb);
 // nvidia-smi's utilisation (%) and memory used (MiB) of the first GPU, or {-1, -1} (no NVIDIA GPU, no tool).
 std::pair<int, int> genfill_gpu_load();
+// 1.5 (PLAN_1_4_BATCH step 2): MiB other programs hold on the GPU, from nvidia-smi
+// --query-compute-apps=pid,used_memory (csv, noheader, nounits) without the pids in `own`; entries
+// whose memory is "[N/A]" (Windows WDDM) count 0. -1 when nothing could be read.
+int gpu_other_mb_from(const QString& csv, const std::vector<qint64>& own);
+// nvidia-smi's utilisation (%) and gpu_other_mb_from; {-1, -1} without the tool.
+std::pair<int, int> gpu_load_of_others(const std::vector<qint64>& own);
 
 // 1.2.6 (readiness report, checklist item 6): the AI fill's disclosure record, for a studio that
 // must be told where generative AI was used. Built from the genfill.json a finished fill writes

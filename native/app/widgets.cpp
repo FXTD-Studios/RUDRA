@@ -1,5 +1,8 @@
 #include "widgets.hpp"
 
+#include <QFocusEvent>
+#include <QKeyEvent>
+
 #include "theme.hpp"
 
 #include <QButtonGroup>
@@ -270,123 +273,7 @@ QWidget* panel_label(const QString& text, const QString& note, const QString& no
     return w;
 }
 
-ScrubBar::ScrubBar(QWidget* parent) : QWidget(parent) {
-    setObjectName("scrub");
-    setMinimumHeight(58);
-    setCursor(Qt::PointingHandCursor);
-    setMouseTracking(true);   // 1.3.2: the frame under the pointer, before a click
-}
-
-int ScrubBar::frame_at(double x) const {
-    if (count_ <= 1 || width() <= 0) return 0;
-    return int(std::lround(std::clamp(x / width(), 0.0, 1.0) * double(count_ - 1)));
-}
-
-void ScrubBar::set_position(double f) {
-    pos_ = std::clamp(f, 0.0, 1.0);
-    update();
-}
-
-void ScrubBar::set_count(int n) {
-    count_ = std::max(0, n);
-    thumbs_.assign(std::size_t(count_), QImage());
-    lanes_.assign(std::size_t(count_), Lane::None);
-    update();
-}
-
-void ScrubBar::set_thumb(int frame, const QImage& small) {
-    if (frame < 0 || frame >= count_) return;
-    thumbs_[std::size_t(frame)] = small;
-    update();
-}
-
-void ScrubBar::set_lane(int frame, Lane l) {
-    if (frame < 0 || frame >= count_) return;
-    lanes_[std::size_t(frame)] = l;
-    update();
-}
-
-ScrubBar::Lane ScrubBar::lane(int frame) const {
-    return frame >= 0 && frame < count_ ? lanes_[std::size_t(frame)] : Lane::None;
-}
-
-void ScrubBar::paintEvent(QPaintEvent*) {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const double strip_h = std::max(10.0, height() - 14.0), lane_y = strip_h + 8.0;
-    const QRectF strip(0, 0, width(), strip_h);
-    // The strip: a rounded well, cells of the nearest frame that has a thumbnail.
-    QPainterPath well;
-    well.addRoundedRect(strip, 6, 6);
-    p.fillPath(well, palette().color(QPalette::Dark));
-    if (count_ > 0) {
-        p.save();
-        p.setClipPath(well);
-        const int cells = std::max(1, std::min(count_, int(width() / 64.0) + 1));
-        const double cw = double(width()) / cells;
-        for (int c = 0; c < cells; ++c) {
-            const int f = std::min(count_ - 1, int((c + 0.5) * count_ / cells));
-            const QImage* img = nullptr;   // this cell's frame, else the nearest with a picture
-            for (int d = 0; d < count_ && !img; ++d) {
-                for (int g : {f - d, f + d})
-                    if (g >= 0 && g < count_ && !thumbs_[std::size_t(g)].isNull()) {
-                        img = &thumbs_[std::size_t(g)];
-                        break;
-                    }
-                if (d > count_ / cells) break;   // no further than a cell away
-            }
-            const QRectF cell(c * cw, 0, cw - (c + 1 < cells ? 2.0 : 0.0), strip_h);
-            if (img) {
-                // cover: scale to fill, centred
-                const double s = std::max(cell.width() / img->width(), cell.height() / img->height());
-                const QSizeF sz(img->width() * s, img->height() * s);
-                p.drawImage(QRectF(cell.center() - QPointF(sz.width() / 2, sz.height() / 2), sz), *img);
-            } else {
-                p.fillRect(cell, palette().color(QPalette::Button));
-            }
-        }
-        p.restore();
-    }
-    // The clipping lane.
-    const QRectF lane(0, lane_y, width(), 6);
-    p.setPen(Qt::NoPen);
-    p.setBrush(palette().color(QPalette::Button));
-    p.drawRoundedRect(lane, 3, 3);
-    if (count_ > 0) {
-        static const QColor lane_gold = theme_colour("gold"), lane_violet = theme_colour("violet");
-        for (int f = 0; f < count_; ++f) {
-            const Lane l = lanes_[std::size_t(f)];
-            if (l == Lane::None) continue;
-            const double x0 = double(f) * width() / count_, x1 = double(f + 1) * width() / count_;
-            p.setBrush(l == Lane::Highlights ? lane_gold : lane_violet);
-            p.drawRect(QRectF(x0, lane.top(), std::max(1.5, x1 - x0), lane.height()));
-        }
-    }
-    // The playhead.
-    const double x = count_ > 1 || count_ == 0 ? pos_ * (width() - 2) : 0.0;
-    p.fillRect(QRectF(x, 0, 2, strip_h), palette().color(QPalette::Link));
-}
-
-void ScrubBar::mousePressEvent(QMouseEvent* e) {
-    if (seek && width() > 0) seek(std::clamp(e->position().x() / width(), 0.0, 1.0));
-}
-
-void ScrubBar::mouseMoveEvent(QMouseEvent* e) {
-    if ((e->buttons() & Qt::LeftButton) && seek && width() > 0) {
-        seek(std::clamp(e->position().x() / width(), 0.0, 1.0));
-        return;
-    }
-    // 1.3.2 (user feedback): which frame a click here shows, even while the shot plays.
-    if (count_ > 1)
-        QToolTip::showText(e->globalPosition().toPoint(),
-                           QStringLiteral("Frame %1 of %2: click to see it, drag to scrub").arg(frame_at(e->position().x()) + 1).arg(count_),
-                           this);
-}
-
-void ScrubBar::mouseReleaseEvent(QMouseEvent* e) {
-    QWidget::mouseReleaseEvent(e);
-    if (released) released();
-}
+// ScrubBar and TimelineLanes: timeline.cpp (1.5).
 
 ClipBar::ClipBar(QWidget* parent) : QWidget(parent) {
     setObjectName("clipBar");
@@ -642,6 +529,30 @@ QPushButton* add_fold(QVBoxLayout* into, QWidget* parent, const QString& id, con
         QSettings().setValue(settings_key, on);
     });
     return fold;
+}
+
+PromptEdit::PromptEdit(QWidget* parent, int lines) : QPlainTextEdit(parent) {
+    setObjectName(QStringLiteral("promptEdit"));
+    setProperty("role", "prompt");
+    setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    setTabChangesFocus(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    const int h = fontMetrics().lineSpacing() * std::max(2, lines) + 18;
+    setMinimumHeight(h);
+    setMaximumHeight(h + fontMetrics().lineSpacing() * 2);
+}
+
+void PromptEdit::focusOutEvent(QFocusEvent* e) {
+    QPlainTextEdit::focusOutEvent(e);
+    if (finished) finished();
+}
+
+void PromptEdit::keyPressEvent(QKeyEvent* e) {
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && (e->modifiers() & Qt::ControlModifier)) {
+        if (finished) finished();
+        return;
+    }
+    QPlainTextEdit::keyPressEvent(e);
 }
 
 }  // namespace rudra::app

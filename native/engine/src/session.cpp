@@ -448,7 +448,9 @@ void Session::toggle_changes() {
 }
 
 namespace {
-bool viewer_source(std::string_view s) { return s == "model" || s == "baseline" || s == "sdr"; }
+bool viewer_source(std::string_view s) {
+    return s == "model" || s == "baseline" || s == "sdr" || s == "sdr_graded";   // 1.5 Step 18: the SDR as graded
+}
 }  // namespace
 
 void Session::set_view_ev(double ev) {
@@ -548,6 +550,12 @@ void Session::toggle_carry_chroma() {
 void Session::toggle_clip_fill() {
     push_undo();
     grade.clip_fill = !grade.clip_fill;
+    notify(Grade);
+}
+
+void Session::toggle_clean_skies() {
+    push_undo();
+    grade.clean_skies = !grade.clean_skies;
     notify(Grade);
 }
 

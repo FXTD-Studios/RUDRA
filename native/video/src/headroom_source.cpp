@@ -87,7 +87,9 @@ Result<PreparedHeadroomSource::Handle> PreparedHeadroomSource::prepare(
         auto p = probe_lease.open(*tool); if (!p) return p.error();
         auto probe = probe_video(d.source.path, options.stop, probe_lease.path);
         if (!probe) return probe.error();
-        auto video = open_video_source(*probe, VideoArgs{}); if (!video) return video.error();
+        // 1.5 final: an SDR movie without a transfer or primaries tag is read as Rec.709, as everywhere in the app; its
+        // matrix and range, which decide the super-white codes, must still be tagged.
+        auto video = open_video_source_sdr(*probe); if (!video) return video.error();
         auto id = headroom_source_cache_id(d.source.path, *video, policy, d.decoder.path, options.stop);
         if (!id) return id.error();
         auto valid = out->verify(); if (!valid) return valid.error();

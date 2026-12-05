@@ -117,7 +117,9 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
                     hue: str = 'model', colour: float = 0.0, level: float = 0.0, smooth: float = 0.0,
                     white: float = 1.0, tau_high: int = 240, state: dict | None = None, dip: float = 0.0,
                     still: float = 0.0, rise: float = 0.0, calm: float = 0.0, hold: bool | str = False,
-                    steady: int = 0, cap: bool = False, blend_still: float = 0.0, hold_calm: float = 0.0) -> np.ndarray:
+                    steady: int = 0, cap: bool = False, blend_still: float = 0.0, hold_calm: float = 0.0,
+                    fast_low: bool = False, level_master: bool = False, from_code: int = 0,
+                    full_code: int = 0) -> np.ndarray:
     """The region re-render's fill, finished before the blend (10 Nov 2026, after the v4 gates on 09V:
     the v4 LoRA drew the structure, but too blue, at 1.2 x white where 2.5-4 was asked, its level
     drifting 0.85-1.72 x white along the shot with jumps at the window seams, and brighter where the
@@ -207,7 +209,14 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
       hold_calm     with `hold` (1.3, 24 Nov 2026): the share a held pixel keeps for a jump, instead of `calm`.
                     v5 redraws the inside of a thin clipped shape a little differently every frame (03V: T 0.17
                     with the mix settled, 0.094 with 0.95 here); `calm` itself stays as gated, so a wide clipped
-                    sky's clouds are finished as before. 0: `calm`."""
+                    sky's clouds are finished as before. 0: `calm`.
+      level_master  with a level (1.5 Step 17, configs/experiments/step17_fill_detail_on_master_1_5.json): the
+                    model's detail goes on the MASTER's own low-pass log luminance (the same blur over the same
+                    pixels) instead of log2(level x white): the fill adds detail, not brightness. `rise` is meant
+                    off with it. False: as gated.
+      from_code, full_code  with a level (1.5 Step 17): the crossfade into the master runs from `from_code` (the
+                    master) to `full_code` (the levelled fill) instead of tau_high to RERENDER_FULL_CODE; 0 keeps
+                    those. Step 17: 250 to 255, only where the source holds nothing."""
     if hue not in RERENDER_HUES:
         raise ValueError(f'hue must be one of {", ".join(RERENDER_HUES)}')
     if (not 0.0 <= smooth < 1.0 or not 0.0 <= colour <= 1.0 or level < 0 or dip < 0 or rise < 0 or not 0.0 <= still < 1.0
@@ -243,14 +252,19 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
     if level > 0:
         sigma = RERENDER_DETAIL_SIGMA * px
         inside = on.astype(np.float32)                  # the model's own neighbourhood: filled pixels only
-        low = cv2.GaussianBlur(log_y * inside, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(inside, (0, 0), sigma), 1e-3)
+        if fast_low:   # 1.5 (v6, gated with it): the 64-px blur at a quarter of the size; it holds no detail to lose
+            low = _blur_quarter(log_y * inside, sigma) / np.maximum(_blur_quarter(inside, sigma), 1e-3)
+        else:
+            low = cv2.GaussianBlur(log_y * inside, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(inside, (0, 0), sigma), 1e-3)
         k = int(round(RERENDER_REACH_PX * px))
         if k > 0:
             el = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * k + 1, 2 * k + 1))
             e = np.clip((tau_high - RERENDER_DARK_CODES - cv2.erode(top_code, el)) / float(RERENDER_DARK_CODES), 0.0, 1.0)
             top_code = top_code + e * e * (3.0 - 2.0 * e) * (cv2.dilate(top_code, el) - top_code)
         top = cv2.GaussianBlur(top_code, (0, 0), 2.0)
-        s = np.clip((top - tau_high) / max(1.0, float(RERENDER_FULL_CODE - tau_high)), 0.0, 1.0)
+        lo_code = float(from_code) if from_code > 0 else float(tau_high)
+        hi_code = float(full_code) if full_code > 0 else float(RERENDER_FULL_CODE)
+        s = np.clip((top - lo_code) / max(1.0, hi_code - lo_code), 0.0, 1.0)
         s = s * s * (3.0 - 2.0 * s)
         if blend_still > 0 and state is not None:       # 1.3: the mix settles while its code holds still
             # Held while `top`, the code s is made from (blurred, and lifted beside something dark), stays within
@@ -273,7 +287,15 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
         if dip > 0:
             half = np.float32(0.5 * dip)
             detail = np.where(detail < -half, -half - half * np.tanh((-detail - half) / half), detail).astype(np.float32)
-        whole = np.clip(low, floor, floor + RERENDER_CEILING_STOPS) + detail
+        if level_master:                                # 1.5 Step 17: the master's own level under the detail
+            y_m0 = np.log2(np.maximum(master @ LUMA_AP1, 1e-6)).astype(np.float32)
+            if fast_low:
+                base = _blur_quarter(y_m0 * inside, sigma) / np.maximum(_blur_quarter(inside, sigma), 1e-3)
+            else:
+                base = cv2.GaussianBlur(y_m0 * inside, (0, 0), sigma) / np.maximum(cv2.GaussianBlur(inside, (0, 0), sigma), 1e-3)
+            whole = base.astype(np.float32) + detail
+        else:
+            whole = np.clip(low, floor, floor + RERENDER_CEILING_STOPS) + detail
         if rise > 0:                                    # the full-code core keeps climbing with its depth
             L = RERENDER_RISE_PX * px
             core = ((s >= 0.999) & on).astype(np.uint8)
@@ -360,6 +382,17 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
     out = np.array(fill, np.float32, copy=True)
     out[on] = (np.exp2(log_y)[..., None] * chroma)[on]
     return out
+
+
+def _blur_quarter(x: np.ndarray, sigma: float) -> np.ndarray:
+    """A Gaussian blur of a large sigma done at a quarter of the size (area down, linear back up): 16 times fewer
+    pixels and a quarter of the kernel. For sigmas of tens of pixels the result differs from the full-size blur by
+    far less than the detail kept above it (measured on 04 and 09V, finish_rerender's `fast_low`)."""
+    import cv2
+    h, w = x.shape[:2]
+    q = cv2.resize(x, (max(1, w // 4), max(1, h // 4)), interpolation=cv2.INTER_AREA)
+    q = cv2.GaussianBlur(q, (0, 0), sigma / 4.0)
+    return cv2.resize(q, (w, h), interpolation=cv2.INTER_LINEAR).astype(np.float32)
 
 
 def steady_median(own: np.ndarray, codes: np.ndarray, on: np.ndarray, state: dict, n: int) -> np.ndarray:

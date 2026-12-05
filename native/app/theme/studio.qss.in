@@ -89,7 +89,8 @@ QLabel[role="dot-ok"] { background: var(--ok); border-radius: 4px; }
 QLabel[role="count"] { color: var(--ink-4); }
 QWidget#modelCard { background: var(--panel); border-radius: var(--radius-card); }
 QWidget#modelCard QLabel { background: transparent; }
-QLabel#modelCardHead { font-size: 11px; color: var(--ink-4); }
+QLabel#modelCardHead { font-size: 12px; font-weight: 500; color: var(--ink); }
+QWidget#modelCard QLabel#ckpt { font-size: 12px; color: var(--ink-3); }
 QLabel#ckpt { font-size: 13px; font-weight: 500; color: var(--ink); }
 QLabel#modelCardState { font-size: 11px; color: var(--ink-3); }
 QLabel#modelCardState[state="ok"] { color: var(--ok); }
@@ -162,6 +163,25 @@ QLabel[role="media-title"] { font-size: 15px; font-weight: 600; color: var(--ink
 QPushButton[role="media-tool"], QPushButton[role="media-add"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 6px; color: var(--ink-2); padding: 0; }
 QPushButton[role="media-tool"]:checked { border-color: var(--accent); color: var(--accent); }
 QPushButton[role="media-add"] { background: transparent; border: 0; color: var(--ink-3); font-size: 14px; }
+/* 1.5 (4 Dec 2026): Import says what it does, in the accent; the kind filter under the search; the zoom at the foot */
+QPushButton[role="media-import"] { background: var(--accent); border: 0; border-radius: 6px; color: var(--white); padding: 0 10px; font-size: 12px; font-weight: 600; }
+QPushButton[role="media-import"]:hover { background: var(--accent-line); }
+QWidget#mediaKind QPushButton { padding: 3px 4px; font-size: 11px; }
+QWidget#mediaZoomRow QSlider { min-height: 16px; }
+QWidget#mediaZoomRow QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 6px; }
+QWidget#mediaZoomRow QSlider::groove:horizontal { height: 2px; }
+/* 1.5 (4 Dec 2026): the bin's metadata table, the import's progress, the Clip info inspector */
+QTreeWidget#mediaTable { background: var(--panel); alternate-background-color: var(--card); font-size: 12px; }
+QTreeWidget#mediaTable::item { padding: 2px 4px; }
+QTreeWidget#mediaTable QHeaderView::section { background: var(--card); color: var(--ink-3); border: 0; border-right: 1px solid var(--line); padding: 4px 6px; font-size: 11px; }
+QWidget#mediaProgress QProgressBar { background: var(--raise); border: 0; border-radius: 2px; }
+QWidget#mediaProgress QProgressBar::chunk { background: var(--accent); border-radius: 2px; }
+QPushButton[role="media-fold"] { background: transparent; border: 0; color: var(--ink-2); text-align: left; padding: 4px 6px; font-size: 12px; font-weight: 600; }
+QPushButton[role="media-fold"]:hover { color: var(--ink); }
+QWidget#mediaInspector { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+QLabel[role="media-info-key"] { color: var(--ink-3); font-size: 11px; background: transparent; }
+QLabel[role="media-info-val"] { color: var(--ink); font-size: 11px; background: transparent; }
+QLabel[role="media-info-val"][state="bad"] { color: var(--bad); }
 QLineEdit#mediaSearch { background: var(--bg); }
 QLabel[role="media-section"] { color: var(--ink-4); font-size: 10px; font-weight: 600; letter-spacing: 0.6px; background: transparent; }
 QLabel[role="media-bin-title"] { font-weight: 600; color: var(--ink); background: transparent; }
@@ -176,6 +196,9 @@ QListWidget#mediaClips { background: transparent; border: 0; color: var(--ink); 
 QListWidget#mediaClips::item { border-radius: 6px; padding: 2px; color: var(--ink-2); }
 QListWidget#mediaClips::item:hover { background: var(--raise); }
 QListWidget#mediaClips::item:selected { background: var(--accent-dim); color: var(--ink); }
+/* 1.5 final (second audit): the sidebar's clip rows, a 64 px frame beside the name and its length */
+QWidget#mediaPanel[sidebar="true"] QListWidget#mediaClips { font-size: 12px; }
+QWidget#mediaPanel[sidebar="true"] QListWidget#mediaClips::item { padding: 4px 6px; border-radius: 8px; }
 QLabel#mediaHint { color: var(--ink-4); font-size: 10px; }
 /* while a clip is dragged from Media: the picture is where it goes */
 QWidget#viewer[drop="true"] { border: 2px dashed var(--accent); }
@@ -246,6 +269,12 @@ QWidget#sourcePanel QPushButton[role="pick"]:hover { border-color: var(--ink-2);
 QWidget#sourcePanel QLineEdit { background: var(--panel); border: 1px solid var(--line-2); border-radius: 4px; padding: 2px 6px; color: var(--ink); font-family: "var(--mono-family)"; font-size: 11px; }
 QWidget#sourcePanel QLineEdit:focus { border-color: var(--accent); }
 QWidget#sourcePanel QLabel[role="note"][state="bad"] { color: var(--bad); }
+/* 1.5 (4 Dec 2026): the Source report as rows, one line to watch, the suggested curve, Details for the rest */
+QWidget#sourcePanel QLabel#sourceFlag[state="warn"] { color: var(--gold); }
+QWidget#sourcePanel QLabel[role="source-suggest"] { color: var(--ok); background: var(--panel); border-radius: 9px; padding: 3px 9px; font-size: 11px; font-weight: 500; }
+QWidget#sourcePanel QPushButton[role="link"] { background: transparent; border: 0; color: var(--accent); padding: 2px 0; font-size: 12px; }
+QWidget#sourcePanel QPushButton[role="link"]:hover { color: var(--ink); }
+QWidget#sourcePanel QLabel#sourceInspection { color: var(--ink-3); font-size: 11px; }
 QWidget#sourcePanel QLabel[role="file"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 4px; padding: 3px 8px; color: var(--ink-2); font-family: "var(--mono-family)"; font-size: 11px; }
 QWidget#sourcePanel QLabel[role="file"][state="empty"] { color: var(--ink-4); border-style: dashed; }
 QWidget#sourcePanel QWidget#calibrate:disabled QLabel, QWidget#sourcePanel QWidget#calibrate:disabled QLineEdit, QWidget#sourcePanel QWidget#calibrate:disabled QPushButton { color: var(--ink-4); }
@@ -322,13 +351,40 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QTextEdit {
   padding: 4px 8px;
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: var(--accent); }
+/* 1.5 (4 Dec 2026, UI review): the up and down arrows had no room of their own and were drawn over the value
+   ("0.0 EV" with two squashed arrows on its right edge). Their own 16 px column, a clear arrow in each. */
+QAbstractSpinBox { padding-right: 20px; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button { subcontrol-origin: border; width: 16px; border: 0; background: transparent; }
+QAbstractSpinBox::up-button { subcontrol-position: top right; margin: 2px 2px 0 0; }
+QAbstractSpinBox::down-button { subcontrol-position: bottom right; margin: 0 2px 2px 0; }
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: var(--raise); border-radius: 3px; }
+QAbstractSpinBox::up-arrow { image: url(:/chrome/spin-up.png); width: 8px; height: 5px; }
+QAbstractSpinBox::down-arrow { image: url(:/chrome/combo-arrow.png); width: 8px; height: 5px; }
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::down-arrow:disabled { image: none; }
 QComboBox::drop-down { border: 0; width: 18px; }
 /* 18 Nov 2026 (1.2.6): a list to pick from shows its arrow, so it never reads as a text field or a readout */
 QComboBox { padding-right: 22px; }
 QComboBox::down-arrow { image: url(:/chrome/combo-arrow.png); width: 10px; height: 6px; }
 QComboBox QAbstractItemView { background: var(--card); border: 1px solid var(--raise-2); selection-background-color: var(--accent); }
 QLabel[role="small"], QLabel[role="render-status"] { color: var(--ink-3); font-size: 11px; }
-QPlainTextEdit#log { font-family: "var(--mono-family)"; font-size: 11px; color: var(--ink-3); background: var(--panel); border: 0; border-radius: var(--radius); }
+/* 1.5 (4 Dec 2026): the Log panel along the bottom (log_panel.cpp): a 30 px bar, the lines under it when open */
+QWidget#logPanel { background: var(--bar); border-top: 1px solid var(--line); }
+QWidget#logBar { background: var(--bar); }
+QWidget#logBar:hover { background: var(--raise); }
+QLabel[role="log-chevron"] { color: var(--ink-3); font-size: 10px; background: transparent; }
+QLabel[role="log-title"] { color: var(--ink); font-size: 12px; font-weight: 600; background: transparent; }
+QLabel[role="log-badge"] { font-size: 11px; font-weight: 600; border-radius: 8px; padding: 1px 7px; background: var(--panel); }
+QLabel[role="log-badge"][level="warn"] { color: var(--gold); }
+QLabel[role="log-badge"][level="error"] { color: var(--bad); }
+QLabel[role="log-last"] { color: var(--ink-3); font-size: 11px; font-family: "var(--mono-family)"; background: transparent; }
+QLabel[role="log-last"][level="warn"] { color: var(--gold); }
+QLabel[role="log-last"][level="error"] { color: var(--bad); }
+QPushButton[role="log-tool"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 6px; color: var(--ink-2); padding: 2px 10px; font-size: 11px; min-height: 18px; }
+QPushButton[role="log-tool"]:hover { color: var(--ink); border-color: var(--ink-4); }
+QWidget#logTools QWidget[role="seg"] QPushButton { padding: 2px 10px; font-size: 11px; }
+QPlainTextEdit#logView { font-family: "var(--mono-family)"; font-size: 11px; color: var(--ink-2); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; }
+QSplitter#bodySplit::handle:vertical { background: var(--line); height: 3px; }
+QSplitter#bodySplit::handle:vertical:hover { background: var(--accent); }
 
 /* ── lists and scroll bars ─────────────────────────────────────────── */
 QListView, QListWidget, QTreeView, QTreeWidget { background: var(--panel); border: 0; border-radius: var(--radius); outline: 0; }
@@ -522,3 +578,50 @@ QWidget#batchFoot { background: var(--panel); border-top: 1px solid var(--line);
 QProgressBar#batchProgress { background: var(--card); border: 0; border-radius: 0; }
 QProgressBar#batchProgress::chunk { background: var(--ink); }
 QPushButton#batchStart { min-width: 96px; min-height: 30px; border-radius: 15px; }
+
+/* 1.5 (4 Dec 2026): the viewer-style timeline, direction A (layout.cpp, timeline.cpp, timeline_ctl.cpp) */
+QLabel#tc[big="true"] { font-size: 22px; }
+QLabel[role="tl-pos"] { font-family: "var(--mono-family)"; font-size: 12px; color: var(--ink-3); background: transparent; }
+QPushButton[role="tl-round"] { background: var(--card); border: 0; border-radius: 15px; color: var(--ink-2); font-size: 12px; padding: 0; }
+QPushButton[role="tl-round"]:hover { background: var(--raise); color: var(--ink); }
+QPushButton[role="tl-chip"] { background: var(--card); border: 0; border-radius: 6px; color: var(--ink-2); padding: 0 8px; min-height: 24px; font-family: "var(--mono-family)"; font-size: 11px; }
+QPushButton[role="tl-chip"]:hover { background: var(--raise); color: var(--ink); }
+QPushButton[role="tl-btn"] { background: var(--card); border: 1px solid var(--raise); border-radius: 6px; color: var(--ink-2); padding: 0 10px; font-size: 12px; min-height: 26px; }
+QPushButton[role="tl-btn"]:hover { color: var(--ink); border-color: var(--raise-2); }
+QPushButton[role="tl-btn"]:checked { background: var(--accent-dim); border-color: var(--accent-line); color: var(--ink); }
+QPushButton[role="tl-fit"] { background: transparent; border: 1px solid var(--raise); border-radius: 6px; color: var(--ink-2); padding: 0 8px; min-height: 22px; font-size: 11px; }
+QPushButton[role="tl-fit"]:hover { color: var(--ink); border-color: var(--raise-2); }
+QLabel[role="tl-inout"] { color: var(--ink-3); font-family: "var(--mono-family)"; font-size: 11px; background: transparent; }
+QWidget#timelineBar QSlider { min-height: 16px; }
+QWidget#timelineBar QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: var(--raise-2); }
+QWidget#timelineBar QSlider::sub-page:horizontal { height: 4px; border-radius: 2px; background: var(--accent); }
+QWidget#timelineBar QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: var(--ink); }
+QPushButton[role="tl-key"] { background: transparent; border: 0; color: var(--raise-2); font-size: 11px; padding: 0 2px; text-align: left; }
+QPushButton[role="tl-key"]:checked { color: var(--ink-3); }
+QPushButton[role="tl-cache"] { background: transparent; border: 0; color: var(--ink-3); font-size: 11px; padding: 0 4px; font-family: "var(--mono-family)"; }
+QPushButton[role="tl-cache"]:hover { color: var(--ink); }
+
+/* 1.5 final (second design audit): the viewer's pill, under the picture */
+QWidget#viewerPill { background: var(--bar); border: 1px solid var(--line-2); border-radius: 12px; }
+QWidget#viewerPill QLabel { background: transparent; }
+QPushButton[role="pill-mode"] { background: transparent; border: 0; border-radius: 7px; color: var(--ink-2); padding: 0 12px; font-size: 12px; }
+QPushButton[role="pill-mode"]:hover { background: var(--raise); }
+QPushButton[role="pill-mode"]:checked { background: var(--raise-2); color: var(--ink); }
+QPushButton[role="pill-mode"]:disabled { color: var(--ink-4); }
+QWidget[role="pill-sep"] { background: var(--raise-2); }
+QLabel[role="pill-word"] { color: var(--ink-3); font-size: 12px; }
+QLabel[role="pill-value"] { color: var(--ink); font-size: 12px; font-family: "Geist Mono", "JetBrains Mono", monospace; }
+QPushButton#pillMore { padding: 0; }
+QLabel[role="tl-count"] { color: var(--ink-3); font-size: 12px; background: transparent; }
+QPushButton[role="row-link"] { background: transparent; border: 0; color: var(--accent); font-size: 13px; padding: 2px 4px; }
+QPushButton[role="row-link"]:hover { color: var(--accent-line); }
+QPushButton[role="row-link"]:disabled { color: var(--ink-4); }
+QFrame#healthRule { background: var(--line); border: 0; }
+QLabel[role="health-icon"] { background: transparent; }
+QPushButton[role="primary-big"] { background: var(--accent); color: var(--white); border: 0; border-radius: 10px; font-size: 15px; font-weight: 600; }
+QPushButton[role="primary-big"]:hover { background: var(--accent-line); }
+QPushButton[role="primary-big"]:disabled { background: var(--raise); color: var(--ink-4); }
+QWidget#batchBefore { background: var(--card); border-radius: 12px; }
+QWidget#batchBefore QLabel { background: transparent; }
+QPlainTextEdit[role="prompt"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; color: var(--ink); font-size: 12px; }
+QPlainTextEdit[role="prompt"]:focus { border-color: var(--accent); }

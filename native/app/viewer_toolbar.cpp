@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QAction>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStandardItemModel>
@@ -47,6 +48,8 @@ QComboBox* source_box(const QString& id, const QString& tip, QWidget* parent) {
     c->setToolTip(tip);
     c->setFocusPolicy(Qt::NoFocus);
     c->addItem("SDR (original)", "sdr");
+    // 1.5 Step 18: the SDR as it was graded, BT.1886 on a 100-nit display (core/view.hpp sdr_graded_light_rgba)
+    c->addItem("SDR as graded (100 nits)", "sdr_graded");
     c->addItem("Baseline", "baseline");
     c->addItem("RUDRA", "model");
     return c;
@@ -146,6 +149,7 @@ void MainWindow::build_viewer_popovers(FlowLayout* row) {
         section(p, QStringLiteral("Compare"), {changes_btn_, invented_btn_});
         section(p, QStringLiteral("Picture"), {view_layer_});
         section(p, QStringLiteral("Range"), {vt_clamp_, vt_clip_, vt_range_});
+        section(p, QStringLiteral("Framing"), {guide_btn_});   // 1.5 final: the pill keeps to one line
         if (auto* checks = find("vtChecksGroup")) {
             if (auto* cap = checks->findChild<QLabel*>(QStringLiteral("vtChecksGroupLabel"))) cap->hide();   // the head says it
             section(p, QStringLiteral("Colour checks"), {checks});
@@ -212,6 +216,39 @@ void MainWindow::build_viewer_popovers(FlowLayout* row) {
         section(p, QString(), {vt_reset_});
         row->insert_widget(row->indexOf(vt_ev_) + 1, vt_more_);
     }
+    // 1.5 final (4 Dec 2026, design audit approved by Ahmed): one pill of viewer controls, not two rows. The view
+    // exposure (f/stop, its slider and value), gamma and brackets, the colour view and the "VIEW" badge join the bar
+    // with the view modes; the second row keeps only the wipe's A and B, shown while the wipe is on.
+    if (auto* hud = find("hud"); hud && dynamic_cast<FlowLayout*>(hud->layout())) {
+        auto* hud_flow = static_cast<FlowLayout*>(hud->layout());
+        int at = zoom_seg_ ? hud_flow->indexOf(zoom_seg_) : -1;
+        if (at < 0) at = hud_flow->count();
+        auto* sep = new QWidget(hud);
+        sep->setProperty("role", "hud-sep");
+        hud_flow->insert_widget(at++, sep);
+        for (QWidget* w : std::initializer_list<QWidget*>{vt_stop_, vt_ev_slider_, vt_ev_, vt_more_, vt_badge_, vt_colour_btn_}) {
+            if (!w) continue;
+            const bool hidden = w->isHidden();
+            row->removeWidget(w);
+            w->setParent(hud);
+            hud_flow->insert_widget(at++, w);
+            w->setVisible(!hidden);
+        }
+        auto* sep2 = new QWidget(hud);
+        sep2->setProperty("role", "hud-sep");
+        hud_flow->insert_widget(at++, sep2);
+        if (vt_ev_slider_) vt_ev_slider_->setFixedWidth(96);
+        if (vt_ev_) vt_ev_->setMinimumWidth(92);
+        if (zoom_val_) {   // the zoom is on Fit's and 1:1's tooltips; the pill keeps to one line
+            zoom_val_->hide();
+            if (zoom_seg_) zoom_seg_->setToolTip(QStringLiteral("Fit the frame, or one image pixel to one screen pixel. Scroll to zoom, "
+                                                                "middle-drag to pan, double-click to fit"));
+        }
+    }
+    if (auto* host = row->parentWidget()) {
+        host->setObjectName("viewerAbRow");
+        host->setVisible(session_.wipe.has_value());
+    }
     sync_viewer_popover_buttons();
 }
 
@@ -231,12 +268,15 @@ void MainWindow::sync_viewer_popover_buttons() {
     if (vt_colour_btn_ && vt_ocio_) {
         QString name = vt_ocio_->currentText();
         if (name.size() > 30) name = name.left(29) + QStringLiteral("\u2026");
-        vt_colour_btn_->setText(QStringLiteral("Colour: %1 \u25be").arg(name.isEmpty() ? QStringLiteral("RUDRA view") : name));
+        // 1.5 final: one word on the pill; the view in use on hover and in its panel
+        vt_colour_btn_->setText(QStringLiteral("Colour \u25be"));
+        vt_colour_btn_->setToolTip(QStringLiteral("Colour: %1. How the picture is shown on this screen (view only, never rendered)")
+                                       .arg(name.isEmpty() ? QStringLiteral("RUDRA view") : name));
     }
     if (vt_more_) {
         const bool gamma = vt_gamma_ && std::abs(vt_gamma_->value() - 1.0) > 1e-9;
-        vt_more_->setText(gamma ? QStringLiteral("\u03b3 %1 \u00b7 brackets \u25be").arg(vt_gamma_->value(), 0, 'f', 2)
-                                : QStringLiteral("\u03b3 \u00b7 brackets \u25be"));
+        vt_more_->setText(gamma ? QStringLiteral("\u03b3 %1 \u25be").arg(vt_gamma_->value(), 0, 'f', 2)
+                                : QStringLiteral("\u03b3 \u25be"));   // 1.5 final: short, one pill (brackets in its panel)
     }
 }
 
@@ -429,7 +469,8 @@ void MainWindow::build_viewer_toolbar(QVBoxLayout* v, QWidget* parent) {
 
 void MainWindow::sync_viewer_toolbar() {
     if (!vtool_) return;
-    vtool_->setVisible(workspace_ != "simple");   // Simple keeps its one View menu
+    vtool_->setVisible(workspace_ != "simple" && viewer_all_controls_);   // Simple keeps its one View menu; Full its pill
+    sync_viewer_pill();
     {
         const QSignalBlocker b1(vt_ev_slider_), b2(vt_ev_), b3(vt_gamma_);
         vt_ev_slider_->setValue(int(std::lround(session_.view_ev * 10.0)));
@@ -451,7 +492,8 @@ void MainWindow::sync_viewer_toolbar() {
     const bool have_sdr = viewer_has_sdr();
     for (QComboBox* c : {vt_a_, vt_b_}) {
         if (auto* m = qobject_cast<QStandardItemModel*>(c->model()))
-            if (auto* it = m->item(0)) it->setEnabled(have_sdr);
+            for (int row : {0, 1})   // SDR (original), SDR as graded
+                if (auto* it = m->item(row)) it->setEnabled(have_sdr);
     }
     vt_clamp_->setEnabled(have_sdr);
     vt_clamp_->setVisible(have_sdr);   // 1.2.6: offered when the frame's SDR is there to read
@@ -466,6 +508,33 @@ void MainWindow::sync_viewer_toolbar() {
     sync_colour_controls();
     sync_viewer_popover_buttons();   // 1.2.6: the names and counts on the panel buttons
     range_line_->setText(range_readout_text());
+}
+
+void MainWindow::set_viewer_all_controls(bool on) {
+    viewer_all_controls_ = on;
+    QSettings().setValue(QStringLiteral("viewer/allControls"), on);
+    sync_viewer_toolbar();
+}
+
+void MainWindow::sync_viewer_pill() {
+    if (!viewer_pill_) return;
+    const bool simple = workspace_ == "simple";
+    if (QWidget* row = viewer_pill_->parentWidget()) row->setVisible(!simple);
+    if (auto* hud = findChild<QWidget*>(QStringLiteral("hud"))) hud->setVisible(simple || viewer_all_controls_);
+    const bool wipe = session_.wipe.has_value();
+    const bool sdr = !wipe && (session_.show == "sdr" || session_.show == "sdr_graded");
+    pill_wipe_->setChecked(wipe);
+    pill_sdr_->setChecked(sdr);
+    pill_hdr_->setChecked(!wipe && !sdr && session_.show == "model");
+    pill_sdr_->setEnabled(viewer_has_sdr());
+    pill_more_->setChecked(viewer_all_controls_);
+    {
+        const QSignalBlocker b(pill_ev_);
+        pill_ev_->setValue(int(std::lround(std::clamp(session_.view_ev, -6.0, 6.0) * 10.0)));
+    }
+    pill_ev_val_->setText(QString::number(session_.view_ev, 'f', 1) + QStringLiteral(" EV"));
+    if (pill_reset_) pill_reset_->setVisible(session_.view_ev != 0.0);
+    if (pill_scopes_) pill_scopes_->setChecked(scopes_dock_ && scopes_dock_->isVisible());
 }
 
 bool MainWindow::viewer_has_sdr() const {
