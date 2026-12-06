@@ -12,7 +12,9 @@
 // The viewer bar keeps a hint (hold B for the original SDR), one View menu,
 // Fit and Scopes. The first-run tips (coach_marks.hpp) point at each part once.
 
+#include <QActionGroup>
 #include <QApplication>
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QLabel>
 #include <QMenu>
@@ -21,6 +23,9 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStackedWidget>
+#include <QStatusBar>
+#include <QResizeEvent>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -29,6 +34,7 @@
 #include "aces_engine.hpp"
 #include "coach_marks.hpp"
 #include "main_window.hpp"
+#include "log_panel.hpp"
 #include "scope_widgets.hpp"
 #include "widgets.hpp"
 
@@ -122,6 +128,136 @@ void MainWindow::build_simple_parts() {
             home->insertAction(after_tips, d);   // null: at the end
         }
     }
+    // View > Log (1.5, 4 Dec 2026): the Log panel along the bottom, open or folded (Ctrl+L). The app's own, as Show
+    // tips is.
+    if (log_panel_) {
+        QMenu* view = nullptr;
+        for (QAction* m : menuBar()->actions())
+            if (m->menu() && m->text().remove('&') == "View") view = m->menu();
+        auto* a = new QAction("Log", view ? static_cast<QObject*>(view) : this);
+        a->setObjectName("showLog");
+        a->setCheckable(true);
+        a->setChecked(log_panel_->is_open());
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+L")));
+        a->setShortcutContext(Qt::WindowShortcut);
+        a->setStatusTip("The Log panel along the bottom: every message, warning and error, with its time");
+        connect(a, &QAction::triggered, this, [this](bool on) { log_panel_->set_open(on); });
+        auto previous = log_panel_->opened;
+        log_panel_->opened = [a, previous](bool open) {
+            a->setChecked(open);
+            if (previous) previous(open);
+        };
+        addAction(a);   // the key works with the menubar hidden too
+        if (view) view->addAction(a);
+        // 1.5 final (design audit): the toolbar's Simple / Full and Probe are here now.
+        if (view) {
+            view->addSeparator()->setProperty("appOwn", true);   // the app's own items, as Show tips and Log are
+            auto* group = new QActionGroup(view);
+            for (const auto& [key, words] : std::vector<std::pair<QString, QString>>{{"simple", "Simple workspace"}, {"full", "Full workspace"}}) {
+                auto* w = new QAction(words, view);
+                w->setObjectName(QStringLiteral("workspace_") + key);
+                w->setCheckable(true);
+                w->setProperty("appOwn", true);
+                w->setChecked(workspace_ == key);
+                group->addAction(w);
+                const QString k = key;
+                connect(w, &QAction::triggered, this, [this, k] { set_workspace(k); });
+                view->addAction(w);
+            }
+            connect(view, &QMenu::aboutToShow, this, [this, view] {
+                for (QAction* x : view->actions())
+                    if (x->objectName().startsWith("workspace_")) x->setChecked(x->objectName() == "workspace_" + workspace_);
+            });
+            auto* tlkey = new QAction("Timeline key", view);
+            tlkey->setObjectName("showTimelineKey");
+            tlkey->setCheckable(true);
+            tlkey->setProperty("appOwn", true);
+            tlkey->setStatusTip("The timeline's lanes (clipped, crushed, AI fill, cached), the cache and the markers' count");
+            connect(tlkey, &QAction::triggered, this, [this](bool on) {
+                QSettings().setValue(QStringLiteral("timeline/key"), on);
+                sync_simple();
+            });
+            connect(view, &QMenu::aboutToShow, this, [tlkey] { tlkey->setChecked(QSettings().value(QStringLiteral("timeline/key"), false).toBool()); });
+            view->addAction(tlkey);
+            auto* loop = new QAction("Loop playback", view);   // 1.5 final: the strip's Loop button, here
+            loop->setObjectName("loopPlayback");
+            loop->setCheckable(true);
+            loop->setProperty("appOwn", true);
+            loop->setStatusTip("Play loops between in and out (the whole shot without them)");
+            connect(loop, &QAction::triggered, this, [this](bool on) {
+                if (tl_loop_) tl_loop_->setChecked(on);
+            });
+            connect(view, &QMenu::aboutToShow, this, [this, loop] { loop->setChecked(tl_loop_ && tl_loop_->isChecked()); });
+            view->addAction(loop);
+            auto* probe = new QAction("Probe", view);
+            probe->setObjectName("showProbe");
+            probe->setCheckable(true);
+            probe->setProperty("appOwn", true);
+            probe->setStatusTip("Read one pixel: baseline, RUDRA, and whether the SDR clipped there");
+            connect(probe, &QAction::triggered, this, [this](bool on) {
+                if (probe_btn_ && probe_btn_->isChecked() != on) probe_btn_->click();
+            });
+            connect(view, &QMenu::aboutToShow, this, [this, probe] { probe->setChecked(probe_btn_ && probe_btn_->isChecked()); });
+            view->addAction(probe);
+            auto* allc = new QAction("All viewer controls", view);   // 1.5 final: the pill's ⋯
+            allc->setObjectName("showViewerControls");
+            allc->setCheckable(true);
+            allc->setProperty("appOwn", true);
+            allc->setStatusTip("The full viewer bar: RUDRA or Baseline, the overlays, A | B, gamma, the colour view, Fit, Scopes");
+            connect(allc, &QAction::triggered, this, [this](bool on) { set_viewer_all_controls(on); });
+            connect(view, &QMenu::aboutToShow, this, [this, allc] { allc->setChecked(viewer_all_controls_); });
+            view->addAction(allc);
+#ifdef _WIN32
+            // 1.5 final (Ahmed, 5 Dec: "where is the title bar"): Windows' own caption and menu row instead of the dark
+            // bar the toolbar makes of them; from the next start (title_bar.cpp reads window/mergedTitleBar)
+            auto* sys = new QAction("Windows title bar", view);
+            sys->setObjectName("useSystemTitleBar");
+            sys->setCheckable(true);
+            sys->setProperty("appOwn", true);
+            sys->setStatusTip("Windows' own title bar and the menu row (from the next start of RUDRA)");
+            connect(sys, &QAction::triggered, this, [this](bool on) {
+                QSettings().setValue(QStringLiteral("window/mergedTitleBar"), !on);
+                statusBar()->showMessage(on ? QStringLiteral("Windows' title bar and the menus come back when RUDRA starts again")
+                                            : QStringLiteral("The dark title bar comes back when RUDRA starts again"),
+                                         8000);
+            });
+            connect(view, &QMenu::aboutToShow, this, [sys] { sys->setChecked(!QSettings().value(QStringLiteral("window/mergedTitleBar"), true).toBool()); });
+            view->addAction(sys);
+#endif
+        }
+        // and the toolbar's Export icon is File > Export (HDR10 and HLG movies).
+        for (QAction* m : menuBar()->actions())
+            if (m->menu() && m->text().remove('&') == "File") {
+                auto* ex = new QAction("Export\u2026", m->menu());
+                ex->setObjectName("fileExport");
+                ex->setProperty("appOwn", true);
+                ex->setStatusTip("HDR10 and HLG movies, and the other exports");
+                connect(ex, &QAction::triggered, this, [this] { open_export_sheet(); });
+                QAction* before = nullptr;
+                for (QAction* x : m->menu()->actions())
+                    if (x->objectName() == "act:master") before = x;
+                m->menu()->insertAction(before, ex);
+            }
+    }
+    // 1.5: J K L (the shuttle) and I (mark in) anywhere in the window. O and M stay Open and Master EXR; with the
+    // timeline focused (a click on it) O marks out and M adds a marker.
+    for (const auto& [key, dir] : std::vector<std::pair<const char*, int>>{{"J", -1}, {"K", 0}, {"L", 1}}) {
+        auto* a = new QAction(this);
+        a->setObjectName(QStringLiteral("shuttle%1").arg(QLatin1String(key)));
+        a->setShortcut(QKeySequence(QString::fromLatin1(key)));
+        a->setShortcutContext(Qt::WindowShortcut);
+        const int d = dir;
+        connect(a, &QAction::triggered, this, [this, d] { tl_shuttle(d); });
+        addAction(a);
+    }
+    {
+        auto* a = new QAction(this);
+        a->setObjectName(QStringLiteral("markIn"));
+        a->setShortcut(QKeySequence(QStringLiteral("I")));
+        a->setShortcutContext(Qt::WindowShortcut);
+        connect(a, &QAction::triggered, this, [this] { tl_mark_in(current_); });
+        addAction(a);
+    }
     coach_ = new CoachMarks(this);
 }
 
@@ -148,6 +284,67 @@ void MainWindow::show_src_info() {
 
 void MainWindow::sync_simple() {
     const bool simple = workspace_ == "simple";
+    // 1.5: Simple keeps the timeline it had (the picture, one lane, the ruler); Full has the viewer-style one (A).
+    if (auto* tr = findChild<QWidget*>("transport")) tr->setFixedHeight(simple ? kTimelineSimple : kTimelineFull);
+    if (scrub_) scrub_->set_compact(simple);
+    for (const char* id : {"timelineShuttle", "timelineMarkIn", "timelineMarkOut", "timelineLoop", "timelineInOut", "timelineFit"})
+        if (auto* w = findChild<QWidget*>(id)) w->setVisible(!simple);
+    // 1.5 final (design audit): one compact strip. Home and End, Ctrl+wheel and Fit do what the go-to and zoom controls
+    // did; the lanes' key and the cache line are View > Timeline key.
+    for (const char* id : {"timelineGoIn", "timelineGoOut", "timelineZoomLabel", "timelineZoom"})
+        if (auto* w = findChild<QWidget*>(id)) w->setVisible(false);
+    if (auto* key = findChild<QWidget*>("timelineKey"))
+        key->setVisible(!simple && QSettings().value(QStringLiteral("timeline/key"), false).toBool());
+    if (src_info_) src_info_->setVisible(simple);
+    // 1.5 final (second design audit, 5 Dec 2026): Full's strip is one row: the timecode, Play, the filmstrip (with its
+    // in and out, markers and cache) and "175 / 754". I and O, J K L, Left and Right, Home and End, Ctrl+wheel and
+    // Shift+Z do what the buttons did; Loop is View > Loop playback; the key is View > Timeline key.
+    if (auto* bar = findChild<QWidget*>("timelineBar"); bar && scrub_ && tc_) {
+        auto* trh = qobject_cast<QHBoxLayout*>(bar->layout());
+        auto* tv = bar->parentWidget() ? qobject_cast<QVBoxLayout*>(bar->parentWidget()->layout()) : nullptr;
+        if (trh && tv) {
+            const bool in_row = trh->indexOf(scrub_) >= 0;
+            if (!simple && !in_row) {
+                tv->removeWidget(scrub_);
+                scrub_->setParent(bar);
+                trh->removeWidget(tc_);
+                trh->insertWidget(0, tc_);
+                trh->insertWidget(2, scrub_, 100);   // over the row's own stretch (1)
+                if (tl_count_) {
+                    trh->removeWidget(tl_count_);
+                    trh->insertWidget(3, tl_count_);
+                }
+                scrub_->show();
+            } else if (simple && in_row) {
+                trh->removeWidget(scrub_);
+                scrub_->setParent(bar->parentWidget());
+                tv->insertWidget(1, scrub_, 1);
+                trh->removeWidget(tc_);
+                trh->insertWidget(1, tc_);
+                scrub_->show();
+            }
+            tv->setContentsMargins(16, simple ? 10 : 10, 16, simple ? 10 : 10);
+        }
+        bar->setProperty("strip", !simple);
+        for (QWidget* w : std::initializer_list<QWidget*>{btn_prev_, btn_next_, tl_pos_, tl_shuttle_, tl_in_btn_, tl_out_btn_, tl_inout_, tl_loop_})
+            if (w) w->setVisible(simple ? w != tl_pos_ && w != tl_shuttle_ && w != tl_in_btn_ && w != tl_out_btn_ && w != tl_inout_ && w != tl_loop_
+                                        : false);
+        if (auto* fit = findChild<QWidget*>("timelineFit")) fit->setVisible(false);
+        if (tl_count_) tl_count_->setVisible(!simple);
+    }
+    if (auto* bar = findChild<QWidget*>("timelineBar")) {
+        bar->setProperty("simple", simple);
+        if (!simple) {   // the fit, again
+            QResizeEvent ev(bar->size(), bar->size());
+            QCoreApplication::sendEvent(bar, &ev);
+        }
+    }
+    if (tc_) {
+        tc_->setProperty("big", !simple);
+        tc_->style()->unpolish(tc_);
+        tc_->style()->polish(tc_);
+    }
+
     const QString tab = shown_tab();
     auto vis = [this](const char* id, bool on) {
         if (auto* w = findChild<QWidget*>(id)) w->setVisible(on);
@@ -158,7 +355,7 @@ void MainWindow::sync_simple() {
     tabs_->button("deliver")->setText(simple ? QStringLiteral("3  Deliver") : QStringLiteral("Deliver"));
     tabs_->button("check")->setVisible(simple);
     tabs_->button("grade")->setVisible(false);   // 1.2.6: Region EV moved into Reconstruct
-    if (probe_btn_) probe_btn_->setVisible(!simple);
+    if (probe_btn_) probe_btn_->setVisible(false);   // 1.5 final: View > Probe (design audit)
     // The sidebar: the shots only.
     vis("collections", !simple);
     vis("probePanelWrap", !simple && probe_on_);   // 1.2.6: only while Probe is on
@@ -175,7 +372,7 @@ void MainWindow::sync_simple() {
                                                       : QStringLiteral("HDR");
         view_menu_btn_->setText(QStringLiteral("View: %1  ▾").arg(shown));
     }
-    for (QWidget* w : std::initializer_list<QWidget*>{view_mode_, changes_btn_, invented_btn_, view_layer_, zoom_val_, guide_btn_,
+    for (QWidget* w : std::initializer_list<QWidget*>{view_mode_, changes_btn_, invented_btn_, view_layer_, guide_btn_,
                                                       static_cast<QWidget*>(vt_overlays_)})
         if (w) w->setVisible(!simple);
     if (auto* hud = findChild<QWidget*>("hud"))
@@ -249,6 +446,11 @@ void MainWindow::sync_simple() {
                            "renderReelLabel"})
         vis(id, !simple);
     vis("btnReprocess", !simple && btn_reprocess_ && btn_reprocess_->isEnabled());   // 1.2.6: once there is a frame
+    vis("deliverActs", simple);
+    vis("renderFileRow", simple);       // 1.5 final: Full renders into Batch's folder (renderWhere says where)
+    vis("renderFileLabel", simple);
+    vis("renderWhere", !simple);
+    if (!simple) sync_batch_count();   // 1.5 final: Full renders from Batch (Add to Batch); Simple's Deliver step renders here
     // The inspector: the tab's page only.
     vis("frameStats", !simple);
     vis("logCard", !simple);

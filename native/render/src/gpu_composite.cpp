@@ -600,7 +600,10 @@ private:
         // Revision 6: the SDR as light and its clamp flags (binding 4), the
         // same floats core's render_view reads; 1 x 1 and unread without one.
         const bool have_sdr = sdr && sdr->width() == w && sdr->height() == h && view_needs_sdr_light(params);
-        std::vector<float> light = have_sdr ? sdr_light_rgba(sdr, params.anchor_knots) : std::vector<float>(4, 0.0f);
+        // 1.5 Step 18: the SDR as graded when the view asks for it (core/view.hpp sdr_graded_light_rgba).
+        std::vector<float> light = !have_sdr                ? std::vector<float>(4, 0.0f)
+                                   : params.sdr_as_graded ? sdr_graded_light_rgba(sdr)
+                                                          : sdr_light_rgba(sdr, params.anchor_knots);
         const QSize light_size = have_sdr ? QSize(w, h) : QSize(1, 1);
         std::unique_ptr<QRhiTexture> tl(rhi_->newTexture(QRhiTexture::RGBA32F, light_size));
         // RUDRA 1.1: the region overlay's weights (binding 5), core's own bytes; all 0 when off.

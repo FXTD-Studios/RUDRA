@@ -113,6 +113,28 @@ TEST(ReconstructionRegion, GateMatchesThePythonOracle) {
     }
 }
 
+// 1.5 (29 Nov 2026): the region from a point picked on the picture.
+TEST(ReconstructionRegion, PickedFromThePicture) {
+    ReconstructionRegion r;
+    r.shadow_below = 0.2f;
+    const auto hi = region_from_pick(r, 0.93f);
+    EXPECT_TRUE(hi.enabled);
+    EXPECT_FALSE(hi.band);
+    EXPECT_NEAR(hi.highlight_from, 0.90f, 1e-6f);
+    EXPECT_EQ(hi.shadow_below, 0.2f);                      // the rest kept
+    EXPECT_TRUE(reconstruction_region_error(hi).empty());
+    EXPECT_NEAR(region_from_pick(r, 1.0f).highlight_from, 0.97f, 1e-6f);
+    EXPECT_NEAR(region_from_pick(r, 0.0f).highlight_from, 0.05f, 1e-6f);
+    r.band = true;
+    const auto band = region_from_pick(r, 0.5f);
+    EXPECT_NEAR(band.band_low, 0.44f, 1e-6f);
+    EXPECT_NEAR(band.band_high, 0.56f, 1e-6f);
+    EXPECT_TRUE(reconstruction_region_error(band).empty());
+    const auto top = region_from_pick(r, 1.0f);
+    EXPECT_LT(top.band_low, top.band_high);
+    EXPECT_TRUE(reconstruction_region_error(top).empty());
+}
+
 TEST(ReconstructionRegion, OffIsRevisionOneBitForBit) {
     const Frame fr = main_frame();
     CompositeParams rev1, off;

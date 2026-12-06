@@ -55,6 +55,8 @@ struct Project {
     // 1.2.6: the Media panel's library (the app's MediaLibrary as JSON: its bins and clips), "" for
     // none; written only when set, so a project before reads the same.
     std::string media_json;
+    // 1.5: the shot's timeline (in, out and markers, as the app keeps them), "" for none; written only when set.
+    std::string timeline_json;
 };
 
 // The session's part of a project (grade, peak, Deliver settings).

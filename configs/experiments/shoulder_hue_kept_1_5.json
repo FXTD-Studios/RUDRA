@@ -1,0 +1,207 @@
+{
+  "name": "shoulder_hue_kept_1_5",
+  "purpose": "RUDRA 1.5 picture quality (Ahmed, 3 Dec 2026: 1.5 must improve the picture, measured on Netflix Open Content): confirm, on Netflix footage Step 14 never used, that its frozen rule keeps bright colour closer to the HDR truth than today's per-channel BT.1886 shoulder, without losing luminance, skin or steadiness.",
+  "registered": "2026-12-03 14:20, before any scoring on the data below",
+  "registered_before_scoring": true,
+  "status": "closed: not in 1.5 (skin bound not met on Chimera + Sparks nor on the IRAH holdout); colour, PU21 and flicker improvements recorded",
+  "why": "Step 14 (configs/experiments/step14_highlight_colour_1_5.json) froze a = 0.5, b = 0 on its development data (Poly Haven, Nocturne, FXTD, the moves) and failed its gate on Meridian. Two of its criteria could not show what it was for: the gated Delta E ITP is dominated by intensity (its own development caution), and its flicker limit was absolute (T p95 <= 0.10 on every check shot), which today's default fails on 7 of 10 itself. On Meridian its colour-only Delta E ITP (reported) was -1.45 [-2.16, -0.79]. Meridian and the check shots have been seen, so they are reported here, not gated.",
+  "candidate": "Step 14's frozen rule, unchanged: a = 0.5, b = 0: the shoulder's lift half per channel (2 t_c^3) and half one gain from max(R, G, B) (2 t_max^3), nothing below code 165 changes, no P3 reach. tools/step14_highlight_colour.render(codes, 0.5, 0.0) against render(codes, 0, 0) (today's shoulder, bit for bit).",
+  "data": {
+    "test": "Netflix Open Content Chimera and Sparks (G:/datasets/corpora/rudra_1_5_mix2/netflix_clips, video_manifest.jsonl: 400 nine-frame clips, both of its splits; CC BY 4.0, (c) Netflix, Inc.), HDR truth P3 in BT.2020 PQ; never used by Step 14 to choose a or b. Read as Step 14 reads Meridian: step16_source_curve.read_frame(sdr, hdr, '2020', 960)",
+    "scored_frame": "the middle frame of each clip (the 5th of 9); a frame counts for colour when it has at least 200 highlight pixels (max code > 165), decided from the codes before any scoring",
+    "shots": "bootstrap over scene_id (the clips of one scene are not independent)",
+    "reported_only": "Meridian and the moves test (Step 14's gate set, seen); the ten check shots' flicker (seen: Step 14's flicker.json and flicker_against_the_default)"
+  },
+  "measure": "per frame, as Step 14 measure(): with the shoulder's exposure fit k on the mid-tones, highlight Delta E ITP (de_hl), colour-only Delta E ITP (de_hl_colour: the intensity taken from the truth), skin highlights Delta E ITP, PU21-PSNR at -3 and +3 EV (whole frame); per clip, flicker T p95 over its 9 frames with tools/step10_flicker.Meter (SDR clipped >= 250 and still, frame-to-frame log2 luminance), rule and shoulder",
+  "success_criteria": {
+    "gate": "ALL of, on Chimera + Sparks, rule minus shoulder, mean over frames (clips) with a 95 % interval by bootstrap over scenes (20,000 draws, seed 20261203): (1) colour-only highlight Delta E ITP: upper end below 0; (2) PU21 at -3 EV and at +3 EV: lower ends above -0.10 dB; (3) skin highlights Delta E ITP: upper end below +0.5; (4) flicker, clip T p95 (clips where both have measurable pixels): upper end below +0.01 EV; (5) below the knee bit for bit, no pixel outside P3, same input same output",
+    "reported": "highlight Delta E ITP with intensity (de_hl), highlights at code 230 and up; Chimera and Sparks apart; Meridian and the moves; the check shots' flicker",
+    "pass": "the 1.5 default (BT.1886 shoulder) takes the rule in the native engine (core/source_curve.cpp, the same math), with native tests, the specks / colour / shot checks re-run, and the release notes' known limit rewritten",
+    "fail": "the shoulder stays per channel in 1.5; the known limit stays; result recorded"
+  },
+  "tools": "tools/shoulder_hue_confirm.py (collect, report), built after this registration on Step 14's own functions (render, measure, skin, P3); Python, CPU; run in the VM on the user's machine (the footage does not leave it)",
+  "licence": "Netflix Open Content, CC BY 4.0, used to score, not to train; credits already in NOTICE and the release notes",
+  "result_2026_12_03": {
+    "run": "tools/shoulder_hue_confirm.py collect + report in the VM on the user's machine, 3 Dec 14:25-14:55; reports/shoulder_hue/report.md, rows.jsonl (400 clips, 400 scored, 33 scenes)",
+    "gate": {
+      "all/de_hl_colour": {
+        "mean": -1.0937,
+        "ci95": [
+          -1.844,
+          -0.3589
+        ],
+        "n": 397,
+        "scenes": 33,
+        "pass": true
+      },
+      "all/pu_-3ev": {
+        "mean": 0.0197,
+        "ci95": [
+          -0.0856,
+          0.1221
+        ],
+        "n": 400,
+        "scenes": 33,
+        "pass": true
+      },
+      "all/pu_+3ev": {
+        "mean": 0.1,
+        "ci95": [
+          0.0321,
+          0.1686
+        ],
+        "n": 400,
+        "scenes": 33,
+        "pass": true
+      },
+      "all/de_skin": {
+        "mean": -0.2006,
+        "ci95": [
+          -1.0223,
+          0.596
+        ],
+        "n": 370,
+        "scenes": 33,
+        "pass": false
+      },
+      "all/t_p95": {
+        "mean": -0.0035,
+        "ci95": [
+          -0.0049,
+          -0.0021
+        ],
+        "n": 341,
+        "scenes": 33,
+        "pass": true
+      },
+      "part5": {
+        "outside_p3": 0,
+        "below_knee_equal": true,
+        "same_output": true,
+        "pass": true
+      }
+    },
+    "reported": {
+      "all/de_hl": {
+        "mean": -0.441,
+        "ci95": [
+          -1.1678,
+          0.285
+        ],
+        "n": 397,
+        "scenes": 33
+      },
+      "all/de_hl230": {
+        "mean": -1.6635,
+        "ci95": [
+          -2.8305,
+          -0.4875
+        ],
+        "n": 383,
+        "scenes": 33
+      },
+      "chimera/de_skin": {
+        "mean": -0.5636,
+        "ci95": [
+          -2.382,
+          1.3248
+        ],
+        "n": 128,
+        "scenes": 10
+      },
+      "sparks/de_skin": {
+        "mean": -0.0087,
+        "ci95": [
+          -0.7398,
+          0.7072
+        ],
+        "n": 242,
+        "scenes": 23
+      },
+      "chimera/de_hl_colour": {
+        "mean": -0.6908,
+        "ci95": [
+          -1.9163,
+          0.5286
+        ],
+        "n": 128,
+        "scenes": 10
+      },
+      "sparks/de_hl_colour": {
+        "mean": -1.2854,
+        "ci95": [
+          -2.2119,
+          -0.3769
+        ],
+        "n": 269,
+        "scenes": 23
+      }
+    },
+    "verdict": "FAIL on part (3) only: skin highlights Delta E ITP -0.20 [-1.02, +0.60], upper end above +0.5. Parts (1), (2), (4), (5) pass: colour -1.09 [-1.84, -0.36], PU21 -3 EV +0.02 [-0.09, +0.12], +3 EV +0.10 [+0.03, +0.17], flicker -0.0035 [-0.0049, -0.0021]. By the registration the shoulder stays per channel in 1.5 unless Ahmed decides otherwise (any change would be after seeing this result and disclosed as such)."
+  },
+  "amendment_2026_12_03_skin": {
+    "registered_before": "any pair of the data below is built or scored; made AFTER result_2026_12_03 (skin failed its bound, -0.20 [-1.02, +0.60]) and disclosed as such. Ahmed's decision, 3 Dec 2026 ~15:00: more skin data first",
+    "data": "FXTD Studios' own IRAH camera plates never used by any RUDRA corpus, study or gate: the 4096x1716 EXR plate folders under F:\\CINEMA\\IRAH\\2023\\2023_09_14 (Jasima_Ref_01-04, RL05_SH067..SH125, RL06_SH051A..SH156_B), F:\\CINEMA\\IRAH\\2023\\SAM\\2023_07_29 (R6_Young_Dunne_01-07), F:\\CINEMA\\IRAH\\2023\\SAM (RL05_SH087A, SH109C, SH109E) and F:\\CINEMA\\IRAH\\21-11-2023\\in (RL05_SH088..SH109D); the Manchale shots and every out/export/comp folder excluded (Manchale and Lab are in fxtd_camera, Step 14's development). Chosen by folder name only, before any render.",
+    "pairs": "pipeline/ingest_fxtd_footage.py exactly as fxtd_camera was built (RED linear EXR, RWG -> BT.2020, 1.0 = 203 nits, log2_extended; SDR by --sdr-render mix2, drawn once per shot), into its own folder G:/datasets/corpora/rudra_irah_holdout_20261203; every shot is held out (none is used for anything but this test)",
+    "test": "Step 14's measure() on the middle frame of each unit (as Step 14's collect reads units), skin highlight pixels as Step 14 defines them; units with >= 200 skin highlight pixels, decided from the codes before scoring; bootstrap over shots (scene), seed 20261203",
+    "decision": "skin highlights Delta E ITP, rule minus shoulder, on this data alone: upper end of the 95 % interval below +0.5 -> the rule ships (the other parts passed on Chimera + Sparks); otherwise it does not. Colour, PU21 and the rest reported on this data too.",
+    "licence": "FXTD Studios own footage (training rights confirmed 16 Oct 2026; here only scored)",
+    "excluded_before_build": "R6_Young_Dunne_01-07 (2023/SAM/2023_07_29): their EXR headers say 'Rec.1886: 2.4 Gamma / Rec.709' (display-referred, already graded), so they hold no scene-linear truth; decided from the headers alone, before any render. The 42 others say 'RED: Linear / REDWideGamutRGB' and are the test."
+  },
+  "result_2026_12_03_skin": {
+    "run": "G:/datasets/corpora/rudra_irah_holdout_20261203 (42 IRAH shots, pipeline/ingest_fxtd_footage.py --sdr-render mix2, HOLDOUT ONLY), tools/shoulder_hue_confirm.py skin + skin-report; reports/shoulder_hue/irah_report.md",
+    "parts": {
+      "de_skin": {
+        "mean": -0.5561,
+        "ci95": [
+          -1.962,
+          0.5665
+        ],
+        "n": 25,
+        "pass": false
+      },
+      "de_hl_colour": {
+        "mean": -0.696,
+        "ci95": [
+          -1.8741,
+          0.3092
+        ],
+        "n": 29
+      },
+      "de_hl": {
+        "mean": -0.6387,
+        "ci95": [
+          -2.0509,
+          0.5865
+        ],
+        "n": 29
+      },
+      "de_hl230": {
+        "mean": -3.3575,
+        "ci95": [
+          -7.915,
+          0.8405
+        ],
+        "n": 21
+      },
+      "pu_-3ev": {
+        "mean": 0.1321,
+        "ci95": [
+          -0.0974,
+          0.3997
+        ],
+        "n": 42
+      },
+      "pu_+3ev": {
+        "mean": 0.1429,
+        "ci95": [
+          -0.0553,
+          0.4044
+        ],
+        "n": 42
+      }
+    },
+    "verdict": "FAIL: skin highlights Delta E ITP -0.56 [-1.96, +0.57] over 25 shots, upper end above +0.5. By the amendment, the rule does not ship in 1.5.",
+    "note": "skin is better on average in all three sets (Meridian -0.84, Chimera + Sparks -0.20, IRAH -0.56) but no set alone rules out +0.5; pooling them was not registered and is not done here. For 1.6: a skin test registered on a pooled or larger set, decided before scoring."
+  }
+}

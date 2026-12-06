@@ -226,6 +226,38 @@ Result<VideoSource> open_video_source(const fs::path& file, const VideoArgs& arg
     return open_video_source(*probe, args);
 }
 
+Result<VideoSource> open_video_source_sdr(const VideoProbe& probe, std::vector<std::string>* assumed) {
+    if (assumed) assumed->clear();
+    auto strict = open_video_source(probe, VideoArgs{});
+    if (strict || probe.video_streams.size() != 1) return strict;
+    const VideoStreamInfo& s = probe.video_streams.front();
+    VideoArgs a;
+    auto known = [](const std::optional<std::string>& tag, std::initializer_list<const char*> ok) {
+        if (!tag) return false;
+        for (const char* k : ok)
+            if (*tag == k) return true;
+        return false;
+    };
+    if (!known(s.color_transfer, {"bt709", "iec61966-2-1", "gamma22", "smpte2084", "arib-std-b67"})) {
+        a.input_transfer = "rec709";
+        if (assumed) assumed->push_back("transfer");
+    }
+    if (!known(s.color_primaries, {"bt709", "bt2020"})) {
+        a.input_primaries = "rec709";
+        if (assumed) assumed->push_back("primaries");
+    }
+    if (a.input_transfer == "auto" && a.input_primaries == "auto") return strict;   // something else is missing
+    auto v = open_video_source(probe, a);
+    if (!v && assumed) assumed->clear();
+    return v;
+}
+
+Result<VideoSource> open_video_source_sdr(const fs::path& file, std::vector<std::string>* assumed) {
+    auto probe = probe_video(file);
+    if (!probe) return probe.error();
+    return open_video_source_sdr(*probe, assumed);
+}
+
 bool SourceWhiteProbe::present() const noexcept {
     const int k = 1 << std::max(bits - 8, 0);
     return measured && above_share() >= 1e-4 && max_code >= white_code + 2 * k;

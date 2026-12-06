@@ -60,6 +60,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from pipeline import sdr_render  # noqa: E402
+from pipeline import sdr_paths  # noqa: E402
 from pipeline.hdr_io import HDR_IO_VERSION, HDRStorage, encode_hdr_u16, selftest  # noqa: E402
 from pipeline.licences import annotate  # noqa: E402
 from rudra.delivery.colorspace import npm  # noqa: E402
@@ -148,6 +149,18 @@ SOURCES: dict[str, dict] = {
     },
 }
 # The sources a plain run ingests: the original four. The new ones are named explicitly.
+# 1.5 (3 Dec 2026, configs/experiments/shoulder_hue_kept_1_5.json amendment_2026_12_03_skin): HOLDOUT ONLY, into
+# its own folder. IRAH camera plates never used by any corpus, study or gate (the Manchale shots, which fxtd_camera
+# holds, and the display-referred R6_Young_Dunne plates excluded). Same RED Linear / REDWideGamutRGB plates as manchale.
+_IRAH_PLATES = {"kind": "exr", "shot_from": "grandparent", "encoding": "linear", "gamut": "rwg",
+                "camera": "RED EPIC-X Dragon 6K S35, anamorphic; Baselight RED Linear EXR"}
+SOURCES["irah_hold_0914"] = {"project": "IRAH plates 2023-09-14 (holdout)", "path": r"F:\CINEMA\IRAH\2023\2023_09_14",
+                             "glob": "*/4096x1716/*.exr", **_IRAH_PLATES}
+SOURCES["irah_hold_sam"] = {"project": "IRAH plates SAM (holdout)", "path": r"F:\CINEMA\IRAH\2023\SAM",
+                            "glob": "RL05_*/4096x1716/*.exr", **_IRAH_PLATES}
+SOURCES["irah_hold_in"] = {"project": "IRAH plates 2023-11-21 (holdout)", "path": r"F:\CINEMA\IRAH\21-11-2023\in",
+                           "glob": "RL05_*/4096x1716/*.exr", **_IRAH_PLATES}
+
 DEFAULT_SOURCES = ["manchale", "lab", "elmatareed", "mataha"]
 
 # Camera primaries (x, y for R, G, B; white). All three use D65.
@@ -344,9 +357,23 @@ def shot_ceiling_nits(top: np.ndarray, clipped: np.ndarray, matrix: np.ndarray) 
     return float(CEILING_MARGIN * white[clipped].min() * DIFFUSE_WHITE)
 
 
+# 1.5 Step 8: "mix" (mix:v1, the default) or "mix2" (pipeline/sdr_paths.py: the real SDR paths, a grade and
+# the damage stage); set by --sdr-render. LUTS: the vendor LUTs found (--lut-config).
+SDR_RENDER = "mix"
+LUTS: dict = {}
+
+
 def shot_recipe(scene_id: str, seed: int = SEED) -> dict:
     rng = np.random.default_rng([seed, int(hashlib.sha256(scene_id.encode()).hexdigest()[:8], 16)])
+    if SDR_RENDER == "mix2":
+        return sdr_paths.draw_render(rng, luts=LUTS)
     return sdr_render.draw_render(rng)
+
+
+def render_sdr(lin2020: np.ndarray, recipe: dict) -> np.ndarray:
+    if recipe.get("render_version") == sdr_paths.RENDER_VERSION:
+        return sdr_paths.apply_render(lin2020, recipe, TONEMAP_EV, primaries="rec2020")
+    return sdr_render.apply_render(lin2020, recipe, TONEMAP_EV)
 
 
 def _write_png(path: Path, rgb: np.ndarray) -> None:
@@ -398,7 +425,7 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
             continue
         lin = np.maximum(small @ matrix.T, 0.0).astype(np.float32)
         hdr, stats = encode_hdr_u16(lin, STORAGE)
-        sdr = sdr_render.apply_render(lin, recipe, TONEMAP_EV)
+        sdr = render_sdr(lin, recipe)
         lum = lin @ np.array([0.2627, 0.6780, 0.0593], dtype=np.float32) * DIFFUSE_WHITE
         sdr_mean = float(sdr.mean() / 255.0)
         dark = stats["peak_nits"] < MIN_HDR_PEAK_NITS or sdr_mean < MIN_SDR_MEAN
@@ -411,10 +438,10 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
             "source_width": int(src_w), "source_height": int(src_h),
             "source_path": str(PureWindowsPath(src["path"]) / Path(it["path"]).relative_to(src["_root"])),
             "camera": src["camera"], "source_encoding": src["encoding"], "source_gamut": src["gamut"],
-            "sdr_kind": "rendered", "sdr_encoding": "srgb", "hdr_encoding": STORAGE.mode,
+            "sdr_kind": "rendered", "sdr_encoding": sdr_paths.sdr_encoding_of(recipe), "hdr_encoding": STORAGE.mode,
             "tonemap_ev": TONEMAP_EV, "sdr_render": recipe,
-            "sdr_curve": recipe["curve"], "source_curve": recipe["curve"],
-            "render_ev": recipe["render_ev"], "sdr_codec": recipe["codec"],
+            "sdr_curve": recipe.get("curve") or recipe.get("path"), "source_curve": sdr_paths.source_curve_of(recipe),
+            "render_ev": recipe["render_ev"], "sdr_codec": sdr_paths.codec_of(recipe),
             "sensor_clip_camera": [round(float(v), 5) for v in top],
             "sensor_clipped_channels": [bool(c) for c in clipped],
             "ceiling_nits": ceiling,
@@ -441,8 +468,12 @@ def write_sentinel(out: Path) -> None:
     payload = {
         "corpus": CORPUS, "created": time.strftime("%Y-%m-%d"),
         "hdr_io_version": HDR_IO_VERSION, "storage": STORAGE.as_dict(),
-        "tonemap": sdr_render.RENDER_VERSION, "tonemap_ev": TONEMAP_EV, "sdr_encoding": "srgb",
-        "ev_jitter": 1.5, "codec_probability": 0.5, "render_unit": "shot",
+        "tonemap": sdr_paths.RENDER_VERSION if SDR_RENDER == "mix2" else sdr_render.RENDER_VERSION,
+        "tonemap_ev": TONEMAP_EV, "sdr_encoding": "srgb",
+        "ev_jitter": sdr_paths.EV_JITTER if SDR_RENDER == "mix2" else 1.5,
+        "codec_probability": 0.6 if SDR_RENDER == "mix2" else 0.5, "render_unit": "shot",
+        "sdr_paths": sdr_paths.available_paths(LUTS) if SDR_RENDER == "mix2" else None,
+        "sdr_lut_fingerprint": sdr_paths.lut_fingerprint(LUTS) if SDR_RENDER == "mix2" else None,
         "target_size": f"full frame, longest side {LONG_SIDE}, area-downsampled in linear light",
         "hdr_convention": "camera original -> scene-linear camera primaries -> BT.2020 (D65) -> "
                           "1.0 = 203 nits -> log2_extended",
@@ -455,7 +486,9 @@ def write_sentinel(out: Path) -> None:
     path = out / "_ingest_config.json"
     if path.exists():
         old = json.loads(path.read_text(encoding="utf-8"))
-        for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding"):
+        for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding", "sdr_paths", "sdr_lut_fingerprint"):
+            if key == "sdr_lut_fingerprint" and key not in old:   # a corpus begun before 30 Nov 2026: not recorded
+                continue
             if old.get(key) != payload[key]:
                 raise SystemExit(f"{path}: {key} differs ({old.get(key)!r} vs {payload[key]!r}); use a fresh --out")
         return
@@ -493,6 +526,8 @@ def finalize(out: Path, root: str | None = None) -> dict:
     kept = [r for r in load_records(out).values() if not r["excluded"]]
     kept.sort(key=lambda r: (r["split"], r["asset_id"]))
     for r in kept:
+        # Records written before 30 Nov 2026 said "srgb" for every mix:v2 frame; the recipe says what was used.
+        r["sdr_encoding"] = sdr_paths.sdr_encoding_of(r.get("sdr_render"), r.get("sdr_encoding") or "srgb")
         for k in ("sdr_path", "hdr_path"):
             if not (out / r[k]).exists():
                 raise SystemExit(f"{r['asset_id']}: {r[k]} missing on disk")
@@ -540,7 +575,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="stop cleanly after this many seconds; re-run to resume")
     ap.add_argument("--finalize", action="store_true")
     ap.add_argument("--path-root", default=None, help="absolute root written into the manifest")
+    ap.add_argument("--sdr-render", choices=("mix", "mix2"), default="mix",
+                    help="mix: mix:v1's curves (as before); mix2 (1.5): pipeline/sdr_paths.py's real SDR paths, a grade "
+                         "and the damage stage. A corpus never mixes the two (the sentinel says which).")
+    ap.add_argument("--lut-config", default=None, help="mix2: the vendor LUT config (default configs/sdr_luts.json)")
     args = ap.parse_args(argv)
+    global SDR_RENDER, LUTS
+    SDR_RENDER = args.sdr_render
+    LUTS = sdr_paths.load_lut_config(args.lut_config) if SDR_RENDER == "mix2" else {}
 
     if args.finalize:
         print(json.dumps(finalize(args.out, args.path_root), indent=2))

@@ -5,11 +5,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <memory>
 #include <array>
 #include <cctype>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <random>
 #include <thread>
@@ -18,6 +21,7 @@
 
 #include "rudra/core/gamut.hpp"
 #include "rudra/core/hdr10.hpp"
+#include "rudra/core/reflection.hpp"
 #include "rudra/core/source_curve.hpp"
 #include "rudra/deliver/master.hpp"
 #include "engine_client.hpp"
@@ -72,7 +76,8 @@ Result<void> check_grade(const OfxGrade& g) {
         return make_error(ErrorCode::InvalidArgument, "Unknown output", g.output);
     if (!(g.exposure_ev >= -3.0 && g.exposure_ev <= 3.0) || !(g.strength >= 0.0 && g.strength <= 1.0))
         return make_error(ErrorCode::InvalidArgument, "Exposure or strength out of range");
-    if (g.alpha != "source" && g.alpha != "limit" && g.alpha != "ai_fill") return make_error(ErrorCode::InvalidArgument, "Unknown alpha", g.alpha);
+    if (g.alpha != "source" && g.alpha != "limit" && g.alpha != "ai_fill" && g.alpha != "reflection" && g.alpha != "reflection_fill")
+        return make_error(ErrorCode::InvalidArgument, "Unknown alpha", g.alpha);
     if (const std::string why = reconstruction_region_error(g.region); g.region.enabled && !why.empty())
         return make_error(ErrorCode::InvalidArgument, "The luminance limit: " + why);
     return {};
@@ -188,6 +193,128 @@ void apply_mask(Master& x, Master base, const std::vector<float>& mask, int widt
         }
 }
 
+// ---- Reflection (4 Dec 2026) ---------------------------------------------------------------------------------------
+
+// What the Reflection settings ask for beyond the master (a Mask marking the reflection is needed for any of it).
+bool reflection_asked(const rudra_ofx::Settings& s) {
+    return s.reflection < 1.0 || (s.glass && s.exposure_ev < 0.0) || s.reflection_view != "picture" || s.alpha == "reflection" ||
+           s.alpha == "reflection_fill";
+}
+
+std::uint64_t mix_hash(std::uint64_t h, const void* data, std::size_t bytes) {
+    const auto* p = static_cast<const unsigned char*>(data);
+    std::size_t i = 0;
+    for (; i + 8 <= bytes; i += 8) {
+        std::uint64_t w;
+        std::memcpy(&w, p + i, 8);
+        h = (h ^ w) * 0x100000001b3ull;
+        h ^= h >> 29;
+    }
+    for (; i < bytes; ++i) h = (h ^ p[i]) * 0x100000001b3ull;
+    return h;
+}
+
+// The layers of the last frame split, so dragging Reflection, Glass or Exposure does not split the frame again
+// (about a second at 1080p). Keyed by everything the split reads: the master, the codes, the region, depth and curve.
+struct ReflectionCache {
+    std::mutex mutex;
+    std::uint64_t key = 0;
+    std::shared_ptr<const ReflectionLayers> layers;
+};
+ReflectionCache& reflection_cache() {
+    static ReflectionCache c;
+    return c;
+}
+
+struct ReflectionPass {
+    double exposure_ev = 0.0;               // what write_output applies (Exposure; Glass's own fall is in the master)
+    std::optional<PlanarBuffer> alpha;      // the reflection's mattes, when Alpha asks for one
+    std::string note;
+};
+
+// The master at 0 EV (nits, its own primaries; the separation works per channel, so Rec.709 and ACEScg alike) through
+// the Reflection controls, in place.
+ReflectionPass reflect(Master& m, const SdrImage& sdr, const rudra_ofx::Settings& s, int width, int height) {
+    ReflectionPass r;
+    r.exposure_ev = s.exposure_ev;
+    const std::size_t n = std::size_t(width) * std::size_t(height);
+    SceneImage709 img(height, width);
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < n; ++i) img.buffer().plane(c)[i] = float(m.nits[std::size_t(c) * n + i] / kDiffuseWhiteNits);
+    std::vector<float> top(n);
+    for (std::size_t i = 0; i < n; ++i)
+        top[i] = std::max({sdr.buffer().plane(0)[i], sdr.buffer().plane(1)[i], sdr.buffer().plane(2)[i]});
+    ReflectionSource src;
+    src.top = top.data();
+    src.bits = std::clamp(s.source_bits, 8, 16);
+    src.curve = parse_source_curve(s.source_curve).value_or(SourceCurve::Bt1886);
+    src.own_codes = true;   // the host's own codes, as make_master reads them
+    ReflectionSettings rs;
+    rs.glass_falloff = float(std::clamp(s.glass_falloff, 0.0, 6.0));
+    std::uint64_t key = 0xcbf29ce484222325ull;
+    key = mix_hash(key, img.buffer().span().data(), img.buffer().span().size_bytes());
+    key = mix_hash(key, top.data(), top.size() * sizeof(float));
+    key = mix_hash(key, s.mask.data(), s.mask.size() * sizeof(float));
+    const int meta[4] = {width, height, src.bits, int(src.curve)};
+    key = mix_hash(key, meta, sizeof meta);
+    key = mix_hash(key, &s.frame, sizeof s.frame);
+    std::shared_ptr<const ReflectionLayers> L;
+    {
+        auto& cache = reflection_cache();
+        std::lock_guard<std::mutex> lock(cache.mutex);
+        if (cache.layers && cache.key == key) L = cache.layers;
+    }
+    if (!L) {
+        L = std::make_shared<const ReflectionLayers>(separate_reflection(img, src, s.mask, rs, std::uint32_t(s.frame)));
+        auto& cache = reflection_cache();
+        std::lock_guard<std::mutex> lock(cache.mutex);
+        cache.key = key;
+        cache.layers = L;
+    }
+    // Written back only where something changed (inside the region; everywhere for Specular, which is 0 outside), so
+    // every other pixel keeps the master's own value and goes through Exposure as without Reflection, byte for byte.
+    const float k = float(std::clamp(s.reflection, 0.0, 1.0));
+    const bool specular = s.reflection_view == "specular";
+    float unexpose = 1.0f;   // Glass applies the exposure with the reflection's own fall; write_output applies it again
+    SceneImage709 out;
+    if (s.reflection_view == "base") {
+        out = SceneImage709(L->base);
+    } else if (specular) {
+        out = img;
+        for (int c = 0; c < 3; ++c)
+            for (std::size_t i = 0; i < n; ++i) out.buffer().plane(c)[i] = std::max(img.buffer().plane(c)[i] - L->base.plane(c)[i], 0.0f);
+    } else if (s.glass && s.exposure_ev < 0.0) {
+        out = apply_glass(img, *L, float(s.exposure_ev), rs, k);
+        unexpose = float(std::exp2(-s.exposure_ev));
+    } else {
+        out = apply_reflection(img, *L, k);
+    }
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < n; ++i)
+            if (specular || L->region[i] > 0.0f)
+                m.nits[std::size_t(c) * n + i] = double(out.buffer().plane(c)[i]) * double(unexpose) * kDiffuseWhiteNits;
+    if (s.alpha == "reflection") {
+        PlanarBuffer a(1, height, width, 0.0f);
+        for (std::size_t i = 0; i < n; ++i) {
+            float iy = 0.0f, by = 0.0f;
+            for (int c = 0; c < 3; ++c) {
+                const float w = c == 0 ? 0.2126f : c == 1 ? 0.7152f : 0.0722f;
+                iy += w * img.buffer().plane(c)[i];
+                by += w * L->base.plane(c)[i];
+            }
+            a.plane(0)[i] = iy > 0.0f ? std::clamp((iy - by) / iy, 0.0f, 1.0f) * L->region[i] : 0.0f;
+        }
+        r.alpha = std::move(a);
+    } else if (s.alpha == "reflection_fill") {
+        r.alpha = PlanarBuffer(1, height, width, std::vector<float>(L->generated));
+    }
+    const auto& o = L->readout;
+    auto pct = [](double v) { return std::to_string(int(std::lround(v))) + " %"; };
+    r.note = "Reflection: the Mask marks " + pct(o.region_pct) + " of the frame; of it " + pct(o.recovered_pct) +
+             " comes from the picture and " + pct(o.generated_pct) + " is generated (no frame held the dial there).";
+    return r;
+}
+
 }  // namespace
 
 ReconstructionRegion ofx_region(const rudra_ofx::Settings& s) {
@@ -226,7 +353,8 @@ Result<void> render_sdr_to_hdr(const OfxGrade& g, const float* src, std::ptrdiff
     if (!m) return m.error();
     std::optional<PlanarBuffer> alpha;
     if (g.alpha == "limit") alpha = limit_plane(sdr, g.region);
-    if (g.alpha == "ai_fill") alpha = PlanarBuffer(1, height, width, 0.0f);   // no fill here
+    if (g.alpha == "ai_fill" || g.alpha == "reflection" || g.alpha == "reflection_fill")
+        alpha = PlanarBuffer(1, height, width, 0.0f);   // no fill and no reflection region here
     write_output(*m, g.exposure_ev, g.output, src, src_row, dst, dst_row, width, height, alpha ? &*alpha : nullptr);
     return {};
 }
@@ -260,21 +388,32 @@ rudra::ofx_fill::FillRequest fill_request(const Settings& s, const rudra::OfxGra
 
 }  // namespace
 
+// 5 Dec 2026: a host stores the Source choice as its index, so the plug-in's order is append-only and its own, not the
+// app's picker order. 1.3.x had the first nine in this order; Reinhard (3 Dec) had been put in the middle of the picker,
+// which moved AgX, Camera log and sRGB one place in a project saved before it (AgX opened as Reinhard). New entries go
+// at the end only.
+std::span<const rudra::SourceCurve> ofx_source_order() {
+    using S = rudra::SourceCurve;
+    static constexpr std::array<S, 11> kOrder = {S::Unknown, S::Bt1886, S::Bt1886Shadows, S::Bt1886Shoulder, S::Aces, S::Hable,
+                                                 S::Agx,     S::CameraLog, S::Clip,       S::Reinhard,       S::Aces2Sdr};
+    return kOrder;
+}
+
 std::vector<std::string> source_ids() {
     std::vector<std::string> v;
-    for (auto c : rudra::all_source_curves()) v.emplace_back(rudra::source_curve_id(c));
+    for (auto c : ofx_source_order()) v.emplace_back(rudra::source_curve_id(c));
     return v;
 }
 
 std::vector<std::string> source_labels() {
     std::vector<std::string> v;
-    for (auto c : rudra::all_source_curves()) v.emplace_back(rudra::source_curve_label(c));
+    for (auto c : ofx_source_order()) v.emplace_back(rudra::source_curve_label(c));
     return v;
 }
 
 int default_source() {
     int i = 0;
-    for (auto c : rudra::all_source_curves()) {
+    for (auto c : ofx_source_order()) {
         if (c == rudra::SourceCurve::Bt1886) return i;
         ++i;
     }
@@ -721,17 +860,28 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
     const OfxGrade g = ofx_grade(s);
     if (auto ok = check_grade(g); !ok) return failure(ok.error().message);
     const std::size_t n = std::size_t(width) * std::size_t(height);
-    const bool masked = !s.mask.empty();
-    if (masked && s.mask.size() != n) return failure("The mask is not the picture's size");
-    if (!s.ai_fill && !masked) {
+    if (!s.mask.empty() && s.mask.size() != n) return failure("The mask is not the picture's size");
+    // The Mask limits RUDRA (as before 4 Dec 2026), or marks the reflection (then the reconstruction is the whole frame's).
+    const bool marks_reflection = s.mask_use == "reflection";
+    const bool masked = !s.mask.empty() && !marks_reflection;
+    const bool reflecting = marks_reflection && !s.mask.empty() && reflection_asked(s);
+    const std::string no_region =
+        reflection_asked(s) && !reflecting
+            ? std::string("Reflection: nothing to act on. Connect a Mask that marks the reflection (a window or key around it) "
+                          "and set Mask is for to Marks the reflection; RUDRA does not look for reflections itself.")
+            : std::string();
+    if (!s.ai_fill && !masked && !reflecting) {
         auto r = render_sdr_to_hdr(g, src, src_row, dst, dst_row, width, height);
-        return r ? Outcome{} : failure(r.error().message);
+        if (!r) return failure(r.error().message);
+        Outcome o;
+        o.note = no_region;
+        return o;
     }
 
     const SdrImage sdr = codes_of(src, src_row, width, height);
     // The Mask (27 Nov 2026): outside it the plain inverse, made once per frame when a mask is connected.
     std::optional<Master> base;
-    std::string base_error;
+    std::string base_error, reflection_note;
     auto show = [&](Master m, const PlanarBuffer* generated) {
         if (masked) {
             if (!base) {
@@ -749,10 +899,20 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
         if (g.alpha == "ai_fill") alpha = generated ? *generated : PlanarBuffer(1, height, width, 0.0f);
         if (alpha && masked)
             for (std::size_t i = 0; i < n; ++i) alpha->plane(0)[i] *= std::clamp(s.mask[i], 0.0f, 1.0f);
-        write_output(m, g.exposure_ev, g.output, src, src_row, dst, dst_row, width, height, alpha ? &*alpha : nullptr);
+        double exposure_ev = g.exposure_ev;
+        if (reflecting) {   // after the master and any fill, before Exposure: Glass applies Exposure itself
+            ReflectionPass rp = reflect(m, sdr, s, width, height);
+            exposure_ev = rp.exposure_ev;
+            if (rp.alpha) alpha = std::move(rp.alpha);
+            reflection_note = rp.note;
+        } else if (g.alpha == "reflection" || g.alpha == "reflection_fill") {
+            alpha = PlanarBuffer(1, height, width, 0.0f);
+        }
+        write_output(m, exposure_ev, g.output, src, src_row, dst, dst_row, width, height, alpha ? &*alpha : nullptr);
     };
     auto shown = [&](Outcome o) -> Outcome {
         if (!base_error.empty()) o.error = base_error;
+        if (o.note.empty()) o.note = !no_region.empty() ? no_region : reflection_note;
         return o;
     };
     if (!s.ai_fill) {

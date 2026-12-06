@@ -124,6 +124,8 @@ Project MainWindow::current_project() const {
     }
     if (library_)   // 1.2.6: the Media panel's bins travel with the project
         p.media_json = QJsonDocument(library_->to_json()).toJson(QJsonDocument::Compact).toStdString();
+    if (const QJsonObject tl = tl_json(); !tl.isEmpty())   // 1.5: the shot's in, out and markers
+        p.timeline_json = QJsonDocument(tl).toJson(QJsonDocument::Compact).toStdString();
     if (project_model_) {   // loading, or queued: still the project's model
         p.package = project_model_->package;
         p.backend = project_model_->backend;
@@ -293,6 +295,9 @@ bool MainWindow::open_project(const std::filesystem::path& path, bool adopt) {
         if (media_panel_) media_panel_->show_bin(MediaLibrary::kAll);
     }
     exr_input_ = exr_input_from_id(p->exr_input).value_or(ExrInput::LinearRec709);   // 29 Nov 2026, before the shot
+    // 1.5: the project's timeline for its shot, taken when the shot opens (tl_load)
+    tl_pending_ = p->timeline_json.empty() ? QJsonObject() : QJsonDocument::fromJson(QByteArray::fromStdString(p->timeline_json)).object();
+    tl_pending_set_ = !p->source_kind.empty();
     if (!p->source_kind.empty()) open_shot(p->source_kind, p->sources, p->frame);
     restoring_ = false;
     project_path_ = adopt ? path : std::filesystem::path();

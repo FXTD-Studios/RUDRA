@@ -1,0 +1,47 @@
+{
+  "name": "clipfill_composite_gain_1_5",
+  "purpose": "RUDRA 1.5: the clip fill's gain reaches the master as the fill computed it, on every Source. Today clip_fill_fields (native/core/src/clip_fill.cpp) turns the gain into a residual against the fill's own baseline (the corpus inverse, baseline_value), and composite() (native/core/src/composite.cpp) adds that residual to the Source curve's baseline. Near white the two baselines differ a lot, so the fill's lift or darkening lands unevenly between channels on BT.1886 and the BT.1886 shoulder (the 1.5 default).",
+  "registered": "2026-12-03, before any code for it",
+  "registered_before_code": true,
+  "status": "closed: PASS, ships in 1.5",
+  "finding_2026_12_03": {
+    "specks": "09V's purple specks: after commit 3221906 (the smoothing's darkening kept per pixel where it would reorder channels) 72,511 -> 21,330 with BT.1886 and 444 -> 131 on the shoulder (reports/specks_09v_bisect_fix.md); the shipped clip fill alone, lit as code^2.4 x 2^gain in the VM, leaves 8 / 11 / 50 / 36 on frames 1 / 30 / 60 / 90. The difference is the residual's journey: an even darkening in the fill's terms becomes uneven on the Source's baseline (red, at a lower code, gets less), green ends lowest. The chroma carry blends part of it back (carry off: 29,701; chroma_knee 1.0 hides it: 132).",
+    "scope": "every clip-fill lift and darkening on any Source other than the corpus inverse (Unknown); the learned route is not touched"
+  },
+  "change": "clip_fill_fields hands the per-channel gain (log2) itself, and composite() applies it on its own baseline: pred = base_c x 2^(gain_c x gate), with preserve_outside and the recovery weight as today. Where the Source is the corpus inverse and the gate is 1, the master is the same as today to float rounding. Nothing else in the chain changes (anchor, chroma carry, settle, grade).",
+  "data": {
+    "truth": "the Step 10 frozen frames (configs/compare_set_step10.json) whose clipped region (source max code >= 250 at 960 wide) has at least 200 pixels, chosen from the codes alone before any master is made (as tools/genfill_gate4.py chooses them); Meridian gated, the camera moves reported",
+    "specks": "09V frames 1, 30, 60, 90 (tools/bisect_09v_specks.py, a fresh --out folder)",
+    "flicker": "the ten check shots of reports/step10_flicker_step10_v4.md, tools/step10_flicker.Meter",
+    "colour": "04, 01V and 03V (tools/colour_gate.py, C_master)"
+  },
+  "measure": "the native analytic master (rudra-native master analytic, the app's parameters: own codes, clip fill on, lossy source as the app decides, anchor, chroma carry, settle) before (the build at 3221906) and after, on the 1.5 default Source (BT.1886 shoulder, gated) and on BT.1886 (reported, except the specks gate which takes both)",
+  "success_criteria": {
+    "gate": "ALL of: (1) 09V specks after <= 10 % of 3221906's counts, on BT.1886 (<= 2,133) and on the shoulder (<= 13); (2) truth, Meridian, the 1.5 default: PU21-PSNR at -3 EV inside the clipped region, after minus before, mean over frames with a 95 % interval by bootstrap over shots (step10_baselines.cluster_bootstrap, seed 20261201): lower end above -0.10 dB (no worse); 0 and +3 EV and the moves reported; (3) flicker: on no check shot is T p95 more than 0.01 EV above before; (4) colour: C_master's bright saturation change and hue median on 04, 01V and 03V not worse than before by more than 2 points / 0.5 degree; (5) scripts\\NATIVE_TESTS.ps1 passes, with a test that the corpus Source with gate 1 gives today's master to float rounding and a test that an even darkening keeps a near-white's channel order on BT.1886",
+    "pass": "the change ships in 1.5; the release notes' specks line says so",
+    "fail": "1.5 keeps 3221906 only; the release notes keep the specks line as it is and the mismatch becomes a 1.6 item with this result"
+  },
+  "tools": "to build after this registration: tools/clipfill_gate.py (truth, colour and flicker parts through rudra-native; resumable; CPU, run on Windows with .venv), tmp/CLIPFILL_GATE_1_5.ps1; the VM model in G:/rudra_training/vm_build/specks for development only (it decides nothing)",
+  "compute": "CPU only (the analytic master runs no model)",
+  "result_2026_12_03_part1": {
+    "run": "tmp/SPECKS_1_5.ps1, fresh renders, reports/specks_09v_bisect_fix.md (03:08)",
+    "native_tests": "reports/native_tests_2026-12-03_0256.txt: 584 core (TheFillsGainIsTheSameOnEverySource included) + 241 app pass (gate part 5)",
+    "specks": "BT.1886: 21,330 -> 54 (limit 2,133): pass. BT.1886 shoulder: 131 -> 119 (limit 13): FAIL. Other rows: carry_chroma off 100, chroma_knee 1.0 3, clip_fill / lossy_source / recovery off 0",
+    "verdict_so_far": "part 1 fails on the shoulder half, so by the registration the change does not ship unless Ahmed amends the gate (disclosed as made after seeing this result); parts 2-4 not run yet"
+  },
+  "amendment_2026_12_03_shoulder": {
+    "registered_before": "gate parts 2-4 are run; made AFTER seeing part 1 (result_2026_12_03_part1) and disclosed as such. Ahmed's decision, 3 Dec 2026 03:10",
+    "change": "gate part (1) on the BT.1886 shoulder becomes: no more specks than 3221906 (119 <= 131 holds). BT.1886's limit (<= 2,133) is unchanged. Parts (2)-(5) unchanged.",
+    "reason": "the change removes the cause it was registered for (BT.1886: 21,330 -> 54); the shoulder's few left (119 on four frames) have another cause, a 1.6 item. The limit of 13 had been set as 10 % without knowing that.",
+    "before_build": "'before' for parts 2-4 is the same build with the fill handed over as a residual (ClipFillOptions::legacy_residual, master parameter \"clip_fill_legacy_residual\": true, acceptance only, not in the app), so before and after differ only in the handover"
+  },
+  "result_2026_12_03": {
+    "run": "tmp/CLIPFILL_GATE_1_5.ps1 overnight 3 Dec (tools/clipfill_gate.py, rudra-native from the same build, before = clip_fill_legacy_residual); reports/clipfill_gate/report.md and .json; native tests reports/native_tests_2026-12-03_0315.txt 584 + 241 pass",
+    "part1": "BT.1886 specks 21,330 -> 54 (pass); shoulder 131 -> 119 (pass under amendment_2026_12_03_shoulder: no worse)",
+    "part2_truth": "Meridian, BT.1886 shoulder (gated): PU21 -3 EV after - before +0.129 dB [+0.061, +0.200], 97 frames, 64 shots: PASS. Reported: moves shoulder +0.026 [-0.046, +0.115] (43); Meridian BT.1886 +1.131 [+0.501, +1.833]; moves BT.1886 -0.315 [-0.689, +0.142]",
+    "part3_flicker": "T p95 lower or equal on all ten check shots (01V .095->.093, 02V .447->.414, 03V .256->.238, 04V .101->.091, 07V .088->.078, 09V .057->.053, Porch .244->.216, fire .279->.246, testwindow .046->.046, water .153->.142): PASS",
+    "part4_colour": "04, 01V, 03V: C_master unchanged (bright saturation +0.403 / +0.064 / +0.760, hue 3.73 / 1.48 / 7.49): PASS",
+    "part5": "native tests pass",
+    "verdict": "PASS: the change ships in 1.5 (with the amendment disclosed). Note: the flicker numbers here are native masters with the lossy-source fill on; they differ from reports/step10_flicker_step10_v4.md's Python analytic master and are compared only before vs after."
+  }
+}

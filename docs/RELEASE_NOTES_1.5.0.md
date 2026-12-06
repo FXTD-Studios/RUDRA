@@ -1,0 +1,280 @@
+<!-- DRAFT for v1.5.0, updated 4 Dec 2026 (the window: Log, Media, timeline, playback disk cache; Clean compression in the shadows; Deliver Frames). Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
+     (2 Dec), the blind viewing compares RUDRA's HDR with the SDR original. Steps 9, 10, 11, 13/16 and 14 are closed;
+     Step 15 (clean skies) and the clip-fill -> composite fix passed and are in; Step 17 (AI fill only where nothing is
+     left) failed its gates on 4 Dec and is out. Before release, check every line against the
+     Windows build and the release run, and settle the items marked TODO. -->
+# RUDRA 1.5
+
+RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
+AI fill and a master for the shot and says why. The new **Batch** tab renders a list of shots with presets and
+checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
+stripes. In Resolve, a second effect takes its mask from the picture. **Deliver › For** sets every choice for an
+HDR TV, a phone or YouTube, or a colourist in one click; the viewer can show the SDR **as graded at 100 nits** beside
+RUDRA's HDR; and **Keep super-whites** is no longer experimental and reads ordinary 4:2:0 movies.
+
+The window is built for long sessions: a **Log** panel along the bottom, a **Media** panel with a column table, hover
+scrubbing and relinking, a **timeline** with in and out points, markers and J K L, and a **playback cache on disk** so
+a long shot plays in real time and a shot opened again is not rendered twice.
+
+The picture is cleaner too. **Clean skies** takes the bands out of skies and soft gradients from 8-bit sources, and
+far fewer purple specks appear near white on compressed video. Inside blown highlights the master is closer to
+Netflix's own HDR (*Meridian*). Each change was checked against footage it was not tuned on (see [Source](#source)).
+
+A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
+[What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
+
+## Opening it the first time
+
+- **Windows**: if Windows asks, choose **More info** › **Run anyway**. <!-- TODO: SignPath status at release. -->
+- **macOS**: right-click RUDRA.app › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**).
+- **Linux**: unpack `RUDRA-1.5.0-linux-x86_64.tar.gz` and run `RUDRA` inside it.
+
+Download it only from this GitHub page; the checksums are listed with each release.
+
+## Auto
+
+**Deliver › Auto** sets the shot up in one click and writes the reason in one line under the button:
+
+- **Source curve** from the file's tags: **BT.1886 shoulder** for SDR video (an ACES source stays ACES).
+- **Route**: the analytic route, or the learned ACES 2.0 route when the source was made through ACES and the model
+  is loaded.
+- **AI fill**: on when the largest blown-out area (max of R, G, B at code 250 or above) covers at least 0.25 % of
+  the frame and AI generation is on and set up. Otherwise Auto says why it left AI fill off.
+- **Master**: an ACES 2065-1 EXR sequence for grading.
+- An HDR source is left as it is.
+
+Everything Auto sets can be changed afterwards.
+
+## The window
+
+- **Log panel** along the bottom of the window (**View › Log**, Ctrl+L). Folded, it is one line with the last message
+  and a count of warnings and errors; open, it filters by level, searches, copies with times and saves to a file.
+  The engine's own messages and Qt's warnings go there too.
+- **Media panel.**
+  - One **+ Import** (Ctrl+I) for videos, images and image sequences, with sequences found on import by default.
+  - A list view that is a table: name, type, duration, frames, fps, resolution, codec, bit depth, colour, start
+    timecode, reel, clip colour and flag; click a header to sort, right-click it to choose the columns.
+  - Move over a clip to scrub through it.
+  - A clip whose file has gone shows **OFFLINE**; **Relink…** finds it again, one clip or every offline clip under a
+    folder, keeping its bins, colour and settings.
+  - Bins inside bins, clip colours, Good and Bad flags, names of your own, and a **Clip info** panel for the
+    selected clip.
+  - **Open folder of frames** is off the File menu: import the frames instead (the shortcut still works).
+- **Timeline.** The bar under the viewer is now a timeline for the shot:
+  - a timecode ruler that zooms (Ctrl+wheel, the Zoom slider, **Fit**) and a strip of thumbnails;
+  - **In and out** (I, O, or the I and O chips), loop between them, and drag their edges;
+  - **markers** with a note and a colour (M; hover a flag for its note, double-click to edit it);
+  - **J K L**: back, stop, forward, with 2× and 4× on a second and third press;
+  - thin lanes under the pictures for clipped highlights, crushed shadows, AI fill and what is cached.
+  - O and M stay **Open** and **Master** across the app; once you click the timeline they mark out and add a
+    marker. The keyboard sheet (?) lists them under **Timeline**.
+  - In, out and markers are kept with the shot and saved in the project.
+- **Playback cache on disk.** Frames the learned model makes for playback are kept on disk as well as in memory, so
+  a shot longer than memory still plays in real time and a shot opened again, or a trim set back, plays without
+  rendering again. A paused full-size frame seen before with the same settings comes back from disk too.
+  - Memory for playback is now a quarter of the computer's RAM (2 to 32 GB) unless you set it.
+  - The cache lane on the timeline shows frames in memory (green) and on disk (dim green); **Cache** under the
+    timeline opens its settings: memory, the folder, a size limit (64 GB by default; the shots used longest ago go
+    first) and **Clear**.
+  - The first time it is used RUDRA says where the cache is and offers another folder. A fast SSD plays best.
+- **Source panel**: the source's facts in rows, one line for what to watch, a **Suggested** chip with its reason,
+  and the full report under **Details**.
+
+## Source
+
+- A new session starts on **BT.1886 shoulder** (since 1.3.3). The Source panel suggests a source curve from the
+  file's tags once the frame's colour has been read (**Suggested Source: …**) and says why.
+- **Source › ACES 2 (SDR 100 nits)**: for SDR made with the ACES 2.0 SDR view, the inverse of that view's neutral
+  axis, taken from OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it is closer to the HDR than the
+  default by 7.3 dB PU21 at -3 EV (95 % interval +2.7 to +11.7) and 6.8 dB at +3 EV. The older **ACES** entry (a
+  curve fit) stays as it was. ACES 1 and BT.2390 were tried the same way and did not pass on *Meridian*, so they are
+  not in the menu. `configs/experiments/source_menu_curves_1_5.json`.
+- **Resolve and Nuke projects keep their Source.** A project saved with 1.3 whose Source was AgX, Camera log or sRGB
+  would have opened in a 1.5 build with the curve one place up the list (AgX as Reinhard); the plug-in's list now only
+  grows at the end.
+- **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
+  sets the region from it, for the reconstruction and the fill.
+- **Known limit: bright colours on BT.1886 shoulder.** The shoulder lifts each colour channel on its own above code
+  165, so in the brightest parts of a shot with strong colour it adds saturation and can turn the hue a little. On the
+  check shots, measured against the SDR in codes 180-250: +40 % saturation and 3.7 degrees of hue on one shot, +75 %
+  and 7.5 degrees on another, +6 % on a third. Shadows and mid-tones are unchanged. When bright colour matters more
+  than highlight range, choose **Source › BT.1886**: on the same shots it kept the SDR's colour in every range (0 %,
+  0.1 degree or less). AI fill does not add to this: inside its mask it stays closer to the SDR's colour than the
+  master does. The measurements are in `configs/experiments/step11_ai_fill_v6_1_5.json`
+  (amendment_2026_12_02_shot_check).
+- **Fewer purple specks near white on compressed video.** **Fill clipped highlights** smooths a compressed
+  source's noise near white; it darkened each colour channel on its own, so a near-white with red a little under
+  the clip could turn purple. It now keeps the pixel's lowest channel, and the fill's lift reaches the master as
+  the fill computed it on every Source: on a test movie the specks fell from 72,511 to 54 with BT.1886 (444 to 119
+  on the default Source). Measured against Netflix's HDR (*Meridian*, 97 frames), the highlights inside clipped
+  areas are closer to the truth (+0.13 dB PU21 at -3 EV on the default Source, +1.1 dB on BT.1886), and flicker is
+  lower on all ten check shots. `configs/experiments/clipfill_composite_gain_1_5.json`.
+- **Clean skies: fewer bands in skies and soft gradients from 8-bit sources.** On the analytic route an 8-bit source
+  (JPEG, 8-bit PNG or TIFF, H.264 or HEVC) is smoothed before the Source curve, only where the picture changes by
+  less than 1.5 codes, so edges and texture stay. A compressed 8-bit movie also gets a light frame-to-frame denoise
+  that starts again at each cut, and a 10-bit movie master (HDR10, HLG, ProRes) is dithered. In the app, a JPEG or
+  a compressed movie is also checked for a codec block grid as it opens, and if it has one **Clean compression**
+  makes the cleaned copy without being asked (once per shot; **Use the original** goes back and stays there). The
+  command line does not run this check. On the ten check shots
+  the banding measure (Netflix CAMBI) fell from 0.8-5.1 to about 0.001, most of it from the dither; detail on
+  Netflix *Meridian* is unchanged; flicker is lower on all ten shots, though five are still above 0.10 stop (seven
+  were). On by default: **Reconstruct › Clean skies (8-bit sources)**, or `"clean_skies": false` in the command
+  line's parameters. The viewer shows the picture before it; the master carries it. It does not run on the AI
+  route, under **Keep super-whites**, or in the OFX plug-in, where the host decodes and encodes the picture.
+  `configs/experiments/step15_clean_skies_1_5.json`.
+- **Clean compression cleans the shadows** for shots whose exposure is raised. It now measures the codec's blocks in
+  the shadows, lifted 3 stops, where they show, and cleans only there (highlights and mid-tones are not touched; at
+  normal exposure the copy cannot be told from the source). The cleaned copy is 10-bit, so lifting it does not bring
+  the bands back. **Source › Shadows**: Auto (by how hard the codec starved the picture), Off, Light, Standard,
+  Strong. On five starved test encodes Auto chose Standard and the lifted block grid fell on every one (for example
+  1.19 to 0.94). Details: `docs/COMPRESSION_SHADOW_CLEAN_2026-12-04.md`.
+- **The pixel check.** Check compression now first shows what it looks for, on the frame on screen: the picture
+  lifted 3 stops, read block by block (8 × 8) in a scan across the viewer, each block marked clean, blocky or not
+  shadow (Block map, Heat or Lifted only). The **Pixel inspector**, a small panel in a corner of the picture, shows the
+  16 × 16 pixels around the cursor with their codes, which rows and columns step at the block's edge, one row's
+  profile and the block's verdict; it moves out of the cursor's way, can be pinned to a corner, and hides to a pill
+  (I). Click a block to inspect it; ◀ ▶ step, Worst block jumps, Space pauses, Esc closes. When the scan ends a card
+  gives the share of blocky shadow blocks and goes on to **Clean the shadows** (or **Check the whole shot**). The check
+  itself, and what it cleans, are unchanged.
+
+## Deliver
+
+- **A MOV for a single still is refused** with a message, on both routes. The learned route used to write an EXR
+  still instead without saying so.
+- **MOV only means MOV**: see [AI fill](#ai-fill) for the one case that wrote EXRs beside a movie.
+- **For: a preset per screen.** One choice sets every Deliver setting for where the file is going: **HDR TV ·
+  1,000 nits (HDR10)**, **iPhone and YouTube (HLG)** or **ACES master for the colourist** (an uncompressed ACES
+  2065-1 EXR sequence). The menu reads **Custom** once a setting is changed by hand.
+- **HLG on the analytic route**: a movie made from a movie can now be HLG there too (HEVC 10-bit, MP4, as the Export
+  sheet writes it). Before, the Deliver tab turned HLG into PQ without a model. A still or a folder's movie stays PQ.
+- **SDR as graded (100 nits)** in the viewer's side A: the SDR at the level it was graded at, beside RUDRA's HDR.
+- **Frames: in to out.** With an in or out point on the timeline, a sequence or movie can render only those frames
+  (the Render card's **Frames**). Frame numbers and timecode stay the shot's own. The analytic movie export of a
+  movie still renders the whole shot.
+
+## Batch
+
+A **Batch** tab renders a list of shots, on either route.
+
+- **Presets**: seven built-in (ACES 2065-1 EXR half, ACEScg EXR float and half, ACES 2065-1 EXR half + AI fill,
+  ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ 1,000 nits, DPX 10-bit LogC4) and your own, saved by name.
+- **A check before it starts**: shots, frames, about how long and how much disk. A drive without enough room stops
+  the batch. The check also mentions, without stopping the batch: a missing source file, a source curve that its
+  tags contradict, files already in the render folder (the new ones are written beside them as _2, _3 …), another
+  program keeping the GPU busy, and shots it could not measure.
+- **The GPU is shared politely**: a shot waits while another program holds 6 GB or more of GPU memory or keeps the
+  GPU at 50 % or more, and a shot that cannot fit fails with the reason. A model export and a batch shot never use
+  the GPU at the same time. A batch on the CPU never waits.
+- Exports queued in RUDRA 1.3 are read and kept.
+- **The Batch folder is kept, and Ctrl+B uses it** (in 1.3.3 Ctrl+B always rendered to the Deliver tab's folder).
+  Changing the folder offers to move the shots still waiting; each shot's folder is in its tooltip.
+- **The check before a batch** also lists single stills in a MOV batch (they render as EXR stills) and counts the
+  AI fill's unfilled-picture layer in the disk total.
+- **A big batch never freezes the window**: adding a folder of thousands of frames, the check before a run, and the
+  GPU check before each shot (nvidia-smi) now run in the background.
+- **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Batch tab
+  says so and **Use the Deliver tab's** updates the waiting shots. A movie asked of a single still says it renders
+  an EXR still.
+
+## Keep super-whites
+
+- **No longer experimental.** Checked on Windows on a real limited-range Rec.709 movie with detail up to code 247
+  (`rudra --headroom-check`: open, preview, seeks, a grade and its undo, playback, an HDR10 export, an EXR still, a
+  log movie refused). It works from the 1.5 default Source: turning it on sets Source to BT.1886, which it reads, and
+  says so; before, a session on another Source was refused.
+- **Reads 4:2:0 and 4:2:2 movies.** Before, it refused anything but 4:4:4, which ruled out nearly every delivered
+  H.264 and HEVC file. Luma, where the super-whites are, is read exactly as before; only the chroma is upsampled
+  (bilinear, at the movie's own chroma siting).
+
+- **Master EXR works with super-whites**: the frame on screen, or every frame, as float32 linear Rec.2020 EXR
+  (1.0 = 203 nits, no display shoulder) with a provenance sidecar. Movies (HDR10, HLG, ProRes, FFV1) already did.
+  Log movies stay refused with the reason; the EXR takes any log in the grading app.
+- **What super-whites turns off stays off, greyed, and says why**: the model, Fill clipped highlights, Hold steady,
+  Anchor to source exposure and Carry source chroma. Before, turning one back on broke the preview with an error.
+
+## AI fill
+
+- **A MOV is only a MOV.** With the AI fill, a movie is made from filled EXR frames; without **Keep the EXR masters**
+  those working frames (and their masters) are now removed once the movie is made. They stay if it fails or is stopped.
+- **Keep the unfilled picture as a layer** (Deliver > AI fill, ACEScg, off by default): each filled EXR also holds the
+  picture before the fill as `master.R/G/B`, beside `rudra.reconstructed` and `rudra.generated`: one file to switch
+  or undo the fill in Nuke or Resolve. About 1.5 to 2 times the disk.
+- **ACES 2065-1 fills stay RGB only** (ST 2065-4). Until 1.5 the fill wrote its mask channels into the ACES 2065-1
+  frame; they now go to `mask/<frame>.exr`, where the master's mask already is.
+- **Steadier on slow pumping.** A fill whose brightness drifts slowly over a shot is now settled over time. On the
+  check shot 04 the flicker fell from 0.226 to 0.098 stop (p95); the other check shots did not change.
+- **Stripe check.** The QC report flags horizontal stripes in a fill (limit 0.03 stop).
+- **20 steps instead of 30 by default** (Deliver › AI fill › Advanced): about a quarter faster on 09V (22 against
+  29 minutes) with the same flicker and stripe checks passing. 15 passed only just and 12 showed stripes. A shot
+  whose time goes into writing frames rather than the model (04) gains little. Your own saved setting is kept.
+- **Faster on long shots.** Each window's finishing work now runs while the GPU draws the next one, and frames are
+  written in the background. The result is the same, bit for bit.
+
+## Resolve and Nuke (OFX)
+
+- **RUDRA SDR to HDR (Mask)**: a second effect for hosts that give an effect only one input, such as Resolve. It
+  takes its mask from the input picture's luminance. <!-- TODO: confirm in Resolve (Ahmed). -->
+- **Colour management (OpenFX 1.5)**: the plug-in now also accepts sRGB display input and reads it as the same
+  light in BT.1886 codes before anything else sees it. Wide-gamut SDR (P3, Rec.2020) is still flagged, not
+  converted. Details: [OFX_PLUGIN.md](OFX_PLUGIN.md).
+
+## What is not in 1.5
+
+- **A learned shoulder.** A small network that sets the BT.1886 shoulder per shot was trained and scored on held-out
+  footage, including 143 shots of Netflix's *Meridian*. On real camera footage it was level with the fixed shoulder
+  RUDRA already uses (33.97 against 33.80 dB PU21-PSNR at -3 EV, inside the noise), so the fixed shoulder stays.
+  The experiment is in `configs/experiments/step9_learned_shoulder_1_5.json`.
+- **A time-aware highlight model.** A small network that reads five frames and lifts highlights above the shoulder
+  was trained (60,000 steps, on Poly Haven camera moves, FXTD footage and Netflix's *Chimera*, *Sparks* and
+  *Nocturne*) and scored against tests frozen before training. On *Meridian* it improved PU21-PSNR (+0.85 dB at
+  -3 EV, +0.38 dB at +3 EV) but not ColorVideoVDP, and on the camera moves it did not improve at all, so it failed
+  its gate and the fixed shoulder stays. The experiment and its result are in
+  `configs/experiments/step10_time_aware_residual_1_5.json`.
+- **AI fill v6.** The v5 model was distilled to draw in 8 steps instead of 20. After training it was no closer to
+  v5's own 20-step result than v5 run at 8 steps, so it was not shipped: AI fill stays v5 at 20 steps. The
+  experiment and its result are in `configs/experiments/step11_ai_fill_v6_1_5.json`.
+- **The source curve found from the picture.** A detector meant to tell from the SDR alone which curve made it (ACES
+  1 or 2, BT.2390, Hable, Reinhard, AgX-like, clip, camera log) and undo it exactly was built and scored. Overall
+  features could not tell the curves apart (macro score 0.29 on held-out renders), so it is not in 1.5; the exact
+  inverses stay manual in the Source menu, which gains **Reinhard**. Experiment:
+  `configs/experiments/step16_source_curve_1_5.json`.
+- **A colour rule for highlights.** Lifting each channel on its own shifts bright, saturated colours (see the known
+  limit under [Source](#source)). A rule that shares the lift between channels was tested twice. On its first test
+  the highlights' colour came closer to the HDR, but the registered colour measure, which also counts brightness,
+  did not show it with enough certainty, and six check shots stayed above 0.10 stop of flicker, mostly the default's
+  own (`configs/experiments/step14_highlight_colour_1_5.json`). Its settings were then frozen and tested on footage it
+  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD's own camera plates, 42 shots): bright colour came
+  closer to the HDR (colour error -1.09) and brightness and flicker were the same or better, but skin, though better
+  on average, did not pass its limit with enough certainty. So the shoulder stays as it is in 1.5
+  (`configs/experiments/shoulder_hue_kept_1_5.json`).
+- **Lamps lifted apart from white surfaces.** The idea was to sort the SDR's near-white areas into light (lamps, the
+  sun, reflections) and surface (paper, walls, shirts) and lift only the light above the shoulder. Rules on each area's
+  size, contrast, falloff and saturation could not tell the two apart on the development footage: how far an area
+  sits above the shoulder in the HDR depends mostly on the curve that made the SDR, which the picture does not reveal.
+  A small network (about 30,000 weights) that looks at a small picture around each area was then trained. On the
+  validation footage it gained 0.16 dB PU21-PSNR at -3 EV (95 % interval -0.33 to +0.66), short of the +0.3 dB it
+  needed before the held-out test, so it was not scored on *Meridian* and the shoulder stays as it is
+  (`configs/experiments/step13_light_surface_1_5.json`, result_2026_12_05).
+- **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
+  ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
+  1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).
+- **AI fill only where nothing is left.** A version of AI fill that keeps the master's own level and adds detail only
+  in the fully clipped core (codes 250 to 255) was scored on 97 Meridian frames (64 shots) against the HDR truth. At
+  -3 EV it was 0.10 dB below no fill at all (95 % interval -0.33 to +0.10 dB) and level with v5 (+0.06 dB, interval
+  -0.51 to +0.65), so it passed neither registered gate and is not in 1.5: AI fill stays v5 at 20 steps
+  (`configs/experiments/step17_fill_detail_on_master_1_5.json`, result_2026_12_04).
+
+## For developers
+
+- Training-data tools for later releases: SDR paths through OCIO, a damage stage, camera moves through HDRIs, a pair
+  generator and a data report (`reports/data_report_1_5_*.md`).
+- CI runs the release workflow on every pull request into main labelled `release`. Publishing still happens only
+  from a tag.
+
+## Credits
+
+[Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, *Chimera*, *Sparks*, © Netflix, Inc.), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
+above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
+provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full
+notices: [NOTICE](../NOTICE). <!-- Checked 4 Dec 2026: the models 1.5 ships or downloads are RUDRA_ACES_2 and AI fill v5 (CC0 Poly Haven and ambientCG, authored Blender scenes, FXTD footage; research_genfill_v5_data_20261122 "commercial_clean"); the packagers refuse the Beta 2 sdr2hdr_* weights, and checkpoints/models.json only serves the Python web UI. Step 13's small model (trained on development pairs that include Netflix Nocturne) did not ship: it missed its val trigger on 5 Dec 2026, so this sentence stands. -->

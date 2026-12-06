@@ -12,6 +12,8 @@
 //   RUDRA --workflow-check report.json (--analytic | --package P) --frames DIR [--backend libtorch/cuda] [--out DIR] [--movie CLIP] [--timeout-ms N]
 //                                     the Studio workflow, scripted, in this window (Phase 3 step 12)
 //   RUDRA --headroom-check report.json --movie CLIP [--timeout-ms N]
+//   RUDRA --preset-check report.json --movie CLIP --out DIR [--timeout-ms N]   (1.5 Step 18: the Deliver presets)
+//   RUDRA --view-check report.json --movie CLIP --out DIR [--frame N]          (1.5 Step 18: SDR as graded, viewer PNGs)
 //                                     the experimental headroom preview, end to end (developer acceptance, Windows)
 
 #include <QApplication>
@@ -23,16 +25,21 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTimer>
+#include <QPushButton>
+#include <QLabel>
+#include <QElapsedTimer>
 
 #include <algorithm>
 #include <memory>
 
 #include "genfill_job.hpp"
 #include "main_window.hpp"
+#include "pixel_scan.hpp"
 #include "splash.hpp"
 #include "startup.hpp"
 #include "rudra/platform/tools.hpp"
 #include "headroom_check.hpp"
+#include "preset_check.hpp"
 #include "workflow_check.hpp"
 #include "theme.hpp"
 
@@ -135,6 +142,44 @@ int main(int argc, char** argv) {
         w.show();
         return rudra::app::run_headroom_check(w, ha);
     }
+    // 1.5 Step 18 (3 Dec 2026): the viewer's pixels for "SDR as graded (100 nits)", saved as PNG (developer acceptance).
+    if (const qsizetype i = args.indexOf("--view-check"); i >= 0) {
+        auto value = [&](const char* flag, const QString& fallback = {}) {
+            const qsizetype k = args.indexOf(flag);
+            return k >= 0 && k + 1 < args.size() ? args[k + 1] : fallback;
+        };
+        rudra::app::ViewCheckArgs va;
+        va.report = i + 1 < args.size() ? args[i + 1] : QString("rudra-view.json");
+        va.movie = value("--movie");
+        va.out = value("--out");
+        va.frame = value("--frame", "48").toInt();
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::temp().filePath("rudra-view-settings"));
+        QSettings().clear();
+        QSettings().setValue("firstRun/done", true);
+        rudra::app::MainWindow w;
+        w.show();
+        return rudra::app::run_view_check(w, va);
+    }
+    // 1.5 Step 18 (3 Dec 2026): the Deliver presets rendered from the real window (developer acceptance).
+    if (const qsizetype i = args.indexOf("--preset-check"); i >= 0) {
+        auto value = [&](const char* flag, const QString& fallback = {}) {
+            const qsizetype k = args.indexOf(flag);
+            return k >= 0 && k + 1 < args.size() ? args[k + 1] : fallback;
+        };
+        rudra::app::PresetCheckArgs pa;
+        pa.report = i + 1 < args.size() ? args[i + 1] : QString("rudra-presets.json");
+        pa.movie = value("--movie");
+        pa.out = value("--out");
+        pa.timeout_ms = value("--timeout-ms", "1800000").toInt();
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::temp().filePath("rudra-preset-settings"));
+        QSettings().clear();
+        QSettings().setValue("firstRun/done", true);
+        rudra::app::MainWindow w;
+        w.show();
+        return rudra::app::run_preset_check(w, pa);
+    }
     // --grab-delay ms: time for a model and a frame to arrive (default 800).
     int grab_delay = 800;
     if (const qsizetype i = rest.indexOf("--grab-delay"); i >= 0 && i + 1 < rest.size()) {
@@ -190,6 +235,24 @@ int main(int argc, char** argv) {
         w.show_tab(rest[t + 1]);
         rest.remove(t, 2);
     }
+    // 1.5 UI review (3 Dec 2026): --workspace full|simple, --size WxH and --source PATH (a shot without a package)
+    if (const qsizetype t = rest.indexOf("--workspace"); t >= 0 && t + 1 < rest.size()) {
+        w.set_workspace(rest[t + 1]);
+        rest.remove(t, 2);
+    }
+    QString grab_source;
+    if (const qsizetype t = rest.indexOf("--source"); t >= 0 && t + 1 < rest.size()) {
+        grab_source = rest[t + 1];
+        rest.remove(t, 2);
+    }
+    if (const qsizetype t = rest.indexOf("--size"); t >= 0 && t + 1 < rest.size()) {
+        const QStringList wh = rest[t + 1].split('x');
+        if (wh.size() == 2) {
+            w.setWindowState(Qt::WindowNoState);
+            w.resize(wh[0].toInt(), wh[1].toInt());
+        }
+        rest.remove(t, 2);
+    }
     step(QStringLiteral("Loading the model"), 0.8);
     w.show();
     // A package named on the command line, else the bare start: the first-run
@@ -207,6 +270,9 @@ int main(int argc, char** argv) {
         w.boot();
     }
     if (!project_arg && rest.size() > 1) w.open_source(rest[1]);
+    // 1.5 final: the pixel check grabs show the check itself, not the automatic clean Clean skies starts on open.
+    if (dialog.startsWith("pixelscan") && !dialog.startsWith("pixelscan-auto")) rudra::app::set_auto_clean_for_tests(false);
+    if (!grab_source.isEmpty()) w.open_source(grab_source);
     // The learned ACES 2.0 model loads in the background (Deliver > Learned ACES 2.0 master…).
     if (grab_to.isEmpty()) w.preload_aces_engine();
     if (splash) {
@@ -236,6 +302,77 @@ int main(int argc, char** argv) {
     }
     if (!grab_to.isEmpty()) {
         QTimer::singleShot(grab_delay, &w, [&w, grab_to, dialog] {
+            // 1.5 final: the dead pixel page once the finder is done (deadpixels), or with the fix on (deadpixels-fixed);
+            // the pixel check after a clean, Before | After (pixelscan-clean). Each waits up to two minutes.
+            // pixelscan-auto-during: Check compression while the automatic clean runs; pixelscan-auto-after: once the
+            // cleaned copy is the shot (the original's frame and the copy's, Before | After).
+            if (dialog.startsWith("pixelscan-auto")) {
+                const bool after = dialog.endsWith("after");
+                auto* poll = new QTimer(&w);
+                auto started = std::make_shared<QElapsedTimer>();
+                started->start();
+                QObject::connect(poll, &QTimer::timeout, &w, [&w, poll, started, grab_to, after] {
+                    auto* line = w.findChild<QLabel*>("sourceCompressionStatus");
+                    const QString said = line ? line->text() : QString();
+                    const bool ready = after ? said.startsWith("Cleaned") : said.contains("cleaning");
+                    if (!ready && started->elapsed() < 150000) return;
+                    poll->stop();
+                    QTimer::singleShot(after ? 1500 : 0, &w, [&w, grab_to] {
+                        w.check_compression_visual();
+                        QTimer::singleShot(800, &w, [&w, grab_to] {
+                            w.grab().save(grab_to);
+                            QApplication::exit(0);
+                        });
+                    });
+                });
+                poll->start(200);
+                return;
+            }
+            if (dialog.startsWith("deadpixels") || dialog == "pixelscan-clean") {
+                if (dialog == "pixelscan-clean") {
+                    w.check_compression_visual();
+                    if (auto* go = w.findChild<QPushButton*>("scanGo")) go->click();
+                } else {
+                    w.open_dead_pixels();
+                }
+                auto* poll = new QTimer(&w);
+                auto started = std::make_shared<QElapsedTimer>();
+                started->start();
+                QObject::connect(poll, &QTimer::timeout, &w, [&w, poll, started, grab_to, dialog] {
+                    bool ready = false;
+                    if (dialog == "pixelscan-clean") {
+                        auto* v = static_cast<rudra::app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));
+                        ready = v && v->comparing();
+                    } else {
+                        auto* fix = w.findChild<QPushButton*>("deadFix");
+                        auto* head = w.findChild<QLabel*>("deadHead");
+                        ready = head && !head->text().startsWith("Reading");
+                        if (ready && dialog.endsWith("-fixed") && fix && fix->isVisible() && !w.dead_pixel_fix_on()) {
+                            fix->click();
+                            ready = false;
+                        }
+                    }
+                    if (!ready && started->elapsed() < 120000) return;
+                    poll->stop();
+                    QTimer::singleShot(600, &w, [&w, grab_to] {
+                        w.grab().save(grab_to);
+                        QApplication::exit(0);
+                    });
+                });
+                poll->start(250);
+                return;
+            }
+            if (dialog.startsWith("pixelscan")) {   // 1.5: the pixel check, part way (pixelscan) or done (pixelscan-done)
+                w.check_compression_visual();
+                auto* v = static_cast<rudra::app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));
+                if (v && dialog.endsWith("-done")) v->finish_now();
+                if (v && dialog.endsWith("-hidden")) v->set_inspector_shown(false);
+                QTimer::singleShot(dialog.endsWith("-done") ? 300 : 3200, &w, [&w, grab_to] {
+                    w.grab().save(grab_to);
+                    QApplication::exit(0);
+                });
+                return;
+            }
             if (!dialog.isEmpty()) {
                 if (dialog == "welcome") w.open_first_run();
                 else if (dialog == "export") w.open_export_sheet();

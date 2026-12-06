@@ -234,7 +234,15 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     fh->insertWidget(0, queue);
     auto* cancel = new QPushButton("Cancel", foot);
     cancel->setObjectName("exportCancel");
-    auto* go = new QPushButton("Export", foot);
+    auto* why = new QLabel(foot);   // 1.5 final: why Add to Batch could not take it
+    why->setObjectName("exportWhy");
+    why->setProperty("role", "note");
+    why->setWordWrap(true);
+    why->hide();
+    fh->addWidget(why, 1);
+    auto* go = new QPushButton("Add to Batch", foot);
+    go->setToolTip("The export joins Batch with this format; Batch renders it (a folder of frames into a movie renders "
+                   "from here)");
     go->setObjectName("exportGo");
     go->setProperty("role", "primary");
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
@@ -346,8 +354,21 @@ void ExportSheet::refresh() {
 }
 
 void ExportSheet::export_now() {
-    if (is_video_format(picked_) && !w_->shot_is_video()) {
+    if (is_video_format(picked_) && !w_->shot_is_video()) {   // a folder of frames into a movie: here, in two steps
         if (w_->export_frames_to_movie(video_format(), fps())) accept();
+        return;
+    }
+    // 1.5 final (every render starts in Batch): the export joins Batch with its own format, on the analytic route;
+    // a legacy package model's export still runs from here.
+    if (!w_->package_model_on()) {
+        QString why;
+        if (w_->batch_add_current(&why, {}, is_video_format(picked_) ? video_format() : QStringLiteral("exr"))) {
+            accept();
+            w_->sync_batch_count();
+        } else if (auto* note = findChild<QLabel*>(QStringLiteral("exportWhy"))) {
+            note->setText(why);
+            note->show();
+        }
         return;
     }
     if (is_video_format(picked_)) {

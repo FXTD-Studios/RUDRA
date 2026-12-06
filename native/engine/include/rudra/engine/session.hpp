@@ -20,6 +20,7 @@
 #include "rudra/core/clip_fill.hpp"
 #include "rudra/core/composite.hpp"
 #include "rudra/core/js_format.hpp"
+#include "rudra/core/reflection.hpp"
 #include "rudra/core/headroom_policy.hpp"
 #include "rudra/platform/result.hpp"
 
@@ -41,6 +42,19 @@ inline constexpr double kHighlightDetailMin = 1.0, kHighlightDetailMax = 3.0;
 // 0.144 against 0.166 on the ACES 2.1 pipeline (reports/shoulder_rule_1_5_*.md). Plain BT.1886 stays a click away and
 // is still better for hard-clipped video (0.074 against 0.091). A saved project keeps the curve it was made with.
 inline constexpr std::string_view kDefaultSource = "bt1886_shoulder";
+
+// 1.5 (5 Dec 2026): Reflection in the app (deliver ReflectionRequest): a reflection on glass dimmed inside a window the
+// artist draws (automatic detection missed its gate). Off by default; Reflection 1, no Glass and the picture view are
+// the master unchanged.
+struct ReflectionState {
+    bool enabled = false;
+    ReflectionWindow window;
+    double amount = 1.0;            // 1: the master unchanged, 0: the reflection removed
+    bool glass = false;             // follows Exposure like glass
+    double glass_falloff = 2.0;     // stops of reflection per stop of exposure taken away
+    std::string view = "picture";   // picture, base, specular
+    bool operator==(const ReflectionState&) const = default;
+};
 
 // The part of the state undo takes back (snapshot()).
 struct GradeSnapshot {
@@ -78,6 +92,9 @@ struct GradeSnapshot {
     // 9 Nov 2026: the clip fill's near-clip detail gain (ClipFillOptions::detail_gain),
     // 1 = off. Undone with the grade; in params() only when not 1.
     double highlight_detail = 1.0;
+    // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): an 8-bit source debanded before the Source curve
+    // in the analytic route, and its 10-bit movie master dithered. On by default; undone with the grade.
+    bool clean_skies = true;
     // 13 Oct 2026: the master exposure in stops (CompositeParams::exposure_ev,
     // MasterRequest::exposure_ev), -3 to +3. Undone with the grade; in
     // params() only when not 0 (the page has none).
@@ -86,6 +103,8 @@ struct GradeSnapshot {
     // (core/composite.hpp). Undone with the grade; off by default, and then
     // left out of params(), projects and masters.
     ReconstructionRegion region;
+    // 1.5 (5 Dec 2026): Reflection in a drawn window (above). Undone with the grade; in projects only when on.
+    ReflectionState reflection;
 };
 
 // The page's defaultRegions(): highlights 400 to 2 000, speculars 2 000 to
@@ -112,7 +131,7 @@ public:
     std::optional<double> wipe;       // off, or 0..1 across the plate
     bool flip_held = false;
     int region_sel = -1;
-    std::string show = "model";       // Compare: "model" (RUDRA), "baseline" or "sdr" (the plate, revision 6)
+    std::string show = "model";       // Compare: "model" (RUDRA), "baseline", "sdr" (the plate, revision 6) or "sdr_graded" (the SDR as graded, 100 nits; 1.5)
     int view_layer = 0;               // Layer: 0 image, 1 false colour, 2 difference, 3 invented, 4 range
     // The viewer's own controls (docs/view.spec.md revision 6, 1 Nov 2026),
     // as Nuke's viewer: never in params(), never undone, never in a master.
@@ -216,7 +235,7 @@ public:
     void toggle_view_ev();                       // Nuke's f/stop click: 0 <-> the last value that was not 0
     void set_view_gamma(double gamma);           // clamped 0.2..5
     void reset_viewer();                         // exposure 0, gamma 1
-    void set_wipe_sources(std::string_view left, std::string_view right);   // "model", "baseline" or "sdr"; starts the wipe at 0.5 when off
+    void set_wipe_sources(std::string_view left, std::string_view right);   // "model", "baseline", "sdr" or "sdr_graded"; starts the wipe at 0.5 when off
     void flip_ab();                              // swaps the wipe's sides; without a wipe, A <-> B as the shown source
     void toggle_clamp_zebra();
     void toggle_clip_zebra();
@@ -228,6 +247,12 @@ public:
     // nits for the clipped region at a normalised point (a click within 2% of
     // an earlier peak replaces it); every peak cleared.
     void toggle_clip_fill();
+    void toggle_clean_skies();   // 1.5 Step 15, an undo step
+    // 1.5 (5 Dec 2026): the Reflection panel. One undo step per call (a slider pushes on press, as Exposure: use
+    // reflection_press() then reflection_input() while dragging). Invalid windows and values are clamped.
+    void set_reflection(ReflectionState r);
+    void reflection_press();
+    void reflection_input(ReflectionState r);
     void set_clip_peak(double x, double y, double nits);
     void clear_clip_peaks();
     // A saved project's state (engine/project): the grade as one undo step,

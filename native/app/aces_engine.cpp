@@ -105,8 +105,19 @@ bool AcesEngine::start(const Config& c) {
     // not a session's worth in QProcess's buffer.
     QObject::connect(p, &QProcess::readyReadStandardError, p, [this, p] {
         if (p != proc_) return;
-        stderr_tail_ += p->readAllStandardError();
+        const QByteArray got = p->readAllStandardError();
+        stderr_tail_ += got;
         if (stderr_tail_.size() > 8192) stderr_tail_ = stderr_tail_.right(4096);
+        if (on_stderr_line) {   // 1.5: whole lines to the Log panel
+            stderr_partial_ += got;
+            qsizetype nl;
+            while ((nl = stderr_partial_.indexOf('\n')) >= 0) {
+                const QString line = QString::fromUtf8(stderr_partial_.left(nl)).trimmed();
+                stderr_partial_.remove(0, nl + 1);
+                if (!line.isEmpty()) on_stderr_line(line);
+            }
+            if (stderr_partial_.size() > 8192) stderr_partial_.clear();
+        }
     });
     QObject::connect(p, &QProcess::finished, p, [this, p](int, QProcess::ExitStatus) {
         if (p == proc_) on_finished();
@@ -245,5 +256,7 @@ std::optional<AcesEngine::Config> aces_engine_config(const std::vector<fs::path>
     if (c.cli.empty() || c.package.empty()) return std::nullopt;
     return c;
 }
+
+qint64 AcesEngine::pid() const { return proc_ && proc_->state() != QProcess::NotRunning ? proc_->processId() : 0; }
 
 }  // namespace rudra::app

@@ -58,4 +58,26 @@ Result<HeadroomExportResult> export_headroom_movie(const HeadroomExportRequest& 
     const std::function<void(const HeadroomExportProgress&)>& progress = {},
     const std::atomic<bool>* cancel = nullptr);
 
+// 1.5: Keep super-whites to EXR, a still or every frame (the Master EXR of the headroom route). Each frame is
+// rendered as the movie export's are and written as float32 linear Rec.2020 (1.0 = 203 nits, Rec.2020
+// chromaticities, ZIP) into a staging folder; after the decoder's completion receipt and the source identity
+// validate, the frames are renamed into `folder` as <name><separator><start + i, padded>.exr with the sidecar
+// <folder>/<name>.json. Nothing in `folder` is replaced: a name already there refuses before decoding.
+struct HeadroomFramesRequest {
+    std::filesystem::path source;    // the movie (as HeadroomExportRequest)
+    std::filesystem::path folder;    // created when missing
+    std::string name = "master";
+    int first = 0;                   // the movie's frame index of the first frame written
+    int count = -1;                  // -1: to the end; 1: a still
+    int start = 1001, padding = 4;   // the written frames' numbers (Deliver's numbering)
+    std::string separator = ".";
+    MasterRequest grade;
+    std::filesystem::path decoder;
+    std::string app_version;
+};
+
+Result<HeadroomExportResult> export_headroom_frames(const HeadroomFramesRequest& request,
+    const std::function<void(const HeadroomExportProgress&)>& progress = {},
+    const std::atomic<bool>* cancel = nullptr);
+
 }  // namespace rudra

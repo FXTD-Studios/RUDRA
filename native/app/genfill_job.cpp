@@ -267,6 +267,7 @@ QStringList genfill_arguments(const GenFillSetup& s, const GenFillOptions& o, co
         // more on 09V and moved the horizon a little more; kept for the v5 checks.
         if (o.source_start > 0) a << "--source-start" << QString::number(o.source_start);
         if (o.rerender_keep_detail) a << "--rerender-keep-detail";   // 1.2.7
+        if (o.keep_master_layer) a << "--keep-master-layer";   // 1.5
         // The highlight prompt is sent when there is one (12 Nov 2026): the 09V reference
         // (fill_v4_finish5) was rendered with a prompt naming the scene; the held-out gate ran with none.
         // The shadow prompt is not: v4 does not fill shadows.
@@ -297,6 +298,7 @@ QStringList genfill_arguments(const GenFillSetup& s, const GenFillOptions& o, co
     if (o.shape_gain != 1.0) a << "--shape-gain" << QString::number(o.shape_gain, 'g', 6);
     if (!o.region_json.isEmpty()) a << "--region" << o.region_json;
     if (o.fallback) a << "--fallback" << "regions";   // 1.3.1: one fill region at a time (was "spikes", whole frames)
+    if (o.keep_master_layer) a << "--keep-master-layer";   // 1.5
     if (o.focus_region) a << "--focus" << "areas";   // 8 Nov 2026: a box per group of areas (one area: as region)
     if (!o.glob.isEmpty()) a << "--glob" << o.glob;
     return a;
@@ -448,7 +450,7 @@ QJsonObject genfill_disclosure(const QJsonObject& g, const QString& route, const
         {"fill_flicker_median_ev", stats.value("fill_flicker_median_ev")},
         {"fill_flicker_limit_ev", stats.value("fill_flicker_limit_ev")},
         {"fill_flicker_pixels", stats.value("fill_flicker_pixels")},
-        // 1.3.3 (from 1.5): horizontal stripes inside the fill; null when the fill is too small to tell
+        // 1.5 (29 Nov 2026): horizontal stripes inside the fill; null when the fill is too small to tell
         {"fill_stripes_max_stops", stats.value("fill_stripes_max_stops")},
         {"fill_stripes_limit_stops", stats.value("fill_stripes_limit_stops")},
         {"fill_stripes_frames", stats.value("fill_stripes_frames")},
@@ -527,6 +529,43 @@ std::pair<int, int> genfill_gpu_load() {
     bool a = false, b = false;
     const int util = f.value(0).trimmed().toInt(&a), mem = f.value(1).trimmed().toInt(&b);
     return {a ? util : -1, b ? mem : -1};
+}
+
+int gpu_other_mb_from(const QString& csv, const std::vector<qint64>& own) {
+    int total = 0;
+    bool any = false;
+    for (const QString& line : csv.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList f = line.split(QLatin1Char(','));
+        if (f.size() < 2) continue;
+        bool a = false, b = false;
+        const qint64 pid = f[0].trimmed().toLongLong(&a);
+        const int mb = f[1].trimmed().toInt(&b);
+        if (!a) continue;
+        any = true;
+        if (std::find(own.begin(), own.end(), pid) != own.end()) continue;
+        if (b && mb > 0) total += mb;
+    }
+    return any || csv.trimmed().isEmpty() ? total : -1;
+}
+
+std::pair<int, int> gpu_load_of_others(const std::vector<qint64>& own) {
+    const auto [util, mem] = genfill_gpu_load();
+    if (util < 0 && mem < 0) return {-1, -1};
+    QString smi = QStandardPaths::findExecutable(QStringLiteral("nvidia-smi"));
+#ifdef _WIN32
+    if (smi.isEmpty()) {
+        const QString sys = QDir(qEnvironmentVariable("SystemRoot", QStringLiteral("C:/Windows"))).filePath(QStringLiteral("System32/nvidia-smi.exe"));
+        if (QFileInfo::exists(sys)) smi = sys;
+    }
+#endif
+    if (smi.isEmpty()) return {util, -1};
+    QProcess p;
+    p.start(smi, {QStringLiteral("--query-compute-apps=pid,used_memory"), QStringLiteral("--format=csv,noheader,nounits")});
+    if (!p.waitForStarted(1500) || !p.waitForFinished(3000) || p.exitCode() != 0) {
+        p.kill();
+        return {util, -1};
+    }
+    return {util, gpu_other_mb_from(QString::fromLocal8Bit(p.readAllStandardOutput()), own)};
 }
 
 QString genfill_out_dir(const QString& master) {

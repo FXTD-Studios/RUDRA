@@ -719,7 +719,8 @@ void usage() {
                  "       rudra-native bench-scopes [--iters N]\n"
                  "       rudra-native bench-clip-fill <bench> [--corpus-ev EV] [--tree NAME] [--glow K] [--force]\n"
                  "  any command: [--mastering-display p3d65|rec2020] (an HDR10 movie's mastering display; p3d65, as the app)\n"
-                 "  master: \"source_curve\" defaults to bt1886 and a JPEG gets \"lossy_source\", as in the app\n");
+                 "  master: \"source_curve\" defaults to bt1886 and a JPEG gets \"lossy_source\", as in the app\n"
+                 "  master, video: an 8-bit source is cleaned of banding on the analytic route (\"clean_skies\": false turns it off)\n");
 }
 
 }  // namespace
