@@ -57,7 +57,7 @@ BatchQueue& MainWindow::batch_queue() {
             file = QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath("batch_queue.json");
         batch_ = std::make_unique<BatchQueue>(to_path(file));
         batch_->changed = [this] { batch_changed(); };
-        if (!batch_->load_warning().isEmpty()) log("Batch: " + batch_->load_warning());
+        if (!batch_->load_warning().isEmpty()) log("Queue: " + batch_->load_warning());
         sync_batch_count();
     }
     return *batch_;
@@ -67,7 +67,7 @@ BatchRunner& MainWindow::batch_runner() {
     if (!batch_runner_) {
         batch_runner_ = std::make_unique<BatchRunner>(batch_queue(), [this] { return aces_engine(); });
         batch_runner_->changed = [this] { batch_changed(); };
-        batch_runner_->log = [this](const QString& line) { log("Batch: " + line); };
+        batch_runner_->log = [this](const QString& line) { log("Queue: " + line); };
         // 1.5 (PLAN_1_4_BATCH step 2): the GPU lane waits while another program uses the GPU (RUDRA's own
         // process and engine left out; an engine on the CPU never waits), and each shot's disk need is checked.
         // 1.5 (#57): nvidia-smi (two runs, up to a few seconds) on a worker, never on the window's thread.
@@ -135,7 +135,7 @@ void MainWindow::sync_batch_count() {
         QString root = QSettings().value(QStringLiteral("batch/renderDir")).toString().trimmed();
         if (root.isEmpty()) root = render_dir();
         const QString shot = batch_clean_name(shot_title()).isEmpty() ? QStringLiteral("<shot>") : batch_clean_name(shot_title());
-        const QString text = root.isEmpty() ? QStringLiteral("Set the render folder on Batch")
+        const QString text = root.isEmpty() ? QStringLiteral("Set the render folder on Queue")
                                             : QStringLiteral("Renders to %1").arg(QDir::toNativeSeparators(QDir(root).filePath(shot) + QLatin1Char('/')));
         t->setText(text);
         t->setToolTip(QStringLiteral("Every shot renders into a folder of its own: %1\\<shot>\\<shot>.1001.exr (or <shot>.mov); "
@@ -146,7 +146,7 @@ void MainWindow::sync_batch_count() {
     int waiting = 0;
     for (const auto& j : batch_->jobs()) waiting += j.status == "pending" || j.status == "running" ? 1 : 0;
     if (QPushButton* b = tabs_->button("batch"))
-        b->setText(waiting > 0 ? QStringLiteral("Batch \u00b7 %1").arg(waiting) : QStringLiteral("Batch"));
+        b->setText(waiting > 0 ? QStringLiteral("Queue \u00b7 %1").arg(waiting) : QStringLiteral("Queue"));
 }
 
 BatchPage* MainWindow::batch_page() {
@@ -208,7 +208,7 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
         if (!from_sheet && deliver_learned_wanted())
             return refuse(QStringLiteral("The learned ACES 2.0 model is not ready: load it, or choose Analytic on the Deliver tab."));
         if (session_.grade.headroom_policy != HeadroomPolicy::Disabled)
-            return refuse(QStringLiteral("Keep super-whites renders on its own: turn it off to add this shot to the batch."));
+            return refuse(QStringLiteral("Keep super-whites renders on its own: turn it off to add this shot to the queue."));
         MasterRequest mq = master_request();
         mq.mattes = deliver_effective().mattes;
         mq.brackets = deliver_effective().brackets;
@@ -244,8 +244,8 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
     // The Deliver tab's name, when there is one, is the render's name.
     if (const QString name = findChild<QLineEdit*>("renderName")->text().trimmed(); !name.isEmpty() && name != "master")
         q.rename(ids.front(), name);
-    log(QStringLiteral("Batch: added %1 (%2 in the queue)").arg(shot.title).arg(q.jobs().size()));
-    if (statusBar()) statusBar()->showMessage(QStringLiteral("Added %1 to the batch queue").arg(shot.title), 5000);
+    log(QStringLiteral("Queue: added %1 (%2 in the queue)").arg(shot.title).arg(q.jobs().size()));
+    if (statusBar()) statusBar()->showMessage(QStringLiteral("Added %1 to the queue").arg(shot.title), 5000);
     return true;
 }
 
@@ -354,6 +354,7 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         if (!file) return file.error();
         auto d = decode_sdr_file(*file, exr);
         if (!d) return d.error();
+        apply_dead_pixel_fix(d->rgb.buffer(), q);   // 5 Dec 2026: the shot's dead pixel fix, as it was when added
         SdrImage sdr = clean_skies_frame(d->rgb, q, d->bits);
         Fields fields = analytic_fields_for(sdr, q);
         return MasterFrame{std::move(sdr), d->bits, std::move(fields), FrameScalars{}, *file, false,
@@ -433,7 +434,7 @@ int MainWindow::batch_import_edl(const QString& edl, const QString& media_folder
                              .arg(media.size()) +
                          (m.unmatched.isEmpty() ? QString() : QStringLiteral("; not matched: ") + m.unmatched.join("; ")) +
                          (m.warnings.isEmpty() ? QString() : QStringLiteral("; check: ") + m.warnings.join("; "));
-    log("Batch: " + text);
+    log("Queue: " + text);
     if (report)
         *report = text + (m.unmatched.isEmpty() ? QString() : "\n" + m.unmatched.join("\n")) +
                   (m.warnings.isEmpty() ? QString() : "\n" + m.warnings.join("\n"));
@@ -465,7 +466,7 @@ void MainWindow::batch_check_async(std::function<void(const BatchPreflight&)> do
         QMetaObject::invokeMethod(qApp, [self, items, drives, gpu, done] {
             if (!self) return;
             const BatchPreflight p = batch_preflight(items, drives, gpu);
-            self->log("Batch check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+            self->log("Queue check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
             done(p);
         }, Qt::QueuedConnection);
     });
@@ -479,7 +480,7 @@ BatchPreflight MainWindow::batch_check() {
     std::vector<BatchPreflightDrive> drives;
     batch_preflight_gather(waiting, &items, &drives);
     const BatchPreflight p = batch_preflight(items, drives, waiting.empty() ? -1 : genfill_gpu_load().first);
-    log("Batch check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+    log("Queue check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
     return p;
 }
 

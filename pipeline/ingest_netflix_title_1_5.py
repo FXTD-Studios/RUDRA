@@ -48,6 +48,10 @@ TITLES = {
     "chimera_more": {"src": "netflix_open/chimera2398/Chimera/tif_DCI4k2398p",
                      "pattern": r"^(Chimera_DCI4k2398p_HDR_P3PQ)_(\d{5})\.tif$", "fps": 23.976, "stride": 12,
                      "encoding": "P3-D65 PQ 16-bit TIFF, DCI 4K", "skip_held_in": "netflix_chimera"},
+    # Chimera 59.94p (row 16, 6 Dec): fetched one frame every 30 (0.5 s); the stride keeps each.
+    "chimera5994": {"src": "netflix_open/chimera5994/Chimera/tif_DCI4k5994p",
+                    "pattern": r"^(Chimera_DCI4k5994p_HDR_P3PQ)_(\d{6})\.tif$", "fps": 59.94, "stride": 30,
+                    "encoding": "P3-D65 PQ 16-bit TIFF, DCI 4K, 59.94p"},
 }
 SPLIT = "train"
 LICENCE = {

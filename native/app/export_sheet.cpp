@@ -240,8 +240,8 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     why->setWordWrap(true);
     why->hide();
     fh->addWidget(why, 1);
-    auto* go = new QPushButton("Add to Batch", foot);
-    go->setToolTip("The export joins Batch with this format; Batch renders it (a folder of frames into a movie renders "
+    auto* go = new QPushButton("Add to Queue", foot);
+    go->setToolTip("The export joins Queue with this format; Queue renders it (a folder of frames into a movie renders "
                    "from here)");
     go->setObjectName("exportGo");
     go->setProperty("role", "primary");

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RUDRA · reflection mattes</title>
+<style>
+  :root { --bg:#16181c; --panel:#1f2228; --line:#2e323a; --text:#e6e8eb; --dim:#8b919c; --acc:#ff5a4f; --ok:#3ecf8e; --emp:#6ea8fe; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, sans-serif; display:grid;
+         grid-template-columns:220px 1fr; grid-template-rows:auto 1fr auto; height:100vh; overflow:hidden; }
+  #shots { grid-row:1 / 4; background:var(--panel); border-right:1px solid var(--line); overflow:auto; }
+  #shots h1 { font-size:13px; margin:12px; color:var(--dim); font-weight:600; }
+  .shot { padding:7px 12px; cursor:pointer; display:flex; justify-content:space-between; border-left:3px solid transparent; }
+  .shot:hover { background:#262a31; } .shot.on { background:#2a2f37; border-left-color:var(--acc); }
+  .shot .c { color:var(--dim); font-size:11px; } .shot .p { font-variant-numeric:tabular-nums; color:var(--dim); }
+  .shot .p.full { color:var(--ok); }
+  #strip { display:flex; gap:6px; padding:8px; border-bottom:1px solid var(--line); overflow-x:auto; }
+  .fr { padding:4px 9px; border-radius:4px; background:#262a31; cursor:pointer; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .fr.on { outline:2px solid var(--acc); } .fr.done { background:#1d3b2e; } .fr.empty { background:#1e2c45; }
+  #stage { position:relative; overflow:hidden; cursor:crosshair; }
+  canvas { position:absolute; left:0; top:0; }
+  #bar { display:flex; gap:14px; align-items:center; padding:7px 10px; border-top:1px solid var(--line); background:var(--panel); flex-wrap:wrap; }
+  #bar button { background:#2a2f37; color:var(--text); border:1px solid var(--line); border-radius:4px; padding:4px 10px; cursor:pointer; }
+  #bar button:hover { border-color:var(--dim); }
+  #msg { color:var(--dim); margin-left:auto; } kbd { background:#2a2f37; border-radius:3px; padding:0 4px; font-size:11px; }
+  #help { color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<div id="shots"><h1>Real glass set</h1><div id="list"></div></div>
+<div id="strip"></div>
+<div id="stage"><canvas id="cv"></canvas></div>
+<div id="bar">
+  <button id="bPrev">Copy previous frame</button>
+  <button id="bEmpty">No reflection here</button>
+  <button id="bClear">Clear frame</button>
+  <button id="bSave">Save</button>
+  <span id="help">Click to add points · <kbd>Enter</kbd> or click the first point closes · hold <kbd>Alt</kbd> when closing = cut a hole ·
+    drag a point to move it · right-click a shape deletes it · <kbd>Backspace</kbd> last point · <kbd>Esc</kbd> cancel ·
+    <kbd>Ctrl+Z</kbd> undo · <kbd>←</kbd><kbd>→</kbd> frames (saves) · wheel zoom · <kbd>Space</kbd>+drag pan · <kbd>H</kbd> hide matte</span>
+  <span id="msg"></span>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), cx = cv.getContext("2d"), stage = $("stage");
+const S = { shots: [], label: null, shot: null, fi: 0, img: null, polys: [], cur: null, dirty: false,
+            undo: [], view: { s: 1, x: 0, y: 0 }, hide: false, drag: null, pan: null, space: false, empty: false };
+
+const api = async (u, opt) => { const r = await fetch(u, opt); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); };
+const msg = t => { $("msg").textContent = t; };
+const frame = () => S.shot.frames[S.fi];
+
+async function loadShots() {
+  S.shots = await api("/api/shots");
+  $("list").innerHTML = "";
+  for (const s of S.shots) {
+    const d = document.createElement("div");
+    d.className = "shot" + (s.label === S.label ? " on" : "");
+    d.innerHTML = `<span>${s.label} <span class="c">${s.category} · ${s.bits}-bit${s.kind === "negative" ? " · neg" : ""}</span></span>` +
+                  `<span class="p ${s.done === s.n ? "full" : ""}">${s.done}/${s.n}</span>`;
+    d.onclick = () => openShot(s.label);
+    $("list").appendChild(d);
+  }
+}
+
+async function openShot(label) {
+  if (S.dirty && !(await save())) return;
+  S.label = label; S.shot = await api("/api/shot/" + label); S.fi = 0;
+  await loadShots(); await openFrame(0);
+}
+
+function drawStrip() {
+  $("strip").innerHTML = "";
+  S.shot.frames.forEach((f, i) => {
+    const d = document.createElement("div");
+    const st = S.shot.status[String(f)];
+    d.className = "fr" + (i === S.fi ? " on" : "") + (st ? " " + st : "");
+    d.textContent = "frame " + f;
+    d.onclick = () => go(i);
+    $("strip").appendChild(d);
+  });
+}
+
+async function openFrame(i) {
+  S.fi = i; S.cur = null; S.undo = []; S.dirty = false;
+  const m = await api(`/api/matte/${S.label}/${frame()}`);
+  S.polys = m.polys || []; S.empty = !!m.empty;
+  S.img = await new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = `/img/${S.label}/${frame()}`; });
+  fit(); drawStrip(); draw();
+  msg(`${S.label} · frame ${frame()} · ${S.shot.w}×${S.shot.h}` + (S.empty ? " · marked: no reflection" : ""));
+}
+
+async function go(i) {
+  if (i < 0 || i >= S.shot.frames.length) return;
+  if (S.dirty && !(await save())) return;
+  await openFrame(i);
+}
+
+// view: source pixels -> screen
+const k = () => S.shot.w / S.img.width;             // preview px -> source px
+function fit() {
+  cv.width = stage.clientWidth; cv.height = stage.clientHeight;
+  const s = Math.min(cv.width / S.shot.w, cv.height / S.shot.h);
+  S.view = { s, x: (cv.width - S.shot.w * s) / 2, y: (cv.height - S.shot.h * s) / 2 };
+}
+const toScr = ([x, y]) => [S.view.x + x * S.view.s, S.view.y + y * S.view.s];
+const toSrc = (sx, sy) => [Math.min(S.shot.w, Math.max(0, (sx - S.view.x) / S.view.s)),
+                           Math.min(S.shot.h, Math.max(0, (sy - S.view.y) / S.view.s))];
+
+function path(ctx, pts, f) { ctx.beginPath(); pts.forEach((p, i) => { const [x, y] = f(p); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); }
+
+function draw() {
+  if (!S.img) return;
+  cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = "#0e0f12"; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.drawImage(S.img, S.view.x, S.view.y, S.shot.w * S.view.s, S.shot.h * S.view.s);
+  if (!S.hide && S.polys.length) {   // matte as it will be written: adds, then holes
+    const o = document.createElement("canvas"); o.width = cv.width; o.height = cv.height;
+    const c = o.getContext("2d");
+    for (const p of S.polys) { path(c, p.pts, toScr); c.closePath();
+      c.globalCompositeOperation = p.sub ? "destination-out" : "source-over"; c.fillStyle = "rgba(255,90,79,0.42)"; c.fill(); }
+    cx.drawImage(o, 0, 0);
+  }
+  for (const p of S.polys) {
+    path(cx, p.pts, toScr); cx.closePath(); cx.lineWidth = 1.5;
+    cx.strokeStyle = p.sub ? "#6ea8fe" : "#ff5a4f"; cx.setLineDash(p.sub ? [5, 4] : []); cx.stroke(); cx.setLineDash([]);
+    for (const q of p.pts) { const [x, y] = toScr(q); cx.fillStyle = "#fff"; cx.fillRect(x - 2.5, y - 2.5, 5, 5); }
+  }
+  if (S.cur && S.cur.length) {
+    path(cx, S.cur, toScr); cx.strokeStyle = "#ffd54f"; cx.lineWidth = 1.5; cx.stroke();
+    S.cur.forEach((q, i) => { const [x, y] = toScr(q); cx.fillStyle = i ? "#ffd54f" : "#fff";
+      cx.beginPath(); cx.arc(x, y, i ? 3 : 5, 0, 7); cx.fill(); });
+  }
+}
+
+function snapshot() { S.undo.push(JSON.stringify({ polys: S.polys, cur: S.cur, empty: S.empty })); if (S.undo.length > 200) S.undo.shift(); }
+function changed() { S.dirty = true; S.empty = false; draw(); }
+
+function hitVertex(sx, sy) {
+  for (let i = S.polys.length - 1; i >= 0; i--)
+    for (let j = 0; j < S.polys[i].pts.length; j++) {
+      const [x, y] = toScr(S.polys[i].pts[j]); if (Math.hypot(x - sx, y - sy) < 7) return [i, j];
+    }
+  return null;
+}
+function inside(pts, [x, y]) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function closeCur(sub) {
+  if (!S.cur || S.cur.length < 3) return;
+  snapshot(); S.polys.push({ pts: S.cur, sub: !!sub }); S.cur = null; changed();
+}
+
+cv.addEventListener("mousedown", e => {
+  if (!S.img) return;
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (S.space || e.button === 1) { S.pan = [sx, sy, S.view.x, S.view.y]; return; }
+  if (e.button === 2) {
+    const p = toSrc(sx, sy);
+    for (let i = S.polys.length - 1; i >= 0; i--) if (inside(S.polys[i].pts, p)) { snapshot(); S.polys.splice(i, 1); changed(); return; }
+    return;
+  }
+  if (!S.cur) { const h = hitVertex(sx, sy); if (h) { snapshot(); S.drag = h; return; } }
+  if (S.cur && S.cur.length >= 3) { const [x, y] = toScr(S.cur[0]); if (Math.hypot(x - sx, y - sy) < 9) { closeCur(e.altKey); return; } }
+  if (!S.cur) { snapshot(); S.cur = []; }
+  S.cur.push(toSrc(sx, sy)); draw();
+});
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  if (S.pan) { S.view.x = S.pan[2] + sx - S.pan[0]; S.view.y = S.pan[3] + sy - S.pan[1]; draw(); return; }
+  if (S.drag) { const [i, j] = S.drag; S.polys[i].pts[j] = toSrc(sx, sy); changed(); }
+});
+window.addEventListener("mouseup", () => { S.drag = null; S.pan = null; });
+cv.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); if (!S.img) return;
+  const r = cv.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+  const f = Math.exp(-e.deltaY * 0.0015), [px, py] = toSrc(sx, sy);
+  S.view.s *= f; S.view.x = sx - px * S.view.s; S.view.y = sy - py * S.view.s; draw();
+}, { passive: false });
+
+window.addEventListener("keydown", e => {
+  if (!S.img) return;
+  if (e.key === " ") { S.space = true; e.preventDefault(); return; }
+  if (e.key === "Enter") return closeCur(e.altKey);
+  if (e.key === "Escape") { S.cur = null; draw(); return; }
+  if (e.key === "Backspace") { if (S.cur) { S.cur.pop(); if (!S.cur.length) S.cur = null; draw(); } e.preventDefault(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    const u = S.undo.pop(); if (u) { const o = JSON.parse(u); S.polys = o.polys; S.cur = o.cur; S.empty = o.empty; S.dirty = true; draw(); } return;
+  }
+  if (e.key === "ArrowRight") return go(S.fi + 1);
+  if (e.key === "ArrowLeft") return go(S.fi - 1);
+  if (e.key.toLowerCase() === "h") { S.hide = !S.hide; draw(); }
+  if (e.key.toLowerCase() === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
+});
+window.addEventListener("keyup", e => { if (e.key === " ") S.space = false; });
+window.addEventListener("resize", () => { if (S.img) { fit(); draw(); } });
+window.addEventListener("beforeunload", e => { if (S.dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+function renderMatte() {   // at SOURCE size: 255 reflection, 0 not; holes cut after adds, in drawing order
+  const c = document.createElement("canvas"); c.width = S.shot.w; c.height = S.shot.h;
+  const g = c.getContext("2d"); g.fillStyle = "#000"; g.fillRect(0, 0, c.width, c.height);
+  for (const p of S.polys) { path(g, p.pts, q => q); g.closePath(); g.fillStyle = p.sub ? "#000" : "#fff"; g.fill(); }
+  return c.toDataURL("image/png");
+}
+async function save(markEmpty) {
+  if (S.cur && S.cur.length >= 3) closeCur(false);
+  const empty = !!markEmpty && S.polys.length === 0;
+  if (!S.polys.length && !empty) {
+    if (S.shot.status[String(frame())]) { msg("This frame has a saved matte: draw a new one, or press “No reflection here”."); return false; }
+    msg("Nothing drawn: draw the reflection, or press “No reflection here”."); S.dirty = false; return true;
+  }
+  try {
+    const r = await api(`/api/matte/${S.label}/${frame()}`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ png: renderMatte(), polys: S.polys, empty }) });
+    S.shot.status[String(frame())] = r.status; S.dirty = false; S.empty = empty;
+    msg(`saved ${S.label} frame ${frame()} (${r.status === "empty" ? "no reflection" : S.polys.length + " shape(s)"})`);
+    drawStrip(); loadShots(); return true;
+  } catch (err) { msg("SAVE FAILED: " + err.message); return false; }
+}
+
+$("bSave").onclick = () => save();
+$("bEmpty").onclick = async () => { snapshot(); S.polys = []; S.cur = null; await save(true); draw(); };
+$("bClear").onclick = () => { snapshot(); S.polys = []; S.cur = null; changed(); };
+$("bPrev").onclick = async () => {
+  if (S.fi === 0) return msg("first frame: nothing before it");
+  const m = await api(`/api/matte/${S.label}/${S.shot.frames[S.fi - 1]}`);
+  if (!m.polys || !m.polys.length) return msg("previous frame has no shapes");
+  snapshot(); S.polys = JSON.parse(JSON.stringify(m.polys)); changed(); msg("copied: adjust the points, then move on");
+};
+
+loadShots().then(() => { if (S.shots.length) openShot(S.shots[0].label); else msg("No prepared shots: run tools/reflection_matte_prep.py first."); })
+           .catch(e => msg("server not reachable: " + e.message));
+</script>
+</body>
+</html>

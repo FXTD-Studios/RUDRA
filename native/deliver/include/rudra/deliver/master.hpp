@@ -15,10 +15,12 @@
 #include "rudra/core/clean_skies.hpp"
 #include "rudra/core/clip_fill.hpp"
 #include "rudra/core/composite.hpp"
+#include "rudra/core/dead_pixels.hpp"
 #include "rudra/core/reference_fit.hpp"
 #include "rudra/core/fields.hpp"
 #include "rudra/core/image.hpp"
 #include "rudra/core/master.hpp"
+#include "rudra/core/reflection.hpp"
 #include "rudra/platform/result.hpp"
 
 namespace rudra {
@@ -29,6 +31,24 @@ struct MasterBand {
 };
 
 // The Studio's master parameters, with its defaults.
+// 1.5 (5 Dec 2026): Reflection in the app, Batch, the movie export and the command line (core/reflection.hpp): inside a
+// drawn window the master is split into Base (under the glass) + the reflection, and the reflection is dimmed. Automatic
+// detection missed its gate (configs/experiments/step24_reflection_detector_1_5.json), so the window is the region, as
+// the plug-in's Mask is. Off (or amount 1, no Glass, view picture): the master bit for bit.
+struct ReflectionRequest {
+    bool enabled = false;
+    ReflectionWindow window;
+    double amount = 1.0;            // 1: the master unchanged, 0: the reflection removed
+    bool glass = false;             // the reflection follows Exposure like glass (falls faster below 0 EV)
+    double glass_falloff = 2.0;     // stops of reflection per stop of exposure taken away
+    std::string view = "picture";   // picture, base (under the glass), specular (the reflection alone)
+    int source_bits = 8;            // the source's depth: how fine its codes can carry detail under the reflection
+    std::uint32_t seed = 0;         // the grain's seed (the frame number); runtime, not in the JSON
+    bool operator==(const ReflectionRequest&) const = default;
+};
+// Whether it changes anything (a window drawn and the controls off their neutral values).
+bool reflection_acts(const ReflectionRequest& r) noexcept;
+
 struct MasterRequest {
     std::string checkpoint;                 // recorded, not loaded: the package is the model
     // The source's straight alpha in [0, 1] (1 Nov 2026), from an RGBA still or an
@@ -123,14 +143,26 @@ struct MasterRequest {
     // 1.5 (3 Dec 2026), acceptance only: the clip fill handed over as a residual, as before (ClipFillOptions::
     // legacy_residual), for configs/experiments/clipfill_composite_gain_1_5.json's "before". Not set by the app.
     bool clip_fill_legacy_residual = false;
+    // Acceptance only (configs/experiments/row24_partial_lift_shared_1_5.json): true turns on 5 Dec's shared lift on
+    // partly clipped pixels, which failed its gate and is off in 1.5. Not set by the app.
+    bool clip_fill_partial_lift_shared = false;
     // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): the analytic route on an 8-bit source debands the
     // SDR before the Source curve (a lossy 8-bit movie also gets the light temporal denoise), and its 10-bit movie
     // master is dithered. On by default; in the JSON only when off ("clean_skies": false).
     bool clean_skies = true;
+    // 5 Dec 2026: the shot's dead pixel fix (core/dead_pixels.hpp): the spots the user fixed, in the pixels of a frame of
+    // dead_pixels_width x dead_pixels_height. Every path that decodes the source takes them out first
+    // (apply_dead_pixel_fix): the app's masters, the movie export (HDR10, HLG, ProRes), Batch and the command line.
+    // Before, only the app's viewer and its EXR masters did, so a movie export brought them back. In the JSON only when
+    // there are spots ("dead_pixels": {"width", "height", "spots"}), so every request before reads the same.
+    std::vector<DeadPixel> dead_pixels;
+    int dead_pixels_width = 0, dead_pixels_height = 0;
     // 13 Oct 2026: the master exposure in stops, with the grade (after the
     // anchor, before the Region EV bands). In the JSON and the sidecar only
     // when not 0, so every master before reads the same.
     double exposure_ev = 0.0;
+    // 1.5 (5 Dec 2026): Reflection inside a drawn window (above). In the JSON ("reflection") only when enabled.
+    ReflectionRequest reflection;
     // 16 Oct 2026, provenance (roadmap 1.3): what made the master, for the
     // record. Runtime facts, never in the request JSON. The source file is
     // hashed (rudra:sourceSha256) when set; the checkpoint's SHA-256 is the
@@ -154,6 +186,9 @@ Fields analytic_fields_for(const SdrImage& sdr, const MasterRequest& q, ClipFill
 // over time by `temporal` (the caller's, reset at each cut). Not applying: the frame as it is. Every analytic path
 // (master, movie, OFX) takes the frame from here before analytic_fields_for, so the fill, the curve, the anchor and
 // the colour carry all read the same cleaned picture.
+// 5 Dec 2026: the request's dead pixel fix on a decoded frame (any size: fix_dead_pixels scales the spots). Nothing to
+// fix: the frame is left as it is.
+void apply_dead_pixel_fix(PlanarBuffer& rgb, const MasterRequest& q);
 bool clean_skies_applies(const MasterRequest& q, int source_bits);
 SdrImage clean_skies_frame(const SdrImage& sdr, const MasterRequest& q, int source_bits, TemporalClean* temporal = nullptr);
 

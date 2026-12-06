@@ -504,6 +504,8 @@ QPushButton* add_fold(QVBoxLayout* into, QWidget* parent, const QString& id, con
     auto* bv = new QVBoxLayout(box);
     bv->setContentsMargins(0, 0, 0, 0);
     bv->setSpacing(into->spacing() >= 0 ? into->spacing() : 8);
+    if (!qEnvironmentVariableIsSet("RUDRA_NO_CARD_MIN"))
+        bv->setSizeConstraint(QLayout::SetMinimumSize);   // 6 Dec 2026: what it holds is never drawn over itself
     int at = -1;
     for (QWidget* w : moved) {
         if (!w) continue;

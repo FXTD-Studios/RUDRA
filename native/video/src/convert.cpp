@@ -323,7 +323,11 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
             if (hooks.cancel && hooks.cancel->load()) return make_error(ErrorCode::Cancelled, "Cancelled");
             auto frame = (*decoder)->next();
             if (!frame) return frame.error();
-            const SdrImage rgb = rgb_from_frame(*frame);
+            SdrImage rgb = rgb_from_frame(*frame);
+            // 5 Dec 2026: the shot's dead pixel fix, before anything reads the frame (it was the viewer's and the EXR
+            // masters' only, so a movie export brought the pixels back).
+            if (a.shots) apply_dead_pixel_fix(rgb.buffer(), grade_at(*a.shots, index));
+            else if (a.grade) apply_dead_pixel_fix(rgb.buffer(), *a.grade);
             // A shot boundary resets the holds as a detected cut does, and is not scored.
             bool shot_start = false;
             if (a.shots) {

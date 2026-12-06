@@ -34,6 +34,7 @@
 
 #include "genfill_job.hpp"
 #include "main_window.hpp"
+#include "live_scan.hpp"
 #include "pixel_scan.hpp"
 #include "splash.hpp"
 #include "startup.hpp"
@@ -186,6 +187,18 @@ int main(int argc, char** argv) {
         grab_delay = rest[i + 1].toInt();
         rest.remove(i, 2);
     }
+    // 1.5 final (6 Dec 2026): --setting key=value (repeatable) sets a setting before the window is made, for the
+    // review grabs (an open fold, a remembered choice). Values true / false are booleans.
+    for (qsizetype i = rest.indexOf("--setting"); i >= 0 && i + 1 < rest.size(); i = rest.indexOf("--setting")) {
+        const QString kv = rest[i + 1];
+        const qsizetype eq = kv.indexOf('=');
+        if (eq > 0) {
+            const QString k = kv.left(eq), v = kv.mid(eq + 1);
+            if (v == "true" || v == "false") QSettings().setValue(k, v == "true");
+            else QSettings().setValue(k, v);
+        }
+        rest.remove(i, 2);
+    }
     // --dialog welcome|export|models: grab that sheet instead of the window (the reviews).
     QString dialog;
     if (const qsizetype i = rest.indexOf("--dialog"); i >= 0 && i + 1 < rest.size()) {
@@ -272,6 +285,11 @@ int main(int argc, char** argv) {
     if (!project_arg && rest.size() > 1) w.open_source(rest[1]);
     // 1.5 final: the pixel check grabs show the check itself, not the automatic clean Clean skies starts on open.
     if (dialog.startsWith("pixelscan") && !dialog.startsWith("pixelscan-auto")) rudra::app::set_auto_clean_for_tests(false);
+    // 1.5 final (board A): the live check. livescan: part way in real time; livescan-done: run as fast as it can to
+    // the end; livescan-pause: paused part way. The pixelscan grabs keep the one-frame check.
+    if (dialog.startsWith("livescan")) rudra::app::set_auto_clean_for_tests(false);
+    if (dialog.startsWith("pixelscan")) QSettings().setValue(QStringLiteral("pixelScan/live"), false);
+    if (dialog.startsWith("livescan")) QSettings().setValue(QStringLiteral("pixelScan/live"), true);
     if (!grab_source.isEmpty()) w.open_source(grab_source);
     // The learned ACES 2.0 model loads in the background (Deliver > Learned ACES 2.0 master…).
     if (grab_to.isEmpty()) w.preload_aces_engine();
@@ -360,6 +378,21 @@ int main(int argc, char** argv) {
                     });
                 });
                 poll->start(250);
+                return;
+            }
+            if (dialog.startsWith("livescan")) {
+                auto* v = static_cast<rudra::app::LiveScanView*>(w.findChild<QWidget*>("liveScan"));
+                if (v) v->set_fast(dialog.endsWith("-done"));
+                w.check_compression_visual();
+                if (v && dialog.endsWith("-done")) v->wait_done(600000);
+                const int wait = dialog.endsWith("-done") ? 300 : 6000;
+                QTimer::singleShot(wait, &w, [&w, grab_to, v, dialog] {
+                    if (v && dialog.endsWith("-pause")) v->set_paused(true);
+                    QTimer::singleShot(50, &w, [&w, grab_to] {
+                        w.grab().save(grab_to);
+                        QApplication::exit(0);
+                    });
+                });
                 return;
             }
             if (dialog.startsWith("pixelscan")) {   // 1.5: the pixel check, part way (pixelscan) or done (pixelscan-done)

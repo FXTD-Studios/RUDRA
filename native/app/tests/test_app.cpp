@@ -200,6 +200,7 @@ TEST(AppSourceInspection, StillProfileAndFallbackAreExplicitAndPlainText) {
 #include "media_library.hpp"
 #include "qc_report.hpp"
 #include "model_dialogs.hpp"
+#include "live_scan.hpp"
 #include "pixel_scan.hpp"
 #include "dead_pixels_view.hpp"
 #include <QStackedWidget>
@@ -711,7 +712,7 @@ TEST(AppLayout, TheWordsAreThePages) {
             auto want = e["buttons"].get<std::vector<std::string>>();
             if (id == "itabs") {
                 std::erase(want, std::string("Grade"));   // 1.2.6: Region EV is in Reconstruct
-                want.push_back("Batch");                  // 1.3: the Batch tab, beside Reconstruct and Deliver
+                want.push_back("Queue");                  // 1.3: the Batch tab, beside Reconstruct and Deliver
             }
             EXPECT_EQ(got, want) << id;
             continue;
@@ -3780,7 +3781,76 @@ TEST(AppPlayback, PlayingHoldsTheShadowWeightAcrossTheShot) {
 }
 #endif
 
+#ifdef _WIN32
+// 6 Dec 2026: a crash in the tests prints where it happened (function, file and line from the PDB), before GoogleTest
+// reports it as an SEH exception with no stack.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <dbghelp.h>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+namespace {
+LONG WINAPI rudra_crash_trace(EXCEPTION_POINTERS* ep) {
+    static std::atomic<int> shown{0};
+    const DWORD code = ep->ExceptionRecord->ExceptionCode;
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_STACK_OVERFLOW && code != EXCEPTION_ILLEGAL_INSTRUCTION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (shown.fetch_add(1) >= 3) return EXCEPTION_CONTINUE_SEARCH;
+    HANDLE proc = GetCurrentProcess(), thread = GetCurrentThread();
+    static bool sym = false;
+    if (!sym) {
+        SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        sym = SymInitialize(proc, nullptr, TRUE) != FALSE;
+    }
+    CONTEXT ctx = *ep->ContextRecord;
+    STACKFRAME64 f{};
+    f.AddrPC.Offset = ctx.Rip;
+    f.AddrPC.Mode = AddrModeFlat;
+    f.AddrFrame.Offset = ctx.Rbp;
+    f.AddrFrame.Mode = AddrModeFlat;
+    f.AddrStack.Offset = ctx.Rsp;
+    f.AddrStack.Mode = AddrModeFlat;
+    const void* at = code == EXCEPTION_ACCESS_VIOLATION ? reinterpret_cast<void*>(ep->ExceptionRecord->ExceptionInformation[1]) : nullptr;
+    std::fprintf(stderr, "\n== CRASH 0x%08lX at %p (address %p), test %s\n", code, ep->ExceptionRecord->ExceptionAddress, at,
+                 ::testing::UnitTest::GetInstance()->current_test_info()
+                     ? ::testing::UnitTest::GetInstance()->current_test_info()->name() : "-");
+    for (int i = 0; i < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, thread, &f, &ctx, nullptr, SymFunctionTableAccess64,
+                                          SymGetModuleBase64, nullptr); ++i) {
+        alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 512] = {};
+        auto* s = reinterpret_cast<SYMBOL_INFO*>(buf);
+        s->SizeOfStruct = sizeof(SYMBOL_INFO);
+        s->MaxNameLen = 511;
+        DWORD64 disp = 0;
+        IMAGEHLP_LINE64 line{};
+        line.SizeOfStruct = sizeof line;
+        DWORD ld = 0;
+        const bool hs = SymFromAddr(proc, f.AddrPC.Offset, &disp, s) != FALSE;
+        const bool hl = SymGetLineFromAddr64(proc, f.AddrPC.Offset, &ld, &line) != FALSE;
+        char mod[MAX_PATH] = "?";
+        HMODULE hm = nullptr;
+        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCSTR>(f.AddrPC.Offset), &hm))
+            GetModuleFileNameA(hm, mod, MAX_PATH);
+        const char* m = std::strrchr(mod, '\\') ? std::strrchr(mod, '\\') + 1 : mod;
+        std::fprintf(stderr, "  #%02d %s!%s +0x%llx  %s:%lu\n", i, m, hs ? s->Name : "?", static_cast<unsigned long long>(disp),
+                     hl ? line.FileName : "", hl ? line.LineNumber : 0UL);
+    }
+    std::fflush(stderr);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+}  // namespace
+#endif
+
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    AddVectoredExceptionHandler(1, rudra_crash_trace);
+#endif
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     // Settings of their own, never the user's.
@@ -5662,7 +5732,7 @@ for line in sys.stdin:
             << w.findChild<QLabel*>("batchInfo")->text().toStdString();
     }
     EXPECT_EQ(q.jobs()[2].status, "failed");
-    EXPECT_TRUE(w.findChild<QLabel*>("batchStatus")->text().startsWith("Batch ended: 2 done, 0 waiting, 1 failed"))
+    EXPECT_TRUE(w.findChild<QLabel*>("batchStatus")->text().startsWith("Queue ended: 2 done, 0 waiting, 1 failed"))
         << w.findChild<QLabel*>("batchStatus")->text().toStdString();
     EXPECT_TRUE(q.jobs()[2].error.startsWith("Missing")) << q.jobs()[2].error.toStdString();
     EXPECT_TRUE(std::filesystem::is_directory(root / "out" / "A"));
@@ -5980,7 +6050,7 @@ TEST(AppBatch, TheBatchTabTakesTheBodyAndGivesItBack) {
     app::MainWindow w(false);
     auto* tab = w.findChild<QPushButton*>("tabBatch");
     ASSERT_NE(tab, nullptr);
-    EXPECT_EQ(tab->text(), "Batch");
+    EXPECT_EQ(tab->text(), "Queue");   // 6 Dec 2026: Batch is Queue
     auto* stack = w.findChild<QStackedWidget*>("bodyStack");
     ASSERT_NE(stack, nullptr);
     EXPECT_EQ(stack->currentIndex(), 0);
@@ -6655,7 +6725,7 @@ for line in sys.stdin:
     QString asked;
     w->quit_question = [&](const QString& t) { asked = t; return false; };
     EXPECT_FALSE(w->close());
-    EXPECT_TRUE(asked.contains("the batch"));
+    EXPECT_TRUE(asked.contains("the queue"));
     EXPECT_TRUE(w->batch_running());
     // "Stop and quit": the batch's own master is cancelled by its id.
     w->quit_question = [](const QString&) { return true; };
@@ -7124,12 +7194,102 @@ TEST(AppLayout, TheScopesSitBesideTheViewerAndTheirButtonHidesThem) {
     w.set_workspace("simple");
     EXPECT_FALSE(dock->isVisible());
     EXPECT_FALSE(btn->isHidden());
-    btn->click();
-    EXPECT_TRUE(dock->isVisible());
-    w.show_tab("check");
-    EXPECT_TRUE(dock->isVisible());
+    // 1.5 final (approved mockup p18): on Look the scopes float over the picture as one nits waveform.
+    auto* floating = w.findChild<QWidget*>("scopeFloat");
+    ASSERT_NE(floating, nullptr);
     btn->click();
     EXPECT_FALSE(dock->isVisible());
+    EXPECT_TRUE(floating->isVisible());
+    EXPECT_TRUE(btn->isChecked());
+    w.show_tab("check");
+    EXPECT_TRUE(dock->isVisible());
+    EXPECT_FALSE(floating->isVisible());
+    btn->click();
+    EXPECT_FALSE(dock->isVisible());
+    QSettings().clear();
+}
+
+TEST(AppLayout, PictureOnlyOpensThePanelsAsFloatingWidgets) {
+    // 1.5 final (6 Dec 2026, approved canvas): Picture only's rail of icons opens the panels as floating widgets that
+    // hold the panels' own cards; leaving Picture only puts the cards back.
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.resize(1440, 900);
+    w.show();
+    (void)QTest::qWaitForWindowExposed(&w);
+    auto* rail = w.findChild<QWidget*>("widgetRail");
+    auto* look = w.findChild<QWidget*>("float_look");
+    auto* card = w.findChild<QWidget*>("recReconCard");
+    ASSERT_NE(rail, nullptr);
+    ASSERT_NE(look, nullptr);
+    ASSERT_NE(card, nullptr);
+    QWidget* home = card->parentWidget();
+    EXPECT_FALSE(rail->isVisible());
+    w.set_picture_only(true);
+    QApplication::processEvents();
+    EXPECT_TRUE(rail->isVisible());
+    EXPECT_TRUE(look->isVisible());                     // Look and the prompt start open
+    EXPECT_TRUE(look->isAncestorOf(card));              // the panel's own card, not a copy
+    EXPECT_TRUE(w.findChild<QWidget*>("float_ai")->isVisible());
+    EXPECT_FALSE(w.findChild<QWidget*>("float_health")->isVisible());
+    w.findChild<QPushButton*>("rail_health")->click();
+    EXPECT_TRUE(w.findChild<QWidget*>("float_health")->isVisible());
+    EXPECT_TRUE(w.findChild<QWidget*>("float_health")->isAncestorOf(w.findChild<QWidget*>("recHealthCard")));
+    EXPECT_TRUE(w.findChild<QPushButton*>("rail_health")->isChecked());
+    w.findChild<QAction*>("act:widget-highlights")->trigger();   // Ctrl+3
+    EXPECT_TRUE(w.picture_widget_open("highlights"));
+    // Esc closes the widgets; the rail stays
+    QTest::keyClick(&w, Qt::Key_Escape);
+    EXPECT_FALSE(look->isVisible());
+    EXPECT_FALSE(w.picture_widget_open("health"));
+    EXPECT_TRUE(rail->isVisible());
+    // the rail's last icon: the panels back, the cards home
+    w.findChild<QPushButton*>("rail_panels")->click();
+    EXPECT_FALSE(w.picture_only());
+    EXPECT_FALSE(rail->isVisible());
+    EXPECT_EQ(card->parentWidget(), home);
+    EXPECT_TRUE(w.findChild<QWidget*>("railRight")->isAncestorOf(card));
+    QSettings().clear();
+}
+
+TEST(AppLayout, PictureOnlyHidesThePanelsAndTabTogglesIt) {
+    // 1.5 final (6 Dec 2026, approved mockup p18): Panels | Picture only on the toolbar; Tab toggles it.
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.resize(1440, 900);
+    w.show();
+    auto* left = w.findChild<QWidget*>("railLeft");
+    auto* right = w.findChild<QWidget*>("railRight");
+    auto* pic = w.findChild<QPushButton*>("pictureOnlyBtn");
+    auto* panels = w.findChild<QPushButton*>("panelsBtn");
+    ASSERT_NE(pic, nullptr);
+    ASSERT_NE(panels, nullptr);
+    const bool l = left->isVisible(), r = right->isVisible();
+    EXPECT_TRUE(panels->isChecked());
+    pic->click();
+    EXPECT_TRUE(w.picture_only());
+    EXPECT_FALSE(left->isVisible());
+    EXPECT_FALSE(right->isVisible());
+    EXPECT_TRUE(pic->isChecked());
+    // the scopes float while the panels are away
+    w.run("scopes");
+    EXPECT_FALSE(w.findChild<QWidget*>("scopesDock")->isVisible());
+    w.run("scopes");
+    panels->click();
+    EXPECT_FALSE(w.picture_only());
+    EXPECT_EQ(left->isVisible(), l);
+    EXPECT_EQ(right->isVisible(), r);
+    // Tab, from the window
+    w.findChild<QAction*>("act:picture-only")->trigger();
+    EXPECT_TRUE(w.picture_only());
+    w.findChild<QAction*>("act:picture-only")->trigger();
+    EXPECT_FALSE(w.picture_only());
+    // the strip's key hints, on Simple
+    w.set_workspace("simple");
+    auto* hints = w.findChild<QLabel*>("timelineHints");
+    ASSERT_NE(hints, nullptr);
+    EXPECT_TRUE(hints->isVisible());
+    EXPECT_EQ(hints->text(), QStringLiteral("Space play \u00b7 Tab picture only \u00b7 S scopes \u00b7 \u2190 \u2192 a frame"));
     QSettings().clear();
 }
 
@@ -9579,21 +9739,35 @@ TEST(AppDeliver, UnusableChoicesAreNotOffered) {
 
 // Item 10: the settings most shots never touch fold behind "More ▸" in their cards.
 TEST(AppLayout, RarelyUsedSettingsFoldAway) {
-    for (const char* k : {"ui/recMoreOpen", "ui/sourceMoreOpen"}) QSettings().remove(k);
+    for (const char* k : {"ui/recMoreOpen", "ui/sourceMoreOpen", "ui/recCalibrationOpen"}) QSettings().remove(k);
     Window win("full");
     EXPECT_TRUE(inside(win.get("highlightDetail"), "recMoreBox"));
     EXPECT_TRUE(inside(win.get("preserve"), "recMoreBox"));
     EXPECT_FALSE(inside(win.get("strength"), "recMoreBox"));   // Simple's Strength stays in sight
     EXPECT_FALSE(inside(win.get("exposure"), "recMoreBox"));
-    for (const char* id : {"sourceReadouts", "calibrate", "reference"}) EXPECT_TRUE(inside(win.get(id), "sourceMoreBox")) << id;
+    EXPECT_TRUE(inside(win.get("sourceReadouts"), "sourceMoreBox"));
+    // 1.5 final (6 Dec 2026): Calibrate and Reference are their own folded section, Calibration, at the panel's end.
+    for (const char* id : {"calibrate", "reference"}) EXPECT_TRUE(inside(win.get(id), "recCalibrationBox")) << id;
     EXPECT_FALSE(win.shown(win.get("preserve")));
     EXPECT_FALSE(win.shown(win.get("calibrate")));
     win.w.findChild<QPushButton*>("recMore")->click();
-    win.w.findChild<QPushButton*>("sourceMore")->click();
+    win.w.findChild<QPushButton*>("recCalibration")->click();
     EXPECT_TRUE(win.shown(win.get("preserve")));
     EXPECT_TRUE(win.shown(win.get("calibrate")));
     EXPECT_TRUE(QSettings().value("ui/recMoreOpen").toBool());
-    for (const char* k : {"ui/recMoreOpen", "ui/sourceMoreOpen"}) QSettings().remove(k);
+    // the order the work goes: Source, Picture health, Reconstruction, Highlights, Reflection, then the folds
+    {
+        auto top = [&](const char* id) { return win.get(id)->mapTo(&win.w, QPoint(0, 0)).y(); };
+        win.w.findChild<QPushButton*>("recCalibration")->setChecked(true);
+        QCoreApplication::processEvents();
+        EXPECT_LT(top("recSourceTitle"), top("recHealthTitle"));
+        EXPECT_LT(top("recHealthTitle"), top("recReconTitle"));
+        EXPECT_LT(top("recReconTitle"), top("recHighlightsTitle"));
+        EXPECT_LT(top("recHighlightsTitle"), top("recReflectionTitle"));
+        EXPECT_LT(top("recReflectionTitle"), top("recCalibration"));
+        EXPECT_LT(top("recCalibration"), top("recRegionEv"));
+    }
+    for (const char* k : {"ui/recMoreOpen", "ui/sourceMoreOpen", "ui/recCalibrationOpen"}) QSettings().remove(k);
     // The long notes under the cards are the cards' tooltips now.
     EXPECT_TRUE(win.get("recSourceCard")->toolTip().contains("analytic inverse of this curve"));
 }
@@ -11091,6 +11265,27 @@ TEST(AppSourceInspection, TheReportIsRowsWithTheRestUnderDetails) {
     panel.findChild<QPushButton*>("sourceDetailsBtn")->click();
     EXPECT_FALSE(panel.findChild<QLabel*>("sourceInspection")->isHidden());
     panel.findChild<QPushButton*>("sourceDetailsBtn")->click();
+    // 6 Dec 2026: the suggestion under the Curve menu, with Use while another curve is on screen
+    std::optional<rudra::SourceCurve> chosen;
+    panel.picked = [&](rudra::SourceCurve c) { chosen = c; };
+    panel.sync(rudra::SourceCurve::Aces, {}, 0.f, {});
+    auto* use = panel.findChild<QPushButton*>("sourceSuggestUse");
+    ASSERT_NE(use, nullptr);
+    EXPECT_FALSE(use->isHidden());
+    use->click();
+    ASSERT_TRUE(chosen.has_value());
+    EXPECT_EQ(*chosen, rudra::SourceCurve::Bt1886Shoulder);
+    panel.sync(rudra::SourceCurve::Bt1886Shoulder, {}, 0.f, {});
+    EXPECT_TRUE(use->isHidden());
+    EXPECT_FALSE(panel.findChild<QLabel*>("sourceSuggestOk")->isHidden());
+    EXPECT_EQ(panel.findChild<QPushButton*>("sourceDetailsBtn")->text(), QStringLiteral("File report \u25b8"));
+    // a file with no colour tags says so (it read "— · —")
+    stream.color_transfer.reset();
+    stream.color_primaries = "unknown";
+    panel.inspect_source(true, true, stream);
+    bool untagged = false;
+    for (auto* l : panel.findChildren<QLabel*>()) untagged = untagged || l->text() == "Not tagged";
+    EXPECT_TRUE(untagged);
     panel.inspect_source(false, false, {});   // no shot: the one line, whole
     EXPECT_TRUE(panel.findChild<QWidget*>("sourceSummary")->isHidden());
     EXPECT_FALSE(panel.findChild<QLabel*>("sourceInspection")->isHidden());
@@ -11484,6 +11679,69 @@ TEST(CleanCompression, TheMotionCleanMakesATenBitCopyWithEveryFrame) {
     std::filesystem::remove_all(dir);
 }
 
+// 5 Dec 2026: a running clean can be stopped; the shot stays the original and no copy is left to be taken for one.
+TEST(CleanCompression, AStopLeavesTheOriginalAndNoCopy) {
+    const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
+    QSettings().clear();
+    QSettings().setValue("clean/shadows", "standard");   // by hand: the clean runs whatever the bitrate
+    const auto dir = fresh_dir("clean-stop");
+    std::filesystem::create_directories(dir);
+    const QString src = QString::fromStdString((dir / "web.mp4").string());
+    QProcess make;
+    make.start(ffmpeg, {"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x192:d=8:r=24,noise=alls=10:allf=t",
+                        "-c:v", "libx264", "-crf", "30", "-pix_fmt", "yuv420p", src});
+    ASSERT_TRUE(make.waitForFinished(60000));
+    if (make.exitCode() != 0) GTEST_SKIP() << make.readAllStandardError().toStdString();
+    Window win("full");
+    auto& w = win.w;
+    w.open_media(src);
+    ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+    auto* btn = w.findChild<QPushButton*>("sourceCheckCompression");
+    auto* line = w.findChild<QLabel*>("sourceCompressionStatus");
+    ASSERT_NE(btn, nullptr);
+    w.clean_compression();   // measures off the window's thread, then cleans
+    ASSERT_TRUE(wait_for([&] { return w.cleaning_compression(); }, 60000));
+    EXPECT_EQ(btn->text(), "Stop");
+    EXPECT_TRUE(btn->isEnabled());
+    btn->click();
+    EXPECT_FALSE(w.cleaning_compression());
+    EXPECT_EQ(btn->text(), "Check");
+    EXPECT_TRUE(line->text().startsWith("Stopped")) << line->text().toStdString();
+    QTest::qWait(3500);   // the worker's ffmpeg lets go of the unfinished copy
+    EXPECT_FALSE(w.shot_clean_sidecar().has_value());
+    const QDir cache(app::clean_cache_dir(src, 0, app::ShadowClean::Standard, true));
+    EXPECT_TRUE(cache.entryList({"*.mkv", "*.rudra_clean.json"}, QDir::Files).isEmpty()) << cache.path().toStdString();
+    QSettings().clear();
+}
+
+// 5 Dec 2026: the pixel check's card stops a running clean, and offers the motion clean (clean/motion).
+TEST(CleanCompression, TheChecksCardStopsACleanAndOffersTheMotionClean) {
+    QSettings().clear();
+    app::PixelScanView scan;
+    scan.resize(1400, 900);
+    QImage frame(256, 160, QImage::Format_RGB888);
+    frame.fill(QColor(20, 20, 20));
+    int stops = 0;
+    scan.stop_requested = [&] { ++stops; };
+    scan.start(frame, "test", 0.0);
+    auto* motion = scan.findChild<QCheckBox*>("scanMotionClean");
+    ASSERT_NE(motion, nullptr);
+    EXPECT_TRUE(motion->isChecked());   // on unless turned off
+    motion->setChecked(false);
+    EXPECT_EQ(QSettings().value("clean/motion").toString(), "off");
+    motion->setChecked(true);
+    EXPECT_EQ(QSettings().value("clean/motion").toString(), "auto");
+    scan.set_cleaning(true);
+    auto* go = scan.findChild<QPushButton*>("scanGo");
+    ASSERT_NE(go, nullptr);
+    EXPECT_EQ(go->text(), "Stop cleaning");
+    EXPECT_TRUE(go->isEnabled());
+    go->click();
+    EXPECT_EQ(stops, 1);
+    QSettings().clear();
+}
+
 // The whole action on a real shot (RUDRA_HARD_CLIP: an 8-bit web H.264 with dark shadows): Check compression finds the
 // shadows, picks a strength, and the shot becomes a 10-bit cleaned copy whose sidecar says what was done.
 #ifdef RUDRA_HAVE_STILL_DECODE
@@ -11805,6 +12063,36 @@ TEST(DeadPixelsApp, ASpotThatCouldBeTheSceneIsLeftOutUntilTicked) {
     EXPECT_TRUE(view.included(1));
 }
 
+// 5 Dec 2026: a click on a pixel the finder did not list adds it, ticked; a click on plain picture adds nothing.
+TEST(DeadPixelsApp, AClickAddsAPixelTheFinderMissed) {
+    QSettings().clear();
+    app::DeadPixelView view;
+    view.resize(1200, 800);
+    QImage frame(96, 64, QImage::Format_RGB888);
+    frame.fill(QColor(90, 90, 90));
+    frame.setPixelColor(30, 20, QColor(255, 255, 255));
+    std::vector<DeadPixel> told;
+    view.pixels_changed = [&](const std::vector<DeadPixel>& px) { told = px; };
+    view.show_result(frame, 96, 64, {}, 12, false, "test");
+    ASSERT_TRUE(view.pixels().empty());
+    const QRectF p = view.picture_rect();
+    auto at = [&](double x, double y) {
+        return QPoint(int(p.left() + (x + 0.5) / 96.0 * p.width()), int(p.top() + (y + 0.5) / 64.0 * p.height()));
+    };
+    QTest::mouseClick(&view, Qt::LeftButton, {}, at(70, 50));   // plain grey
+    EXPECT_TRUE(view.pixels().empty());
+    QTest::mouseClick(&view, Qt::LeftButton, {}, at(31, 21));   // a pixel off: it finds the hot one
+    ASSERT_EQ(view.pixels().size(), 1u);
+    EXPECT_EQ(view.pixels()[0].x, 30);
+    EXPECT_EQ(view.pixels()[0].y, 20);
+    EXPECT_TRUE(view.pixels()[0].by_hand);
+    EXPECT_TRUE(view.included(0));
+    ASSERT_EQ(told.size(), 1u);
+    EXPECT_EQ(view.findChild<QPushButton*>("deadFix")->text(), "Fix 1 pixel in every frame");
+    QTest::mouseClick(&view, Qt::LeftButton, {}, at(30, 20));   // its ring: selects it, adds nothing
+    EXPECT_EQ(view.pixels().size(), 1u);
+}
+
 TEST(DeadPixelsApp, AStillCannotTell) {
     QSettings().clear();
     app::MainWindow w(false);
@@ -11914,8 +12202,8 @@ TEST(AppSecondAudit, TheWindowIsTheReconstructBoard) {
     auto* render = w.findChild<QPushButton*>("inspectorRender");
     ASSERT_NE(render, nullptr);
     EXPECT_TRUE(win.shown(render));
-    EXPECT_TRUE(render->text().startsWith("Add to Batch"));   // every render starts in Batch
-    EXPECT_EQ(w.findChild<QPushButton*>("tbRender")->text(), "Add to Batch");
+    EXPECT_TRUE(render->text().startsWith("Add to Queue"));   // every render starts in Batch
+    EXPECT_EQ(w.findChild<QPushButton*>("tbRender")->text(), "Add to Queue");
     EXPECT_FALSE(render->isEnabled());   // no shot open
     // Simple keeps its own flow: no pill, no Render at the inspector's foot.
     w.set_workspace("simple");
@@ -12038,4 +12326,387 @@ TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
     QSettings().clear();
     std::filesystem::remove_all(root);
 #endif
+}
+
+// ---- 1.5 final, board A8 (approved by Ahmed, 5 Dec 2026): Compression QC, live -------------------------------------------
+
+namespace {
+// A shot of n frames: even frames blocky in the shadows (scan_test_frame), odd ones a smooth dark ramp.
+QImage live_test_frame(int i) {
+    if (i % 2 == 0) return scan_test_frame();
+    QImage img(64, 32, QImage::Format_RGB888);
+    for (int y = 0; y < 32; ++y)
+        for (int x = 0; x < 64; ++x) {
+            const int c = y >= 24 ? 200 : 20 + x;   // a code a pixel: no edge stands out
+            img.setPixel(x, y, qRgb(c, c, c));
+        }
+    return img;
+}
+app::LiveSource live_test_source(int n, std::function<QImage(int)> read = live_test_frame) {
+    app::LiveSource s;
+    s.frames = n;
+    s.fps = 25;
+    s.read = std::move(read);
+    return s;
+}
+}  // namespace
+
+// Every step-th frame is read, the graph fills one bar a frame, and the end says what it found with Clean offered.
+TEST(LiveScan, PlaysThroughTheShotAndFillsTheGraph) {
+    QSettings().clear();
+    EXPECT_EQ(app::live_step(40), 1);
+    EXPECT_EQ(app::live_step(754), 6);
+    EXPECT_EQ(app::live_step(1), 1);
+    app::LiveScanView v;
+    v.resize(1100, 700);
+    v.set_fast(true);
+    v.start(live_test_source(40), "test.mov");
+    EXPECT_TRUE(v.active());
+    auto* title = v.findChild<QLabel*>("liveTitle");
+    ASSERT_NE(title, nullptr);
+    EXPECT_EQ(title->text(), "Analysing\u2026");
+    ASSERT_TRUE(v.wait_done(20000));
+    EXPECT_EQ(v.measured(), 40);
+    EXPECT_EQ(v.expected(), 40);
+    ASSERT_EQ(v.series_frames().size(), 40u);
+    for (int k = 0; k < 40; ++k) EXPECT_EQ(v.series_frames()[std::size_t(k)], k);
+    const app::LiveSample blocky = app::live_measure(scan_test_frame(), 0);
+    EXPECT_NEAR(v.series()[0], blocky.share, 1e-9);
+    EXPECT_GT(v.series()[0], 0.3);
+    EXPECT_LT(v.series()[1], 0.05);
+    EXPECT_NEAR(v.average(), (v.series()[0] + v.series()[1]) / 2, 1e-9);
+    EXPECT_EQ(v.worst_frame() % 2, 0);
+    EXPECT_EQ(title->text(), "Needs a clean");
+    EXPECT_TRUE(v.findChild<QLabel*>("liveSay")->text().contains("of shadow blocks are blocky across the shot"))
+        << v.findChild<QLabel*>("liveSay")->text().toStdString();
+    // One blocky frame in two: one stretch, one event, high, from the first frame to the last blocky one.
+    ASSERT_EQ(v.events().size(), 1u);
+    EXPECT_TRUE(v.events()[0].high);
+    EXPECT_EQ(v.events()[0].first, 0);
+    EXPECT_EQ(v.events()[0].last, 38);
+    EXPECT_TRUE(v.findChild<QPushButton*>("liveEvent_0")->isVisibleTo(&v));
+    EXPECT_TRUE(v.findChild<QPushButton*>("liveEvent_0")->accessibleName().contains("High"));
+    EXPECT_EQ(v.findChild<QPushButton*>("liveEvent_0")->findChild<QLabel*>("liveEventBadge")->text(), "1");
+    EXPECT_TRUE(v.findChild<QPushButton*>("liveExport")->isEnabled());
+    auto* clean = v.findChild<QPushButton*>("liveClean");
+    ASSERT_NE(clean, nullptr);
+    EXPECT_TRUE(clean->property("ready").toBool());   // blue: more than 10 % blocky
+    EXPECT_EQ(v.findChild<QPushButton*>("livePause")->text(), "Done");
+    EXPECT_EQ(v.findChild<QProgressBar*>("liveProgress")->value(), 1000);
+    // The board's controls are there.
+    for (const char* id : {"liveRealtime", "liveFast", "liveRestart", "liveBack", "liveExport", "liveBlocks", "liveView_pic",
+                           "liveView_lift", "liveView_heat", "liveView_diff", "liveStrength"})
+        EXPECT_NE(v.findChild<QPushButton*>(id), nullptr) << id;
+    for (const char* id : {"liveStrength_auto", "liveStrength_light", "liveStrength_standard", "liveStrength_strong", "liveMotionClean"})
+        EXPECT_NE(v.findChild<QAction*>(id), nullptr) << id;
+    EXPECT_TRUE(v.findChild<QPushButton*>("liveFast")->isChecked());
+    // Clean the shadows asks for the clean.
+    int asked = 0;
+    v.clean_requested = [&] { ++asked; };
+    QTest::mouseClick(clean, Qt::LeftButton);
+    EXPECT_EQ(asked, 1);
+    QSettings().clear();
+}
+
+// Real time paces a measured frame over step / fps seconds; Pause holds it; Start again reads from the first frame.
+TEST(LiveScan, RealTimePausesAndStartsAgain) {
+    QSettings().clear();
+    app::LiveScanView v;
+    v.resize(1100, 700);
+    v.set_fast(false);
+    v.start(live_test_source(250), "test.mov");   // 250 frames at 25 fps: 10 s in real time
+    EXPECT_EQ(v.step(), 2);
+    QElapsedTimer t;
+    t.start();
+    ASSERT_TRUE(wait_for([&] { return v.measured() >= 3; }, 10000));
+    // a measured frame stands for 2 frames, 80 ms: 3 of them take at least 160 ms
+    EXPECT_GE(t.elapsed(), 150);
+    EXPECT_FALSE(v.done());
+    v.set_paused(true);
+    EXPECT_EQ(v.findChild<QPushButton*>("livePause")->text(), "Play");
+    const int held = v.measured();
+    QTest::qWait(400);
+    EXPECT_EQ(v.measured(), held);
+    v.set_paused(false);
+    ASSERT_TRUE(wait_for([&] { return v.measured() > held; }, 5000));
+    QTest::mouseClick(v.findChild<QPushButton*>("liveRestart"), Qt::LeftButton);
+    EXPECT_LE(v.measured(), 1);
+    EXPECT_FALSE(v.done());
+    v.set_fast(true);
+    ASSERT_TRUE(v.wait_done(20000));
+    EXPECT_EQ(v.measured(), 125);
+    EXPECT_EQ(v.series_frames().back(), 248);
+    v.stop();
+    EXPECT_FALSE(v.active());
+    QSettings().clear();
+}
+
+// After a clean, the original and the cleaned copy play in step: Before | After, grey bars under the coloured ones.
+TEST(LiveScan, AfterACleanBeforeAndAfterPlayInStep) {
+    QSettings().clear();
+    app::LiveScanView v;
+    v.resize(1100, 700);
+    v.set_fast(true);
+    auto smooth = [](int i) { return live_test_frame(2 * i + 1); };
+    v.start_compare(live_test_source(30, [](int) { return scan_test_frame(); }), live_test_source(30, smooth), "test.mov", "Standard");
+    EXPECT_TRUE(v.comparing());
+    ASSERT_TRUE(v.wait_done(20000));
+    ASSERT_EQ(v.series().size(), 30u);
+    ASSERT_EQ(v.before_series().size(), 30u);
+    EXPECT_GT(v.before_series()[0], 0.3);
+    EXPECT_LT(v.series()[0], 0.05);
+    EXPECT_GT(v.before_average(), v.average());
+    EXPECT_EQ(v.findChild<QLabel*>("liveTitle")->text(), "Shadows cleaned");
+    EXPECT_TRUE(v.findChild<QLabel*>("liveSay")->text().startsWith("Blocky shadow blocks fell from"));
+    // The Difference view is there after a clean, and the scope has both sets of bars.
+    EXPECT_TRUE(v.findChild<QPushButton*>("liveView_diff")->isEnabled());
+    v.set_view(app::LiveScanView::View::Difference);
+    EXPECT_EQ(v.view(), app::LiveScanView::View::Difference);
+    EXPECT_TRUE(v.findChild<QLabel*>("liveScopeNote", Qt::FindChildrenRecursively) != nullptr);
+    v.set_view(app::LiveScanView::View::Lifted);
+    auto* before = v.findChild<QPushButton*>("liveSideBefore");
+    ASSERT_NE(before, nullptr);
+    EXPECT_TRUE(before->isVisible());
+    EXPECT_TRUE(v.showing_after());
+    QTest::mouseClick(before, Qt::LeftButton);
+    EXPECT_FALSE(v.showing_after());
+    EXPECT_EQ(v.current_codes().size(), QSize(64, 32));
+    // The frame on screen is the original's: blocky.
+    EXPECT_GT(app::live_measure(v.current_codes(), 0).share, 0.3);
+    auto* done = v.findChild<QPushButton*>("liveClean");
+    EXPECT_EQ(done->text(), "Done");
+    int closed = 0;
+    v.closed = [&] { ++closed; };
+    QTest::mouseClick(done, Qt::LeftButton);
+    EXPECT_EQ(closed, 1);
+    EXPECT_FALSE(v.active());
+    QSettings().clear();
+}
+
+// The views, Blocks and the lift; each frame's blocks build from the darkest tones up; an event clicked stays on screen;
+// the QC report has the verdict, the events and every frame read.
+TEST(LiveScan, ViewsToneBuildEventsAndTheReport) {
+    QSettings().clear();
+    app::LiveScanView v;
+    v.resize(1400, 860);
+    v.show();
+    v.set_fast(false);
+    // 60 frames: 10-49 blocky (one event), the rest the smooth ramp.
+    v.start(live_test_source(60, [](int i) { return i >= 10 && i < 50 ? scan_test_frame() : live_test_frame(1); }), "event.mov");
+    EXPECT_EQ(v.view(), app::LiveScanView::View::Lifted);   // the board's default: lifted, the blocks over it
+    EXPECT_TRUE(v.blocks());
+    EXPECT_FALSE(v.findChild<QPushButton*>("liveView_diff")->isEnabled());   // only after a clean
+    v.set_view(app::LiveScanView::View::Difference);
+    EXPECT_EQ(v.view(), app::LiveScanView::View::Lifted);
+    // The tones build up through a frame's time on screen (real time: 40 ms a frame here, at least 80 ms).
+    ASSERT_TRUE(wait_for([&] { return v.measured() >= 1; }, 5000));
+    std::set<int> tones;
+    QElapsedTimer t;
+    t.start();
+    while (t.elapsed() < 400) {
+        tones.insert(v.tone());
+        QApplication::processEvents(QEventLoop::AllEvents, 5);
+    }
+    EXPECT_GE(tones.size(), 3u);
+    EXPECT_TRUE(tones.count(0));
+    // Lift: +2 to +4 stops.
+    EXPECT_EQ(v.lift_ev(), 3);
+    QTest::mouseClick(v.findChild<QPushButton*>("liveLiftUp"), Qt::LeftButton);
+    EXPECT_EQ(v.lift_ev(), 4);
+    EXPECT_FALSE(v.findChild<QPushButton*>("liveLiftUp")->isEnabled());
+    v.set_lift_ev(1);
+    EXPECT_EQ(v.lift_ev(), 2);
+    v.set_lift_ev(3);
+    QTest::mouseClick(v.findChild<QPushButton*>("liveBlocks"), Qt::LeftButton);
+    EXPECT_FALSE(v.blocks());
+    QTest::keyClick(&v, Qt::Key_B);
+    EXPECT_TRUE(v.blocks());
+    QTest::keyClick(&v, Qt::Key_3);
+    EXPECT_EQ(v.view(), app::LiveScanView::View::Heat);
+    EXPECT_FALSE(v.findChild<QWidget*>("liveLiftUp")->isVisibleTo(&v));   // the lift is for the Lifted view
+    QTest::keyClick(&v, Qt::Key_2);
+    v.set_fast(true);
+    ASSERT_TRUE(v.wait_done(20000));
+    EXPECT_EQ(v.tone(), app::kLiveTones - 1);
+    ASSERT_EQ(v.events().size(), 1u);
+    EXPECT_EQ(v.events()[0].first, 10);
+    EXPECT_EQ(v.events()[0].last, 49);
+    EXPECT_TRUE(v.events()[0].high);
+    // At the end the worst event is on screen; clicking it stays, clicking again lets go.
+    EXPECT_EQ(v.focused_event(), 0);
+    EXPECT_GE(v.current_frame(), 10);
+    EXPECT_LE(v.current_frame(), 49);
+    QTest::mouseClick(v.findChild<QPushButton*>("liveEvent_0"), Qt::LeftButton);
+    EXPECT_EQ(v.focused_event(), 0);
+    // The bands: the blocky frames' blocks sit in the darkest tones.
+    ASSERT_EQ(v.band_series().size(), 60u);
+    double dark = -1;
+    for (double b : v.band_series()[20]) dark = std::max(dark, b);
+    EXPECT_GT(dark, 0.3);
+    // The report.
+    const QString csv = v.report_text();
+    EXPECT_TRUE(csv.startsWith("RUDRA compression QC report"));
+    EXPECT_TRUE(csv.contains("Verdict,\"Needs a clean\"")) << csv.left(600).toStdString();
+    EXPECT_TRUE(csv.contains("\n1,00:00:00:10,00:00:01:24,11,50,"));
+    EXPECT_EQ(csv.count(QRegularExpression("\\n\\d+,\\d\\d:\\d\\d:\\d\\d:\\d\\d,[0-9.]*,")), 60);
+    const auto path = std::filesystem::temp_directory_path() / ("rudra-live-report-" + std::to_string(QCoreApplication::applicationPid()) + ".csv");
+    v.pick_report_path = [&] { return QString::fromStdString(path.string()); };
+    QTest::mouseClick(v.findChild<QPushButton*>("liveExport"), Qt::LeftButton);
+    QFile f(QString::fromStdString(path.string()));
+    ASSERT_TRUE(f.open(QIODevice::ReadOnly));
+    // Windows writes the file with CRLF line ends (opened as text), as a spreadsheet there expects.
+    EXPECT_EQ(QString::fromUtf8(f.readAll()).remove(QLatin1Char('\r')), csv);
+    f.close();
+    std::filesystem::remove(path);
+    EXPECT_EQ(app::live_timecode(90000 + 192, 25), "01:00:07:17");
+    QSettings().clear();
+}
+
+// A movie is read through one ffmpeg, every step-th frame, at 8 bits as the one-frame check reads it.
+TEST(LiveScan, AMovieIsReadEveryStepthFrameLikeTheOneFrameCheck) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg is not on PATH";
+    QSettings().clear();
+    const auto dir = std::filesystem::temp_directory_path() / ("rudra-live-scan-" + std::to_string(QCoreApplication::applicationPid()));
+    std::filesystem::create_directories(dir);
+    const auto movie = dir / "dark.mp4";
+    // A dark, noisy, starved encode: the codec's blocks show in the shadows.
+    auto r = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                                 "noise=alls=40:allf=t,format=yuv420p", "-f", "lavfi", "-i", "color=c=0x101010:s=320x192:d=2.6:r=25",
+                                 "-filter_complex", "[1:v][0:v]scale2ref[a][b];[a][b]blend=all_mode=addition:all_opacity=0.35,format=yuv420p",
+                                 "-frames:v", "65", "-c:v", "libx264", "-crf", "40", (dir / "dark.mp4").string()});
+    if (!r || r->exit_code != 0 || !std::filesystem::exists(movie)) {
+        // the simplest starved encode instead
+        r = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x192:r=25,eq=brightness=-0.4",
+                                "-frames:v", "65", "-c:v", "libx264", "-crf", "45", "-pix_fmt", "yuv420p", movie.string()});
+    }
+    ASSERT_TRUE(r && r->exit_code == 0 && std::filesystem::exists(movie));
+    app::LiveScanView v;
+    v.resize(1100, 700);
+    v.set_fast(true);
+    app::LiveSource s;
+    s.movie = movie;
+    s.frames = 65;
+    s.fps = 25;
+    v.start(s, "dark.mp4");
+    ASSERT_TRUE(v.wait_done(60000)) << v.error().toStdString();
+    EXPECT_TRUE(v.error().isEmpty()) << v.error().toStdString();
+    EXPECT_EQ(v.measured(), 65);
+    // Frame 30 through the pipe measures as frame 30 decoded on its own to an 8-bit PNG.
+    const auto png = dir / "f30.png";
+    auto x = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-i", movie.string(), "-vf", "select=eq(n\\,30)", "-fps_mode",
+                                 "passthrough", "-frames:v", "1", png.string()});
+    ASSERT_TRUE(x && x->exit_code == 0);
+    const QImage one(QString::fromStdString(png.string()));
+    ASSERT_FALSE(one.isNull());
+    const auto m = app::live_measure(one.convertToFormat(QImage::Format_RGB888), 30);
+    EXPECT_NEAR(v.series()[30], m.share, 1e-9);
+    // The codec's keyframes come from the packets' flags: the first frame is one.
+    ASSERT_FALSE(v.keyframes().empty());
+    EXPECT_EQ(v.keyframes().front(), 0);
+    EXPECT_TRUE(v.info().startsWith("H.264 \u00b7 4:2:0 8-bit")) << v.info().toStdString();
+    std::filesystem::remove_all(dir);
+    QSettings().clear();
+}
+
+// Check compression opens the live check for a shot of more than one frame; Inspect this frame opens the one-frame check
+// on the frame on screen, and its Close comes back to the live check; Esc goes back to the picture.
+TEST(LiveScan, CheckCompressionPlaysTheShotLive) {
+    QSettings().clear();
+    QSettings().setValue("pixelScan/live", true);
+    const auto dir = std::filesystem::temp_directory_path() / ("rudra-live-shot-" + std::to_string(QCoreApplication::applicationPid()));
+    std::filesystem::create_directories(dir);
+    std::vector<std::filesystem::path> files;
+    for (int i = 0; i < 12; ++i) {
+        const auto f = dir / QStringLiteral("shot.%1.png").arg(1001 + i, 4, 10, QLatin1Char('0')).toStdString();
+        live_test_frame(i).scaled(128, 64).save(QString::fromStdString(f.string()));
+        files.push_back(f);
+    }
+    {
+        app::MainWindow w(false);
+        w.resize(1440, 900);
+        w.show();
+        w.add_files(files);
+        ASSERT_GE(w.frames().size(), 2u);
+        ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+        auto* stack = w.findChild<QStackedWidget*>("viewerStack");
+        auto* live = static_cast<app::LiveScanView*>(w.findChild<QWidget*>("liveScan"));
+        auto* scan = static_cast<app::PixelScanView*>(w.findChild<QWidget*>("pixelScan"));
+        ASSERT_NE(live, nullptr);
+        live->set_fast(true);
+        w.check_compression_visual();
+        EXPECT_EQ(stack->currentWidget(), live);
+        EXPECT_TRUE(live->active());
+        // A focus mode: the library, the inspector and the transport step aside while it shows.
+        auto* transport = w.findChild<QWidget*>("transport");
+        auto* rail = w.findChild<QWidget*>("railRight");
+        ASSERT_NE(transport, nullptr);
+        ASSERT_NE(rail, nullptr);
+        EXPECT_FALSE(transport->isVisible());
+        EXPECT_FALSE(rail->isVisible());
+        ASSERT_TRUE(live->wait_done(20000));
+        EXPECT_EQ(live->measured(), int(w.frames().size()));
+        EXPECT_GT(live->width(), 400);
+        // The magnifier, on the picture's bottom right, opens the one-frame check on the frame on screen.
+        const QRectF pr = live->picture_rect();
+        EXPECT_GT(pr.width(), 150);
+        QTest::mouseClick(live, Qt::LeftButton, {}, (pr.bottomRight() - QPointF(40, 40)).toPoint());
+        EXPECT_EQ(stack->currentWidget(), scan);
+        EXPECT_TRUE(scan->active());
+        w.close_pixel_scan();
+        EXPECT_EQ(stack->currentWidget(), live);
+        QTest::keyClick(live, Qt::Key_Escape);
+        EXPECT_FALSE(live->active());
+        EXPECT_NE(stack->currentWidget(), live);
+        EXPECT_TRUE(transport->isVisible());   // back as they were
+        EXPECT_TRUE(rail->isVisible());
+        // pixelScan/live off: the one-frame check, as before.
+        QSettings().setValue("pixelScan/live", false);
+        w.check_compression_visual();
+        EXPECT_EQ(stack->currentWidget(), scan);
+        w.close_pixel_scan();
+    }
+    std::filesystem::remove_all(dir);
+    QSettings().clear();
+}
+
+// When the cleaned copy is the shot, Check compression plays the original and the copy in step: Before | After.
+TEST(LiveScan, TheCleanedCopyPlaysAgainstItsOriginal) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg is not on PATH";
+    QSettings().clear();
+    QSettings().setValue("pixelScan/live", true);
+    const auto dir = std::filesystem::temp_directory_path() / ("rudra-live-clean-" + std::to_string(QCoreApplication::applicationPid()));
+    std::filesystem::create_directories(dir);
+    const auto orig = dir / "starved.mp4", copy = dir / "starved_clean.mkv";
+    auto r = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x192:r=25,eq=brightness=-0.4",
+                                 "-frames:v", "30", "-c:v", "libx264", "-crf", "45", "-pix_fmt", "yuv420p", orig.string()});
+    ASSERT_TRUE(r && r->exit_code == 0);
+    // A stand-in for the clean: the same frames smoothed, 10-bit FFV1, as the app's cleaned copies are.
+    r = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-i", orig.string(), "-vf", "gblur=sigma=6", "-c:v", "ffv1",
+                            "-pix_fmt", "yuv420p10le", copy.string()});
+    ASSERT_TRUE(r && r->exit_code == 0);
+    app::CleanSidecar side;
+    side.original = QString::fromStdString(orig.string());
+    side.filter = "gblur";
+    side.shadows = app::ShadowClean::Standard;
+    side.frames = 30;
+    ASSERT_TRUE(app::write_clean_sidecar(QString::fromStdString(copy.string()), side));
+    {
+        Window win("full");
+        auto& w = win.w;
+        w.open_media(QString::fromStdString(copy.string()));
+        ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr && w.frames().size() == 30; }, 30000));
+        auto* live = static_cast<app::LiveScanView*>(w.findChild<QWidget*>("liveScan"));
+        ASSERT_NE(live, nullptr);
+        live->set_fast(true);
+        w.check_compression_visual();
+        EXPECT_TRUE(live->active());
+        EXPECT_TRUE(live->comparing());
+        ASSERT_TRUE(live->wait_done(60000)) << live->error().toStdString();
+        EXPECT_EQ(live->measured(), 30);
+        EXPECT_GT(live->before_average(), live->average());
+        EXPECT_EQ(live->findChild<QLabel*>("liveTitle")->text(), "Shadows cleaned");
+        live->closed();
+    }
+    std::filesystem::remove_all(dir);
+    QSettings().clear();
 }

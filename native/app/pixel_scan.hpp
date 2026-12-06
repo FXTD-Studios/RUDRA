@@ -22,6 +22,7 @@
 #include <vector>
 
 class QPushButton;
+class QCheckBox;
 class QLabel;
 class QTimer;
 
@@ -105,6 +106,7 @@ public:
     std::function<void()> clean_requested;         // the verdict's button
     std::function<void(const QString&)> strength_changed;   // the card's Auto / Light / Standard / Strong (clean/shadows)
     std::function<void()> closed;                  // Close, Not now or Esc
+    std::function<void()> stop_requested;          // 5 Dec 2026: Stop cleaning, while a clean runs
 
 protected:
     void paintEvent(class QPaintEvent* e) override;
@@ -148,6 +150,7 @@ private:
     QWidget* card_ = nullptr;                      // the verdict's card
     QWidget* strength_ = nullptr;                  // the card's strength row
     QLabel* strength_note_ = nullptr;
+    QCheckBox* motion_ = nullptr;                  // 5 Dec 2026: Clean in time too (clean/motion)
     QWidget* compare_bar_ = nullptr;               // Before | After clean
     QPushButton *side_before_ = nullptr, *side_after_btn_ = nullptr;
     bool compare_ = false, side_after_ = true, cleaning_ = false;

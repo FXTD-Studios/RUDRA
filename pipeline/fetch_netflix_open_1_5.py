@@ -217,12 +217,23 @@ def main(argv=None) -> int:
             todo = [(k, sz) for k, sz in todo if k.rsplit("/", 1)[-1] not in held]
             print(f"{t}: {n0 - len(todo)} files already held in {cfg['have']}, not fetched again", flush=True)
         gb = sum(s for _, s in todo) / 1e9
-        print(f"{t}: {len(frames)} of {len(keys)} frames (every {stride}th), {gb:.1f} GB", flush=True)
+        # 6 Dec 2026: what is still to come, not the whole title: a finished file (its size matches) is not counted,
+        # a part file counts only its missing bytes (the space check counted 330 GB with 38 GB left).
+        def left(k: str, sz: int) -> int:
+            out = a.dest / t / k
+            if out.is_file() and out.stat().st_size == sz:
+                return 0
+            part = out.with_name(out.name + ".part")
+            return max(sz - (part.stat().st_size if part.is_file() else 0), 0)
+        left_gb = sum(left(k, sz) for k, sz in todo) / 1e9
+        print(f"{t}: {len(frames)} of {len(keys)} frames (every {stride}th), {gb:.1f} GB, {left_gb:.1f} GB still to come",
+              flush=True)
         if a.dry_run:
-            total += gb
+            total += left_gb
             continue
-        if total + gb > a.max_gb:
-            raise SystemExit(f"{t} would take the total to {total + gb:.0f} GB (over --max-gb {a.max_gb:.0f})")
+        # 6 Dec 2026: the budget also counts only what is still to come (Sol Levante, already on disk, stopped it).
+        if total + left_gb > a.max_gb:
+            raise SystemExit(f"{t} would take the total to {total + left_gb:.0f} GB (over --max-gb {a.max_gb:.0f})")
         dest = a.dest / t
         dest.mkdir(parents=True, exist_ok=True)
         (dest / "PROVENANCE.json").write_text(json.dumps({
@@ -237,7 +248,7 @@ def main(argv=None) -> int:
             done += fetch(k, s, dest)
             if (i + 1) % 50 == 0:
                 print(f"   {i + 1}/{len(todo)} ({done} new)", flush=True)
-        total += gb
+        total += left_gb
         print(f"{t}: done, {done} new files", flush=True)
     print(f"total {total:.1f} GB")
     return 0

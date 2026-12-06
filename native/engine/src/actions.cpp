@@ -141,8 +141,8 @@ const std::vector<ActionSpec> kActions = {
     // 26 Oct 2026: the learned ACES 2.0 model's masters (app/aces_master.hpp).
     {"aces-master", "Learned ACES 2.0 master…", "", "", O::Native, E::Always, "Ctrl+Shift+E"},
     // 28 Oct 2026: the batch queue (app/batch_queue.hpp).
-    {"batch-queue", "Batch queue…", "", "", O::Native, E::Always, "Ctrl+Shift+B"},
-    {"batch-add", "Add shot to batch", "", "", O::Native, E::AnyFrames, "Ctrl+B"},
+    {"batch-queue", "Queue…", "", "", O::Native, E::Always, "Ctrl+Shift+B"},
+    {"batch-add", "Add to Queue", "", "", O::Native, E::AnyFrames, "Ctrl+B"},
     // 28 Oct 2026: monitoring and reference stills on the learned ACES 2.0 route. 18 Nov 2026 (1.2.6):
     // Scene and HDR 1000 only; SDR 100 showed the source again (the model reproduces it) and the
     // wipe's SDR (original) side already is that picture.

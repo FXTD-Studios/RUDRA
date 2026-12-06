@@ -1,0 +1,19 @@
+%% Static-analysis map (not a runtime trace). Solid = observed in source/docs; dashed = inferred.
+%% Legend: [box] component, ([stadium]) child process, [(cyl)] files on disk
+flowchart TD
+  User[Artist] -->|opens shot| App[RUDRA app\nnative/app]
+  Host[Resolve / Nuke] -->|render action, one frame| OFX[OFX plug-in\nnative/ofx/plugin.cpp]
+  App --> Engine[engine/\nSession, Project, FrameEngine]
+  Engine --> Core[core/\nSource curve, clip fill, composite]
+  Engine -.->|learned route| Infer[infer/\nLibTorch / ONNX Runtime]
+  Core --> Deliver[deliver/ + video/\nEXR, HDR10/HLG, QC]
+  Deliver --> Out[(masters and reports)]
+  OFX -->|analytic route| Proc[ofx_process\ncore + deliver on CPU]
+  OFX -->|learned route| Serve([rudra-native aces-v2-serve])
+  OFX -->|Generate, collect frames| Store[(ofx_fill/<shot>/<key>\ncodes, master, status.json)]
+  Store -->|last frame in| Job([python ofx_job.py\n→ rudra.genfill.run])
+  Job -->|fill/, status.json| Store
+  App -->|AI fill| GenApp([python -m rudra.genfill.run\nQProcess, JSON lines])
+  App -->|Help › Install OFX| Cfg[(ofx_engine.json\n+ RUDRA.ofx.bundle)]
+  Cfg --> OFX
+  Store -->|stored fill if codes match| OFX

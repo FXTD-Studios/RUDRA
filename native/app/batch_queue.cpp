@@ -475,7 +475,7 @@ void BatchQueue::load() {
         // Never written over (28 Oct 2026 review): kept aside, and the window says so.
         const QString aside = qp(file_) + ".corrupt-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss");
         QFile::rename(qp(file_), aside);
-        load_warning_ = QStringLiteral("The batch queue file could not be read (%1); it was kept as %2 and a new queue started.")
+        load_warning_ = QStringLiteral("The queue file could not be read (%1); it was kept as %2 and a new queue started.")
                             .arg(err.errorString(), QDir::toNativeSeparators(aside));
         return;
     }
@@ -662,7 +662,7 @@ bool BatchRunner::start(QString* why) {
         if (why) *why = w;
         return false;
     };
-    if (running_) return refuse(QStringLiteral("The batch is already rendering."));
+    if (running_) return refuse(QStringLiteral("The queue is already rendering."));
     const auto first = queue_.next_pending();
     if (!first) return refuse(QStringLiteral("Nothing is waiting in the queue."));
     // 1.5 final: the next shot decides what is needed: the learned model for a learned shot, nothing for an analytic one.
@@ -671,7 +671,7 @@ bool BatchRunner::start(QString* why) {
                                   : QStringLiteral("The learned ACES 2.0 model is not loaded (Deliver > Learned ACES 2.0 master… loads it)."));
     running_ = true;
     stop_after_ = stop_now_ = false;
-    if (log) log(QStringLiteral("Batch started"));
+    if (log) log(QStringLiteral("Queue started"));
     run_next();
     return true;
 }
@@ -719,16 +719,16 @@ void BatchRunner::run_next() {
         const bool analytic_next = next && next->analytic && analytic;   // 1.5 final: no model, no GPU lane
         if (!id || (!analytic_next && (!e || e->state() != AcesEngine::State::Ready || e->busy()))) {
             if (id && log)
-                log(next && next->analytic ? QStringLiteral("Batch stopped: analytic shots cannot be rendered in this build")
-                    : e && e->busy()       ? QStringLiteral("Batch stopped: ") + AcesEngine::busy_text()
-                                           : QStringLiteral("Batch stopped: the learned ACES 2.0 model is not loaded"));
+                log(next && next->analytic ? QStringLiteral("Queue stopped: analytic shots cannot be rendered in this build")
+                    : e && e->busy()       ? QStringLiteral("Queue stopped: ") + AcesEngine::busy_text()
+                                           : QStringLiteral("Queue stopped: the learned ACES 2.0 model is not loaded"));
             running_ = false;
             waiting_gpu_ = checking_gpu_ = load_ready_ = false;
             ++load_gen_;
             wait_reason_.clear();
             if (gpu_lane) gpu_lane(false);
             current_.clear();
-            if (log) log(stop_after_ ? QStringLiteral("Batch stopped") : QStringLiteral("Batch finished"));
+            if (log) log(stop_after_ ? QStringLiteral("Queue stopped") : QStringLiteral("Queue finished"));
             stop_after_ = stop_now_ = false;
             queue_.touch();
             if (changed) changed();

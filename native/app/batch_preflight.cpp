@@ -72,7 +72,7 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
         const auto d = std::find_if(drives.begin(), drives.end(), [&](const BatchPreflightDrive& x) { return x.drive == drive; });
         if (d != drives.end() && d->free_bytes >= 0 && double(d->free_bytes) < bytes)
             p.issues.push_back({"disk", true,
-                                QStringLiteral("%1 has %2 GB free; the batch writes about %3 GB there. Free some space or "
+                                QStringLiteral("%1 has %2 GB free; the queue writes about %3 GB there. Free some space or "
                                                "render to another drive.")
                                     .arg(QDir::toNativeSeparators(drive))
                                     .arg(double(d->free_bytes) / GiB, 0, 'f', 1)
@@ -92,7 +92,7 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
                                 .arg(taken.join(QStringLiteral(", ")))});
     if (gpu_util_pct >= kBatchGpuBusyPct)
         p.issues.push_back({"gpu", false,
-                            QStringLiteral("The GPU is %1 % busy with another program: the batch%2 will be several times slower.")
+                            QStringLiteral("The GPU is %1 % busy with another program: the queue%2 will be several times slower.")
                                 .arg(gpu_util_pct)
                                 .arg(any_fill ? QStringLiteral(" and its AI fills") : QString())});
     if (!unknown.isEmpty())

@@ -161,6 +161,25 @@ SOURCES["seta_hold_sam"] = {"project": "SetA plates SAM (holdout)", "path": r"<F
 SOURCES["seta_hold_in"] = {"project": "SetA plates 2023-11-21 (holdout)", "path": r"<FXTD archive>\SetA\21-11-2023\in",
                            "glob": "RL05_*/4096x1716/*.exr", **_SetA_PLATES}
 
+# FXTD Studios datasets are named by labels in the repository; the real folders come from configs/local (rudra/fxtd_names.py).
+from rudra.fxtd_names import local_path as _local_path  # noqa: E402
+for _k, _v in SOURCES.items():
+    _v["path"] = _local_path(_k, _v["path"])
+
+# 6 Dec 2026 (Ahmed: Tears of Steel is used in 1.5): Blender Foundation's open film, Sony F65 raw decoded by Sony's
+# software to linear ACES EXR and served by Xiph as linear OpenEXR in Rec.709 gamut (mango.blender.org, 21 Jun 2012:
+# "Linear OpenEXR files in Rec709 gamut ... converted from the Linear OpenEXR ACES gamut files"); the HD copies,
+# every 12th frame, fetched by pipeline/fetch_tears_of_steel_1_5.py. One take = one shot. CC BY 3.0; the actors
+# keep their personality rights, so frames are for training only and never published. Not in the default run.
+SOURCES["tears_of_steel"] = {
+    "project": "Tears of Steel (Blender Foundation, CC BY 3.0)",
+    "path": r"G:\datasets\sources\tears_of_steel",
+    "kind": "exr", "glob": "*/*.exr", "shot_regex": r"^(\d{2}_\d+[a-z]+)_",
+    "encoding": "linear", "gamut": "rec709",
+    "camera": "Sony F65 (raw decoded to linear EXR, Rec.709 gamut; Xiph HD copies)",
+    "licence_source": "tears_of_steel",
+}
+
 DEFAULT_SOURCES = ["seta1", "lab", "setc", "setd"]
 
 # Camera primaries (x, y for R, G, B; white). All three use D65.
@@ -168,6 +187,7 @@ CAMERA_PRIMARIES = {
     "rwg":  ((0.780308, 0.304253), (0.121595, 1.493994), (0.095612, -0.084589)),
     "awg3": ((0.6840, 0.3130), (0.2210, 0.8480), (0.0861, -0.1020)),
     "awg4": ((0.7347, 0.2653), (0.1424, 0.8576), (0.0991, -0.0308)),
+    "rec709": ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060)),   # 6 Dec 2026: Tears of Steel's linear EXR
 }
 D65 = (0.3127, 0.3290)
 
@@ -533,9 +553,11 @@ def finalize(out: Path, root: str | None = None) -> dict:
                 raise SystemExit(f"{r['asset_id']}: {r[k]} missing on disk")
             r[k] = _absolute(root, r[k])
     annotate(kept)
-    bad = [r["asset_id"] for r in kept if r.get("licence_source") != "fxtd"]
+    # each row's licence as its source says (FXTD's own footage unless the source names another, 6 Dec 2026)
+    want = lambda r: SOURCES.get(r.get("source_id"), {}).get("licence_source", "fxtd")  # noqa: E731
+    bad = [r["asset_id"] for r in kept if r.get("licence_source") != want(r)]
     if bad:
-        raise SystemExit(f"licence classifier did not tag {len(bad)} rows as fxtd, e.g. {bad[:3]}")
+        raise SystemExit(f"licence classifier did not tag {len(bad)} rows as their source's licence, e.g. {bad[:3]}")
     manifest = out / "sdr_hdr_manifest.jsonl"
     with open(manifest, "w", encoding="utf-8", newline="\n") as f:
         for r in kept:

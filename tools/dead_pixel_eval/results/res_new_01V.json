@@ -1,0 +1,131 @@
+[
+ {
+  "model": "pixel",
+  "delivery": "lossless",
+  "faults": 60,
+  "visible": 60,
+  "found_visible": 58,
+  "obvious": 58,
+  "found_obvious": 58,
+  "found_any": 58,
+  "reported": 58,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 2,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "9/10",
+   "dead": "9/10",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "h264_cam",
+  "faults": 60,
+  "visible": 59,
+  "found_visible": 57,
+  "obvious": 53,
+  "found_obvious": 53,
+  "found_any": 57,
+  "reported": 57,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 2,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "8/10",
+   "dead": "9/9",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "hevc_web",
+  "faults": 60,
+  "visible": 27,
+  "found_visible": 18,
+  "obvious": 23,
+  "found_obvious": 18,
+  "found_any": 18,
+  "reported": 21,
+  "false_with_faults": 2,
+  "false_on_clean": 0,
+  "true_marked_still": 3,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "9/10",
+   "hot_mid": "4/6",
+   "couplet": "5/8",
+   "dead": "0/3"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "lossless",
+  "faults": 60,
+  "visible": 59,
+  "found_visible": 58,
+  "obvious": 54,
+  "found_obvious": 54,
+  "found_any": 58,
+  "reported": 58,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 2,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "8/9",
+   "dead": "10/10",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "h264_cam",
+  "faults": 60,
+  "visible": 56,
+  "found_visible": 52,
+  "obvious": 42,
+  "found_obvious": 42,
+  "found_any": 52,
+  "reported": 54,
+  "false_with_faults": 1,
+  "false_on_clean": 0,
+  "true_marked_still": 4,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "14/15",
+   "hot_mid": "15/15",
+   "hot_weak": "7/7",
+   "dead": "6/9",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "hevc_web",
+  "faults": 60,
+  "visible": 23,
+  "found_visible": 12,
+  "obvious": 16,
+  "found_obvious": 12,
+  "found_any": 12,
+  "reported": 14,
+  "false_with_faults": 1,
+  "false_on_clean": 0,
+  "true_marked_still": 0,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "4/9",
+   "hot_mid": "3/6",
+   "couplet": "5/8"
+  }
+ }
+]

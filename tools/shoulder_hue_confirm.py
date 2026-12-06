@@ -32,7 +32,8 @@ import step14_highlight_colour as s14  # noqa: E402
 import step16_source_curve as sd  # noqa: E402
 
 MANIFEST = "G:\\datasets\\corpora\\rudra_1_5_mix2\\netflix_clips\\video_manifest.jsonl"
-SetA = "G:\\datasets\\corpora\\rudra_seta_holdout_20261203\\sdr_hdr_manifest.jsonl"   # HOLDOUT ONLY
+from rudra.fxtd_names import real_path as _real_path  # noqa: E402  FXTD datasets: the folder's real name on this machine
+SetA = _real_path("G:\\datasets\\corpora\\rudra_seta_holdout_20261203\\sdr_hdr_manifest.jsonl")   # HOLDOUT ONLY
 OUT = REPO / "reports" / "shoulder_hue"
 A, B = 0.5, 0.0                    # Step 14's frozen rule, unchanged
 MIN_HL_PX = 200

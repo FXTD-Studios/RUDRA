@@ -145,7 +145,10 @@ QWidget#viewerToolbar QPushButton { background: var(--card); border: 1px solid v
 QWidget#viewerToolbar QPushButton:hover { background: var(--raise-2); }
 QWidget#viewerToolbar QPushButton:checked { border-color: var(--gold); color: var(--gold); }
 QWidget#viewerToolbar QPushButton:disabled { color: var(--ink-3); }
-QLabel#vtBadge { background: var(--gold); color: var(--bg); border-radius: 4px; padding: 1px 8px; font-weight: 600; }
+/* 6 Dec 2026 (Ahmed: the VIEW badge read dark on dark): "QWidget#viewerTools QLabel { background: transparent }" outranks
+   a plain QLabel#vtBadge, so its gold went and its dark text stayed. Now named under both bars, a raised pill like the bar's
+   other controls, the words in gold: the viewer is gained, the master is not. */
+QLabel#vtBadge, QWidget#viewerTools QLabel#vtBadge, QWidget#viewerToolbar QLabel#vtBadge { background: var(--raise); color: var(--gold); border-radius: 8px; padding: 4px 10px; font-weight: 600; }
 QLabel#rangeLine { color: var(--ink-3); font-size: 11px; }
 /* 17 Nov 2026: what the picture goes through (colour_view.cpp); gold when an OCIO view is not shown */
 QLabel#vtColour { color: var(--ink-2); font-size: 11px; }
@@ -625,3 +628,28 @@ QWidget#batchBefore { background: var(--card); border-radius: 12px; }
 QWidget#batchBefore QLabel { background: transparent; }
 QPlainTextEdit[role="prompt"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; color: var(--ink); font-size: 12px; }
 QPlainTextEdit[role="prompt"]:focus { border-color: var(--accent); }
+/* 1.5 final (6 Dec 2026, approved mockup p18): the floating waveform, Panels | Picture only, the strip's key hints */
+QWidget#scopeFloat { background: rgba(28, 28, 30, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; }
+QWidget#scopeFloat QWidget { background: transparent; }
+QWidget#scopeFloat QLabel#scopeFloatTitle { color: var(--ink-3); font-size: 11px; font-weight: 600; padding: 0px; }
+QWidget#scopeFloat QLabel#scopeFloatGrip { color: var(--ink-4); font-size: 14px; padding: 0px 2px; }
+QWidget#scopeFloat QWidget[role="plot-area"] { background: var(--scope-bg); border: 1px solid var(--scope-line); border-radius: 6px; }
+QWidget#panelsSeg QPushButton { padding: 4px 12px; }
+QLabel[role="tl-hints"] { color: var(--ink-4); font-size: 11px; background: transparent; }
+/* 6 Dec 2026: the Source card's suggestion, under the Curve menu: amber while another curve is used, green when it is */
+QWidget#sourcePanel QLabel[role="source-suggest"] { color: var(--warn); }
+QWidget#sourcePanel QLabel[role="source-suggest"][state="on"] { color: var(--ok); }
+QWidget#sourcePanel QLabel#sourceSuggestOk { color: var(--ink-4); font-size: 11px; }
+/* 1.5 final (6 Dec 2026, approved canvas): Picture only's glass rail and floating widgets, see-through over the picture */
+QWidget#floatCard, QWidget#railCard { background: rgba(28, 28, 30, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; }
+QWidget#floatCard QWidget#floatHead, QWidget#floatCard QWidget#floatHead QLabel { background: transparent; }
+QWidget#floatCard QLabel#floatTitle { color: var(--ink-3); font-size: 11px; font-weight: 600; }
+QWidget#floatCard QLabel#floatKey, QWidget#floatCard QLabel#floatGrip { color: var(--ink-4); font-size: 11px; }
+QWidget#floatCard QPushButton#floatClose { background: transparent; border: 0; color: var(--ink-3); font-size: 16px; padding: 0px 4px; min-height: 0px; }
+QWidget#floatCard QPushButton#floatClose:hover { color: var(--ink); }
+QWidget#floatCard QWidget[floating="true"] { background: transparent; border: none; }
+QWidget#floatCard QLineEdit#floatPrompt { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 8px; padding: 6px 10px; color: var(--ink); }
+QWidget#railCard QPushButton { background: transparent; border: 1px solid transparent; border-radius: 11px; padding: 0px; min-height: 0px; }
+QWidget#railCard QPushButton:hover { background: rgba(255, 255, 255, 0.10); }
+QWidget#railCard QPushButton:checked { background: rgba(10, 132, 255, 0.28); border: 1px solid rgba(10, 132, 255, 0.55); }
+QWidget#railCard QFrame#railRule { background: rgba(255, 255, 255, 0.12); border: none; margin: 2px 6px; }

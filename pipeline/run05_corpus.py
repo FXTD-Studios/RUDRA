@@ -60,7 +60,8 @@ LUMA2020 = np.array([0.2627, 0.6780, 0.0593], np.float32)
 NETWORK_PER_SCENE = 203.0 / 10000.0          # scene 1.0 (diffuse white) in network units
 TRAIN_FAMILIES = {"aces": 0.22, "hable": 0.15, "reinhard": 0.12, "agx": 0.17, "camera_log": 0.20, "clip": 0.14}
 HELDOUT_FAMILIES = ("filmic_s",)
-FORBIDDEN_SCENES = ("tears", "tos_", "setd", "sihdr", "si-hdr", "si_hdr")
+from rudra.fxtd_names import aliases as _aliases  # FXTD datasets: the reserved set's real name too
+FORBIDDEN_SCENES = ("tears", "tos_", *_aliases("setd"), "sihdr", "si-hdr", "si_hdr")
 HI_BAND, LO_BAND = (0.94, 0.99), (1.0 / 255, 5.0 / 255)    # code where reconstruction blends in
 HI_FIT, LO_FIT = (0.80, 0.94), (6.0 / 255, 24.0 / 255)     # code band where the gain is fitted
 

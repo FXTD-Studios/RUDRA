@@ -136,6 +136,27 @@ Everything Auto sets can be changed afterwards.
   (I). Click a block to inspect it; ◀ ▶ step, Worst block jumps, Space pauses, Esc closes. When the scan ends a card
   gives the share of blocky shadow blocks and goes on to **Clean the shadows** (or **Check the whole shot**). The check
   itself, and what it cleans, are unchanged.
+- **Clean compression cleans in time first (the motion clean).** A compressed movie (H.264, HEVC and the like, 8 or
+  10 bits) is now averaged in time before anything else: each frame with two before and two after, moved onto it, only
+  where they match. Measured against the 10-bit masters of 15 web encodes (H.264 CRF 20 and 28, HEVC CRF 30), the copy
+  is closer to the master on every one: +0.16 dB on average at normal exposure, +0.18 dB with the shadows lifted 3
+  stops, chroma +0.23 dB, and less crawl. Every spatial filter tried, and 1.5's own shadow clean before this change
+  (-0.17 dB on average, worse on 9 of 15), moved them further away. With it on, Auto takes the shadow clean one level
+  down; a level picked by hand stays. It is slower: about four times the time of the clean without it; turn it off on
+  the check's card (**Clean in time too**). A running clean can now be stopped: **Stop** on the Compression row, or
+  **Stop cleaning** on the check's card. It cannot put back detail the codec threw away. Details:
+  `docs/COMPRESSION_FULL_CLEAN_2026-12-05.md`.
+- **Dead pixels: a finder that finds them.** **Picture health › Dead pixels** reads frames spread over the whole shot
+  and finds hot, stuck and dead sensor pixels where they show best (on black too). It also finds them when the debayer
+  or a codec has spread them over a few pixels, and when two sit side by side, and the fix takes out the whole spot.
+  On simulated sensor faults in five of the D:\video shots, delivered lossless, as ProRes and as H.264 and HEVC, it
+  finds 95 % of the faults a viewer would plainly see in moving shots (the first version: 50 %), with no false
+  alarms. A spot that could be a
+  small light in the scene (its surroundings do not move, or it is one of a group) is marked and left out of the fix
+  until you tick **Fix this one**. On a shot that does not move at all it keeps only pixel-sharp spots, and says when
+  it cannot tell. Click any other pixel on the page to add one by hand. The fix now reaches every render: movie
+  exports (HDR10, HLG, ProRes) and Batch used to bring the pixels back. Details:
+  `docs/DEAD_PIXELS_ACCURACY_2026-12-05.md`.
 
 ## Deliver
 
@@ -225,7 +246,7 @@ A **Batch** tab renders a list of shots, on either route.
   RUDRA already uses (33.97 against 33.80 dB PU21-PSNR at -3 EV, inside the noise), so the fixed shoulder stays.
   The experiment is in `configs/experiments/step9_learned_shoulder_1_5.json`.
 - **A time-aware highlight model.** A small network that reads five frames and lifts highlights above the shoulder
-  was trained (60,000 steps, on Poly Haven camera moves, FXTD footage and Netflix's *Chimera*, *Sparks* and
+  was trained (60,000 steps, on Poly Haven camera moves, FXTD Studios datasets and Netflix's *Chimera*, *Sparks* and
   *Nocturne*) and scored against tests frozen before training. On *Meridian* it improved PU21-PSNR (+0.85 dB at
   -3 EV, +0.38 dB at +3 EV) but not ColorVideoVDP, and on the camera moves it did not improve at all, so it failed
   its gate and the fixed shoulder stays. The experiment and its result are in
@@ -243,10 +264,19 @@ A **Batch** tab renders a list of shots, on either route.
   the highlights' colour came closer to the HDR, but the registered colour measure, which also counts brightness,
   did not show it with enough certainty, and six check shots stayed above 0.10 stop of flicker, mostly the default's
   own (`configs/experiments/step14_highlight_colour_1_5.json`). Its settings were then frozen and tested on footage it
-  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD's own camera plates, 42 shots): bright colour came
+  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD Studios datasets, 42 shots): bright colour came
   closer to the HDR (colour error -1.09) and brightness and flicker were the same or better, but skin, though better
-  on average, did not pass its limit with enough certainty. So the shoulder stays as it is in 1.5
-  (`configs/experiments/shoulder_hue_kept_1_5.json`).
+  on average, did not pass its limit with enough certainty (`configs/experiments/shoulder_hue_kept_1_5.json`). A third
+  version left skin exactly as it is today and was scored on Netflix's own SDR beside its HDR (*Meridian*'s SDR
+  encode, 143 shots, and *Sol Levante*): highlight colour came clearly closer (colour error -3.18, 95 % interval
+  -4.59 to -1.33), skin and everything below the shoulder were unchanged and flicker was no worse, but brightness at
+  -3 EV, better on average (+0.64 dB), was not certain enough (lower end -0.12 dB against a limit of -0.10). So the
+  shoulder stays as it is in 1.5 (`configs/experiments/row21_hue_skin_guard_1_5.json`).
+- **A different default Source.** On Netflix's own SDR (*Meridian*'s SDR encode, 143 shots), reading it with
+  **Reinhard** came closer to the HDR than the default BT.1886 shoulder. Tested on three titles it had not been
+  chosen on (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), Reinhard was better in the darker exposures
+  (+1.60 dB at -3 EV) but not in the highlights (-0.31 dB at +3 EV, 95 % interval -2.58 to +1.72), so the default
+  stays the BT.1886 shoulder; Reinhard stays in the menu (`configs/experiments/row24a_default_source_1_5.json`).
 - **Lamps lifted apart from white surfaces.** The idea was to sort the SDR's near-white areas into light (lamps, the
   sun, reflections) and surface (paper, walls, shirts) and lift only the light above the shoulder. Rules on each area's
   size, contrast, falloff and saturation could not tell the two apart on the development footage: how far an area
@@ -255,6 +285,10 @@ A **Batch** tab renders a list of shots, on either route.
   validation footage it gained 0.16 dB PU21-PSNR at -3 EV (95 % interval -0.33 to +0.66), short of the +0.3 dB it
   needed before the held-out test, so it was not scored on *Meridian* and the shoulder stays as it is
   (`configs/experiments/step13_light_surface_1_5.json`, result_2026_12_05).
+- **The last purple specks.** On the test movie 119 specks are left on the default Source. A rule that lifts a
+  partly clipped near-white's channels together removed all of them and changed nothing else measurable, but raised
+  one shot's flicker by 0.013 stop (95 % interval 0.011 to 0.015), past its limit of 0.01, so it is off in 1.5
+  (`configs/experiments/row24_partial_lift_shared_1_5.json`).
 - **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
   ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
   1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).
@@ -268,12 +302,15 @@ A **Batch** tab renders a list of shots, on either route.
 
 - Training-data tools for later releases: SDR paths through OCIO, a damage stage, camera moves through HDRIs, a pair
   generator and a data report (`reports/data_report_1_5_*.md`).
+- The 1.5 training set: about 0.7 hours of video in 2,298 shots from Netflix Open Content, Poly Haven and FXTD
+  Studios datasets, two named cinema cameras. The plan's target of 2 hours and five cameras moves to 1.6; the data
+  gate (`configs/data_gate_1_5.json`) is set just under what is held, so the set can only grow.
 - CI runs the release workflow on every pull request into main labelled `release`. Publishing still happens only
   from a tag.
 
 ## Credits
 
-[Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, *Chimera*, *Sparks*, © Netflix, Inc.), licensed under
+[Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, *Chimera*, *Sparks*, *Sol Levante*, © Netflix, Inc.; the HDR grade of *Cosmos Laundromat*, a Blender Foundation film, CC BY), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
 above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
 provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full

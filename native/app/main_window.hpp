@@ -23,7 +23,9 @@
 #include <QElapsedTimer>
 #include <QColor>
 #include <QImage>
+#include <QPointF>
 #include <QPointer>
+#include <QProcess>
 #include <QTimer>
 #include <QTemporaryDir>
 #include <QJsonObject>
@@ -60,7 +62,7 @@
 
 class QAction;
 class QLabel;
-namespace rudra::app { class DeadPixelView; class PixelScanView; class GenFillJob; class GenFillServer; class LogPanel; class MediaLibrary; class MediaPanel; struct QcReport; }
+namespace rudra::app { class DeadPixelView; class LiveScanView; class PixelScanView; class GenFillJob; class GenFillServer; class LogPanel; class MediaLibrary; class MediaPanel; struct QcReport; }
 class QLineEdit;
 class QMenu;
 class QNetworkAccessManager;
@@ -70,6 +72,7 @@ class QSlider;
 class QStackedWidget;
 class QVBoxLayout;
 class QComboBox;
+class QCheckBox;
 class QDoubleSpinBox;
 
 namespace rudra {
@@ -333,7 +336,7 @@ public:
     // `export_format` (1.5 final, the Export sheet's Add to Batch): the analytic route with that export's own format
     // ("exr" for the Master EXR, else the video export's: hdr10, hlg, prores4444_logc4 ...), whatever Deliver says.
     bool batch_add_current(QString* why = nullptr, const QString& dir = {}, const QString& export_format = {});
-    void sync_batch_count();   // 1.5 final: "Batch · 3" on the tab while shots wait
+    void sync_batch_count();   // 1.5 final: "Queue · 3" on the tab while shots wait
     // 1.5 final (every render starts in Batch): an analytic job, rendered here without the model (BatchRunner::analytic):
     // EXR stills and sequences through a MasterJob (any shot, a movie's frames too), MOVs of a movie through the video
     // export (the CLI on the job's own settings). Returns its stop, or {} with `why`.
@@ -462,6 +465,15 @@ public:
     // when there is none.
     void show_scopes(const ScopeData& s, std::optional<double> maxcll, const std::vector<std::uint8_t>& vector_rgba);
     void clear_scopes();
+    // 1.5 final (6 Dec 2026, approved mockup p18): Picture only hides the panels beside the picture (Tab); Panels
+    // brings them back. The scopes float over the picture as one nits waveform while it is on, and on Simple's Look.
+    void set_picture_only(bool on);
+    bool picture_only() const { return picture_only_; }
+    // 1.5 final (6 Dec 2026, approved canvas "Picture only with floating widgets"): in Picture only a glass rail of
+    // icons on the picture's left edge opens the panels as floating, see-through widgets: look, health, highlights,
+    // scope (the floating waveform), ai (the AI fill prompt). Ctrl+1-5 do the same; Esc closes them.
+    void toggle_picture_widget(const QString& id);
+    bool picture_widget_open(const QString& id) const;
 
     // A frame to show and measure (the engine's, or a test's): the viewer
     // gets it now, the measurements follow on their own thread.
@@ -632,10 +644,19 @@ public:
     // 1.3 (24 Nov 2026): Reconstruct > Clean compression (clean_compression.cpp): a cleaned copy of a JPEG or MP4
     // shot opens as the shot; on a cleaned copy it goes back to the original.
     void clean_compression();
+    // 5 Dec 2026: stops a running clean (Stop on the Source card's Compression row, Stop cleaning on the pixel check's
+    // card): its ffmpeg (or the motion clean) ends, the unfinished copy is removed and the shot stays the original.
+    void stop_clean_compression();
+    bool cleaning_compression() const { return cleaning_; }
     // 1.5 (4 Dec 2026): Check compression shows the pixel check on the frame on screen first (pixel_scan.hpp); its card
     // goes on to clean_compression. A cleaned copy on screen, a running clean or no frame: straight to clean_compression.
     void check_compression_visual();
     void close_pixel_scan();
+    // 1.5 final, board A (live_scan.hpp): Check compression plays through the whole shot; after a clean the original
+    // and the cleaned copy play again in step, Before | After.
+    void open_live_scan();
+    bool open_live_scan_compare();       // false: the cleaned copy is not the shot (or its original is gone)
+    void close_live_scan();
     // 1.5 final (design audit): after a clean asked from the pixel check, the check comes back on the same frame of the
     // cleaned copy, Before | After clean (pixel_scan.hpp show_compare).
     void maybe_show_clean_compare();
@@ -943,6 +964,8 @@ private:
     QPushButton* scopes_btn_ = nullptr;
     QStackedWidget* viewer_stack_ = nullptr;
     PixelScanView* pixel_scan_ = nullptr;   // a page of viewer_stack_
+    LiveScanView* live_scan_ = nullptr;     // 1.5 final: the live check, a page of viewer_stack_ too
+    bool live_compare_pending_ = false;     // a clean asked from the live check: Before | After when it lands
     int pixel_scan_back_ = 1;              // the page to go back to
     QImage clean_before_frame_;            // the frame the pixel check read before its clean (maybe_show_clean_compare)
     int clean_before_index_ = -1;
@@ -972,6 +995,7 @@ private:
     QString dead_read_shot_;               // the shot dead_found_ is of
     std::vector<DeadPixel> dead_found_;
     int dead_frames_read_ = 0, dead_src_w_ = 0, dead_src_h_ = 0;
+    bool dead_crowded_ = false;            // 5 Dec 2026: the last read could not tell (too many spots stay put: a still shot)
     bool dead_busy_ = false, dead_show_when_done_ = false;
     std::shared_ptr<bool> dead_alive_ = std::make_shared<bool>(true);   // the finder's thread posts back only while true
     QWidget* panels_ = nullptr;          // the inspector's tab page (#ipanels)
@@ -1065,6 +1089,36 @@ private:
     void sync_timeline_bar();
     QString tl_shot_key() const;
     ScopePlot *wave_ = nullptr, *hist_ = nullptr;
+    // 1.5 final (approved mockup p18): the floating "WAVEFORM · NITS" card over the picture (a tool window: the native
+    // viewer covers any widget over it), the toolbar's Panels | Picture only, the transport's key hints.
+    QWidget* scope_float_ = nullptr;
+    ScopePlot* float_wave_ = nullptr;
+    QPoint scope_float_at_{-1, -1};              // its top-left in the viewer's coordinates (-1: the top-right corner)
+    Seg* panels_seg_ = nullptr;
+    QLabel* tl_hints_ = nullptr;
+    bool picture_only_ = false;
+    bool scopes_wanted() const;                  // what the Scopes button says, on this tab
+    bool scopes_float() const;                   // shown as the floating card, not the column
+    void place_scope_float();
+    struct FloatPanel {
+        QWidget* win = nullptr;
+        QVBoxLayout* body = nullptr;
+        QPoint at{-1, -1};           // dragged top-left in the picture's coordinates (-1: its default place)
+        bool open = false;
+        struct Home {
+            QPointer<QWidget> w, parent;
+            int index = -1;
+            bool hidden = false;
+        };
+        std::vector<Home> homes;     // the panel cards it holds while Picture only is on, and where they came from
+    };
+    std::map<QString, FloatPanel> floats_;
+    QWidget* widget_rail_ = nullptr;
+    std::map<QString, QPushButton*> rail_btns_;
+    QLineEdit* float_prompt_ = nullptr;
+    void build_picture_widgets();
+    void place_picture_widgets();
+    void dock_picture_widgets(bool into_floats);
     class ParadeView* parade_ = nullptr;
     // The learned route's playback cache (28 Oct 2026 review): the first play renders
     // and keeps each frame (at the playback size); once every frame of the shot is in,
@@ -1226,6 +1280,10 @@ private:
     std::unique_ptr<InferenceBackend> backend_;   // used only from the engine's worker
     std::vector<std::filesystem::path> frames_;
     bool cleaning_ = false;   // 1.3: Clean compression is making a copy
+    // 5 Dec 2026: the running clean's stop, read by its jobs (the QProcess and the motion clean's worker); its copy.
+    std::shared_ptr<std::atomic<bool>> clean_stop_;
+    QPointer<QProcess> clean_process_;
+    QString clean_copy_;
     QString compression_status_shot_;   // the shot the Source card's compression line speaks of
     QStringList auto_clean_checked_;    // 1.5: the shots Clean skies has checked for compression this session
     std::unique_ptr<FrameEngine> engine_;         // declared after the backend: destroyed first
@@ -1351,6 +1409,26 @@ private:
     // whatever the route just showed (any route: 6 Nov 2026). quiet: no status message
     // when this frame has no fill. False when nothing was applied.
     bool apply_fill_view(bool quiet = false);
+    // 1.5 (5 Dec 2026): Reflection in a drawn window (app/reflection_panel.cpp).
+    void build_reflection_card(QWidget* parent, QVBoxLayout* into);
+    void sync_reflection_card();
+    void set_reflection_drawing(bool on);
+    bool reflection_drag(double x0, double y0, double x1, double y1);   // false: not drawing a window
+    bool reflection_drag_end();
+    MasterRequest with_reflection(MasterRequest q) const;
+    void apply_reflection_view();
+    QWidget* refl_card_ = nullptr;
+    QCheckBox *refl_on_ = nullptr, *refl_glass_ = nullptr;
+    QComboBox *refl_shape_ = nullptr, *refl_view_ = nullptr;
+    QPushButton* refl_draw_ = nullptr;
+    QSlider* refl_amount_ = nullptr;
+    QLabel *refl_amount_val_ = nullptr, *refl_status_ = nullptr;
+    QDoubleSpinBox *refl_falloff_ = nullptr, *refl_cx_ = nullptr, *refl_cy_ = nullptr, *refl_w_ = nullptr, *refl_h_ = nullptr,
+                   *refl_angle_ = nullptr, *refl_feather_ = nullptr;
+    bool refl_syncing_ = false, refl_drawing_ = false, refl_shown_ = false, refl_running_ = false, refl_again_ = false;
+    std::optional<QPointF> refl_drag_from_;
+    int refl_gen_ = 0;
+    std::thread refl_worker_;   // the reflection preview off the UI thread; joined, never left running
 public:
     void set_fill_view(bool on);
     bool fill_view_on() const { return fill_view_on_; }

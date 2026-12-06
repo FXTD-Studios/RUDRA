@@ -77,6 +77,7 @@ QLabel* readout_row(QVBoxLayout* v, const QString& key, QLabel*& value, QWidget*
     h->setSpacing(6);
     auto* k = new QLabel(key, w);
     k->setProperty("role", "key");
+    k->setProperty("nowrap", true);   // 6 Dec 2026: a key is one line; the value takes what is left
     h->addWidget(k);
     h->addStretch(1);
     value = new QLabel(w);
@@ -279,15 +280,20 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
     QString flag, suggestion, why;
     bool bad = false;
     if (loaded && movie && stream) {
-        auto tag = [](const std::optional<std::string>& value) {
-            return value && !value->empty() ? QString::fromStdString(*value) : QStringLiteral("—");
+        // 6 Dec 2026: "unknown" / "unspecified" count as no tag; compared as QStrings (QLatin1String("—") was three
+        // Latin-1 characters, never the em dash, so an untagged file read "— · —" instead of "Not tagged").
+        const QString none = QStringLiteral("\u2014");
+        auto tag = [&none](const std::optional<std::string>& value) {
+            if (!value || value->empty() || *value == "unknown" || *value == "unspecified" || *value == "reserved") return none;
+            return QString::fromStdString(*value);
         };
         // 1.5 final (second design audit): three rows a colourist reads at a glance; the pixel format, the matrix
         // and every tag are in Details.
         auto colour = [&]() -> QString {
             const QString p = tag(stream->color_primaries), t = tag(stream->color_transfer);
-            if (p == QLatin1String("bt709") && (t == QLatin1String("bt709") || t == QLatin1String("—"))) return QStringLiteral("Rec.709");
-            if (p == QLatin1String("—") && t == QLatin1String("—")) return QStringLiteral("Not tagged");
+            if (p == QLatin1String("bt709") && (t == QLatin1String("bt709") || t == none)) return QStringLiteral("Rec.709");
+            if (p == none && t == QLatin1String("bt709")) return QStringLiteral("Rec.709 (transfer only)");
+            if (p == none && t == none) return QStringLiteral("Not tagged");
             if (t == QLatin1String("smpte2084")) return QStringLiteral("PQ (HDR)");
             if (t == QLatin1String("arib-std-b67")) return QStringLiteral("HLG (HDR)");
             return QStringLiteral("%1 · %2").arg(p, t);
@@ -315,6 +321,7 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             const auto lab = source_curve_label(sug.curve);
             suggestion = QString::fromUtf8(lab.data(), int(lab.size()));
             why = QString::fromStdString(sug.reason);
+            suggested_ = sug.curve;
         }
     } else if (loaded && !movie && still) {
         rows = {{QStringLiteral("Kind"), QStringLiteral("Still / frame sequence")},
@@ -327,8 +334,10 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             const auto lab = source_curve_label(sug.curve);
             suggestion = QString::fromUtf8(lab.data(), int(lab.size()));
             why = QString::fromStdString(sug.reason);
+            suggested_ = sug.curve;
         }
     }
+    if (suggestion.isEmpty()) suggested_.reset();
     set_summary(rows, flag, bad, suggestion, why);
 }
 
@@ -338,7 +347,7 @@ void SourcePanel::set_summary(const std::vector<std::pair<QString, QString>>& ro
     summary_->setVisible(any);
     // No shot, or the colour not read yet: the report is one short line, shown whole.
     inspection_->setVisible(!any || details_open_);
-    details_btn_->setText(details_open_ ? QStringLiteral("Details ▾") : QStringLiteral("Details ▸"));
+    details_btn_->setText(details_open_ ? QStringLiteral("File report ▾") : QStringLiteral("File report ▸"));
     auto* rv = static_cast<QVBoxLayout*>(summary_rows_->layout());
     while (QLayoutItem* it = rv->takeAt(0)) {
         if (it->widget()) it->widget()->deleteLater();
@@ -364,7 +373,23 @@ void SourcePanel::set_summary(const std::vector<std::pair<QString, QString>>& ro
     flag_->style()->polish(flag_);
     suggest_->setText(suggestion.isEmpty() ? QString() : QStringLiteral("Suggested: %1").arg(suggestion));
     suggest_->setToolTip(why);
-    suggest_->setVisible(!suggestion.isEmpty());
+    sync_suggestion();
+}
+
+// 6 Dec 2026 (Ahmed: a better Source card): the suggestion sits under the Curve menu it is about, with Use when the
+// curve on screen is another one, and a quiet tick when it is the suggested one.
+void SourcePanel::sync_suggestion() {
+    if (!suggest_row_) return;
+    const bool any = suggested_.has_value() && summary_ && !summary_->isHidden();
+    suggest_row_->setVisible(any);
+    suggest_->setVisible(any);
+    if (!any) return;
+    const bool using_it = *suggested_ == source_;
+    suggest_use_->setVisible(!using_it);
+    suggest_->setProperty("state", using_it ? "on" : "");
+    suggest_->style()->unpolish(suggest_);
+    suggest_->style()->polish(suggest_);
+    suggest_ok_->setVisible(using_it);
 }
 
 SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
@@ -372,6 +397,9 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(12);
+    // 6 Dec 2026: never smaller than what it holds (the readouts were drawn over the graph on Windows: the pinned
+    // column gave the panel less than its rows need).
+    if (!qEnvironmentVariableIsSet("RUDRA_NO_CARD_MIN")) v->setSizeConstraint(QLayout::SetMinimumSize);
     // 14 Nov 2026: a NoteLabel, whose height is its text's at the column's width; a plain QLabel came up
     // a line short in the pinned column and its last line was drawn under the curve buttons.
     summary_ = new QWidget(this);
@@ -392,16 +420,15 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         auto* sh = new QHBoxLayout;
         sh->setContentsMargins(0, 0, 0, 0);
         sh->setSpacing(8);
-        suggest_ = new QLabel(summary_);
+        suggest_ = new QLabel(this);   // placed under the Curve menu below
         suggest_->setObjectName("sourceSuggest");
         suggest_->setProperty("role", "source-suggest");
         suggest_->setTextFormat(Qt::PlainText);
         suggest_->setWordWrap(false);
         suggest_->setProperty("nowrap", true);   // the pinned column wraps every label (layout.cpp PinWidth): a chip stays one line
         suggest_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-        sh->addWidget(suggest_);
         sh->addStretch(1);
-        details_btn_ = new QPushButton(QStringLiteral("Details ▸"), summary_);
+        details_btn_ = new QPushButton(QStringLiteral("File report ▸"), summary_);
         details_btn_->setObjectName("sourceDetailsBtn");
         details_btn_->setProperty("role", "link");
         details_btn_->setFlat(true);
@@ -421,7 +448,7 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         details_open_ = !details_open_;
         QSettings().setValue(QStringLiteral("ui/sourceDetails"), details_open_);
         inspection_->setVisible(details_open_);
-        details_btn_->setText(details_open_ ? QStringLiteral("Details ▾") : QStringLiteral("Details ▸"));
+        details_btn_->setText(details_open_ ? QStringLiteral("File report ▾") : QStringLiteral("File report ▸"));
     });
     inspect_source(false, false, {});
     // 1.3 (24 Nov 2026, Ahmed): JPEG / MP4 block artifacts, checked (and cleaned when there are any) from here,
@@ -442,6 +469,10 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
                                                 "RUDRA cleans them into a lossless copy at the gentlest strength that removes them "
                                                 "and uses that copy as the shot; the original file is not touched"));
     connect(compression_btn_, &QPushButton::clicked, this, [this] {
+        if (compression_stoppable_) {
+            if (stop_compression) stop_compression();
+            return;
+        }
         if (check_compression) check_compression();
     });
     compression_line_ = new NoteLabel({}, "sourceCompressionStatus", {}, compression_);
@@ -570,8 +601,32 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         });
         ch->addWidget(curve_combo_, 1);
         v->addWidget(crow);
+        suggest_row_ = new QWidget(this);
+        suggest_row_->setObjectName("sourceSuggestRow");
+        auto* sgh = new QHBoxLayout(suggest_row_);
+        sgh->setContentsMargins(0, 0, 0, 0);
+        sgh->setSpacing(8);
+        suggest_->setParent(suggest_row_);
+        sgh->addWidget(suggest_);
+        suggest_ok_ = new QLabel(QStringLiteral("\u2713 in use"), suggest_row_);
+        suggest_ok_->setObjectName("sourceSuggestOk");
+        suggest_ok_->setProperty("role", "note");
+        suggest_ok_->setProperty("nowrap", true);
+        sgh->addWidget(suggest_ok_);
+        sgh->addStretch(1);
+        suggest_use_ = new QPushButton(QStringLiteral("Use"), suggest_row_);
+        suggest_use_->setObjectName("sourceSuggestUse");
+        suggest_use_->setToolTip(QStringLiteral("Set the curve to the suggested one"));
+        suggest_use_->setFixedHeight(26);
+        connect(suggest_use_, &QPushButton::clicked, this, [this] {
+            if (suggested_ && picked) picked(*suggested_);
+        });
+        sgh->addWidget(suggest_use_);
+        suggest_row_->hide();
+        v->addWidget(suggest_row_);
     }
     plot_ = new SourceCurvePlot(this);
+    plot_->setFixedHeight(150);
     v->addWidget(plot_);
     auto* rows = new QWidget(this);
     auto* rv = new QVBoxLayout(rows);
@@ -580,37 +635,68 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     readout_row(rv, "Middle grey (code 118)", grey_, rows);
     readout_row(rv, "Diffuse white (code 235)", white_, rows);
     readout_row(rv, "Clip (code 255)", clip_, rows);
-    readout_row(rv, "vs ACES at grey \u00b7 white", delta_, rows);
+    readout_row(rv, "vs ACES (grey \u00b7 white)", delta_, rows);   // 6 Dec 2026: short enough for one line
     rows->setObjectName("sourceReadouts");
     v->addWidget(rows);
 
     // Calibrate (3.2): three anchors, each a pick button, the code it read,
     // the nits it should be, and its delta against the picker's curve.
-    auto* cal = new QWidget(this);
+    // 1.5 final (6 Dec 2026, Ahmed: the rows were still drawn over each other on Windows): every row is a widget of
+    // its own, of a fixed height, so no layout can squeeze two rows into one; the hint is one line under the title
+    // (it wrapped beside it, and a wrapped QLabel comes up short in the pinned column); the status line is a
+    // NoteLabel (its height is its text's at the column's width) and shares its row with Clear.
+    auto section = [this](const QString& id, const QString& title, const QString& hint, QVBoxLayout*& out) {
+        auto* w = new QWidget(this);
+        w->setObjectName(id);
+        out = new QVBoxLayout(w);
+        out->setContentsMargins(0, 20, 0, 0);
+        out->setSpacing(8);
+        if (!qEnvironmentVariableIsSet("RUDRA_NO_CARD_MIN")) out->setSizeConstraint(QLayout::SetMinimumSize);   // never smaller than what it holds
+        auto* t = new QLabel(title, w);
+        t->setObjectName(id + QStringLiteral("Title"));
+        t->setProperty("role", "card-head");
+        t->setProperty("nowrap", true);
+        out->addWidget(t);
+        auto* h = new NoteLabel(hint, id + QStringLiteral("Hint"), QStringLiteral("note"), w);
+        out->addWidget(h);
+        out->addSpacing(2);
+        return w;
+    };
+    auto status_row = [](QWidget* parent, QVBoxLayout* into, NoteLabel*& line, const QString& line_id, QPushButton*& clear,
+                         const QString& clear_id) {
+        auto* row = new QWidget(parent);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 2, 0, 0);
+        h->setSpacing(12);
+        line = new NoteLabel({}, line_id, QStringLiteral("note"), row);
+        h->addWidget(line, 1, Qt::AlignVCenter);
+        clear = new QPushButton(QStringLiteral("Clear"), row);
+        clear->setObjectName(clear_id);
+        clear->setFixedHeight(28);
+        h->addWidget(clear, 0, Qt::AlignVCenter);
+        into->addWidget(row);
+    };
+
+    QVBoxLayout* cv = nullptr;
+    auto* cal = section(QStringLiteral("calibrate"), QStringLiteral("Calibrate"),
+                        QStringLiteral("Pick a patch on the frame, type its nits."), cv);
     calibrate_ = cal;
-    cal->setObjectName("calibrate");
-    auto* cv = new QVBoxLayout(cal);
-    cv->setContentsMargins(0, 16, 0, 0);
-    cv->setSpacing(10);
-    auto* head = new QWidget(cal);
-    auto* hh = new QHBoxLayout(head);
-    hh->setContentsMargins(0, 0, 0, 0);
-    auto* title = new QLabel("Calibrate", head);
-    title->setProperty("role", "card-head");
-    hh->addWidget(title);
-    hh->addStretch(1);
-    auto* hint = new QLabel("click the frame, type the nits it should be", head);
-    hint->setProperty("role", "note");
-    hh->addWidget(hint);
-    cv->addWidget(head);
-    auto* grid = new QGridLayout;
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(8);
-    grid->setVerticalSpacing(8);   // 1.5 final (Ahmed, 5 Dec): the rows were drawn over each other on Windows
     static const char* kLabels[kMaxCalibrationPoints] = {"Black", "18% grey", "Highlight"};
+    auto* anchors = new QWidget(cal);
+    anchors->setObjectName("calRows");
+    auto* av = new QVBoxLayout(anchors);
+    av->setContentsMargins(0, 0, 0, 0);
+    av->setSpacing(2);
+    cv->addWidget(anchors);
     for (int i = 0; i < kMaxCalibrationPoints; ++i) {
         Row& r = rows_[i];
-        r.pick = new QPushButton(QString::number(i + 1), cal);
+        auto* row = new QWidget(anchors);
+        row->setObjectName(QString("calRow%1").arg(i));
+        row->setFixedHeight(32);
+        auto* h = new QHBoxLayout(row);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(10);
+        r.pick = new QPushButton(QString::number(i + 1), row);
         r.pick->setObjectName(QString("calPick%1").arg(i));
         r.pick->setProperty("role", "pick");
         r.pick->setCheckable(true);
@@ -619,85 +705,57 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         connect(r.pick, &QPushButton::clicked, this, [this, i] {
             if (arm) arm(armed_ == i ? -1 : i);
         });
-        auto* lab = new QLabel(kLabels[i], cal);
+        auto* lab = new QLabel(kLabels[i], row);
         lab->setProperty("role", "key");
-        r.code = new QLabel("\u2014", cal);
+        r.code = new QLabel("\u2014", row);
         r.code->setObjectName(QString("calCode%1").arg(i));
         r.code->setProperty("role", "value");
         r.code->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        r.nits = new QLineEdit(cal);
+        r.code->setToolTip(QStringLiteral("The code the pick read"));
+        r.code->setMinimumWidth(34);
+        r.nits = new QLineEdit(row);
         r.nits->setObjectName(QString("calNits%1").arg(i));
         r.nits->setPlaceholderText("nits");
         r.nits->setAlignment(Qt::AlignRight);
+        r.nits->setFixedSize(88, 28);
         auto* valid = new QDoubleValidator(0.0, 100000.0, 3, r.nits);
         valid->setNotation(QDoubleValidator::StandardNotation);
         r.nits->setValidator(valid);
         connect(r.nits, &QLineEdit::editingFinished, this, [this, i] {
             if (!syncing_) emit_anchor(i, -1);
         });
-        r.delta = new QLabel(cal);
+        r.delta = new QLabel(row);
         r.delta->setObjectName(QString("calDelta%1").arg(i));
         r.delta->setProperty("role", "note");
         r.delta->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        // Each row its own height, and no label wraps (the pinned column wraps labels by default): one line each.
-        for (QWidget* w : std::initializer_list<QWidget*>{lab, r.code, r.delta}) {
-            w->setProperty("nowrap", true);
-            w->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-            w->setMinimumHeight(26);
-        }
-        r.nits->setFixedHeight(26);
-        r.nits->setMinimumWidth(70);
-        grid->setRowMinimumHeight(i, 28);
-        grid->addWidget(r.pick, i, 0, Qt::AlignVCenter);
-        grid->addWidget(lab, i, 1);
-        grid->addWidget(r.code, i, 2);
-        grid->addWidget(r.nits, i, 3);
-        grid->addWidget(r.delta, i, 4);
+        r.delta->setToolTip(QStringLiteral("Against the picker's curve"));
+        for (QWidget* w : std::initializer_list<QWidget*>{lab, r.code, r.delta}) w->setProperty("nowrap", true);
+        h->addWidget(r.pick, 0, Qt::AlignVCenter);
+        h->addWidget(lab, 1, Qt::AlignVCenter);
+        h->addWidget(r.code, 0, Qt::AlignVCenter);
+        h->addWidget(r.nits, 0, Qt::AlignVCenter);
+        h->addWidget(r.delta, 0, Qt::AlignVCenter);
+        av->addWidget(row);
     }
-    grid->setColumnStretch(3, 1);
-    cv->addLayout(grid);
-    fit_line_ = new QLabel(cal);
-    fit_line_->setObjectName("calFit");
-    fit_line_->setProperty("role", "note");
-    fit_line_->setWordWrap(true);
-    cv->addWidget(fit_line_);
-    auto* btns = new QWidget(cal);
-    auto* bh = new QHBoxLayout(btns);
-    bh->setContentsMargins(0, 0, 0, 0);
-    bh->addStretch(1);
-    clear_ = new QPushButton("Clear", btns);
-    clear_->setObjectName("calClear");
+    status_row(cal, cv, fit_line_, QStringLiteral("calFit"), clear_, QStringLiteral("calClear"));
     connect(clear_, &QPushButton::clicked, this, [this] {
         if (cleared) cleared();
     });
-    bh->addWidget(clear_);
-    cv->addWidget(btns);
     v->addWidget(cal);
 
     // Reference (3.4): the graded HDR of this frame, loaded and fitted; the
     // file, the exposure it asks for, the residual, the codes it covered.
-    auto* ref = new QWidget(this);
-    ref->setObjectName("reference");
-    auto* rv2 = new QVBoxLayout(ref);
-    rv2->setContentsMargins(0, 16, 0, 0);
-    rv2->setSpacing(8);
-    auto* rhead = new QWidget(ref);
-    auto* rhh = new QHBoxLayout(rhead);
-    rhh->setContentsMargins(0, 0, 0, 0);
-    auto* rtitle = new QLabel("Reference", rhead);
-    rtitle->setProperty("role", "card-head");
-    rhh->addWidget(rtitle);
-    rhh->addStretch(1);
-    auto* rhint = new QLabel("the graded HDR of this frame", rhead);
-    rhint->setProperty("role", "note");
-    rhh->addWidget(rhint);
-    rv2->addWidget(rhead);
+    QVBoxLayout* rv2 = nullptr;
+    auto* ref = section(QStringLiteral("reference"), QStringLiteral("Reference"),
+                        QStringLiteral("The graded HDR of this frame (EXR, PQ PNG, TIFF)."), rv2);
     auto* rrow = new QWidget(ref);
+    rrow->setFixedHeight(34);
     auto* rrh = new QHBoxLayout(rrow);
     rrh->setContentsMargins(0, 0, 0, 0);
     rrh->setSpacing(8);
-    ref_load_ = new QPushButton("Load…", rrow);
+    ref_load_ = new QPushButton("Load\u2026", rrow);
     ref_load_->setObjectName("refLoad");
+    ref_load_->setFixedHeight(32);
     connect(ref_load_, &QPushButton::clicked, this, [this] {
         if (load_reference) load_reference();
     });
@@ -705,50 +763,68 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
     ref_file_ = new QLabel(rrow);
     ref_file_->setObjectName("refFile");
     ref_file_->setProperty("role", "file");
-    ref_file_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    ref_file_->setMinimumHeight(34);
+    ref_file_->setProperty("nowrap", true);   // one line: the whole name is its tooltip
+    ref_file_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    ref_file_->setFixedHeight(32);
     rrh->addWidget(ref_file_, 1);
     rv2->addWidget(rrow);
     ref_stats_ = new QWidget(ref);
     auto* sg = new QGridLayout(ref_stats_);
-    sg->setContentsMargins(0, 0, 0, 0);
-    sg->setHorizontalSpacing(6);
-    sg->setVerticalSpacing(1);
+    sg->setContentsMargins(0, 4, 0, 0);
+    sg->setHorizontalSpacing(12);
+    sg->setVerticalSpacing(2);
     auto stat = [&](int col, const QString& key, QLabel*& value, const char* name) {
         auto* k = new QLabel(key, ref_stats_);
         k->setProperty("role", "note");
+        k->setProperty("nowrap", true);
         value = new QLabel(ref_stats_);
         value->setObjectName(name);
         value->setProperty("role", "value");
+        value->setProperty("nowrap", true);
         sg->addWidget(k, 0, col);
         sg->addWidget(value, 1, col);
+        sg->setColumnStretch(col, 1);
     };
     stat(0, "Exposure", ref_exposure_, "refExposure");
-    stat(1, "Residual µ · p95", ref_residual_, "refResidual");
+    stat(1, "Residual \u00b5 \u00b7 p95", ref_residual_, "refResidual");
     stat(2, "Codes seen", ref_codes_, "refCodes");
     rv2->addWidget(ref_stats_);
-    ref_line_ = new QLabel(ref);
-    ref_line_->setObjectName("refFit");
-    ref_line_->setProperty("role", "note");
-    ref_line_->setWordWrap(true);
-    rv2->addWidget(ref_line_);
-    auto* rbtns = new QWidget(ref);
-    auto* rbh = new QHBoxLayout(rbtns);
-    rbh->setContentsMargins(0, 0, 0, 0);
-    rbh->addStretch(1);
-    ref_clear_ = new QPushButton("Clear", rbtns);
-    ref_clear_->setObjectName("refClear");
+    status_row(ref, rv2, ref_line_, QStringLiteral("refFit"), ref_clear_, QStringLiteral("refClear"));
     connect(ref_clear_, &QPushButton::clicked, this, [this] {
         if (reference_cleared) reference_cleared();
     });
-    rbh->addWidget(ref_clear_);
-    rv2->addWidget(rbtns);
     v->addWidget(ref);
     // 1.2.6 (user feedback: a cleaner UI, no function lost): the picker and its curve stay in
     // sight; the readouts, Calibrate and Reference are one click away (remembered).
     v->removeWidget(plot_);   // 1.5 final: the graph with the readouts, behind Details
-    add_fold(v, this, QStringLiteral("sourceMore"), QStringLiteral("Details"),
-             {plot_, rows, cal, ref}, QStringLiteral("ui/sourceMoreOpen"));
+    auto* fold = add_fold(v, this, QStringLiteral("sourceMore"), QStringLiteral("Curve details"),
+                          {plot_, rows, cal, ref}, QStringLiteral("ui/sourceMoreOpen"));
+    // 6 Dec 2026 (Ahmed: a better Source card): the two folds are one quiet row of links at the card's foot,
+    // Curve details (the graph and its readouts) on the left and File report (every tag) on the right; it had two
+    // controls both called "Details", one a big grey button.
+    {
+        const int at = v->indexOf(fold);
+        auto* links = new QWidget(this);
+        links->setObjectName("sourceLinks");
+        auto* lh = new QHBoxLayout(links);
+        lh->setContentsMargins(0, 0, 0, 0);
+        lh->setSpacing(12);
+        v->removeWidget(fold);
+        fold->setParent(links);
+        fold->setProperty("role", "link");
+        fold->setFlat(true);
+        fold->setCursor(Qt::PointingHandCursor);
+        fold->setFocusPolicy(Qt::NoFocus);
+        lh->addWidget(fold);
+        lh->addStretch(1);
+        if (QWidget* old = details_btn_->parentWidget(); old && old->layout()) old->layout()->removeWidget(details_btn_);
+        details_btn_->setParent(links);
+        lh->addWidget(details_btn_);
+        v->insertWidget(at, links);
+        // the file report opens under the links, over the graph
+        v->removeWidget(inspection_);
+        v->insertWidget(at + 1, inspection_);
+    }
     sync(SourceCurve::Unknown, {}, -1.0f);
 }
 
@@ -777,12 +853,17 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
     calibration_ = calibration;
     reference_ = reference;
     plot_->set_reference(reference);
+    sync_suggestion();
     const bool has_ref = !reference.empty();
     calibrate_->setEnabled(!has_ref);
     ref_stats_->setVisible(has_ref);
     ref_clear_->setEnabled(has_ref);
     if (has_ref) {
-        ref_file_->setText(QString::fromStdString(reference.file));
+        {   // one line, elided in the middle; the whole path is the tooltip
+            const QString f = QString::fromStdString(reference.file);
+            ref_file_->setToolTip(f);
+            ref_file_->setText(ref_file_->fontMetrics().elidedText(f, Qt::ElideMiddle, std::max(80, ref_file_->width() - 20)));
+        }
         ref_file_->setProperty("state", "");
         const double ev = reference_exposure(reference, source, corpus_ev);
         ref_exposure_->setText((ev >= 0 ? "+" : "") + QString::number(ev, 'f', 2) + " st");
@@ -792,10 +873,11 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
         ref_codes_->setText(QString::number(reference.codes_seen) + " / 256");
         ref_line_->setText(QString::fromStdString(reference_summary(reference, source, corpus_ev)));
     } else {
-        ref_file_->setText("EXR, PQ PNG or TIFF, same frame");
+        ref_file_->setText(QStringLiteral("No file loaded"));
+        ref_file_->setToolTip({});
         ref_file_->setProperty("state", "empty");
         ref_residual_->setProperty("state", "");
-        ref_line_->setText("No reference. Anchors above drive the fit.");
+        ref_line_->setText(QStringLiteral("No reference: the anchors drive the fit."));
     }
     for (QLabel* l : {ref_file_, ref_residual_}) {
         l->style()->unpolish(l);
@@ -826,7 +908,7 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
     syncing_ = false;
     const std::string summary = calibration_summary(usable, source, corpus_ev);
     fit_line_->setText(has_ref ? QStringLiteral("Replaced by the reference.")
-                       : summary.empty() ? QStringLiteral("No anchors. The curve above is the picker's.")
+                       : summary.empty() ? QStringLiteral("No anchors: the picker's curve is used.")
                                          : QString::fromStdString(summary));
     fit_line_->setProperty("state", summary.rfind("These anchors", 0) == 0 ? "bad" : "");
     fit_line_->style()->unpolish(fit_line_);
@@ -849,7 +931,7 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
     if ((source == SourceCurve::Unknown || source == SourceCurve::Aces) && corr.empty()) delta_->setText("identical");
     else
         delta_->setText(stops_text(g, source_code_nits(SourceCurve::Aces, 118, corpus_ev)) + " · " +
-                        stops_text(w, source_code_nits(SourceCurve::Aces, 235, corpus_ev)) + " stops");
+                        stops_text(w, source_code_nits(SourceCurve::Aces, 235, corpus_ev)) + " st");
 }
 
 void SourcePanel::set_compression_status(const QString& text, const QString& state, const QString& button) {
@@ -861,8 +943,10 @@ void SourcePanel::set_compression_status(const QString& text, const QString& sta
         compression_line_->style()->unpolish(compression_line_);
         compression_line_->style()->polish(compression_line_);
     }
-    if (!button.isEmpty())   // 1.5 final: the row says Check, as a Settings row would
-        compression_btn_->setText(button == QLatin1String("Check compression") ? QStringLiteral("Check") : button);
+    if (!button.isEmpty()) {   // 1.5 final: the row says Check, as a Settings row would
+        compression_idle_text_ = button == QLatin1String("Check compression") ? QStringLiteral("Check") : button;
+        if (!compression_stoppable_) compression_btn_->setText(compression_idle_text_);
+    }
     // 1.5 final: the line lives in the Picture health card now (layout.cpp), another layout than this panel's: ask
     // every layout up to the rail for its new height, so a longer line pushes the Shadows row down, never under it.
     for (QWidget* w = compression_line_; w; w = w->parentWidget()) {
@@ -872,8 +956,20 @@ void SourcePanel::set_compression_status(const QString& text, const QString& sta
     }
 }
 
-void SourcePanel::set_compression_busy(bool busy) {
-    if (compression_btn_) compression_btn_->setEnabled(!busy);
+void SourcePanel::set_compression_busy(bool busy, bool stoppable) {
+    if (!compression_btn_) return;
+    const bool stop = busy && stoppable;
+    if (stop != compression_stoppable_) {
+        if (stop && compression_idle_text_.isEmpty()) compression_idle_text_ = compression_btn_->text();
+        compression_stoppable_ = stop;
+        compression_btn_->setText(stop ? QStringLiteral("Stop") : compression_idle_text_.isEmpty() ? QStringLiteral("Check")
+                                                                                                     : compression_idle_text_);
+        compression_btn_->setToolTip(stop ? QStringLiteral("Stop the clean: the shot stays the original")
+                                          : QStringLiteral("Measures JPEG and MP4 block artifacts on 5 frames of the shot. When "
+                                                           "there are any, RUDRA cleans them into a lossless copy and uses that "
+                                                           "copy as the shot; the original file is not touched"));
+    }
+    compression_btn_->setEnabled(!busy || stop);
 }
 
 }  // namespace rudra::app

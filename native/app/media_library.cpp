@@ -1803,7 +1803,7 @@ void MediaPanel::clip_menu(const QStringList& sel, const QPoint& global) {
     const MediaClip* first = lib_->find(p);
     const QString n = sel.size() > 1 ? QStringLiteral(" (%1 clips)").arg(sel.size()) : QString();
     m.addAction(QStringLiteral("Open in viewer") + n + QStringLiteral("\tEnter"), this, [this, sel] { if (open) open(sel); });
-    if (batch) m.addAction(QStringLiteral("Add to batch queue") + n, this, [this, sel] { batch(sel); });
+    if (batch) m.addAction(QStringLiteral("Add to queue") + n, this, [this, sel] { batch(sel); });
     if (settings_menu) settings_menu(m.addMenu(QStringLiteral("Settings")), sel);
     m.addSeparator();
     // 1.5: triage, as a colorist does in a bin: a clip colour and a flag.

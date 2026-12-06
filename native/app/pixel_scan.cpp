@@ -2,9 +2,11 @@
 
 #include <map>
 
+#include <QCheckBox>
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -227,6 +229,7 @@ QScrollArea#pixelScanPanel > QWidget > QWidget { background: {panel}; }
     color: {ink-2}; font-size: 12px; min-height: 28px; padding: 0px 6px; }
 #pixelScanStrength QPushButton:checked, #pixelScanCompare QPushButton:checked { background: {raise}; color: {ink}; }
 #pixelScanStrengthNote { color: {ink-4}; font-family: "Geist"; font-size: 12px; }
+#pixelScan QCheckBox#scanMotionClean { color: {ink-2}; font-family: "Geist"; font-size: 12px; }
 )";
 
 // 1.5 final: the page's colours are the theme's: "{name}" in a style or a label's HTML is that token's colour.
@@ -415,10 +418,28 @@ PixelScanView::PixelScanView(QWidget* parent) : QWidget(parent) {
     strength_note_->setObjectName(QStringLiteral("pixelScanStrengthNote"));
     strength_note_->setWordWrap(true);
     cv->addWidget(strength_note_);
+    // 5 Dec 2026: the motion clean (clean_compression.hpp): a movie averaged in time first, every tone.
+    motion_ = new QCheckBox(QStringLiteral("Clean in time too (movies)"), card_);
+    motion_->setObjectName(QStringLiteral("scanMotionClean"));
+    motion_->setFocusPolicy(Qt::NoFocus);
+    motion_->setToolTip(QStringLiteral(
+        "Each frame of a compressed movie is averaged with two frames before and two after, moved onto it, where they "
+        "match: the codec's noise, crawl and colour smear go in every tone, and the picture's detail stays. Closer to the "
+        "master on every web encode measured; about four times slower. With it, Auto cleans the shadows one level lighter"));
+    motion_->setChecked(QSettings().value(QStringLiteral("clean/motion"), QStringLiteral("auto")).toString() != QLatin1String("off"));
+    connect(motion_, &QCheckBox::toggled, this, [this](bool on) {
+        QSettings().setValue(QStringLiteral("clean/motion"), on ? QStringLiteral("auto") : QStringLiteral("off"));
+        sync_strength();
+    });
+    cv->addWidget(motion_);
     card_go_ = new QPushButton(card_);
     card_go_->setObjectName(QStringLiteral("scanGo"));
     card_go_->setFocusPolicy(Qt::NoFocus);
     connect(card_go_, &QPushButton::clicked, this, [this] {
+        if (cleaning_ && !compare_) {   // 5 Dec 2026: Stop cleaning
+            if (stop_requested) stop_requested();
+            return;
+        }
         if (compare_) {   // after a clean: Done
             stop();
             if (closed) closed();
@@ -552,6 +573,10 @@ void PixelScanView::sync_strength() {
         {QStringLiteral("strong"), QStringLiteral("Strong: for very starved files; may soften fine texture in the shadows.")}};
     const auto it = notes.find(on);
     strength_note_->setText(it == notes.end() ? QString() : it->second);
+    if (motion_) {
+        const QSignalBlocker quiet(motion_);
+        motion_->setChecked(QSettings().value(QStringLiteral("clean/motion"), QStringLiteral("auto")).toString() != QLatin1String("off"));
+    }
 }
 
 void PixelScanView::stop() {
@@ -706,7 +731,10 @@ void PixelScanView::sync_panel() {
                           .arg(b).arg(a).arg(a < b ? QStringLiteral("{ok}") : QStringLiteral("{gold}"))));
         big_sub_->setText(side_after_ ? QStringLiteral("of the shadow blocks are blocky, after the clean")
                                       : QStringLiteral("of the shadow blocks are blocky, before the clean"));
-        say_->setText(a < b ? QStringLiteral("Cleaned at %1. Highlights and mid-tones were not touched.").arg(compare_level_)
+        const bool in_time = compare_level_.contains(QStringLiteral("motion"), Qt::CaseInsensitive);
+        say_->setText(a < b ? (in_time ? QStringLiteral("Cleaned at %1: every tone in time, the shadows also in space.")
+                                       : QStringLiteral("Cleaned at %1. Highlights and mid-tones were not touched."))
+                                  .arg(compare_level_)
                             : QStringLiteral("Cleaned at %1; the shadows changed little on this frame.").arg(compare_level_));
         what_->setText(QStringLiteral("Before and After clean show the same frame. The cleaned copy is the shot now; "
                                       "your file is not touched."));
@@ -714,11 +742,11 @@ void PixelScanView::sync_panel() {
         card_go_->setText(QStringLiteral("Done"));
         strength_->show();
     }
-    card_go_->setEnabled(!cleaning_);
-    if (cleaning_ && !compare_) {
+    card_go_->setEnabled(true);
+    if (cleaning_ && !compare_) {   // 5 Dec 2026: the button stops it
         card_text_->setText(QStringLiteral("RUDRA is cleaning this shot now. The check comes back with Before and After "
                                            "on this frame when it is done."));
-        card_go_->setText(QStringLiteral("Cleaning\u2026"));
+        card_go_->setText(QStringLiteral("Stop cleaning"));
     }
     big_sub_->show();
     card_->show();

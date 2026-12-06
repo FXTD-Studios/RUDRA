@@ -12,6 +12,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 
 #include "rudra/core/calibration.hpp"
 #include "rudra/core/reference_fit.hpp"
@@ -28,6 +29,7 @@ QLabel* health_icon(const QString& kind, QWidget* parent);
 
 
 class Seg;
+class NoteLabel;
 
 // The plot: SDR code on x, nits on a log y; the ACES inverse in grey, the
 // chosen curve in the accent, dashed marks at code 235 and 255.
@@ -78,9 +80,11 @@ public:
     // beside the button says what it found. `state`: "" (not checked), "busy", "ok" or "warn"; `button`, when
     // given, the button's new text ("Check compression", "Use the original").
     std::function<void()> check_compression;
+    std::function<void()> stop_compression;   // 5 Dec 2026: the row's Stop while a clean runs
     std::function<void()> shadow_clean_changed;   // 1.5: Shadows (clean/shadows) picked
     void set_compression_status(const QString& text, const QString& state, const QString& button = {});
-    void set_compression_busy(bool busy);
+    // Busy: the row's button waits; `stoppable` (a clean is running): it says Stop and stops it.
+    void set_compression_busy(bool busy, bool stoppable = false);
     // 29 Nov 2026 (user feedback: "like Nuke"): the shot's EXR colourspace, a Read's colorspace knob. The row is
     // shown with a shot that has EXR frames; a pick comes back through exr_input_picked.
     void set_exr_input(bool shown, ExrInput current);
@@ -115,15 +119,23 @@ private:
     SourceCurvePlot* plot_ = nullptr;
     QLabel *grey_ = nullptr, *white_ = nullptr, *clip_ = nullptr, *delta_ = nullptr;
     Row rows_[kMaxCalibrationPoints];
-    QLabel* fit_line_ = nullptr;
+    NoteLabel* fit_line_ = nullptr;
+    // 6 Dec 2026: the suggested curve, under the Curve menu, with Use (sync_suggestion)
+    std::optional<SourceCurve> suggested_;
+    QWidget* suggest_row_ = nullptr;
+    QPushButton* suggest_use_ = nullptr;
+    QLabel* suggest_ok_ = nullptr;
+    void sync_suggestion();
     QPushButton* clear_ = nullptr;
     QWidget* calibrate_ = nullptr;
     QPushButton *ref_load_ = nullptr, *ref_clear_ = nullptr;
-    QLabel *ref_file_ = nullptr, *ref_exposure_ = nullptr, *ref_residual_ = nullptr, *ref_codes_ = nullptr,
-           *ref_line_ = nullptr;
+    QLabel *ref_file_ = nullptr, *ref_exposure_ = nullptr, *ref_residual_ = nullptr, *ref_codes_ = nullptr;
+    NoteLabel* ref_line_ = nullptr;
     QWidget* ref_stats_ = nullptr;
     QWidget* compression_ = nullptr;          // the row: shown with a shot
     QPushButton* compression_btn_ = nullptr;
+    bool compression_stoppable_ = false;
+    QString compression_idle_text_;           // what the button says when no clean runs
     QLabel* compression_line_ = nullptr;      // a NoteLabel
     QComboBox* shadow_combo_ = nullptr;       // 1.5: the shadow clean (Auto, Off, Light, Standard, Strong)
     QWidget* exr_row_ = nullptr;              // 29 Nov 2026: EXR colourspace, with EXR frames

@@ -296,6 +296,7 @@ void MainWindow::sync_simple() {
     if (auto* key = findChild<QWidget*>("timelineKey"))
         key->setVisible(!simple && QSettings().value(QStringLiteral("timeline/key"), false).toBool());
     if (src_info_) src_info_->setVisible(simple);
+    if (tl_hints_) tl_hints_->setVisible(simple);   // 1.5 final (mockup p18): the keys, on Simple's strip
     // 1.5 final (second design audit, 5 Dec 2026): Full's strip is one row: the timecode, Play, the filmstrip (with its
     // in and out, markers and cache) and "175 / 754". I and O, J K L, Left and Right, Home and End, Ctrl+wheel and
     // Shift+Z do what the buttons did; Loop is View > Loop playback; the key is View > Timeline key.

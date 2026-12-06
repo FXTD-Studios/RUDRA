@@ -1,8 +1,8 @@
 {
   "_note": "1.5 Step 8's gate for the training set (pipeline/data_report.py --gate). Part B starts only when the report passes. Shares of shots unless the key says records. 30 Nov 2026 (Ahmed): no bought footage and no Netflix for now, so the set must be 100 % commercial-clear (HdM academic and Netflix excluded) and the gate is matched to the footage FXTD can use: video hours 2.0 -> 0.2 (FXTD camera 0.10 h + Poly Haven camera moves 0.11 h; the 468 other Poly Haven HDRIs are 2k only, too small for 1280x720 moves), cameras 5 -> 2 (RED, ARRI: the only named cameras held), faces 5 % -> 2 % (real faces are in the FXTD footage only; the Haar cascade also fires on about 35 panorama shots, about 1.6 points, so the true share is about 2.5-3 %). Raise these again when new footage arrives.",
-  "min_video_hours": 0.2,
-  "min_shots": 500,
-  "min_video_shots": 150,
+  "min_video_hours": 0.6,
+  "min_shots": 2000,
+  "min_video_shots": 1200,
   "min_cameras": 2,
   "max_scene_record_share": 0.05,
   "min_real_path_record_share": 0.5,
@@ -15,5 +15,12 @@
     "night": 0.1
   },
   "min_commercial_record_share": 1.0,
-  "_note_2026_11_30_netflix": "Later on 30 Nov 2026 (Ahmed): Netflix Open Content is used under CC BY 4.0 with attribution (docs/LEGAL_QUESTIONS.md Q1); netflix_open_manifest.jsonl is commercial_ok, Meridian = test, Nocturne = train (reports/data_report_1_5_with_netflix.md). HdM stays excluded."
+  "_note_2026_11_30_netflix": "Later on 30 Nov 2026 (Ahmed): Netflix Open Content is used under CC BY 4.0 with attribution (docs/LEGAL_QUESTIONS.md Q1); netflix_open_manifest.jsonl is commercial_ok, Meridian = test, Nocturne = train (reports/data_report_1_5_with_netflix.md). HdM stays excluded.",
+  "_note_2026_12_06_row16": "6 Dec 2026 (Ahmed, 5 Dec: 1.5 trains on Netflix Open Content and FXTD Studios datasets only; no bought footage, no Tears of Steel, no manufacturer samples). The 2 h / 5 cameras target of PLAN_1_5 Step 19 is not reachable with that data and is moved to 1.6. The gate is set at a floor just under what is held after the row 11 ingest (reports/data_report_1_5_row11_train.md: 0.70 h, 2,298 shots, 1,512 video shots, 2 named cameras), so a training set can only grow from here: video hours 0.2 -> 0.6, shots 500 -> 2000, video shots 150 -> 1200; cameras stay 2; every other check unchanged. Disclosed in the release notes' data line. Chimera 59.94p (downloading) adds to it when ingested.",
+  "_previous_2026_11_30": {
+    "min_video_hours": 0.2,
+    "min_shots": 500,
+    "min_video_shots": 150,
+    "min_cameras": 2
+  }
 }

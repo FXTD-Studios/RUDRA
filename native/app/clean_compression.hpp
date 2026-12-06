@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -69,8 +70,32 @@ void set_dead_watch_default_for_tests(bool on);
 bool dead_watch_default();
 bool auto_clean_compression_enabled();
 
+// 5 Dec 2026 (Ahmed: "could we make it better to remove full compression?"): the motion clean. A lossy movie is first
+// cleaned in time (rudra/core/motion_clean.hpp): each frame averaged with two before and two after, moved onto it by
+// block matching, each pixel only where they match. Every spatial filter tried moved web encodes further from their
+// 10-bit masters (they cannot tell a codec's damage from fine detail); this moves them closer, in every tone, on every
+// clip measured (docs/COMPRESSION_FULL_CLEAN_2026-12-05.md). It runs between two ffmpegs: the decode (spp first, when
+// the block grid asks for it) and the copy's encode (the shadow clean after it, FFV1 at 10 bits, the audio, timecode and
+// colour tags of the source). QSettings clean/motion: "auto" (default) or "off".
+inline constexpr int kMotionCleanRadius = 2;
+// Whether a movie is one the motion clean is for: a lossy codec (not a mezzanine one), YUV 4:2:0 or 4:2:2, 8 to 10 bits.
+bool motion_clean_applies(const QString& codec, const QString& pix_fmt);
+// The motion clean's match tolerance in codes (MotionCleanOptions::sigma) for the strength the shadow clean chose (3).
+float motion_clean_sigma(ShadowClean level);
+// The decode: the source (spp at `qp` first, 0: none) as raw yuv4XXp16le frames on stdout, every frame once.
+QStringList clean_decode_arguments(const QString& source, int qp, const QString& chroma);
+// The encode: raw yuv4XXp16le frames of width x height at `rate` on stdin, the shadow clean at `level`, into FFV1 10-bit
+// at `out`, with the source's audio and metadata (its second input) and `colour` (-color_primaries ... as ffprobe named them).
+QStringList clean_encode_arguments(const QString& source, const QString& out, int width, int height, const QString& rate,
+                                   ShadowClean level, const QString& chroma, const QStringList& colour);
+// The whole motion clean of a movie on this thread (the app runs it on a worker): decode | motion clean | encode.
+// progress(frames done) after every frame; false from it stops. An empty string, or what went wrong (with the end of
+// ffmpeg's own log from `log_dir`).
+QString run_motion_clean(const QString& ffmpeg, const QStringList& decode, const QStringList& encode, int width, int height,
+                         const QString& chroma, float sigma, const QString& log_dir, const std::function<bool(int)>& progress);
+
 // The cleaned copies of `source` live here (the app's cache, one folder per source file and strength).
-QString clean_cache_dir(const QString& source, int qp, ShadowClean level = ShadowClean::Off);
+QString clean_cache_dir(const QString& source, int qp, ShadowClean level = ShadowClean::Off, bool motion = false);
 
 struct CleanSidecar {
     QString original;        // the source as it came in (a movie, a still, or a folder of stills)
@@ -83,6 +108,8 @@ struct CleanSidecar {
     ShadowClean shadows = ShadowClean::Off;   // 1.5: the shadow clean, and why that strength
     QString shadows_why;
     double shadow_grid_before = 1.0;
+    int motion_radius = 0;                    // 5 Dec 2026: the motion clean's frames each side (0: none)
+    double motion_sigma = 0.0;
 };
 // The sidecar of a cleaned copy: <movie or still>.rudra_clean.json, or rudra_clean.json in a folder of stills.
 QString clean_sidecar_path(const QString& copy);

@@ -142,7 +142,7 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     auto* tv = new QVBoxLayout(titles);
     tv->setContentsMargins(0, 0, 0, 0);
     tv->setSpacing(2);
-    tv->addWidget(label("Batch", "batchTitle", "batch-title", titles));
+    tv->addWidget(label("Queue", "batchTitle", "batch-title", titles));
     sub_ = label("", "batchSub", "batch-sub", titles);
     tv->addWidget(sub_);
     hh->addWidget(titles);
@@ -173,11 +173,11 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     add_->setMenu(menu);
     connect(a_files, &QAction::triggered, this, [this] {
         add_paths(QFileDialog::getOpenFileNames(
-            this, "Add to the batch", {},
+            this, "Add to the queue", {},
             "Movies and stills (*.mov *.mp4 *.mkv *.mxf *.avi *.m4v *.webm *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.dpx);;All files (*)"));
     });
     connect(a_folder, &QAction::triggered, this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, "Add a folder to the batch");
+        const QString d = QFileDialog::getExistingDirectory(this, "Add a folder to the queue");
         if (!d.isEmpty()) add_paths({d});
     });
     connect(a_current, &QAction::triggered, this, [this] {
@@ -310,7 +310,7 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     fh->setSpacing(12);
     status_ = label("", "batchStatus", "batch-status", row);
     fh->addWidget(status_, 1);
-    stop_now_ = button("Stop now", "batchStopNow", "Stop the shot in hand after its current frame, and the batch", row);
+    stop_now_ = button("Stop now", "batchStopNow", "Stop the shot in hand after its current frame, and the queue", row);
     connect(stop_now_, &QPushButton::clicked, this, [this] { w_->batch_runner().stop_now(); });
     fh->addWidget(stop_now_);
     start_ = button("Start", "batchStart", "Render every waiting shot, one after another", row);
@@ -864,14 +864,14 @@ void BatchPage::refresh() {
         was_running_ = true;
     } else {
         if (was_running_)
-            status_->setText(QStringLiteral("Batch ended: %1 done, %2 waiting%3")
+            status_->setText(QStringLiteral("Queue ended: %1 done, %2 waiting%3")
                                  .arg(done)
                                  .arg(waiting)
                                  .arg(failed ? QStringLiteral(", %1 failed or stopped").arg(failed) : QString()));
         else if (status_->text().isEmpty() || status_->text().startsWith("Ready"))
             status_->setText(model_ready   ? QStringLiteral("Ready \u00b7 %1").arg(e->status_text())
                              : analytic_next ? QStringLiteral("Ready \u00b7 analytic reconstruction (no model needed)")
-                             : waiting == 0  ? QStringLiteral("Nothing waiting: Add to Batch puts the shot on screen here")
+                             : waiting == 0  ? QStringLiteral("Nothing waiting: Add to Queue puts the shot on screen here")
                                              : QStringLiteral("Ready when the learned ACES 2.0 model is loaded"));
         was_running_ = false;
         // 1.5 final (the Batch board): the button says what it does: "Render 3 shots".

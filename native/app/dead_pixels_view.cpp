@@ -11,7 +11,9 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QToolTip>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QVBoxLayout>
 
@@ -50,6 +52,7 @@ QScrollArea#deadPixelsPanel > QWidget > QWidget { background: #1c1c1c; }
 #deadHead { color: #f5f5f5; font-family: "Geist"; font-size: 17px; font-weight: 600; }
 #deadIntro, #deadFoot, #deadLoupeCaption { color: #8e8e8e; font-family: "Geist"; font-size: 12px; }
 #deadSelTitle { color: #f5f5f5; font-family: "Geist"; font-size: 12px; font-weight: 600; }
+#deadDoubt { color: #ff9f0a; font-family: "Geist"; font-size: 12px; }
 #deadPixels QCheckBox { color: #d1d1d1; font-family: "Geist"; font-size: 13px; }
 )";
 
@@ -93,9 +96,23 @@ protected:
                 const QColor c = px < 0 || py < 0 || px >= img.width() || py >= img.height() ? kBg : img.pixelColor(px, py);
                 g.fillRect(QRectF(x * cell, y * cell, cell + 0.5, cell + 0.5), c);
             }
+        // The spot: every pixel the fix fills (5 Dec 2026: a fault through the debayer or a codec is a few pixels).
         g.setPen(QPen(after_ ? kOk : kGold, 2));
         g.setBrush(Qt::NoBrush);
-        g.drawRect(QRectF(4 * cell, 4 * cell, cell, cell).adjusted(-1, -1, 1, 1));
+        const std::uint64_t mask = d.mask ? d.mask : kDeadPixelCentre;
+        for (int b = 0; b < kDeadPixelMaskBits; ++b) {
+            if (!(mask >> b & 1u)) continue;
+            const int mx = b % 7 - 3, my = b / 7 - 3;
+            const int lx = int(std::floor((d.x + mx + 0.5) * sx)) - cx + 4, ly = int(std::floor((d.y + my + 0.5) * sy)) - cy + 4;
+            if (lx < 0 || ly < 0 || lx > 8 || ly > 8) continue;
+            const bool left = lx == 0 || !(mask >> (b - 1) & 1u) || b % 7 == 0, right = lx == 8 || b % 7 == 6 || !(mask >> (b + 1) & 1u);
+            const bool top = ly == 0 || b < 7 || !(mask >> (b - 7) & 1u), bottom = ly == 8 || b + 7 >= kDeadPixelMaskBits || !(mask >> (b + 7) & 1u);
+            const QRectF r(lx * cell, ly * cell, cell, cell);
+            if (left) g.drawLine(r.topLeft(), r.bottomLeft());
+            if (right) g.drawLine(r.topRight(), r.bottomRight());
+            if (top) g.drawLine(r.topLeft(), r.topRight());
+            if (bottom) g.drawLine(r.bottomLeft(), r.bottomRight());
+        }
     }
 
 private:
@@ -177,7 +194,7 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
     go_->setObjectName(QStringLiteral("deadFix"));
     go_->setFocusPolicy(Qt::NoFocus);
     connect(go_, &QPushButton::clicked, this, [this] {
-        if (pixels_.empty()) return;
+        if (pixels_.empty() || (!fixed_ && chosen().empty())) return;
         fixed_ = !fixed_;
         set_after(fixed_);
         sync_panel();
@@ -208,7 +225,7 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
         loupe_before_->setObjectName(QStringLiteral("deadLoupeBefore"));
         loupe_after_->setObjectName(QStringLiteral("deadLoupeAfter"));
         for (auto [l, words] : {std::pair<QWidget*, const char*>{loupe_before_, "Before"},
-                                std::pair<QWidget*, const char*>{loupe_after_, "After · from its 8 neighbours"}}) {
+                                std::pair<QWidget*, const char*>{loupe_after_, "After · from the pixels around it"}}) {
             auto* col = new QVBoxLayout;
             col->setSpacing(6);
             l->setParent(loupes_);
@@ -221,6 +238,15 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
             lh->addLayout(col, 1);
         }
         lv->addLayout(lh);
+        doubt_ = new QLabel(loupes_);
+        doubt_->setObjectName(QStringLiteral("deadDoubt"));
+        doubt_->setWordWrap(true);
+        lv->addWidget(doubt_);
+        include_box_ = new QCheckBox(QStringLiteral("Fix this one"), loupes_);
+        include_box_->setObjectName(QStringLiteral("deadInclude"));
+        include_box_->setFocusPolicy(Qt::NoFocus);
+        connect(include_box_, &QCheckBox::toggled, this, [this](bool on) { set_included(sel_, on); });
+        lv->addWidget(include_box_);
     }
     v->addWidget(loupes_);
 
@@ -236,8 +262,31 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
     hide();
 }
 
+std::vector<DeadPixel> DeadPixelView::chosen() const {
+    std::vector<DeadPixel> out;
+    for (std::size_t i = 0; i < pixels_.size(); ++i)
+        if (i < include_.size() && include_[i]) out.push_back(pixels_[i]);
+    return out;
+}
+
+void DeadPixelView::set_included(int i, bool on) {
+    if (i < 0 || i >= int(include_.size()) || bool(include_[std::size_t(i)]) == on) return;
+    include_[std::size_t(i)] = on;
+    frame_fixed_ = fixed_frame();
+    if (fixed_ && chosen().empty()) {   // the last one taken out: the fix is off
+        fixed_ = false;
+        after_ = false;
+        if (fix_changed) fix_changed(false);
+    } else if (fixed_ && fix_changed) {
+        fix_changed(true);   // the fix again, with this one in or out
+    }
+    sync_panel();
+    update();
+}
+
 QImage DeadPixelView::fixed_frame() const {
-    if (frame_.isNull() || pixels_.empty()) return frame_;
+    const auto pick = chosen();
+    if (frame_.isNull() || pick.empty()) return frame_;
     const int w = frame_.width(), h = frame_.height();
     PlanarBuffer b(3, h, w);
     for (int y = 0; y < h; ++y) {
@@ -245,7 +294,7 @@ QImage DeadPixelView::fixed_frame() const {
         for (int x = 0; x < w; ++x)
             for (int c = 0; c < 3; ++c) b.at(c, y, x) = row[x * 3 + c] / 255.f;
     }
-    fix_dead_pixels(b, pixels_, src_w_, src_h_);
+    fix_dead_pixels(b, pick, src_w_, src_h_);
     QImage out(w, h, QImage::Format_RGB888);
     for (int y = 0; y < h; ++y) {
         uchar* row = out.scanLine(y);
@@ -267,7 +316,7 @@ void DeadPixelView::show_busy(const QString& title) {
 }
 
 void DeadPixelView::show_result(const QImage& frame, int src_w, int src_h, std::vector<DeadPixel> pixels, int frames_read,
-                                bool fixed, const QString& title) {
+                                bool fixed, const QString& title, const std::vector<DeadPixel>& fixed_list) {
     frame_ = frame.convertToFormat(QImage::Format_RGB888);
     src_w_ = src_w > 0 ? src_w : frame_.width();
     src_h_ = src_h > 0 ? src_h : frame_.height();
@@ -278,10 +327,27 @@ void DeadPixelView::show_result(const QImage& frame, int src_w, int src_h, std::
     after_ = fixed;
     busy_ = false;
     title_ = title;
+    // In the fix: what is in it now (the fix on), else every spot the finder is sure of.
+    include_.assign(pixels_.size(), 0);
+    for (std::size_t i = 0; i < pixels_.size(); ++i) {
+        const DeadPixel& d = pixels_[i];
+        if (fixed && !fixed_list.empty())
+            include_[i] = std::any_of(fixed_list.begin(), fixed_list.end(), [&](const DeadPixel& f) { return f.x == d.x && f.y == d.y; });
+        else
+            include_[i] = fixed || d.doubt == DeadPixelDoubt::None;
+    }
     frame_fixed_ = fixed_frame();
     sel_ = pixels_.empty() ? -1 : 0;
     active_ = true;
-    // The list: one row a pixel.
+    rebuild_rows();
+    show();
+    sync_panel();
+    setFocus();
+    update();
+}
+
+void DeadPixelView::rebuild_rows() {
+    // The list: one row a spot.
     while (QLayoutItem* it = list_layout_->takeAt(0)) {
         if (it->widget()) it->widget()->deleteLater();
         delete it;
@@ -293,15 +359,56 @@ void DeadPixelView::show_result(const QImage& frame, int src_w, int src_h, std::
         b->setCheckable(true);
         b->setFocusPolicy(Qt::NoFocus);
         b->setIcon(swatch(pixel_colour(d)));
-        b->setText(QStringLiteral("%1 · %2     %3, %4").arg(i + 1).arg(QString::fromLatin1(dead_pixel_kind_name(d.kind))).arg(d.x).arg(d.y));
-        b->setToolTip(QStringLiteral("Stood out in %1 of the %2 frames read").arg(d.frames).arg(frames_));
+        const bool doubt = d.doubt != DeadPixelDoubt::None;
+        b->setText(QStringLiteral("%1 · %2     %3, %4%5").arg(i + 1).arg(QString::fromLatin1(dead_pixel_kind_name(d.kind))).arg(d.x).arg(d.y)
+                       .arg(d.by_hand ? QStringLiteral("  · added by hand")
+                            : doubt   ? QStringLiteral("  · could be the scene")
+                                      : QString()));
+        b->setToolTip(d.by_hand ? QStringLiteral("Added by hand: fixed from the pixels around it in every frame")
+                                : QStringLiteral("Stood out in %1 of the %2 frames read%3").arg(d.frames).arg(frames_)
+                                      .arg(doubt ? QStringLiteral(". ") + QString::fromLatin1(dead_pixel_doubt_text(d.doubt)) : QString()));
         connect(b, &QPushButton::clicked, this, [this, i] { select(int(i)); });
         list_layout_->addWidget(b);
     }
-    show();
+}
+
+bool DeadPixelView::add_at(int fx, int fy) {
+    if (busy_ || frame_.isNull() || fx < 0 || fy < 0 || fx >= frame_.width() || fy >= frame_.height()) return false;
+    const int w = frame_.width(), h = frame_.height();
+    PlanarBuffer b(3, h, w);
+    for (int y = 0; y < h; ++y) {
+        const uchar* row = frame_.constScanLine(y);
+        for (int x = 0; x < w; ++x)
+            for (int c = 0; c < 3; ++c) b.at(c, y, x) = row[x * 3 + c] / 255.f;
+    }
+    const QRectF p = picture_rect();
+    // About 6 screen pixels round the click, in the frame's pixels (a pixel is hard to hit on a fitted picture).
+    const int radius = std::max(3, int(std::ceil(6.0 * w / std::max(1.0, p.width()))));
+    auto d = dead_pixel_at(b, fx, fy, radius);
+    if (!d) return false;
+    // In the source's pixels: the frame on the page may be a fitted preview, then the spot is its one pixel.
+    const double sx = double(w) / std::max(1, src_w_), sy = double(h) / std::max(1, src_h_);
+    if (std::fabs(sx - 1.0) > 1e-6 || std::fabs(sy - 1.0) > 1e-6) {
+        d->x = std::clamp(int(std::floor((d->x + 0.5) / sx)), 0, src_w_ - 1);
+        d->y = std::clamp(int(std::floor((d->y + 0.5) / sy)), 0, src_h_ - 1);
+        d->mask = kDeadPixelCentre;
+    }
+    for (std::size_t i = 0; i < pixels_.size(); ++i)   // already listed: that one, ticked
+        if (std::abs(pixels_[i].x - d->x) <= 1 && std::abs(pixels_[i].y - d->y) <= 1) {
+            select(int(i));
+            if (!included(int(i))) set_included(int(i), true);
+            return true;
+        }
+    pixels_.push_back(*d);
+    include_.push_back(1);
+    rebuild_rows();
+    frame_fixed_ = fixed_frame();
+    if (pixels_changed) pixels_changed(pixels_);
+    if (fixed_ && fix_changed) fix_changed(true);   // the fix on: this one in it now
+    select(int(pixels_.size()) - 1);
     sync_panel();
-    setFocus();
     update();
+    return true;
 }
 
 void DeadPixelView::stop() {
@@ -337,26 +444,58 @@ void DeadPixelView::sync_panel() {
                                        "frames spread over the shot to find them."));
         return;
     }
+    if (n == 0 && undecided_) {
+        head_->setText(QStringLiteral("Cannot tell on this shot"));
+        intro_->setText(QStringLiteral("%1 frames read, but the shot barely moves: every small light in it stays in the same "
+                                       "place, as a sensor's broken pixel does, so the finder cannot tell them apart. Try a "
+                                       "shot from the same camera that moves, or click a pixel on the picture to add it by "
+                                       "hand.").arg(frames_));
+        return;
+    }
     if (n == 0) {
         head_->setText(QStringLiteral("No dead pixels found"));
-        intro_->setText(frames_ >= 3 ? QStringLiteral("%1 frames read: no pixel stays bright, coloured or black in all of them.")
-                                           .arg(frames_)
-                                     : QStringLiteral("The finder needs a movie or a sequence: one frame cannot tell a "
-                                                      "sensor's pixel from a glint in the scene."));
+        intro_->setText((frames_ >= 3 ? QStringLiteral("%1 frames read: no pixel stays bright, coloured or black in all of them.")
+                                            .arg(frames_)
+                                      : QStringLiteral("The finder needs a movie or a sequence: one frame cannot tell a "
+                                                       "sensor's pixel from a glint in the scene.")) +
+                        QStringLiteral(" Click a pixel on the picture to add one by hand."));
         return;
     }
     head_->setText(n == 1 ? QStringLiteral("1 dead pixel found") : QStringLiteral("%1 dead pixels found").arg(n));
-    intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read), so they come from the camera's "
-                                   "sensor, not the scene.").arg(frames_));
+    const int doubted = int(std::count_if(pixels_.begin(), pixels_.end(), [](const DeadPixel& d) { return d.doubt != DeadPixelDoubt::None; }));
+    const int by_hand = int(std::count_if(pixels_.begin(), pixels_.end(), [](const DeadPixel& d) { return d.by_hand; }));
+    if (by_hand == n)
+        intro_->setText(QStringLiteral("Added by hand: each is taken from the pixels around it in every frame. Click another "
+                                       "pixel on the picture to add it."));
+    else if (doubted == 0)
+        intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read), so they come from the camera's "
+                                       "sensor, not the scene.").arg(frames_));
+    else if (doubted == n)
+        intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read), but so does the scene around them: "
+                                       "they could be small lights in it. Look at each one and tick Fix this one for those "
+                                       "that are the sensor's.").arg(frames_));
+    else
+        intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read). %2 marked could be small lights in "
+                                       "the scene: look at each and tick Fix this one for those that are the sensor's.")
+                            .arg(frames_).arg(doubted));
     const auto rows = list_->findChildren<QPushButton*>();
     for (auto* b : rows) b->setChecked(b->objectName() == QStringLiteral("deadRow%1").arg(sel_));
     if (sel_ >= 0) {
         const DeadPixel& d = pixels_[std::size_t(sel_)];
+        doubt_->setText(QString::fromLatin1(dead_pixel_doubt_text(d.doubt)));
+        doubt_->setVisible(d.doubt != DeadPixelDoubt::None);
+        {
+            const QSignalBlocker quiet(include_box_);
+            include_box_->setChecked(included(sel_));
+        }
         sel_title_->setText(QStringLiteral("%1 · %2 at %3, %4").arg(sel_ + 1).arg(QString::fromLatin1(dead_pixel_kind_name(d.kind)))
                                 .arg(d.x).arg(d.y));
     }
+    const int k = int(chosen().size());
     go_->setText(fixed_ ? QStringLiteral("Undo the fix")
-                        : n == 1 ? QStringLiteral("Fix 1 pixel in every frame") : QStringLiteral("Fix %1 pixels in every frame").arg(n));
+                 : k == 0 ? QStringLiteral("Nothing ticked to fix")
+                 : k == 1 ? QStringLiteral("Fix 1 pixel in every frame") : QStringLiteral("Fix %1 pixels in every frame").arg(k));
+    go_->setEnabled(fixed_ || k > 0);
     go_->setProperty("undo", fixed_);
     go_->style()->unpolish(go_);
     go_->style()->polish(go_);
@@ -399,7 +538,10 @@ void DeadPixelView::paintEvent(QPaintEvent*) {
             g.drawRect(QRectF(c.x() - 1.5, c.y() - 1.5, 3, 3));
         }
         g.setBrush(Qt::NoBrush);
-        g.setPen(QPen(sel ? kAccent : after_ ? kOk : kGold, 2));
+        const bool in = included(int(i));
+        QPen ring(sel ? kAccent : !in ? kInk4 : after_ ? kOk : kGold, 2);
+        if (!in) ring.setStyle(Qt::DashLine);   // left out of the fix (could be the scene)
+        g.setPen(ring);
         g.drawEllipse(c, 17, 17);
         const QString tag = QStringLiteral("%1 · %2").arg(i + 1).arg(QString::fromLatin1(dead_pixel_kind_name(pixels_[i].kind)));
         const QRectF tr(c.x() + 24, c.y() - 10, g.fontMetrics().horizontalAdvance(tag) + 14, 20);
@@ -414,7 +556,8 @@ void DeadPixelView::paintEvent(QPaintEvent*) {
     const QString foot = busy_ ? QStringLiteral("%1 · reading frames").arg(title_)
                          : pixels_.empty() ? title_
                          : after_ ? QStringLiteral("After: every ring's pixel taken from its neighbours")
-                                  : QStringLiteral("Before: click a ring, or a row on the right, to look closer");
+                                  : QStringLiteral("Before: click a ring, or a row on the right, to look closer; click any other "
+                                                   "pixel to add it");
     g.drawText(QRectF(0, p.bottom() + 8, width() - kPanelWidth, kFoot), Qt::AlignCenter, foot);
 }
 
@@ -425,6 +568,16 @@ void DeadPixelView::mousePressEvent(QMouseEvent* e) {
             select(int(i));
             return;
         }
+    // 5 Dec 2026: anywhere else on the picture, a spot the finder missed, added by hand.
+    const QRectF p = picture_rect();
+    if (!busy_ && !frame_.isNull() && p.contains(at)) {
+        const int fx = int((at.x() - p.left()) / p.width() * frame_.width());
+        const int fy = int((at.y() - p.top()) / p.height() * frame_.height());
+        if (!add_at(fx, fy))
+            QToolTip::showText(e->globalPosition().toPoint(),
+                               QStringLiteral("Nothing stands out here: click on the pixel itself (or zoom the window)"), this);
+        return;
+    }
     QWidget::mousePressEvent(e);
 }
 

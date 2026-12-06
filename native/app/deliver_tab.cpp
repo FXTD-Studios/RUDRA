@@ -877,7 +877,7 @@ void MainWindow::deliver_render() {
         return;
     }
     if (deliver_aces() && batch_running()) {   // one master at a time through the engine
-        say(QStringLiteral("The batch queue is rendering through the model; stop it first (the Batch tab)."));
+        say(QStringLiteral("The queue is rendering through the model; stop it first (the Queue tab)."));
         return;
     }
     // 1.5: a MOV chosen for a single still is refused on both routes (the learned one used to write an EXR still instead)

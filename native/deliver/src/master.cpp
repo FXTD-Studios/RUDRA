@@ -187,7 +187,41 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.highlight_detail = j.value("highlight_detail", 1.0);
         r.lossy_source = j.value("lossy_source", false);
         r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
+        r.clip_fill_partial_lift_shared = j.value("clip_fill_partial_lift_shared", false);
         r.clean_skies = j.value("clean_skies", true);
+        if (j.contains("reflection")) {   // 1.5 (5 Dec 2026)
+            const auto& rj = j.at("reflection");
+            ReflectionRequest& rf = r.reflection;
+            rf.enabled = true;
+            if (rj.contains("window")) {
+                const auto& w = rj.at("window");
+                rf.window.ellipse = w.value("shape", std::string("ellipse")) != "rectangle";
+                rf.window.cx = w.value("cx", 0.5f), rf.window.cy = w.value("cy", 0.5f);
+                rf.window.w = w.value("w", 0.4f), rf.window.h = w.value("h", 0.4f);
+                rf.window.angle_deg = w.value("angle", 0.0f), rf.window.feather = w.value("feather", 0.03f);
+            }
+            rf.amount = rj.value("amount", 1.0);
+            rf.glass = rj.value("glass", false);
+            rf.glass_falloff = rj.value("glass_falloff", 2.0);
+            rf.view = rj.value("view", std::string("picture"));
+            rf.source_bits = rj.value("source_bits", 8);
+            if (const std::string why = reflection_window_error(rf.window); !why.empty())
+                return make_error(ErrorCode::InvalidArgument, why);
+            if (!std::isfinite(rf.amount) || rf.amount < 0.0 || rf.amount > 1.0)
+                return make_error(ErrorCode::InvalidArgument, "reflection amount must be within 0 and 1", std::to_string(rf.amount));
+            if (!std::isfinite(rf.glass_falloff) || rf.glass_falloff < 0.0 || rf.glass_falloff > 6.0)
+                return make_error(ErrorCode::InvalidArgument, "reflection glass_falloff must be within 0 and 6", std::to_string(rf.glass_falloff));
+            if (rf.view != "picture" && rf.view != "base" && rf.view != "specular")
+                return make_error(ErrorCode::InvalidArgument, "reflection view must be picture, base or specular", rf.view);
+            if (rf.source_bits < 8 || rf.source_bits > 16)
+                return make_error(ErrorCode::InvalidArgument, "reflection source_bits must be within 8 and 16", std::to_string(rf.source_bits));
+        }
+        if (j.contains("dead_pixels")) {
+            const auto& d = j.at("dead_pixels");
+            r.dead_pixels = dead_pixels_from_json(d.value("spots", nlohmann::json::array()).dump());
+            r.dead_pixels_width = d.value("width", 0);
+            r.dead_pixels_height = d.value("height", 0);
+        }
         if (!std::isfinite(r.highlight_detail) || r.highlight_detail < 0.0 || r.highlight_detail > 4.0)
             return make_error(ErrorCode::InvalidArgument, "highlight_detail must be within 0 and 4", std::to_string(r.highlight_detail));
         r.exposure_ev = j.value("exposure_ev", 0.0);
@@ -254,7 +288,19 @@ std::string master_request_json(const MasterRequest& q) {
     if (q.highlight_detail != 1.0) j["highlight_detail"] = q.highlight_detail;
     if (q.lossy_source) j["lossy_source"] = true;
     if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
+    if (q.clip_fill_partial_lift_shared) j["clip_fill_partial_lift_shared"] = true;
     if (!q.clean_skies) j["clean_skies"] = false;
+    if (q.reflection.enabled) {   // 1.5 (5 Dec 2026)
+        const ReflectionRequest& rf = q.reflection;
+        j["reflection"] = {{"window", {{"shape", rf.window.ellipse ? "ellipse" : "rectangle"}, {"cx", rf.window.cx}, {"cy", rf.window.cy},
+                                       {"w", rf.window.w}, {"h", rf.window.h}, {"angle", rf.window.angle_deg},
+                                       {"feather", rf.window.feather}}},
+                           {"amount", rf.amount}, {"glass", rf.glass}, {"glass_falloff", rf.glass_falloff}, {"view", rf.view},
+                           {"source_bits", rf.source_bits}};
+    }
+    if (!q.dead_pixels.empty())
+        j["dead_pixels"] = {{"width", q.dead_pixels_width}, {"height", q.dead_pixels_height},
+                            {"spots", nlohmann::json::parse(dead_pixels_json(q.dead_pixels))}};
     if (!q.clip_peaks.empty()) {
         auto peaks = nlohmann::json::array();
         for (const auto& c : q.clip_peaks) peaks.push_back({{"x", c.x}, {"y", c.y}, {"nits", c.nits}});
@@ -269,12 +315,17 @@ ClipFillOptions clip_fill_options(const MasterRequest& q) {
     o.overrides = q.clip_peaks;
     o.detail_gain = q.highlight_detail;
     o.legacy_residual = q.clip_fill_legacy_residual;
+    o.partial_lift_shared = q.clip_fill_partial_lift_shared;
     return q.lossy_source ? lossy_source_clip_options(std::move(o)) : o;
 }
 
 Fields analytic_fields_for(const SdrImage& sdr, const MasterRequest& q, ClipFill* detail) {
     if (!q.clip_fill) return analytic_fields(sdr.height(), sdr.width());
     return clip_fill_fields(sdr, kAnalyticConstants, clip_fill_options(q), detail);
+}
+
+void apply_dead_pixel_fix(PlanarBuffer& rgb, const MasterRequest& q) {
+    if (!q.dead_pixels.empty()) fix_dead_pixels(rgb, q.dead_pixels, q.dead_pixels_width, q.dead_pixels_height);
 }
 
 bool clean_skies_applies(const MasterRequest& q, int source_bits) { return q.analytic && q.clean_skies && source_bits == 8; }
@@ -292,6 +343,59 @@ std::string clean_skies_text(const MasterRequest& q, int source_bits) {
     if (!q.clean_skies) return "off";
     return source_bits == 8 ? "on: 8-bit source debanded before the Source curve" : "on: nothing to do on a deeper source";
 }
+}  // namespace
+
+bool reflection_acts(const ReflectionRequest& r) noexcept {
+    return r.enabled && (r.amount < 1.0 || r.glass || r.view != "picture");
+}
+
+namespace {
+
+// The master's nits (its own primaries; the split works per channel) through the Reflection controls, in place.
+// Written back only inside the window (everywhere for the specular view), so every other pixel keeps its value.
+void apply_reflection_request(NitsFrame& nits, const SdrImage& sdr, const ReflectionRequest& rf, SourceCurve curve, bool own_codes,
+                              double exposure_ev) {
+    const int w = nits.width(), h = nits.height();
+    if (w <= 0 || h <= 0 || sdr.width() != w || sdr.height() != h) return;
+    const std::size_t n = std::size_t(w) * std::size_t(h);
+    constexpr double kWhite = 203.0;   // diffuse white, nits: the split works with white at 1.0
+    SceneImage709 img(h, w);
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < n; ++i) img.buffer().plane(c)[i] = float(nits.plane(c)[i] / kWhite);
+    std::vector<float> top(n);
+    for (std::size_t i = 0; i < n; ++i)
+        top[i] = std::max({sdr.buffer().plane(0)[i], sdr.buffer().plane(1)[i], sdr.buffer().plane(2)[i]});
+    ReflectionSource src;
+    src.top = top.data();
+    src.bits = std::clamp(rf.source_bits, 8, 16);
+    src.curve = curve;
+    src.own_codes = own_codes;
+    ReflectionSettings rs;
+    rs.glass_falloff = float(std::clamp(rf.glass_falloff, 0.0, 6.0));
+    const std::vector<float> region = reflection_window_weights(rf.window, w, h);
+    const ReflectionLayers L = separate_reflection(img, src, region, rs, rf.seed);
+    if (L.empty()) return;
+    const float k = float(std::clamp(rf.amount, 0.0, 1.0));
+    const bool specular = rf.view == "specular";
+    double unexpose = 1.0;
+    SceneImage709 out;
+    if (rf.view == "base") {
+        out = SceneImage709(L.base);
+    } else if (specular) {
+        out = img;
+        for (int c = 0; c < 3; ++c)
+            for (std::size_t i = 0; i < n; ++i) out.buffer().plane(c)[i] = std::max(img.buffer().plane(c)[i] - L.base.plane(c)[i], 0.0f);
+    } else if (rf.glass && exposure_ev < 0.0) {
+        out = apply_glass(img, L, float(exposure_ev), rs, k);
+        unexpose = std::exp2(-exposure_ev);
+    } else {
+        out = apply_reflection(img, L, k);
+    }
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < n; ++i)
+            if (specular || L.region[i] > 0.0f) nits.plane(c)[i] = double(out.buffer().plane(c)[i]) * unexpose * kWhite;
+}
+
 }  // namespace
 
 Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, const FrameScalars& scalars,
@@ -339,6 +443,10 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     if (q.anchor) anchor_to_sdr(g.nits, sdr, q.anchor_knee, kAnchorSoftness, settle_hold, target_knots);
     if (q.carry_chroma) carry_source_chroma(g.nits, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma, target_knots);
     if (q.settle_grain) settle_highlight_grain(g.nits, sdr, q.anchor_knee);
+    // 1.5 (5 Dec 2026): Reflection inside the drawn window, on the master at 0 EV, before the Region EV and Exposure (as
+    // the plug-in does). Glass below 0 EV applies the exposure with the reflection's own fall, then takes it back out,
+    // so apply_region_ev applies Exposure once for every pixel.
+    if (reflection_acts(q.reflection)) apply_reflection_request(g.nits, sdr, q.reflection, cp.source, q.own_codes, q.exposure_ev);
     apply_region_ev(g.nits, bands, q.region_softness_stops, double(model.max_hdr) * 10000.0, cp.masks.get(), q.exposure_ev);
     g.params = std::move(cp);
     return g;

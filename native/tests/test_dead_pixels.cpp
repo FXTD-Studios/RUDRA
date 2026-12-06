@@ -1,8 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <random>
 
 #include "rudra/core/dead_pixels.hpp"
+#include "rudra/deliver/master.hpp"
 
 using namespace rudra;
 
@@ -27,6 +30,32 @@ PlanarBuffer frame(int seed, bool faults = true, int w = 64, int h = 64) {
     }
     return b;
 }
+
+// 5 Dec 2026: a scene with texture that moves `seed` x 5 pixels a frame (soft blobs on a level of `base`), grain of
+// `grain` codes, 96 x 96.
+PlanarBuffer moving(int seed, float base = 0.35f, float grain = 0.01f, int w = 96, int h = 96) {
+    PlanarBuffer b(3, h, w);
+    std::mt19937 rng(1000 + seed);
+    std::normal_distribution<float> noise(0.f, grain);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float u = float(x + 5 * seed), v = float(y + 2 * seed);
+            const float tex = 0.12f * std::sin(u * 0.21f) * std::cos(v * 0.17f) + 0.06f * std::sin((u + v) * 0.09f);
+            for (int c = 0; c < 3; ++c) b.at(c, y, x) = std::clamp(base + tex * (1.f - 0.2f * c) + noise(rng), 0.f, 1.f);
+        }
+    return b;
+}
+
+// A photosite as a debayer leaves it: the centre, its 4 direct neighbours at half, the diagonals at a quarter, in one
+// channel (a hot red photosite in linear light, shown in display codes).
+void hot_photosite(PlanarBuffer& b, int x, int y, int c, float lin) {
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+            const float share = (dx == 0 && dy == 0) ? 1.f : (dx == 0 || dy == 0) ? 0.5f : 0.25f;
+            float& v = b.at(c, y + dy, x + dx);
+            v = std::min(1.f, std::pow(std::pow(v, 2.4f) + share * lin, 1.f / 2.4f));
+        }
+}
 }  // namespace
 
 TEST(DeadPixels, FindsHotStuckAndDeadPixelsThatStayInEveryFrame) {
@@ -44,6 +73,7 @@ TEST(DeadPixels, FindsHotStuckAndDeadPixelsThatStayInEveryFrame) {
     EXPECT_EQ(r[2].y, 50);
     EXPECT_EQ(r[2].kind, DeadPixelKind::Dead);
     EXPECT_EQ(r[0].frames, 6);
+    for (const auto& d : r) EXPECT_EQ(d.mask, kDeadPixelCentre) << "a pixel-sharp fault is one pixel";
 }
 
 TEST(DeadPixels, AGlintInOneFrameIsNotASensorFault) {
@@ -99,10 +129,185 @@ TEST(DeadPixels, AFittedPreviewIsFixedWhereThePixelLands) {
 
 TEST(DeadPixels, AListRoundTripsThroughJson) {
     std::vector<DeadPixel> a{{3, 4, DeadPixelKind::Stuck, 1.f, 0.f, 0.f, 9}, {10, 2, DeadPixelKind::Dead, 0, 0, 0, 5}};
+    a[1].mask = kDeadPixelCentre | (kDeadPixelCentre << 1) | (kDeadPixelCentre >> 7);
+    a[1].doubt = DeadPixelDoubt::StillArea;
     const auto b = dead_pixels_from_json(dead_pixels_json(a));
     ASSERT_EQ(b.size(), 2u);
     EXPECT_EQ(b[0].x, 3);
     EXPECT_EQ(b[0].kind, DeadPixelKind::Stuck);
+    EXPECT_EQ(b[0].mask, kDeadPixelCentre);
+    EXPECT_EQ(b[0].doubt, DeadPixelDoubt::None);
     EXPECT_EQ(b[1].frames, 5);
+    EXPECT_EQ(b[1].mask, a[1].mask);
+    EXPECT_EQ(b[1].spot_pixels(), 3);
+    EXPECT_EQ(b[1].doubt, DeadPixelDoubt::StillArea);
     EXPECT_TRUE(dead_pixels_from_json("not json").empty());
+    // A list kept before 5 Dec 2026 (no spot, no doubt) reads as single, sure pixels.
+    const auto old = dead_pixels_from_json(R"([{"x":5,"y":6,"k":0,"r":1,"g":1,"b":1,"n":12}])");
+    ASSERT_EQ(old.size(), 1u);
+    EXPECT_EQ(old[0].mask, kDeadPixelCentre);
+    EXPECT_EQ(old[0].doubt, DeadPixelDoubt::None);
+}
+
+// 5 Dec 2026 (accuracy review): what the first finder missed.
+
+TEST(DeadPixels, AHotPixelOnBlackIsFound) {
+    // The first finder did not count a frame whose surroundings were dark, where a hot pixel shows best.
+    DeadPixelFinder f;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b = moving(i, 0.02f, 0.004f);
+        for (int c = 0; c < 3; ++c) b.at(c, 40, 50) = 0.45f;
+        ASSERT_TRUE(f.add(b));
+    }
+    const auto r = f.result();
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_EQ(r[0].x, 50);
+    EXPECT_EQ(r[0].y, 40);
+    EXPECT_EQ(r[0].kind, DeadPixelKind::Hot);
+    EXPECT_EQ(r[0].doubt, DeadPixelDoubt::None);
+}
+
+TEST(DeadPixels, AFaultThroughTheDebayerIsFoundAndFixedWhole) {
+    // A hot red photosite spreads over 3 x 3 pixels in the debayered frame: found as one spot, and the fix takes the
+    // whole spot out (the first finder fixed the centre only and left a red ring, when it found it at all).
+    DeadPixelFinder f;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b = moving(i, 0.25f);
+        hot_photosite(b, 47, 33, 0, 0.6f);
+        ASSERT_TRUE(f.add(b));
+    }
+    const auto r = f.result();
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_LE(std::abs(r[0].x - 47), 1);
+    EXPECT_LE(std::abs(r[0].y - 33), 1);
+    EXPECT_EQ(r[0].kind, DeadPixelKind::Stuck);   // one channel: red
+    EXPECT_GE(r[0].spot_pixels(), 5);
+    EXPECT_LE(r[0].spot_pixels(), 9);
+    PlanarBuffer clean = moving(20, 0.25f), b = clean;
+    hot_photosite(b, 47, 33, 0, 0.6f);
+    fix_dead_pixels(b, r);
+    float worst = 0;
+    for (int y = 30; y <= 36; ++y)
+        for (int x = 44; x <= 50; ++x) worst = std::max(worst, std::fabs(b.at(0, y, x) - clean.at(0, y, x)));
+    EXPECT_LT(worst, 0.06f) << "no red ring left round it";
+}
+
+TEST(DeadPixels, TwoBrokenPhotositesSideBySideAreOneSpot) {
+    DeadPixelFinder f;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b = moving(i, 0.3f);
+        b.at(1, 60, 30) = 1.f, b.at(1, 60, 31) = 1.f;   // stuck green, two pixels
+        ASSERT_TRUE(f.add(b));
+    }
+    const auto r = f.result();
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_EQ(r[0].y, 60);
+    EXPECT_GE(r[0].spot_pixels(), 2);
+}
+
+TEST(DeadPixels, GrainInTheShadowsIsNotASensor) {
+    // Heavy grain in a dark scene: noise lines up over a few frames somewhere in a frame of a million pixels; the finder
+    // asks a fault to stand clear of the frame's own noise at that level in nearly every frame that could show it.
+    DeadPixelFinder f;
+    for (int i = 0; i < 12; ++i) ASSERT_TRUE(f.add(moving(i, 0.06f, 0.03f, 256, 256)));
+    EXPECT_TRUE(f.result().empty());
+}
+
+TEST(DeadPixels, ALightThatStaysPutInAStillShotIsKeptButDoubted) {
+    // A locked-off shot: nothing moves but the grain, so a small lamp in the scene is in every frame at the same pixel,
+    // as a hot pixel is. It is kept (it may be one) with its doubt, for the user to look at.
+    DeadPixelFinder f;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b = moving(0, 0.3f);   // the same picture each frame
+        std::mt19937 rng(i);
+        std::normal_distribution<float> grain(0.f, 0.008f);
+        for (auto& v : b.span()) v = std::clamp(v + grain(rng), 0.f, 1.f);
+        for (int c = 0; c < 3; ++c) b.at(c, 48, 48) = 0.95f;
+        ASSERT_TRUE(f.add(b));
+    }
+    EXPECT_TRUE(f.scene_still());
+    const auto r = f.result();
+    ASSERT_EQ(r.size(), 1u);
+    EXPECT_EQ(r[0].doubt, DeadPixelDoubt::StillArea);
+    EXPECT_STRNE(dead_pixel_doubt_text(r[0].doubt), "");
+}
+
+TEST(DeadPixels, AGroupOfLightsIsDoubted) {
+    DeadPixelFinder f;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b = moving(i, 0.2f, 0.01f, 128, 128);
+        for (int k = 0; k < 3; ++k)
+            for (int c = 0; c < 3; ++c) b.at(c, 60 + 6 * k, 40 + 9 * k) = 0.9f;
+        for (int c = 0; c < 3; ++c) b.at(c, 20, 110) = 0.9f;   // and one on its own, far from them
+        ASSERT_TRUE(f.add(b));
+    }
+    const auto r = f.result();
+    ASSERT_EQ(r.size(), 4u);
+    int group = 0;
+    for (const auto& d : r) {
+        if (d.x == 110) EXPECT_EQ(d.doubt, DeadPixelDoubt::None);
+        else group += d.doubt == DeadPixelDoubt::Group;
+    }
+    EXPECT_EQ(group, 3);
+}
+
+TEST(DeadPixels, AFixedSpotLeavesThePictureAroundIt) {
+    PlanarBuffer b = moving(3, 0.4f);
+    const PlanarBuffer before = b;
+    DeadPixel d;
+    d.x = 20, d.y = 20;
+    d.mask = kDeadPixelCentre | (kDeadPixelCentre << 1) | (kDeadPixelCentre << 7);   // centre, right, below
+    for (int c = 0; c < 3; ++c) b.at(c, 20, 20) = b.at(c, 20, 21) = b.at(c, 21, 20) = 1.f;
+    EXPECT_EQ(fix_dead_pixels(b, std::span<const DeadPixel>(&d, 1)), 1);
+    int changed = 0;
+    for (int c = 0; c < 3; ++c)
+        for (int y = 0; y < b.height(); ++y)
+            for (int x = 0; x < b.width(); ++x)
+                if (b.at(c, y, x) != before.at(c, y, x)) {
+                    ++changed;
+                    EXPECT_TRUE((y == 20 && (x == 20 || x == 21)) || (y == 21 && x == 20)) << x << "," << y;
+                    EXPECT_NEAR(b.at(c, y, x), before.at(c, y, x), 0.08f);
+                }
+    EXPECT_LE(changed, 9);
+}
+
+// 5 Dec 2026: a spot added by hand, and the fix travelling with the render's request.
+
+TEST(DeadPixels, AClickNearAPixelFindsItAndItsSpread) {
+    PlanarBuffer b = moving(2, 0.3f);
+    hot_photosite(b, 40, 30, 1, 0.7f);   // a hot green photosite, spread by the debayer
+    const auto d = dead_pixel_at(b, 42, 31);   // the click lands two pixels off
+    ASSERT_TRUE(d.has_value());
+    EXPECT_EQ(d->x, 40);
+    EXPECT_EQ(d->y, 30);
+    EXPECT_TRUE(d->by_hand);
+    EXPECT_EQ(d->frames, 0);
+    EXPECT_GE(d->spot_pixels(), 3);   // its spread too
+    EXPECT_FALSE(dead_pixel_at(moving(2, 0.3f), 42, 31).has_value()) << "nothing stands out on the plain picture";
+    const auto back = dead_pixels_from_json(dead_pixels_json(std::vector<DeadPixel>{*d}));
+    ASSERT_EQ(back.size(), 1u);
+    EXPECT_TRUE(back[0].by_hand);
+    EXPECT_EQ(back[0].mask, d->mask);
+}
+
+TEST(DeadPixels, TheFixTravelsWithTheRendersRequest) {
+    MasterRequest q;
+    EXPECT_EQ(master_request_json(q).find("dead_pixels"), std::string::npos);   // none: not written, as before
+    DeadPixel d;
+    d.x = 12, d.y = 9;
+    q.dead_pixels = {d};
+    q.dead_pixels_width = 64, q.dead_pixels_height = 64;
+    const auto r = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(bool(r));
+    ASSERT_EQ(r->dead_pixels.size(), 1u);
+    EXPECT_EQ(r->dead_pixels[0].x, 12);
+    EXPECT_EQ(r->dead_pixels_width, 64);
+    PlanarBuffer b = frame(4);
+    ASSERT_GT(b.at(0, 9, 12), 0.95f);
+    apply_dead_pixel_fix(b, *r);
+    EXPECT_LT(b.at(0, 9, 12), 0.6f);
+    PlanarBuffer half(3, 32, 32, 0.3f);   // a frame of another size takes the spots scaled
+    half.at(0, 4, 6) = 1.f;
+    apply_dead_pixel_fix(half, *r);
+    EXPECT_NEAR(half.at(0, 4, 6), 0.3f, 1e-6f);
 }
