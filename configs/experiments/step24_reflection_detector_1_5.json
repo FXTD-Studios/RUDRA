@@ -46,7 +46,7 @@
   "verdict": "targets missed: per amendment_2026_12_05_model, automatic detection does NOT ship in 1.5. 1.5 ships the region from a Mask (plug-in) and a drawn window (app)",
   "for_later": "closer than the rule cues (recall 0.06 -> 0.53, precision 0.30 -> 0.64). A 1.6 registration could train longer (the 15k steps took 12 min of the 60 allowed), add hard negatives and real glass shots; it must be registered fresh, these val clips are now used"
  },
- "status": "closed for 1.5 as to automatic detection (not shipped); the manual-region split's gate per amendment_2026_12_06_manual_region_gate",
+ "status": "closed 6 Dec 2026: automatic detection not in 1.5 (5 Dec); the manual-region split missed parts (3) and (4) and ships marked Experimental; the frozen real-glass set is kept unscored for 1.6",
  "amendment_2026_12_06_manual_region_gate": {
   "written": "6 Dec 2026, after automatic detection was closed for 1.5 (result_2026_12_05_model_val) and after the real-glass set was frozen (configs/compare_set_reflection_1_5.json), before any score of the shipped split on the composites' test split or the check shots and before any look at the test split's outputs",
   "scope": "1.5 ships the split inside a region the user gives (the plug-in's Mask, the app's drawn window). The gate tests that: parts (3)-(6) as registered, run through the shipped command line (rudra-native master analytic ... --params, the app's own master route). Parts (1) and (2) score an automatic detector, and none ships: they are not run in 1.5. The frozen real-glass set stays unscored and is kept for a fresh 1.6 detector registration",
@@ -56,5 +56,67 @@
   "part6": "recorded: seconds per frame of the command at amount 0.5 on the first frame of each check shot at its own size (1080p where it is), minus the same at amount 1 (the split's own cost)",
   "verdict_rule": "all of (3)-(5) pass: Reflection (Mask / drawn window) ships in 1.5 as built. Any miss: it ships marked Experimental in the app and the plug-in, the miss in the release notes; nothing is tuned on these clips afterwards",
   "runner": "tools/step24_split_gate.py, tmp/STEP24_SPLIT_GATE_1_5.ps1; reports/step24/split_gate.*"
+ },
+ "result_2026_12_06_manual_region_gate": {
+  "run": "tmp/STEP24_SPLIT_GATE_1_5.cmd, 6 Dec 2026 19:44-20:04 Cairo, once (two earlier starts stopped before any score: a missing DLL path, then the EXR reader; neither changed what is scored). Reports: reports/step24/split_gate.md, split_gate_composites.json, split_gate_flicker.json, split_gate_native.txt",
+  "part3": {
+   "verdict": "MISS",
+   "clips": 50,
+   "error_master_stop": 0.51,
+   "error_base_stop": 0.841,
+   "base_minus_master_stop": 0.3315,
+   "ci95": [
+    0.1148,
+    0.5434
+   ],
+   "base_better_clips": 8,
+   "no_pane_clips_mean_change_stop": 0.546,
+   "note": "Base is further from the known base than the master: the split takes out more than the reflection"
+  },
+  "part4": {
+   "verdict": "MISS",
+   "pass": [
+    "01V",
+    "02V",
+    "07V",
+    "testwindow"
+   ],
+   "miss": {
+    "03V": [
+     0.038,
+     0.289
+    ],
+    "04V": [
+     0.018,
+     0.068
+    ],
+    "09V": [
+     0.014,
+     0.05
+    ],
+    "fire": [
+     0.034,
+     0.127
+    ],
+    "Porch": [
+     0.229,
+     0.24
+    ],
+    "water": [
+     0.035,
+     0.166
+    ]
+   },
+   "note": "[T master, T at 0.5], p95 stop"
+  },
+  "part5": {
+   "verdict": "PASS",
+   "tests": 2,
+   "note": "the report first said MISS: it read PowerShell's UTF-16 log as UTF-8 (report reader fixed, scores unchanged)"
+  },
+  "part6": {
+   "split_s_per_frame_1080p": "about +1.0 to +1.1 (04V +1.86)"
+  },
+  "verdict": "Reflection ships marked Experimental in 1.5, as registered (any miss); the miss is in the release notes. Reflection at 1 (the default) is the master bit for bit, so nothing changes unless a user turns it down"
  }
 }

@@ -1036,13 +1036,12 @@ void MainWindow::session_changed(std::uint32_t what) {
     }
     if (what & (Session::Peak | Session::Delivery)) update_pipe();
     if (what & (Session::Peak | Session::View)) update_compare();
+    // 6 Dec 2026: the Reflection card follows the grade with or without a viewer (it stayed "Off" after the tick)
+    if (what & Session::Grade) sync_reflection_card();
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) {
         if (what & Session::Grade) viewer_->set_composite(session_.composite_params());
-        if (what & Session::Grade) {   // 1.5 (5 Dec 2026): Reflection: the panel, and the frame through it
-            sync_reflection_card();
-            apply_reflection_view();
-        }
+        if (what & Session::Grade) apply_reflection_view();   // 1.5 (5 Dec 2026): the frame through Reflection
         if (what & (Session::Peak | Session::Wipe | Session::View | Session::Delivery | Session::Grade)) {
             auto v = viewer_->view();
             v.display_nits = session_.display_nits();
@@ -3694,6 +3693,7 @@ void MainWindow::place_scope_float() {
     const bool show = vb && isVisible() && !isMinimized() && body_stack_ && body_stack_->currentIndex() == 0 && on_picture &&
                       scopes_wanted() && scopes_float() && vb->isVisible();
     place_picture_widgets();   // the rail and the widgets follow the same picture
+    place_reflection_overlay();   // and the Reflection window's outline
     if (!show) {
         scope_float_->hide();
         return;

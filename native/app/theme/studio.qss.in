@@ -653,3 +653,12 @@ QWidget#railCard QPushButton { background: transparent; border: 1px solid transp
 QWidget#railCard QPushButton:hover { background: rgba(255, 255, 255, 0.10); }
 QWidget#railCard QPushButton:checked { background: rgba(10, 132, 255, 0.28); border: 1px solid rgba(10, 132, 255, 0.55); }
 QWidget#railCard QFrame#railRule { background: rgba(255, 255, 255, 0.12); border: none; margin: 2px 6px; }
+
+/* 6 Dec 2026: the Reflection card's tick boxes had no visible box until ticked, and its controls looked the same
+   switched off as on: a box you can see, and dimmed controls while the window is off. */
+QWidget#recReflectionCard QCheckBox { spacing: 8px; }
+QWidget#recReflectionCard QCheckBox::indicator { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink-4); background: var(--panel); }
+QWidget#recReflectionCard QCheckBox::indicator:hover { border: 1px solid var(--accent-line); }
+QWidget#recReflectionCard QCheckBox::indicator:checked { background: var(--accent); border: 1px solid var(--accent-line); }
+QWidget#recReflectionCard QCheckBox:disabled, QWidget#recReflectionCard QDoubleSpinBox:disabled,
+QWidget#recReflectionCard QComboBox:disabled, QWidget#recReflectionCard QPushButton:disabled { color: var(--ink-4); }

@@ -876,7 +876,7 @@ void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& 
     // Reflection (4 Dec 2026): a reflection on glass as its own layer. Glass adds light on top of what is under it, so
     // dimming the reflection shows the picture underneath instead of a flat grey patch.
     OFX::GroupParamDescriptor* refl = desc.defineGroupParam(kReflGroup);
-    refl->setLabels("Reflection", "Reflection", "Reflection on glass");
+    refl->setLabels("Reflection (Experimental)", "Reflection (Exp.)", "Reflection on glass (Experimental: missed its 1.5 test, see the release notes)");
     refl->setOpen(false);
     OFX::ChoiceParamDescriptor* use = desc.defineChoiceParam(kMaskUse);
     use->setLabels("Mask is for", "Mask is for", "What the Mask input does");

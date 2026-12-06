@@ -1,4 +1,4 @@
-<!-- DRAFT for v1.5.0, updated 4 Dec 2026 (the window: Log, Media, timeline, playback disk cache; Clean compression in the shadows; Deliver Frames). Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
+<!-- DRAFT for v1.5.0, updated 6 Dec 2026 (the final app design: Queue, Picture only widgets, Source card, Calibration fold; Reflection Experimental; the final training data with Chimera 59.94p and Tears of Steel). Earlier: 4 Dec (the window: Log, Media, timeline, playback disk cache; Clean compression in the shadows; Deliver Frames). Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
      (2 Dec), the blind viewing compares RUDRA's HDR with the SDR original. Steps 9, 10, 11, 13/16 and 14 are closed;
      Step 15 (clean skies) and the clip-fill -> composite fix passed and are in; Step 17 (AI fill only where nothing is
      left) failed its gates on 4 Dec and is out. Before release, check every line against the
@@ -6,7 +6,7 @@
 # RUDRA 1.5
 
 RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
-AI fill and a master for the shot and says why. The new **Batch** tab renders a list of shots with presets and
+AI fill and a master for the shot and says why. The new **Queue** tab renders a list of shots with presets and
 checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
 stripes. In Resolve, a second effect takes its mask from the picture. **Deliver › For** sets every choice for an
 HDR TV, a phone or YouTube, or a colourist in one click; the viewer can show the SDR **as graded at 100 nits** beside
@@ -14,11 +14,15 @@ RUDRA's HDR; and **Keep super-whites** is no longer experimental and reads ordin
 
 The window is built for long sessions: a **Log** panel along the bottom, a **Media** panel with a column table, hover
 scrubbing and relinking, a **timeline** with in and out points, markers and J K L, and a **playback cache on disk** so
-a long shot plays in real time and a shot opened again is not rendered twice.
+a long shot plays in real time and a shot opened again is not rendered twice. **Picture only** (Tab) gives the picture
+the whole window and keeps the controls you need in see-through floating widgets.
 
 The picture is cleaner too. **Clean skies** takes the bands out of skies and soft gradients from 8-bit sources, and
 far fewer purple specks appear near white on compressed video. Inside blown highlights the master is closer to
 Netflix's own HDR (*Meridian*). Each change was checked against footage it was not tuned on (see [Source](#source)).
+
+**Reflection** (Experimental) dims a reflection on glass, a shop window or a watch face, inside a window you draw on
+the picture.
 
 A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
 [What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
@@ -77,8 +81,21 @@ Everything Auto sets can be changed afterwards.
     timeline opens its settings: memory, the folder, a size limit (64 GB by default; the shots used longest ago go
     first) and **Clear**.
   - The first time it is used RUDRA says where the cache is and offers another folder. A fast SSD plays best.
-- **Source panel**: the source's facts in rows, one line for what to watch, a **Suggested** chip with its reason,
-  and the full report under **Details**.
+- **Source card**: the source's facts in rows (a file without colour tags reads **Not tagged**), the Curve menu with
+  the suggested curve under it, amber with **Use** or green **in use**, and two links: **Curve details** and **File
+  report**.
+- **Picture only** (Tab, or **Panels | Picture only** on the toolbar): the panels step aside and the picture gets the
+  whole window. A glass rail of icons on its left edge opens see-through floating widgets that hold the panels' own
+  controls: **Look** (the curve and the reconstruction), **Picture health**, **Highlights**, **Waveform in nits** and
+  the **AI fill prompt**. Ctrl+1 to Ctrl+5 open them, Esc closes them, each drags by its head and stays where it was
+  left. On Simple's Look the waveform floats over the picture.
+- **Reconstruct in the order the work goes**: Source, Picture health, Reconstruction, Highlights, Reflection, then two
+  folds for what few shots need: **Calibration** (Calibrate and Reference, which used to sit in Source's Details) and
+  Region exposure.
+- **Batch is now Queue** on screen: the tab (**Queue · N**), **Add to Queue**, and **Deliver › Queue…**. Settings and
+  the command line (`rudra-native batch run`) keep their names.
+- **Opening without the compression check**: `RUDRA --no-compression-check` opens shots for that session without the
+  automatic check and clean (**Check compression** still runs when asked).
 
 ## Source
 
@@ -155,7 +172,7 @@ Everything Auto sets can be changed afterwards.
   small light in the scene (its surroundings do not move, or it is one of a group) is marked and left out of the fix
   until you tick **Fix this one**. On a shot that does not move at all it keeps only pixel-sharp spots, and says when
   it cannot tell. Click any other pixel on the page to add one by hand. The fix now reaches every render: movie
-  exports (HDR10, HLG, ProRes) and Batch used to bring the pixels back. Details:
+  exports (HDR10, HLG, ProRes) and the Queue used to bring the pixels back. Details:
   `docs/DEAD_PIXELS_ACCURACY_2026-12-05.md`.
 
 ## Deliver
@@ -173,9 +190,9 @@ Everything Auto sets can be changed afterwards.
   (the Render card's **Frames**). Frame numbers and timecode stay the shot's own. The analytic movie export of a
   movie still renders the whole shot.
 
-## Batch
+## Queue
 
-A **Batch** tab renders a list of shots, on either route.
+A **Queue** tab renders a list of shots, on either route.
 
 - **Presets**: seven built-in (ACES 2065-1 EXR half, ACEScg EXR float and half, ACES 2065-1 EXR half + AI fill,
   ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ 1,000 nits, DPX 10-bit LogC4) and your own, saved by name.
@@ -187,13 +204,13 @@ A **Batch** tab renders a list of shots, on either route.
   GPU at 50 % or more, and a shot that cannot fit fails with the reason. A model export and a batch shot never use
   the GPU at the same time. A batch on the CPU never waits.
 - Exports queued in RUDRA 1.3 are read and kept.
-- **The Batch folder is kept, and Ctrl+B uses it** (in 1.3.3 Ctrl+B always rendered to the Deliver tab's folder).
+- **The Queue folder is kept, and Ctrl+B uses it** (in 1.3.3 Ctrl+B always rendered to the Deliver tab's folder).
   Changing the folder offers to move the shots still waiting; each shot's folder is in its tooltip.
 - **The check before a batch** also lists single stills in a MOV batch (they render as EXR stills) and counts the
   AI fill's unfilled-picture layer in the disk total.
-- **A big batch never freezes the window**: adding a folder of thousands of frames, the check before a run, and the
+- **A big queue never freezes the window**: adding a folder of thousands of frames, the check before a run, and the
   GPU check before each shot (nvidia-smi) now run in the background.
-- **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Batch tab
+- **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Queue tab
   says so and **Use the Deliver tab's** updates the waiting shots. A movie asked of a single still says it renders
   an EXR still.
 
@@ -238,6 +255,25 @@ A **Batch** tab renders a list of shots, on either route.
 - **Colour management (OpenFX 1.5)**: the plug-in now also accepts sRGB display input and reads it as the same
   light in BT.1886 codes before anything else sees it. Wide-gamut SDR (P3, Rec.2020) is still flagged, not
   converted. Details: [OFX_PLUGIN.md](OFX_PLUGIN.md).
+
+## Reflection (Experimental)
+
+Reflection splits a reflection on glass from what is behind it, inside a region you give: the plug-in's Mask, or a
+window you draw in the app (Reconstruct › Reflection). At 100 %, the default, the result is the master bit for bit;
+lower it to take the reflection down. **Draw** marks the window with a drag across the glass, and a dashed outline
+shows it on the picture. Reflection works on the analytic picture: while the learned ACES 2.0 model shows the
+picture, the card's **Show the analytic picture** switches the viewer (Deliver is not changed). It is marked **Experimental** because it missed its registered test
+(`configs/experiments/step24_reflection_detector_1_5.json`, result_2026_12_06_manual_region_gate):
+
+- On 50 test composites whose base is known, the picture with the reflection taken out was further from that base
+  than the master was (0.84 against 0.51 stop of error inside the glass; better on 8 of 50): it removes more than the
+  reflection.
+- At 50 % on the ten check shots, flicker rose past its limit on six (for example 03V 0.04 -> 0.29 stop, water
+  0.04 -> 0.17); 01V, 02V, 07V and testwindow were within it.
+- It adds about one second a frame at 1080p.
+
+Finding the glass by itself is not in 1.5: a small detector was trained and missed its validation target (recall
+0.53, precision 0.64 against 0.6 each), so the region is always yours to give.
 
 ## What is not in 1.5
 
@@ -302,9 +338,11 @@ A **Batch** tab renders a list of shots, on either route.
 
 - Training-data tools for later releases: SDR paths through OCIO, a damage stage, camera moves through HDRIs, a pair
   generator and a data report (`reports/data_report_1_5_*.md`).
-- The 1.5 training set: about 0.7 hours of video in 2,298 shots from Netflix Open Content, Poly Haven and FXTD
-  Studios datasets, two named cinema cameras. The plan's target of 2 hours and five cameras moves to 1.6; the data
-  gate (`configs/data_gate_1_5.json`) is set just under what is held, so the set can only grow.
+- The 1.5 training set: 1.09 hours of video in 2,598 shots in its training split (1.33 hours, 3,135 shots in all
+  splits) from Netflix Open Content (now with *Chimera* at 59.94p and *Cosmos Laundromat*), *Tears of Steel*, Poly
+  Haven and FXTD Studios datasets, three named cinema cameras (RED EPIC-X Dragon, Sony F65, ARRI ALEXA). The plan's
+  target of 2 hours and five cameras was not reached; the data gate (`configs/data_gate_1_5.json`) is set just under
+  what is held, so the set can only grow (`reports/data_report_1_5_row11_train.md`).
 - CI runs the release workflow on every pull request into main labelled `release`. Publishing still happens only
   from a tag.
 
@@ -313,5 +351,10 @@ A **Batch** tab renders a list of shots, on either route.
 [Netflix Open Content](https://opencontent.netflix.com/) (*Meridian*, *Nocturne*, *Chimera*, *Sparks*, *Sol Levante*, © Netflix, Inc.; the HDR grade of *Cosmos Laundromat*, a Blender Foundation film, CC BY), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode), was used to train and score the 1.5 experiments
 above: frames were sampled and converted (colour space, resolution, crops); the footage is not redistributed. Netflix
-provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it. Full
+provides it as is, without warranties, and does not endorse RUDRA. No model in this release was trained on it.
+
+[*Tears of Steel*](https://mango.blender.org/), (CC) Blender Foundation | mango.blender.org, licensed under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), is in the 1.5 training set (frames sampled and converted;
+not redistributed, and no frame of it is published: its actors keep their personality rights). No model in this
+release was trained on it either. Full
 notices: [NOTICE](../NOTICE). <!-- Checked 4 Dec 2026: the models 1.5 ships or downloads are RUDRA_ACES_2 and AI fill v5 (CC0 Poly Haven and ambientCG, authored Blender scenes, FXTD footage; research_genfill_v5_data_20261122 "commercial_clean"); the packagers refuse the Beta 2 sdr2hdr_* weights, and checkpoints/models.json only serves the Python web UI. Step 13's small model (trained on development pairs that include Netflix Nocturne) did not ship: it missed its val trigger on 5 Dec 2026, so this sentence stands. -->

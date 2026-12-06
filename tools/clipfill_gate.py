@@ -63,7 +63,12 @@ TRUTH_LOSSY = False
 # the same build; the change acts only with lossy source on, so the truth part renders with it too.
 EXPERIMENTS = {"row24": {"variants": {"before": {"clip_fill_partial_lift_shared": False},
                                       "after": {"clip_fill_partial_lift_shared": True}},
-                         "out": "row24_gate", "truth_lossy": True}}
+                         "out": "row24_gate", "truth_lossy": True},
+               # 6 Dec 2026 (configs/experiments/row24b_partial_lift_soft_1_5.json): the same rule with the share coming in
+               # smoothly (clip_fill_partial_lift_soft_stops 0.05, the build's default); before as row 24's
+               "row24b": {"variants": {"before": {"clip_fill_partial_lift_shared": False},
+                                       "after": {"clip_fill_partial_lift_shared": True, "clip_fill_partial_lift_soft_stops": 0.05}},
+                          "out": "row24b_gate", "truth_lossy": True}}
 PU_LIMIT, FLICKER_LIMIT, SAT_POINTS, HUE_DEG = -0.10, 0.01, 0.02, 0.5
 
 
@@ -305,8 +310,9 @@ def load(part: str) -> list:
 
 
 def cmd_report(a) -> int:
-    row24 = OUT.name == "row24_gate"
-    out = {"registration": "configs/experiments/" + ("row24_partial_lift_shared_1_5.json" if row24 else "clipfill_composite_gain_1_5.json"),
+    row24 = OUT.name in ("row24_gate", "row24b_gate")
+    reg = {"row24_gate": "row24_partial_lift_shared_1_5.json", "row24b_gate": "row24b_partial_lift_soft_1_5.json"}
+    out = {"registration": "configs/experiments/" + reg.get(OUT.name, "clipfill_composite_gain_1_5.json"),
            "parts": {}}
     md = ["# " + ("Row 24, shared lift on partly clipped near-whites" if row24 else "Clip fill handover") + ": gate parts (2)-(4)", ""]
     # (2) truth
@@ -379,7 +385,7 @@ def main(argv=None) -> int:
     ap.add_argument("--budget", type=float, default=0.0, help="minutes, then stop (run again to go on)")
     ap.add_argument("--keep", action="store_true", help="keep the rendered masters")
     ap.add_argument("--experiment", choices=["clipfill"] + list(EXPERIMENTS), default="clipfill",
-                    help="clipfill: clipfill_composite_gain_1_5 (3 Dec); row24: row24_partial_lift_shared_1_5")
+                    help="clipfill: clipfill_composite_gain_1_5 (3 Dec); row24: row24_partial_lift_shared_1_5; row24b: row24b_partial_lift_soft_1_5")
     a = ap.parse_args(argv)
     if a.experiment != "clipfill":
         global VARIANTS, OUT, WORK, TRUTH_LOSSY

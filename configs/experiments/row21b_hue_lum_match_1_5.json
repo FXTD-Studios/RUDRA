@@ -1,0 +1,19 @@
+{
+ "name": "row21b_hue_lum_match_1_5",
+ "purpose": "1.5 checklist row 21, second registration: the shoulder's colour shift in bright saturated areas (03V +75 %, 04 +40 % saturation against plain BT.1886), skin left alone, with brightness exactly the 1.5 default's.",
+ "registered": "6 Dec 2026, before any score of this variant (Ahmed: 1.5 is the last free release, so failed tasks get a fix in 1.5)",
+ "why": "configs/experiments/row21_hue_skin_guard_1_5.json passed colour (dE ITP colour-only -3.18 [-4.59, -1.33]), skin, below-knee and flicker, and failed one bound: PU21 at -3 EV, mean +0.64 dB but lower end -0.116 against -0.10, the interval wide because of Sol Levante's 5 shots. The rule's brightness change is not what it is for: its purpose is colour.",
+ "change": "tools/row21b_hue_lum.render_v2: row 21's rule (tools/row21_hue_skin.render_rule: log2 gain = (1 - a_eff) 2 t_ch^3 + a_eff 2 t_max^3, a_eff = 0.5 (1 - w_skin)), then each pixel scaled so its BT.2020 luminance equals the shoulder's: chromaticity from the rule, luminance from the default. Nothing tuned.",
+ "data": {
+  "gate": "configs/compare_set_realsdr_dev_1_5.json (Nocturne, Sparks, Cosmos Laundromat; Netflix's Dolby Vision trim pass against the HDR master, every 3rd frame, 24 shots): never scored for this rule's colour",
+  "reported": "row 21's own sets (Meridian encode 143 shots + Sol Levante 5 shots), and the ten check shots"
+ },
+ "success_criteria": {
+  "gate": "ALL of, on the development titles, rule minus shoulder, 95 % interval by bootstrap over shots (20,000 draws, seed 20261206): (1) highlight colour-only Delta E ITP (max code above 165): upper end below 0; (2) PU21 at -3 and +3 EV: no frame differs by 0.01 dB or more (identical by construction: checked, not assumed); (3) skin pixels identical to the shoulder's; (4) pixels with max code 165 or less identical; (5) flicker on each check shot no more than the shoulder's + 0.01 stop (tools/step10_flicker.Meter)",
+  "after_pass": "the native shoulder gets the same rule (core, beside the BT.1886 shoulder), its own tests (skin, below-knee, luminance equal), then the default; the release notes' known limit on bright colours is replaced",
+  "fallback": "the known limit stays, and Source > BT.1886 stays the advice for bright colour"
+ },
+ "pre_checks_2026_12_06": "synthetic codes 0.5-1.0: luminance equal to the shoulder's to 4e-16, chromaticity the rule's to 2e-16, and it differs from the shoulder's chromaticity (up to 0.12). No real frame scored.",
+ "compute": "CPU, about 1-2 h with 6 workers: tmp/ROW21B_24C_1_5.cmd",
+ "status": "registered 6 Dec 2026; not run"
+}

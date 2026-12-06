@@ -55,14 +55,35 @@ def run_master(exe: str, image: Path, out: Path, window: dict, amount: float) ->
                        capture_output=True, text=True)
     dt = time.perf_counter() - t0
     if r.returncode != 0 or not out.exists():
-        raise SystemExit(f"rudra-native master failed on {image}: {r.stderr.strip()[-400:]}")
+        code = r.returncode & 0xFFFFFFFF
+        hint = " (0xC0000135: a DLL it needs was not found)" if code == 0xC0000135 else ""
+        raise SystemExit(f"rudra-native master failed on {image}: exit {r.returncode} (0x{code:08X}){hint}; "
+                         f"out exists: {out.exists()}\nstderr: {r.stderr.strip()[-600:]}\nstdout: {r.stdout.strip()[-600:]}")
     return dt
 
 
 def read_exr(p: Path) -> np.ndarray:
+    # 6 Dec: the OpenEXR module first, as tools/bisect_09v_specks.py reads rudra-native's masters (the venv's OpenCV
+    # returned None on them on Windows); OpenCV only if the module is missing. Channels R, G, B in any layer naming.
+    try:
+        import OpenEXR
+    except ImportError:
+        OpenEXR = None
+    if OpenEXR is not None:
+        try:
+            with OpenEXR.File(str(p), separate_channels=True) as f:
+                ch = f.channels()
+                names = {k.split(".")[-1].upper(): k for k in ch}
+                if all(c in names for c in "RGB"):
+                    return np.stack([np.asarray(ch[names[c]].pixels, np.float32) for c in "RGB"], -1)
+                raise SystemExit(f"unreadable {p}: channels {sorted(ch)}")
+        except SystemExit:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise SystemExit(f"unreadable {p}: {e}")
     im = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
     if im is None:
-        raise SystemExit(f"unreadable {p}")
+        raise SystemExit(f"unreadable {p} (OpenCV, and the OpenEXR module is not installed)")
     return im[..., :3][..., ::-1].astype(np.float32)   # BGR -> RGB
 
 
@@ -207,7 +228,9 @@ def cmd_flicker(a) -> int:
 def cmd_report(a) -> int:
     c = json.loads((OUT / "split_gate_composites.json").read_text(encoding="utf-8"))
     f = json.loads((OUT / "split_gate_flicker.json").read_text(encoding="utf-8"))
-    native = (OUT / "split_gate_native.txt").read_text(encoding="utf-8", errors="replace") if (OUT / "split_gate_native.txt").exists() else ""
+    # 6 Dec: PowerShell's Tee-Object writes UTF-16; read either encoding (part (5) passed but was reported as a miss)
+    raw = (OUT / "split_gate_native.txt").read_bytes() if (OUT / "split_gate_native.txt").exists() else b""
+    native = raw.decode("utf-16", errors="replace") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", errors="replace")
     p5 = "PASSED" in native and "FAILED" not in native
     lines = ["# Step 24: the manual-region split's gate (1.5)", "",
              "Registered: configs/experiments/step24_reflection_detector_1_5.json, amendment_2026_12_06_manual_region_gate. "

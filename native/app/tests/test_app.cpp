@@ -12710,3 +12710,25 @@ TEST(LiveScan, TheCleanedCopyPlaysAgainstItsOriginal) {
     std::filesystem::remove_all(dir);
     QSettings().clear();
 }
+
+// 6 Dec 2026 (Ahmed: "I can't tick it"): the Reflection card answers clicks with no shot and with one.
+TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
+    Window win("full");
+    auto& w = win.w;
+    auto* on = w.findChild<QCheckBox*>("reflOn");
+    ASSERT_NE(on, nullptr);
+    on->window()->show();
+    EXPECT_TRUE(on->isEnabled());
+    EXPECT_TRUE(on->isVisibleTo(on->window()));
+    QTest::mouseClick(on, Qt::LeftButton, {}, QPoint(on->width() / 2, on->height() / 2));
+    EXPECT_TRUE(w.session().grade.reflection.enabled);
+    EXPECT_TRUE(on->isChecked());
+    auto* x = w.findChild<QDoubleSpinBox*>("reflCx");
+    if (x) { EXPECT_TRUE(x->isEnabled()); }
+    if (auto* c = w.findChild<QWidget*>("recReflectionCard")) {
+        w.resize(2000, 1250); w.show(); QApplication::processEvents();
+        if (qEnvironmentVariableIsSet("RUDRA_GRAB_REFL")) c->grab().save(qEnvironmentVariable("RUDRA_GRAB_REFL"));
+        EXPECT_LE(c->width(), c->parentWidget()->width());   // the card fits the inspector (Draw was cut off)
+        EXPECT_NE(c->findChild<QLabel*>("reflStatus")->text().indexOf("At 100 %"), -1);
+    }
+}

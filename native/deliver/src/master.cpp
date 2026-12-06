@@ -188,6 +188,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.lossy_source = j.value("lossy_source", false);
         r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
         r.clip_fill_partial_lift_shared = j.value("clip_fill_partial_lift_shared", false);
+        r.clip_fill_partial_lift_soft_stops = j.value("clip_fill_partial_lift_soft_stops", 0.05);
         r.clean_skies = j.value("clean_skies", true);
         if (j.contains("reflection")) {   // 1.5 (5 Dec 2026)
             const auto& rj = j.at("reflection");
@@ -289,6 +290,7 @@ std::string master_request_json(const MasterRequest& q) {
     if (q.lossy_source) j["lossy_source"] = true;
     if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
     if (q.clip_fill_partial_lift_shared) j["clip_fill_partial_lift_shared"] = true;
+    if (q.clip_fill_partial_lift_soft_stops != 0.05) j["clip_fill_partial_lift_soft_stops"] = q.clip_fill_partial_lift_soft_stops;
     if (!q.clean_skies) j["clean_skies"] = false;
     if (q.reflection.enabled) {   // 1.5 (5 Dec 2026)
         const ReflectionRequest& rf = q.reflection;
@@ -316,6 +318,7 @@ ClipFillOptions clip_fill_options(const MasterRequest& q) {
     o.detail_gain = q.highlight_detail;
     o.legacy_residual = q.clip_fill_legacy_residual;
     o.partial_lift_shared = q.clip_fill_partial_lift_shared;
+    o.partial_lift_soft_stops = q.clip_fill_partial_lift_soft_stops;
     return q.lossy_source ? lossy_source_clip_options(std::move(o)) : o;
 }
 

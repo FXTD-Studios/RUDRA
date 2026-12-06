@@ -1,0 +1,24 @@
+{
+ "name": "row24c_hybrid_source_1_5",
+ "purpose": "1.5 checklist row 24a, second registration: a better default Source for real SDR.",
+ "registered": "6 Dec 2026, before any score of this curve",
+ "why": "configs/experiments/row24a_default_source_1_5.json: Reinhard beat the BT.1886 shoulder at -3 EV (the highlights) on the development titles, +1.60 dB [+0.36, +2.87], and not at +3 EV (mid-tones and shadows), -0.31 [-2.58, +1.72] (Nocturne -2.53). The hybrid takes each where it won.",
+ "honest_note": "the idea comes from row 24a's development results, so the development titles are reported, not the gate. Reinhard was also scored on the Meridian encode and the aom pairs (row 18: it won there at both ends); the hybrid itself has never been scored anywhere.",
+ "change": "tools/row24c_hybrid_source.hybrid: per channel, the shoulder's inverse up to code 165 (its own knee); above it, the shoulder's value at the knee times Reinhard's rise from the knee (tools/step20_realsdr.MENU's reinhard:11.2:srgb), continuous at the knee. Nothing tuned. Synthetic ramp: monotone, equal to the shoulder below the knee, 6.58 at code 255 (shoulder 4.0, Reinhard 11.2).",
+ "data": {
+  "gate": [
+   "configs/compare_set_realsdr_meridian_1_5.json (Netflix's Meridian SDR encode, 143 shots)",
+   "configs/compare_set_realsdr_1_5.json (aom pairs, Meridian + Sol Levante, 12 shots)"
+  ],
+  "reported": "configs/compare_set_realsdr_dev_1_5.json (24 shots)",
+  "flicker": "the ten check shots in D:/video"
+ },
+ "scorer": "as row 24a: tools/step16_source_curve.score_pred, luminance PU21-PSNR at -3 and +3 EV after one mid-tone exposure fit; 95 % interval by bootstrap over shots (seed 20261206)",
+ "success_criteria": {
+  "gate": "ALL of: (1) Meridian encode: -3 EV lower end above 0 and +3 EV lower end above -0.10 dB; (2) aom pairs: both lower ends above -0.10 dB; (3) check shots: flicker T p95 no more than the shoulder's + 0.01 stop on every shot",
+  "decision": "a pass is evidence, not the change itself: the default changes every user's highlights (code 255 reads 6.6 instead of 4.0 times diffuse white), so Ahmed decides after the report, with the check shots side by side. If it ships: a native Source entry 'BT.1886 + Reinhard top' with its tests, then the default.",
+  "fallback": "the shoulder stays the default; Reinhard stays in the menu"
+ },
+ "compute": "CPU, about 1-2 h with 6 workers: tmp/ROW21B_24C_1_5.cmd",
+ "status": "registered 6 Dec 2026; not run"
+}

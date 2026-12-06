@@ -1205,6 +1205,12 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     writer.close()                                   # every frame on disk before the report
     stats['seconds'] = round(time.time() - t0, 1)
     stats['timing_seconds'] = {k: round(v, 1) for k, v in tm.items()}
+    try:   # 1.5 Step 21: the model's parts, when RUDRA_GENFILL_PROFILE is set (rudra/genfill/model.py)
+        from rudra.genfill import model as _gm
+        if _gm._PROFILING:
+            stats['model_parts_seconds'] = {k: round(v, 2) for k, v in _gm.PROFILE.items()}
+    except Exception:  # noqa: BLE001
+        pass
     stats['flagged_frames'] = sum(1 for f in per_frame if f['flagged'])
     stats['fallback_frames'] = sum(1 for f in per_frame if f['fell_back'])
     if settler is not None:

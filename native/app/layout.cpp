@@ -1574,7 +1574,7 @@ QWidget* MainWindow::build_right_rail() {
         anv->addWidget(hl.first);
     }
     // 1.5 (5 Dec 2026): Reflection on glass, in a window drawn on the picture (app/reflection_panel.cpp).
-    anv->addWidget(label("Reflection", "recReflectionTitle", "title", rec));
+    anv->addWidget(label("Reflection (Experimental)", "recReflectionTitle", "title", rec));   // 6 Dec: missed its gate (Step 24)
     {
         auto rc = card(rec, 12, 8);
         rc.first->setObjectName("recReflectionCard");

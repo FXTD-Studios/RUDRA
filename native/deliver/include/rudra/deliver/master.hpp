@@ -146,6 +146,8 @@ struct MasterRequest {
     // Acceptance only (configs/experiments/row24_partial_lift_shared_1_5.json): true turns on 5 Dec's shared lift on
     // partly clipped pixels, which failed its gate and is off in 1.5. Not set by the app.
     bool clip_fill_partial_lift_shared = false;
+    // 6 Dec 2026 (row 24b): with the shared lift, how many stops of reordering bring it in fully (0: 5 Dec's all or nothing).
+    double clip_fill_partial_lift_soft_stops = 0.05;
     // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): the analytic route on an 8-bit source debands the
     // SDR before the Source curve (a lossy 8-bit movie also gets the light temporal denoise), and its 10-bit movie
     // master is dithered. On by default; in the JSON only when off ("clean_skies": false).

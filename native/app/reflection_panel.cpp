@@ -4,6 +4,7 @@
 // export, Batch and the command line all make the same picture. Reflection at 100 %, no Glass and the Picture view are
 // the master bit for bit: the viewer then shows its own GPU picture as before.
 #include "main_window.hpp"
+#include "aces_engine.hpp"
 #include "widgets.hpp"
 
 #include <QApplication>
@@ -13,6 +14,10 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStackedWidget>
+#include <QTimer>
 #include <QPointer>
 #include <QPushButton>
 #include <QSlider>
@@ -22,6 +27,7 @@
 #include <cmath>
 
 #include "rudra/core/baseline.hpp"
+#include "rudra/core/viewport.hpp"
 #include "rudra/deliver/master.hpp"
 #ifdef RUDRA_APP_VIEWER
 #include "rudra/render/viewer_window.hpp"
@@ -41,8 +47,61 @@ QDoubleSpinBox* spin(QWidget* parent, const QString& id, double lo, double hi, d
     s->setSuffix(suffix);
     s->setToolTip(tip);
     s->setKeyboardTracking(false);
+    s->setMinimumWidth(56);   // 6 Dec: the card fits the inspector's width (it ran past it and clipped Draw)
+    s->setMinimumHeight(32);  // and keeps the inspector's row height without its arrows
     return s;
 }
+
+// 6 Dec 2026: the Reflection window's outline over the picture. Frameless, see-through and transparent for input, so the
+// drag that draws the window still reaches the viewer under it.
+class ReflectionOverlay : public QWidget {
+public:
+    explicit ReflectionOverlay(QWidget* owner)
+        : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus |
+                             Qt::NoDropShadowWindowHint) {
+        setObjectName("reflOverlay");
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_ShowWithoutActivating, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+    }
+    QRectF picture;          // the frame on screen, in this window's coordinates
+    ReflectionWindow window;
+    bool drawing = false;    // Draw is armed: a hint until the first drag
+
+protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        if (picture.isEmpty()) return;
+        const QPointF c(picture.left() + window.cx * picture.width(), picture.top() + window.cy * picture.height());
+        const double w = window.w * picture.width(), h = window.h * picture.height();
+        p.save();
+        p.translate(c);
+        p.rotate(window.angle_deg);
+        const QRectF r(-w / 2, -h / 2, w, h);
+        QPainterPath path;
+        if (window.ellipse) path.addEllipse(r);
+        else path.addRect(r);
+        p.setPen(QPen(QColor(0, 0, 0, 170), 3.0));          // a dark edge so the line shows on white glass too
+        p.drawPath(path);
+        QPen line(QColor(64, 156, 255), 1.6, Qt::DashLine);
+        line.setDashPattern({6, 4});
+        p.setPen(line);
+        p.drawPath(path);
+        p.restore();
+        const QString tag = drawing ? QStringLiteral("Drag over the glass") : QStringLiteral("Reflection");
+        QFont f = font();
+        f.setPointSizeF(9.5);
+        f.setBold(true);
+        p.setFont(f);
+        const QRectF t(c.x() - 80, c.y() - h / 2 - 24, 160, 18);
+        p.setPen(QColor(0, 0, 0, 200));
+        p.drawText(t.translated(1, 1), Qt::AlignCenter, tag);
+        p.setPen(QColor(64, 156, 255));
+        p.drawText(t, Qt::AlignCenter, tag);
+    }
+};
 
 }  // namespace
 
@@ -60,17 +119,21 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_on_->setObjectName("reflOn");
     refl_on_->setToolTip("Turn the window on: inside it, the reflection is split from what is under the glass");
     top->addWidget(refl_on_, 1);
+    into->addLayout(top);
+    // 6 Dec: shape and Draw on their own row, so the card is no wider than the inspector
+    auto* shape_row = new QHBoxLayout();
     refl_shape_ = new QComboBox(parent);
     refl_shape_->setObjectName("reflShape");
     refl_shape_->addItem("Ellipse", "ellipse");
     refl_shape_->addItem("Rectangle", "rectangle");
-    top->addWidget(refl_shape_);
+    refl_shape_->setMinimumWidth(80);
+    shape_row->addWidget(refl_shape_, 1);
     refl_draw_ = new QPushButton("Draw", parent);
     refl_draw_->setObjectName("reflDraw");
     refl_draw_->setCheckable(true);
     refl_draw_->setToolTip("Drag on the picture from one corner of the glass to the other");
-    top->addWidget(refl_draw_);
-    into->addLayout(top);
+    shape_row->addWidget(refl_draw_);
+    into->addLayout(shape_row);
 
     auto* amt = new QHBoxLayout();
     auto* al = new QLabel("Reflection", parent);
@@ -92,7 +155,9 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_glass_->setObjectName("reflGlass");
     refl_glass_->setToolTip("With Exposure below 0, the reflection falls faster than the rest, as on real glass");
     glass->addWidget(refl_glass_, 1);
-    refl_falloff_ = spin(parent, "reflFalloff", 0.0, 6.0, 0.5, 1, " st/st", "Stops of reflection lost per stop of exposure");
+    refl_falloff_ = spin(parent, "reflFalloff", 0.0, 6.0, 0.5, 1, " st", "Stops of reflection lost per stop of exposure (st per st)");
+    refl_falloff_->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    refl_falloff_->setMinimumWidth(60);
     glass->addWidget(refl_falloff_);
     into->addLayout(glass);
 
@@ -105,11 +170,15 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_view_->addItem("Under the glass", "base");
     refl_view_->addItem("Reflection only", "specular");
     refl_view_->setToolTip("Check the split: what is under the glass, or the reflection alone. Masters use it too");
+    refl_view_->setMinimumWidth(80);
     show->addWidget(refl_view_, 1);
     into->addLayout(show);
 
     auto* grid = new QGridLayout();
-    grid->setHorizontalSpacing(8);
+    grid->setHorizontalSpacing(10);
+    grid->setVerticalSpacing(8);
+    grid->setColumnStretch(1, 1);
+    grid->setColumnStretch(3, 1);
     refl_cx_ = spin(parent, "reflCx", -50.0, 150.0, 1.0, 1, " %", "Centre across the picture");
     refl_cy_ = spin(parent, "reflCy", -50.0, 150.0, 1.0, 1, " %", "Centre down the picture");
     refl_w_ = spin(parent, "reflW", 0.5, 200.0, 1.0, 1, " %", "Width, a share of the picture's width");
@@ -119,6 +188,7 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     const std::pair<const char*, QDoubleSpinBox*> cells[] = {{"X", refl_cx_}, {"Y", refl_cy_}, {"W", refl_w_},
                                                              {"H", refl_h_}, {"Angle", refl_angle_}, {"Edge", refl_feather_}};
     for (int i = 0; i < 6; ++i) {
+        cells[i].second->setButtonSymbols(QAbstractSpinBox::NoButtons);   // room for "50.0 %" (type, scroll or drag)
         grid->addWidget(new QLabel(cells[i].first, parent), i / 2, (i % 2) * 2);
         grid->addWidget(cells[i].second, i / 2, (i % 2) * 2 + 1);
     }
@@ -128,6 +198,19 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_status_->setProperty("role", "note");
     refl_status_->setWordWrap(true);
     into->addWidget(refl_status_);
+    refl_route_ = new QPushButton(parent);
+    refl_route_->setObjectName("reflRoute");
+    refl_route_->setToolTip("The viewer shows the learned ACES 2.0 model's picture while the model is loaded; Reflection "
+                            "works on the analytic picture. This switches what the viewer shows (Deliver is unchanged)");
+    refl_route_->hide();
+    connect(refl_route_, &QPushButton::clicked, this, [this] {
+        const bool to_analytic = aces_routed();
+        set_aces_viewer(!to_analytic);
+        log(to_analytic ? QStringLiteral("Reflection: the viewer shows the analytic picture (the learned ACES 2.0 picture: the button again)")
+                        : QStringLiteral("Reflection: the viewer shows the learned ACES 2.0 picture again"));
+        sync_reflection_card();
+    });
+    into->addWidget(refl_route_);
 
     // Every control writes the whole state back: one undo step per change (a slider: one per drag).
     auto commit = [this](bool undo_step) {
@@ -184,13 +267,73 @@ void MainWindow::sync_reflection_card() {
     QString s;
     if (!r.enabled) s = QStringLiteral("Off. Turn it on and Draw a window over the glass.");
     else if (use_model_) s = QStringLiteral("Reflection works on the analytic reconstruction; it is off while a model reconstructs.");
+    else if (aces_routed())
+        s = QStringLiteral("The viewer shows the learned ACES 2.0 picture, and Reflection works on the analytic one: you can "
+                           "draw the window here, and see its effect after switching below.");
+    else if (headroom_routed()) s = QStringLiteral("Reflection works on the analytic picture; it is off while Keep super-whites shows it.");
     else if (r.amount >= 1.0 && !r.glass && r.view == "picture") s = QStringLiteral("At 100 %: the picture is unchanged. Lower Reflection to dim it.");
     else s = QStringLiteral("Shown on the frame on screen and in every master and movie made from this shot.");
     refl_status_->setText(s);
+    if (refl_route_) {
+        const bool engine_ready = aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready && !frames_.empty();
+        refl_route_->setText(aces_routed() ? QStringLiteral("Show the analytic picture") : QStringLiteral("Back to the learned ACES picture"));
+        refl_route_->setVisible(engine_ready && (aces_routed() || r.enabled));
+    }
+    place_reflection_overlay();
+}
+
+// The outline follows the window's settings, the picture's zoom and pan, and the main window; shown while the window
+// is on and the picture is on screen. A light poll catches zoom and pan, which the viewer does not announce.
+void MainWindow::place_reflection_overlay() {
+#ifdef RUDRA_APP_VIEWER
+    const ReflectionState& r = session_.grade.reflection;
+    QWidget* host = findChild<QWidget*>("viewerHost");
+    const QSize fs = reflection_frame_size();
+    const bool show = r.enabled && viewer_ && host && !fs.isEmpty() && isVisible() && !isMinimized() && host->isVisible() &&
+                      viewer_stack_ && viewer_stack_->currentWidget() == host && body_stack_ && body_stack_->currentIndex() == 0;
+    if (!show) {
+        if (refl_overlay_) refl_overlay_->hide();
+        if (refl_overlay_timer_) refl_overlay_timer_->stop();
+        return;
+    }
+    if (!refl_overlay_) {
+        refl_overlay_ = new ReflectionOverlay(this);
+        refl_overlay_timer_ = new QTimer(this);
+        refl_overlay_timer_->setInterval(120);
+        connect(refl_overlay_timer_, &QTimer::timeout, this, [this] { place_reflection_overlay(); });
+    }
+    auto* o = static_cast<ReflectionOverlay*>(refl_overlay_);
+    const QRect g(host->mapToGlobal(QPoint(0, 0)), host->size());
+    const PlacedRect pr = place(viewer_->viewport(), ViewSize{double(host->width()), double(host->height())},
+                                ViewSize{double(fs.width()), double(fs.height())});
+    const QRectF pic(pr.left, pr.top, pr.width, pr.height);
+    const bool moved = o->geometry() != g || o->picture != pic || !(o->window == r.window) || o->drawing != refl_drawing_;
+    if (o->geometry() != g) o->setGeometry(g);
+    o->picture = pic, o->window = r.window, o->drawing = refl_drawing_;
+    if (!o->isVisible()) o->show();
+    if (moved) o->update();
+    o->raise();
+    if (!refl_overlay_timer_->isActive()) refl_overlay_timer_->start();
+#endif
 }
 
 void MainWindow::set_reflection_drawing(bool on) {
     if (on && session_.painted_band() >= 0) arm_mask(-1);   // one pointer mode at a time
+#ifdef RUDRA_APP_VIEWER
+    // 6 Dec 2026 (Ahmed: Draw does nothing): the drag has to land on the picture itself. A Before | After or scan page
+    // in front of it takes the drag instead, so Draw brings the picture forward, and says in the log what it saw.
+    if (on) {
+        QWidget* host = findChild<QWidget*>("viewerHost");
+        const QWidget* page = viewer_stack_ ? viewer_stack_->currentWidget() : nullptr;
+        log(QStringLiteral("Reflection Draw: viewer %1, frame %2, route %5, page %3%4")
+                .arg(viewer_ ? "yes" : "no", reflection_frame_size().isEmpty() ? "no" : "yes",
+                     page ? page->objectName() : QStringLiteral("none"),
+                     host && page != host ? QStringLiteral(" (bringing the picture forward)") : QString(),
+                     aces_routed() ? QStringLiteral("learned ACES") : headroom_routed() ? QStringLiteral("super-whites")
+                                                                        : QStringLiteral("analytic")));
+        if (host && viewer_stack_ && page != host) viewer_stack_->setCurrentWidget(host);
+    }
+#endif
     refl_drawing_ = on;
     refl_drag_from_.reset();
     if (refl_draw_ && refl_draw_->isChecked() != on) {
@@ -206,16 +349,27 @@ void MainWindow::set_reflection_drawing(bool on) {
         r.enabled = true;
         session_.set_reflection(r);
     }
+    if (!on) apply_reflection_view();   // the drag is over: the frame through the new window (skipped while dragging)
+    place_reflection_overlay();
 }
 
 // A drag on the picture while Draw is on: the window spans from where it started to where the pointer is (frame
 // pixels), kept upright; the shape, the angle and the edge stay as they were.
+QSize MainWindow::reflection_frame_size() const {
+    if (current_frame_) return {current_frame_->sdr.width(), current_frame_->sdr.height()};
+    if (aces_sdr_img_) return {aces_sdr_img_->width(), aces_sdr_img_->height()};
+    if (shot_video_ && shot_video_->stream) return {shot_video_->stream->width, shot_video_->stream->height};
+    return {};
+}
+
 bool MainWindow::reflection_drag(double x0, double y0, double x1, double y1) {
-    if (!refl_drawing_ || !current_frame_) return false;
-    const double W = std::max(current_frame_->sdr.width(), 1), H = std::max(current_frame_->sdr.height(), 1);
+    const QSize fs = reflection_frame_size();   // 6 Dec: any route (on the learned ACES route there is no legacy frame)
+    if (!refl_drawing_ || fs.isEmpty()) return false;
+    const double W = std::max(fs.width(), 1), H = std::max(fs.height(), 1);
     if (!refl_drag_from_) {
         refl_drag_from_ = QPointF(x0, y0);
         session_.reflection_press();
+        log(QStringLiteral("Reflection Draw: drag started at %1, %2 (frame pixels)").arg(x0, 0, 'f', 0).arg(y0, 0, 'f', 0));
     }
     const QPointF a = *refl_drag_from_;
     ReflectionState r = session_.grade.reflection;
@@ -253,6 +407,7 @@ MasterRequest MainWindow::with_reflection(MasterRequest q) const {
 void MainWindow::apply_reflection_view() {
 #ifdef RUDRA_APP_VIEWER
     if (!viewer_ || !current_frame_) return;
+    if (refl_drag_from_) return;   // 6 Dec: while the window is being dragged only its outline moves; the frame follows on release
     const bool route_ok = !use_model_ && !aces_routed() && !headroom_routed();
     MasterRequest q = master_request();
     const bool acts = route_ok && reflection_acts(q.reflection) && !playing();

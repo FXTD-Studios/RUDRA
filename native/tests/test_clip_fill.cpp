@@ -888,4 +888,17 @@ TEST(ClipFillLossy, ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple) {
             if (lo < 249 || lo > 253) continue;   // near-whites the fill classes partly clipped
             EXPECT_GE(green_ratio(f, y, x), 0.97f) << y << "," << x;
         }
+    // 6 Dec 2026 (row 24b): the 5 Dec rule, all or nothing (partial_lift_soft_stops 0), clears the speck too; the soft
+    // share (the default 0.05) gives the same answer wherever the reorder is plain, and never a gain outside the two.
+    ClipFillOptions hard = after;
+    hard.partial_lift_soft_stops = 0.0;
+    const ClipFill fh = reconstruct_clipped(sdr, kEv, hard);
+    ASSERT_FALSE(fh.gain_log2.empty());
+    EXPECT_GE(green_ratio(fh, 4, 4), 0.97f);
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < std::size_t(h * w); ++i) {
+            const float a0 = old_fill.gain_log2.plane(c)[i], a1 = fh.gain_log2.plane(c)[i], s0 = f.gain_log2.plane(c)[i];
+            EXPECT_GE(s0, std::min(a0, a1) - 1e-5f) << c << "," << i;
+            EXPECT_LE(s0, std::max(a0, a1) + 1e-5f) << c << "," << i;
+        }
 }

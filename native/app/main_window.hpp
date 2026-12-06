@@ -1429,6 +1429,13 @@ private:
     std::optional<QPointF> refl_drag_from_;
     int refl_gen_ = 0;
     std::thread refl_worker_;   // the reflection preview off the UI thread; joined, never left running
+    // 6 Dec 2026 (Ahmed: "Draw does not work"): the window drawn on the picture, outlined over the viewer in a see-through
+    // window that lets every click through (a widget over the native viewer would be covered by it).
+    QWidget* refl_overlay_ = nullptr;
+    QTimer* refl_overlay_timer_ = nullptr;
+    void place_reflection_overlay();
+    QPushButton* refl_route_ = nullptr;   // 6 Dec: switch the viewer to the analytic picture, where Reflection shows
+    QSize reflection_frame_size() const;  // the shot's frame size on any route (the learned ACES route keeps no legacy frame)
 public:
     void set_fill_view(bool on);
     bool fill_view_on() const { return fill_view_on_; }

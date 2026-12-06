@@ -187,6 +187,12 @@ int main(int argc, char** argv) {
         grab_delay = rest[i + 1].toInt();
         rest.remove(i, 2);
     }
+    // 6 Dec 2026 (Ahmed): --no-compression-check, or RUDRA_NO_COMPRESSION_CHECK=1, opens shots without the automatic
+    // compression check and clean (Clean skies' check on open). For this run only; Check compression still works by hand.
+    if (const qsizetype i = rest.indexOf("--no-compression-check"); i >= 0 || qEnvironmentVariableIsSet("RUDRA_NO_COMPRESSION_CHECK")) {
+        rudra::app::set_auto_clean_for_tests(false);
+        if (i >= 0) rest.remove(i);
+    }
     // 1.5 final (6 Dec 2026): --setting key=value (repeatable) sets a setting before the window is made, for the
     // review grabs (an open fold, a remembered choice). Values true / false are booleans.
     for (qsizetype i = rest.indexOf("--setting"); i >= 0 && i + 1 < rest.size(); i = rest.indexOf("--setting")) {

@@ -35,6 +35,30 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+# 1.5 Step 21 (6 Dec 2026): where the model's own time goes (row 32). Off unless RUDRA_GENFILL_PROFILE is set: then
+# the GPU is synchronised around each part so the seconds are the part's own (it slows the run a little, which is why
+# it is off for users). run.py reports PROFILE beside its own timings.
+PROFILE: dict[str, float] = {'vae_encode': 0.0, 'vae_decode': 0.0, 'transformer': 0.0}
+_PROFILING = bool(os.environ.get('RUDRA_GENFILL_PROFILE'))
+
+
+class _part:
+    def __init__(self, key: str, device):
+        self.key, self.device = key, device
+
+    def __enter__(self):
+        if _PROFILING:
+            if str(self.device).startswith('cuda'):
+                torch.cuda.synchronize()
+            self.t = time.perf_counter()
+
+    def __exit__(self, *exc):
+        if _PROFILING:
+            if str(self.device).startswith('cuda'):
+                torch.cuda.synchronize()
+            PROFILE[self.key] += time.perf_counter() - self.t
+        return False
+
 PROMPT_PASSES = ('blend', 'single')
 SOLVERS = ('unipc', 'euler')   # 1.5 (v6): FillSettings.solver
 BASE_PROMPT = ('scene-referred high dynamic range footage, natural light, physically plausible '
@@ -322,7 +346,8 @@ class WanFill:
         """(1, 3, F, H, W) in [-1, 1] -> normalised latents (1, 16, 1 + (F-1)/4, H/8, W/8), float32."""
         if self._swap:
             self._transformer_to_device(False)
-        z = self.vae.encode(video.to(self.device, torch.float32)).latent_dist.mode()
+        with _part('vae_encode', self.device):
+            z = self.vae.encode(video.to(self.device, torch.float32)).latent_dist.mode()
         return (z.float() - self._mean.to(z.device)) * self._inv_std.to(z.device)
 
     @torch.no_grad()
@@ -330,7 +355,8 @@ class WanFill:
         if self._swap:
             self._transformer_to_device(False)
         z = z.to(self.device, torch.float32) / self._inv_std.to(self.device) + self._mean.to(self.device)
-        return self.vae.decode(z, return_dict=False)[0].float().clamp(-1, 1)
+        with _part('vae_decode', self.device):
+            return self.vae.decode(z, return_dict=False)[0].float().clamp(-1, 1)
 
     def mask_latent(self, mask: torch.Tensor) -> torch.Tensor:
         """(1, 1, F, H, W) in {0, 1} -> (1, 64, f, H/8, W/8): the pipeline's prepare_masks."""
@@ -370,6 +396,10 @@ class WanFill:
         return out
 
     def _predict(self, x, t, embeds, ctx, scale):
+        with _part('transformer', self.device):
+            return self._predict_raw(x, t, embeds, ctx, scale)
+
+    def _predict_raw(self, x, t, embeds, ctx, scale):
         return self.transformer(hidden_states=x.to(self.dtype), timestep=t.expand(x.shape[0]),
                                 encoder_hidden_states=embeds.to(self.device, self.dtype),
                                 control_hidden_states=ctx.to(self.dtype), control_hidden_states_scale=scale,

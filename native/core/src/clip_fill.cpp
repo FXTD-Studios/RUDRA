@@ -627,8 +627,20 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
             const float shared_lift = share_lift
                                           ? (wsum[0][i] * lift[0][i] + wsum[1][i] * lift[1][i] + wsum[2][i] * lift[2][i]) / wtot
                                           : 0.0f;
+            // 6 Dec 2026 (row 24 again, configs/experiments/row24b_partial_lift_soft_1_5.json): the share was all or
+            // nothing, so a near-white whose noise only just reorders it switched between per-channel and shared from
+            // frame to frame (water: +0.013 stop of flicker). It now comes in by how far the per-channel lift would
+            // push the old lowest channel above the new one: none at 0, all of it from partial_lift_soft_stops (a speck
+            // is 0.6 stop), so the result moves smoothly as the codes do. partial_lift_soft_stops 0: the 5 Dec rule.
+            float share_w = share_lift ? 1.0f : 0.0f;
+            if (share_lift && opt.partial_lift_soft_stops > 0.0) {
+                const int lo0 = lowest(lc[0], lc[1], lc[2]);
+                const float margin = std::max(0.0f, f[lo0] - std::min({f[0], f[1], f[2]}));
+                share_w = smooth01(margin / float(opt.partial_lift_soft_stops));
+            }
             for (int c = 0; c < 3; ++c)
-                out.gain_log2.plane(c)[i] = (share_lift ? shared_lift : lift[c][i]) + (reorders ? shared : dark[c][i]);
+                out.gain_log2.plane(c)[i] = (share_w > 0.0f ? (1.0f - share_w) * lift[c][i] + share_w * shared_lift : lift[c][i]) +
+                                            (reorders ? shared : dark[c][i]);
         });
     }
     return out;
