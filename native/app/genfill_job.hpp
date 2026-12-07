@@ -212,6 +212,10 @@ QString genfill_wan_missing(const std::filesystem::path& base);
 std::optional<GenFillSetup> genfill_setup(QString* why = nullptr);
 // 1.2.7: what the card and a refused fill say when v4.3's model is not installed.
 QString genfill_v4_missing_text();
+// 7 Dec 2026: whether `why` (genfill_setup's) says that only RUDRA's own AI fill model is missing: the scripts, the
+// Python and the base model are there (the setup checks them first). Check this computer, the Setup dialog and the
+// refusal's words go by it; they looked for the words "no LoRA", which the setup stopped saying when v3 was retired.
+bool genfill_only_model_missing(const QString& why);
 // The setup a fill with these options runs with: genfill_setup(), and for the region re-render
 // the v4 LoRA in place of v3's (QSettings genfill/loraV4, <root>/rudra_genfill_v4.safetensors,
 // then the training workstation's run folder; only a file that is v4 by its SHA-256).

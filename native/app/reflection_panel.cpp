@@ -391,7 +391,11 @@ bool MainWindow::reflection_drag_end() {
 
 MasterRequest MainWindow::with_reflection(MasterRequest q) const {
     const ReflectionState& r = session_.grade.reflection;
-    q.reflection.enabled = r.enabled;
+    // 7 Dec 2026: off where the card says it is off and the viewer does not show it (apply_reflection_view): while a
+    // model reconstructs, and while Keep super-whites shows the picture. It was sent with every request, so a Master
+    // EXR or a movie made with a model on took the reflection out of a picture the artist had not seen it leave. On the
+    // learned ACES 2.0 route it stays: this request is the analytic one (the Export sheet's), where Reflection works.
+    q.reflection.enabled = r.enabled && !use_model_ && !headroom_routed();
     q.reflection.window = r.window;
     q.reflection.amount = r.amount;
     q.reflection.glass = r.glass;

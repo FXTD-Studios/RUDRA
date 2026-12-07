@@ -18,6 +18,7 @@ import argparse
 import json
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -48,15 +49,38 @@ def hdr_frames(movie: Path, width: int, height: int):
     p.wait()
 
 
-def export(exe: Path, shot: Path, out: Path, hold: str, grade: Path) -> None:
-    if out.is_file() and out.stat().st_size > 0:
+def input_flags(shot: Path) -> list[str]:
+    """7 Dec 2026: the colour a shot does not say, said for it as the app reads an untagged SDR movie: Rec.709 transfer
+    and primaries (native/media/src/video_probe.cpp open_video_source_sdr), BT.709 matrix and limited range
+    (native/media/src/aces_frames.cpp aces_video_args). The command line is strict and refuses such a movie: water.mp4
+    carries no colour tag at all and stopped the first run. A shot that says all four gets no flag, as before."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=color_transfer,color_primaries,color_space,color_range", "-of", "json", str(shot)],
+                       capture_output=True, text=True, check=True)
+    s = json.loads(r.stdout)["streams"][0]
+    flags = []
+    for tag, flag, value in (("color_transfer", "--input-transfer", "rec709"), ("color_primaries", "--input-primaries", "rec709"),
+                             ("color_space", "--input-matrix", "bt709"), ("color_range", "--input-range", "limited")):
+        if s.get(tag) in (None, "", "unknown", "reserved"):
+            flags += [flag, value]
+    return flags
+
+
+def export(exe: Path, shot: Path, out: Path, hold: str, grade: Path, fresh: bool = False) -> None:
+    if out.is_file() and out.stat().st_size > 0 and not fresh:
         return
+    out.unlink(missing_ok=True)
     cmd = [str(exe), "video", "-", str(shot), "--output", str(out), "--grade", str(grade), "--format", "ffv1rgb16",
-           "--audio", "none", "--static-hold", hold]
+           "--audio", "none", "--static-hold", hold] + input_flags(shot)
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not out.is_file():
         out.unlink(missing_ok=True)
-        raise SystemExit(f"export failed ({shot.name}, hold {hold}): {(r.stderr or r.stdout)[-800:]}")
+        said = (r.stderr or r.stdout)[-800:].strip()
+        if not said:   # 7 Dec 2026: the program did not start (0xC0000135: a DLL it needs is not on the PATH) or died silently
+            said = f"{exe.name} exited {r.returncode} (0x{r.returncode & 0xFFFFFFFF:08X}) and said nothing"
+            if r.returncode & 0xFFFFFFFF == 0xC0000135:
+                said += ": a DLL it needs (OpenCV, OpenColorIO) is not on the PATH"
+        raise SystemExit(f"export failed ({shot.name}, hold {hold}): {said}")
 
 
 def meter(src: Path, hdr: Path, width: int) -> dict:
@@ -77,27 +101,44 @@ def main(argv=None) -> int:
     ap.add_argument("--video", default="D:\\video", type=Path)
     ap.add_argument("--work", default="G:\\rudra_training\\row20_flicker", type=Path)
     ap.add_argument("--width", type=int, default=960)
+    ap.add_argument("--fresh", action="store_true",
+                    help="export every movie again with this CLI, instead of reusing the ones in --work")
     a = ap.parse_args(argv)
     a.work.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     grade = a.work / "grade.json"
     grade.write_text(json.dumps(GRADE), encoding="utf-8")
+    built = a.exe.stat().st_mtime
+    day = lambda t: datetime.fromtimestamp(t).strftime("%d %b %H:%M")
     rows = []
     for shot in sorted((p for p in a.video.iterdir() if p.suffix.lower() in (".mp4", ".mov", ".mxf")), key=lambda p: p.name.lower()):
-        row = {"shot": shot.name}
+        row = {"shot": shot.name, "assumed": input_flags(shot)}
         for hold in ("on", "off"):
             out = a.work / f"{shot.stem}_hold_{hold}.mkv"
-            export(a.exe, shot, out, hold, grade)
+            export(a.exe, shot, out, hold, grade, a.fresh)
             row[f"hold_{hold}"] = meter(shot, out, a.width)
+            # 7 Dec 2026: an export kept from an earlier run is another build's picture: said, not passed off as this one's
+            row[f"hold_{hold}"]["exported"] = day(out.stat().st_mtime)
+            row[f"hold_{hold}"]["older_than_cli"] = out.stat().st_mtime < built
         print(shot.name, row["hold_on"]["t_p95_stops"], row["hold_off"]["t_p95_stops"], flush=True)
         rows.append(row)
-    (OUT / "native.json").write_text(json.dumps({"grade": GRADE, "format": "ffv1rgb16 (lossless PQ)", "rows": rows}, indent=1))
+    (OUT / "native.json").write_text(json.dumps({"grade": GRADE, "format": "ffv1rgb16 (lossless PQ)", "cli": str(a.exe),
+                                                 "cli_built": day(built), "rows": rows}, indent=1))
     f3 = lambda r: "-" if r["t_p95_stops"] is None else f"{r['t_p95_stops']:.3f}{'' if r['pass'] else ' over'}"
     L = ["# Row 20: gate T on the movies RUDRA exports (native CLI, default analytic master, lossless PQ)", "",
-         "| shot | static hold on (ships) | static hold off |", "|---|---|---|"]
-    L += [f"| {r['shot']} | {f3(r['hold_on'])} | {f3(r['hold_off'])} |" for r in rows]
+         f"CLI built {day(built)}.", "",
+         "| shot | static hold on (ships) | static hold off | exported |", "|---|---|---|---|"]
+    L += [f"| {r['shot']} | {f3(r['hold_on'])} | {f3(r['hold_off'])} | {r['hold_on']['exported']}"
+          f"{' (before this CLI)' if r['hold_on']['older_than_cli'] or r['hold_off']['older_than_cli'] else ''} |" for r in rows]
     over = [r["shot"] for r in rows if r["hold_on"]["pass"] is False]
     L += ["", f"Shots over 0.10 stop as shipped: {', '.join(over) if over else 'none'}."]
+    old = [r["shot"] for r in rows if r["hold_on"]["older_than_cli"] or r["hold_off"]["older_than_cli"]]
+    if old:
+        L += ["", f"Exports made before this CLI was built, reused from {a.work}: {', '.join(old)}. They show an earlier "
+                  "build's picture; run again with --fresh for this build's."]
+    assumed = [f"{r['shot']} ({' '.join(r['assumed'])})" for r in rows if r["assumed"]]
+    if assumed:
+        L += ["", "Shots that do not say their colour, read as the app reads an untagged SDR movie: " + "; ".join(assumed) + "."]
     (OUT / "native.md").write_text("\n".join(L) + "\n")
     print("\n".join(L))
     return 0

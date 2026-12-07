@@ -354,6 +354,8 @@ QString genfill_v4_missing_text() {
                           "packages\u2026 (RUDRA AI fill v5).");
 }
 
+bool genfill_only_model_missing(const QString& why) { return !why.isEmpty() && why == genfill_v4_missing_text(); }
+
 std::optional<GenFillSetup> genfill_setup_for(const GenFillOptions& o, QString* why) {
     auto s = genfill_setup(why);
     if (!s || !o.rerender) return s;

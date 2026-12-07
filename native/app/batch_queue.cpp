@@ -461,6 +461,74 @@ QJsonObject batch_request(const BatchJob& j, QString* why) {
     return req;
 }
 
+namespace {
+// A folder's pictures in the order rudra/genfill/decode.py reads them: sorted(p for p in folder.iterdir() if
+// p.suffix.lower() in FRAME_EXT). Python orders paths by their names' code points, lower-cased on Windows.
+std::vector<fs::path> fill_folder_frames(const fs::path& folder) {
+    static const char* const kFrameExt[] = {".png", ".tif", ".tiff", ".jpg", ".jpeg", ".dpx", ".bmp", ".exr"};
+    std::vector<std::pair<QList<uint>, fs::path>> named;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(folder, ec)) {
+        const QString ext = qp(e.path().extension()).toLower();
+        if (std::none_of(std::begin(kFrameExt), std::end(kFrameExt), [&](const char* x) { return ext == QLatin1String(x); })) continue;
+        QString name = qp(e.path().filename());
+#ifdef _WIN32
+        name = name.toLower();
+#endif
+        named.push_back({name.toUcs4(), e.path()});
+    }
+    std::sort(named.begin(), named.end(), [](const auto& a, const auto& b) {
+        return std::lexicographical_compare(a.first.begin(), a.first.end(), b.first.begin(), b.first.end());
+    });
+    std::vector<fs::path> out;
+    for (auto& n : named) out.push_back(std::move(n.second));
+    return out;
+}
+}  // namespace
+
+std::optional<BatchFillSource> batch_fill_source(const BatchJob& j, QString* why) {
+    auto refuse = [why](const QString& w) -> std::optional<BatchFillSource> {
+        if (why) *why = w;
+        return std::nullopt;
+    };
+    if (j.shot.sources.empty()) return refuse(QStringLiteral("The shot has no source to fill from."));
+    BatchFillSource out;
+    out.condition = j.analytic ? QStringLiteral("bt1886") : QStringLiteral("aces");
+    // The frames the master holds, as the two routes pick them (batch_run_analytic; batch_request).
+    const bool still = (j.analytic ? j.choice.output : batch_effective(j).output) == "still";
+    if (j.shot.kind == "movie") {
+        out.source = qp(j.shot.sources.front());
+        out.start = j.analytic ? (j.first >= 0 && j.last >= j.first ? j.first : 0) : std::max(j.first, 0);
+        return out;
+    }
+    const int n_all = int(j.shot.sources.size());
+    int a = 0, b = n_all - 1;
+    if (j.analytic && j.first >= 0 && j.last >= j.first) a = std::clamp(j.first, 0, n_all - 1), b = std::clamp(j.last, a, n_all - 1);
+    if (still) b = a;
+    const fs::path folder = j.shot.sources[std::size_t(a)].parent_path();
+    const std::vector<fs::path> listed = fill_folder_frames(folder);
+    const auto same = [](const fs::path& x, const fs::path& y) {
+#ifdef _WIN32
+        return qp(x).compare(qp(y), Qt::CaseInsensitive) == 0;
+#else
+        return x == y;
+#endif
+    };
+    const auto at = std::find_if(listed.begin(), listed.end(), [&](const fs::path& p) { return same(p, j.shot.sources[std::size_t(a)]); });
+    if (at == listed.end())
+        return refuse(QStringLiteral("AI fill does not read %1 (it reads PNG, TIFF, JPEG, DPX, BMP and EXR frames).")
+                          .arg(qp(j.shot.sources[std::size_t(a)].filename())));
+    const std::size_t first = std::size_t(at - listed.begin());
+    for (int k = 0; k <= b - a; ++k)
+        if (first + std::size_t(k) >= listed.size() || !same(listed[first + std::size_t(k)], j.shot.sources[std::size_t(a + k)]))
+            return refuse(QStringLiteral("The folder %1 holds other pictures among this shot's frames, so the fill cannot tell "
+                                         "which frame is which. Put the shot's frames in a folder of their own.")
+                              .arg(QDir::toNativeSeparators(qp(folder))));
+    out.source = qp(folder);
+    out.start = int(first);
+    return out;
+}
+
 // ---- the queue ----------------------------------------------------------------
 
 BatchQueue::BatchQueue(fs::path file) : file_(std::move(file)) { load(); }

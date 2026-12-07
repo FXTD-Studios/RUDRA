@@ -5542,6 +5542,104 @@ TEST(Batch, GroupsMoviesSequencesAndStills) {
     EXPECT_EQ(loose[1].kind, "movie");
 }
 
+// 7 Dec 2026 (the review of 1.5): a queued shot's AI fill reads the shot's own source, route and first frame. It read
+// the shot open in the window, so with v3 retired (every fill is the region fill, drawn from the source) a queued shot
+// could be filled from another shot's picture.
+TEST(Batch, AQueuedShotsAiFillReadsItsOwnSource) {
+    const auto d = aces_tmp("batch_fill_source");
+    for (const char* f : {"clip.mov", "plates/A.1001.png", "plates/A.1002.png", "plates/A.1003.png", "plates/B.1001.png",
+                          "plates/B.1002.png", "plates/B.1003.png", "plates/notes.txt", "loose/C.9.png", "loose/C.10.png",
+                          "loose/C.11.png", "other/still.webp"})
+        write_text(d / f, "x");
+    // A movie: the file itself; the frame an in-to-out range or a still starts at.
+    app::BatchJob movie;
+    movie.shot = {"clip.mov", "movie", {d / "clip.mov"}};
+    movie.analytic = true;
+    movie.choice.output = "sequence";
+    movie.first = 12, movie.last = 40;
+    QString why;
+    auto s = app::batch_fill_source(movie, &why);
+    ASSERT_TRUE(s) << why.toStdString();
+    EXPECT_EQ(s->source, app::from_path(d / "clip.mov"));
+    EXPECT_EQ(s->start, 12);
+    EXPECT_EQ(s->condition, "bt1886");   // the analytic route's inverse
+    movie.analytic = false;
+    movie.first = movie.last = -1;
+    s = app::batch_fill_source(movie, &why);
+    ASSERT_TRUE(s) << why.toStdString();
+    EXPECT_EQ(s->start, 0);
+    EXPECT_EQ(s->condition, "aces");     // the learned route's
+    movie.choice.output = "still";
+    movie.first = movie.last = 7;
+    s = app::batch_fill_source(movie, &why);
+    ASSERT_TRUE(s) << why.toStdString();
+    EXPECT_EQ(s->start, 7);
+    // A sequence that shares its folder: the folder, and where the shot's first rendered frame is among its pictures.
+    app::BatchJob seq;
+    seq.shot = {"B", "sequence", {d / "plates" / "B.1001.png", d / "plates" / "B.1002.png", d / "plates" / "B.1003.png"}};
+    seq.analytic = true;
+    seq.choice.output = "sequence";
+    s = app::batch_fill_source(seq, &why);
+    ASSERT_TRUE(s) << why.toStdString();
+    EXPECT_EQ(s->source, app::from_path(d / "plates"));
+    EXPECT_EQ(s->start, 3);              // after A's three frames; notes.txt is not a picture
+    seq.first = 1, seq.last = 2;         // in to out
+    s = app::batch_fill_source(seq, &why);
+    ASSERT_TRUE(s) << why.toStdString();
+    EXPECT_EQ(s->start, 4);
+    app::BatchJob still;                 // the frame on screen, as the window adds it
+    still.shot = {"B.1002.png", "still", {d / "plates" / "B.1002.png"}};
+    still.analytic = true;
+    still.choice.output = "still";
+    s = app::batch_fill_source(still, &why);
+    ASSERT_TRUE(s) << why.toStdString();
+    EXPECT_EQ(s->source, app::from_path(d / "plates"));
+    EXPECT_EQ(s->start, 4);
+    // Frames the fill would read in another order (9, 10, 11 are 10, 11, 9 by name): refused with the reason.
+    app::BatchJob loose;
+    loose.shot = {"C", "sequence", {d / "loose" / "C.9.png", d / "loose" / "C.10.png", d / "loose" / "C.11.png"}};
+    loose.analytic = true;
+    loose.choice.output = "sequence";
+    EXPECT_FALSE(app::batch_fill_source(loose, &why));
+    EXPECT_TRUE(why.contains("folder of their own")) << why.toStdString();
+    // A picture the fill does not read.
+    app::BatchJob webp;
+    webp.shot = {"still.webp", "still", {d / "other" / "still.webp"}};
+    webp.analytic = true;
+    webp.choice.output = "still";
+    EXPECT_FALSE(app::batch_fill_source(webp, &why));
+    EXPECT_TRUE(why.contains("does not read")) << why.toStdString();
+}
+
+// The window's own fill still needs its shot; a fill whose source is named (the Queue's) does not ask for one.
+TEST(Batch, AFillWithItsSourceNamedDoesNotNeedTheShotOpen) {
+    QSettings().clear();
+    const auto d = aces_tmp("batch_fill_named");
+    write_text(d / "repo" / "rudra" / "genfill" / "run.py", "#");
+    write_text(d / "wan" / "transformer" / "config.json", "{}");
+    write_text(d / "clip.mov", "x");
+    std::filesystem::create_directories(d / "renders" / "SH010");
+    QSettings st;
+    st.setValue("genfill/repo", app::from_path(d / "repo"));
+    st.setValue("genfill/python", "python");
+    st.setValue("genfill/base", app::from_path(d / "wan"));
+    st.setValue("genfill/search", false);   // this machine's own models must not stand in
+    st.setValue("models/downloadRoot", app::from_path(d / "downloads"));
+    app::MainWindow w(false);
+    const QString master = app::from_path(d / "renders" / "SH010");
+    QString why;
+    EXPECT_FALSE(w.start_genfill_with(master, app::GenFillOptions{}, {}, {}, &why));
+    EXPECT_TRUE(why.contains("open the shot")) << why.toStdString();
+    app::GenFillOptions named;
+    named.source = app::from_path(d / "clip.mov");
+    named.condition = "aces";
+    EXPECT_FALSE(w.start_genfill_with(master, named, {}, {}, &why));   // stops later: this computer has no AI fill model
+    EXPECT_FALSE(why.contains("open the shot")) << why.toStdString();
+    EXPECT_TRUE(app::genfill_only_model_missing(why)) << why.toStdString();
+    EXPECT_FALSE(w.genfill_running());
+    QSettings().clear();
+}
+
 TEST(Batch, NonAsciiFoldersSurviveTheQueueAndTheRequest) {
     // Review 28 Oct: paths go Qt <-> std::filesystem through UTF-16 (paths.hpp).
     const QString root = QString::fromStdString(aces_tmp("batch_utf").string()) + QStringLiteral("/Été 撮影");
@@ -8686,6 +8784,41 @@ TEST(GenFillIdentity, ASavedLoraThatIsNotTheRegionFillIsNotUsed) {
     const auto s = app::genfill_setup(&why);
     EXPECT_FALSE(s.has_value());
     EXPECT_TRUE(why.contains("RUDRA AI fill v5")) << why.toStdString();
+    st.remove("genfill/search");
+    st.remove("models/downloadRoot");
+    for (const char* k : {"repo", "python", "base", "lora"}) st.remove(QStringLiteral("genfill/") + k);
+    std::filesystem::remove_all(dir);
+}
+
+// 7 Dec 2026 (the review of 1.5): the scripts, the Python and the base model are there and only RUDRA's own AI fill
+// model is missing (every computer that had v3). The setup's reason is recognised as that, so Check this computer reads
+// "Installed" for the base model and Python and the Setup dialog offers the download; they looked for "no LoRA", which
+// the setup stopped saying when v3 was retired, and offered the 23 GB setup again.
+TEST(GenFillIdentity, OnlyTheModelMissingIsRecognisedAsThat) {
+    const auto dir = std::filesystem::temp_directory_path() / "rudra_genfill_only_model";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "repo" / "rudra" / "genfill");
+    std::filesystem::create_directories(dir / "wan" / "transformer");
+    { std::ofstream(dir / "repo" / "rudra" / "genfill" / "run.py") << "#"; }
+    { std::ofstream(dir / "wan" / "transformer" / "config.json") << "{}"; }
+    QSettings st;
+    st.setValue("genfill/repo", app::from_path(dir / "repo"));
+    st.setValue("genfill/python", "python");
+    st.setValue("genfill/base", app::from_path(dir / "wan"));
+    st.setValue("genfill/search", false);   // this machine's own models must not stand in
+    st.setValue("models/downloadRoot", app::from_path(dir / "downloads"));
+    st.remove("genfill/loraV5");
+    st.remove("genfill/loraV4");
+    QString why;
+    EXPECT_FALSE(app::genfill_setup(&why).has_value());
+    EXPECT_TRUE(app::genfill_only_model_missing(why)) << why.toStdString();
+    EXPECT_TRUE(app::genfill_missing_text(why).contains("the AI fill model is not downloaded")) << why.toStdString();
+    // Another part missing is not "only the model": the setup is offered then.
+    st.setValue("genfill/python", app::from_path(dir / "no_python_here" / "python.exe"));
+    EXPECT_FALSE(app::genfill_setup(&why).has_value());
+    EXPECT_TRUE(why.contains("no Python")) << why.toStdString();
+    EXPECT_FALSE(app::genfill_only_model_missing(why));
+    EXPECT_FALSE(app::genfill_only_model_missing(QString()));
     st.remove("genfill/search");
     st.remove("models/downloadRoot");
     for (const char* k : {"repo", "python", "base", "lora"}) st.remove(QStringLiteral("genfill/") + k);
@@ -12736,4 +12869,26 @@ TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
         EXPECT_LE(c->width(), c->parentWidget()->width());   // the card fits the inspector (Draw was cut off)
         EXPECT_NE(c->findChild<QLabel*>("reflStatus")->text().indexOf("At 100 %"), -1);
     }
+}
+
+// 7 Dec 2026 (the review of 1.5): while a model reconstructs, the card says Reflection is off and the viewer does not
+// show it, so the masters and movies made then leave it off too. The artist's setting is kept for the analytic picture.
+TEST(AppReflection, WithAModelOnTheMastersLeaveItOffAsTheCardSays) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    ReflectionState r;
+    r.enabled = true;
+    r.amount = 0.3;
+    w.session().set_reflection(r);
+    EXPECT_TRUE(reflection_acts(w.master_request().reflection));   // the analytic reconstruction: it acts
+    auto m = fake_models(w, "reflection");
+    ASSERT_TRUE(use(w, m->root / "alpha"));
+    w.set_use_model(true);
+    EXPECT_FALSE(w.master_request().reflection.enabled);
+    EXPECT_FALSE(reflection_acts(w.master_request().reflection));
+    EXPECT_TRUE(w.session().grade.reflection.enabled);
+    EXPECT_DOUBLE_EQ(w.session().grade.reflection.amount, 0.3);
+    w.set_use_model(false);
+    EXPECT_TRUE(reflection_acts(w.master_request().reflection));
+    QSettings().clear();
 }

@@ -348,7 +348,7 @@ QString genfill_missing_text(const QString& why) {
     QString part;
     if (why.contains(QStringLiteral("Wan2.1"))) part = QStringLiteral("its base model, Wan2.1-VACE-1.3B, is not installed");
     else if (why.contains(QStringLiteral("no Python"))) part = QStringLiteral("its Python is not installed");
-    else if (why.contains(QStringLiteral("no LoRA"))) part = QStringLiteral("the AI fill model is not downloaded");
+    else if (genfill_only_model_missing(why)) part = QStringLiteral("the AI fill model is not downloaded");
     else if (why.contains(QStringLiteral("repository"))) part = QStringLiteral("its scripts were not found in this installation");
     else return why + QStringLiteral(" Help › Check this computer… sets it up.");
     return QStringLiteral("AI fill is not set up yet: %1. Help › Check this computer… sets it up in one place.").arg(part);
@@ -612,7 +612,7 @@ void SystemCheckDialog::build_parts() {
     {
         QString why;
         const auto s = genfill_setup(&why);
-        const bool base_ok = s.has_value() || why.contains(QStringLiteral("no LoRA"));
+        const bool base_ok = s.has_value() || genfill_only_model_missing(why);
         auto [c, h] = card(QStringLiteral("aifillSetup"));
         // 1.3.2 (user request): ticked, Install selected sets it up with the ticked downloads (in its own window, which
         // shows the setup); never ticked by itself, as it is about 23 GB. Ticking it ticks the AI fill model too.

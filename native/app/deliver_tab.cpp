@@ -1283,11 +1283,15 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
     QString w;
     // AI fill v4 (region re-render): the fill needs the shot the master was made from, the frame the
     // master starts at (Current image renders one frame) and the route's inverse; and it runs with
-    // the v4 LoRA. The master is taken to be of the shot that is open.
+    // the v4 LoRA. With no source named, the master is taken to be of the shot that is open.
     GenFillOptions fill_options = options;
     fill_options.rerender = true;   // 1.5 final (7 Dec 2026): v3 retired; a queued shot saved with v3 runs v5 too
-    if (fill_options.rerender) {
-        if (frames_.empty()) return refuse(QStringLiteral("AI fill region re-render: open the shot the master was made from."));
+    // 7 Dec 2026 (the review of 1.5): a caller that names the source (the Queue: batch_fill_source, the job's own shot,
+    // route and first frame) is taken at its word. Only the window's own render reads the shot that is open: the Queue's
+    // fills did too, so a queued shot was filled from whichever shot was on screen when its master finished.
+    const bool own_source = !fill_options.source.isEmpty();
+    if (!own_source) {
+        if (frames_.empty()) return refuse(QStringLiteral("AI fill: open the shot the master was made from."));
         const bool movie = shot_is_video() && !shot_sources_.empty();
         fill_options.source = qp(movie ? shot_sources_.front() : frames_.front().parent_path());
         fill_options.condition = deliver_aces() ? QStringLiteral("aces") : QStringLiteral("bt1886");
@@ -1368,7 +1372,7 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
             }
             st->show();
         },
-        [self, out, master_dir, finished](bool done, const QJsonObject& last) {
+        [self, out, master_dir, finished, own_source, learned = fill_options.condition == QLatin1String("aces")](bool done, const QJsonObject& last) {
             if (!self) return;
             self->ai_progress_done();
             auto* st = self->findChild<QLabel*>("renderStatus");
@@ -1392,9 +1396,10 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                         where = QStringLiteral("fixed in place in %1; the originals are in %2")
                                     .arg(QDir::toNativeSeparators(master_dir), QDir::toNativeSeparators(sw.backup));
                 }
-                // 1.2.6 (checklist item 6): the disclosure record beside genfill.json.
-                const QString route = self->deliver_choice().source == QLatin1String("aces") ? QStringLiteral("Learned ACES 2.0")
-                                                                                           : QStringLiteral("Analytic");
+                // 1.2.6 (checklist item 6): the disclosure record beside genfill.json. 7 Dec 2026: a queued shot's route
+                // is its own (the fill's condition), not the Deliver tab's of the moment.
+                const bool aces = own_source ? learned : self->deliver_choice().source == QLatin1String("aces");
+                const QString route = aces ? QStringLiteral("Learned ACES 2.0") : QStringLiteral("Analytic");
                 const QString disclosure = write_genfill_disclosure(out, route);
                 if (!disclosure.isEmpty()) where += QStringLiteral(" · disclosure: %1").arg(QDir::toNativeSeparators(disclosure));
                 if (const QString qc = self->rewrite_qc_with_fill(master_dir, disclosure); !qc.isEmpty())   // 1.3

@@ -117,8 +117,15 @@ BatchRunner& MainWindow::batch_runner() {
             return batch_run_analytic(j, std::move(progress), std::move(done), why);
         };
         batch_runner_->fill = [this](const BatchJob& j, QString* why, std::function<void(bool, const QString&)> done) {
+            // 7 Dec 2026: the fill reads the job's own shot (batch_fill_source), never the one open in the window.
+            const auto from = batch_fill_source(j, why);
+            if (!from) return false;
+            GenFillOptions o = j.choice.ai;
+            o.source = from->source;
+            o.source_start = from->start;
+            o.condition = from->condition;
             // 1.5 final (the VFX layout): the fill is a pass inside the shot's folder: <shot>/<shot>_aifill
-            return start_genfill_with(j.out, j.choice.ai, QDir(j.out).filePath(QFileInfo(j.out).fileName()),
+            return start_genfill_with(j.out, o, QDir(j.out).filePath(QFileInfo(j.out).fileName()),
                                       [done](bool ok, const QString& text) { done(ok, text); }, why);
         };
     }

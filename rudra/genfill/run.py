@@ -181,6 +181,13 @@ class SourceCodes:
     def _fit(self, codes01: np.ndarray) -> np.ndarray:
         import cv2
         if codes01.shape[:2] != self.size:
+            # 7 Dec 2026: a master of another size is its source resized (Deliver's Output size keeps the shape). A
+            # source of another shape is not the one the master was made from: the fill would be drawn from another
+            # picture, squeezed to fit, with no word about it.
+            (h, w), (H, W) = codes01.shape[:2], self.size
+            if abs(w * H - W * h) > 0.02 * W * h:
+                raise ValueError(f'{self.source}: its frames are {w} x {h}, not the shape of the master ({W} x {H}); '
+                                 'it is not the source this master was made from')
             codes01 = cv2.resize(codes01, (self.size[1], self.size[0]), interpolation=cv2.INTER_AREA)
         return np.rint(np.clip(codes01, 0, 1) * 255).astype(np.uint8)
 

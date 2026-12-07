@@ -363,6 +363,48 @@ TEST(ReconstructionMattes, PublishedBesideTheMasterWithThePaintedMasks) {
     fs::remove_all(dir);
 }
 
+// 7 Dec 2026 (the review of 1.5): the QC baseline is the composite's own, the shoulder's hue kept (row 21b). It was built
+// without the rule, so on the default Source a bright saturated colour read as changed where nothing was reconstructed.
+TEST(ReconstructionMattes, TheHueKeepingShoulderIsNotAChange) {
+    const int n = 16;
+    const int codes[4][3] = {{250, 140, 30}, {60, 120, 250}, {200, 200, 200}, {90, 60, 40}};   // orange, blue, grey, dark
+    PlanarBuffer b(3, n, n);
+    for (int y = 0; y < n; ++y)
+        for (int x = 0; x < n; ++x)
+            for (int c = 0; c < 3; ++c) b.at(c, y, x) = float(codes[(y / 8) * 2 + x / 8][c]) / 255.0f;
+    const SdrImage sdr(std::move(b));
+    const fs::path dir = fs::temp_directory_path() / "rudra-mattes-hue-keep";
+    fs::remove_all(dir);
+    MasterRequest q;
+    q.analytic = true;
+    q.mattes = true;
+    q.source_curve = "bt1886_shoulder";
+    q.own_codes = true;
+    q.recovery_mode = "off";   // nothing is reconstructed: with the region on, every pixel is the baseline itself
+    q.region.enabled = true;
+    ASSERT_TRUE(q.shoulder_hue_keep);   // the 1.5 default
+    const Fields fields = analytic_fields_for(sdr, q);
+    const auto r = publish_master(sdr, 8, fields, FrameScalars{}, kAnalyticConstants, q, dir / "HUE.exr");
+    ASSERT_TRUE(r) << r.error().message << " " << r.error().detail;
+    {
+        auto img = read_exr(dir / "HUE.mattes.exr");
+        ASSERT_TRUE(img);
+        int checked = 0;
+        for (const auto& [name, p] : img->other) {
+            if (name != "rudra.changed" && name != "rudra.class") continue;
+            ++checked;
+            for (std::size_t i = 0; i < p.plane_size(); ++i) ASSERT_EQ(p.plane(0)[i], 0.0f) << name << " pixel " << i;
+        }
+        EXPECT_EQ(checked, 2);
+    }
+    {
+        const json sj = read_json(dir / "HUE.json");   // closed before remove_all
+        EXPECT_EQ(sj.at("invented_pixels").at("reinterpreted_pct").get<double>(), 0.0);
+        EXPECT_EQ(sj.at("invented_pixels").at("invented_pct").get<double>(), 0.0);
+    }
+    fs::remove_all(dir);
+}
+
 // ---- RUDRA 1.1 priority 4 (5 Nov 2026): EV brackets, preview vs export, the display signal ----
 
 TEST(Brackets, TwoStopsDownShowsTheHighlightsAndUpTheShadows) {

@@ -320,6 +320,21 @@ def test_no_fallback_is_v3(tmp_path):
                     fallback='sometimes', **args)
 
 
+def test_a_source_of_another_shape_is_refused_not_squeezed(tmp_path):
+    """7 Dec 2026 (the review of 1.5): the region fill draws from the source. A master of another size is its source
+    resized, which keeps the shape; a source of another shape is another shot's, and is refused instead of resized."""
+    import cv2
+    from rudra.genfill.run import SourceCodes
+    src = tmp_path / 'source'
+    src.mkdir()
+    cv2.imwrite(str(src / 'f_0001.png'), np.full((30, 40, 3), 128, np.uint8))
+    assert SourceCodes(src, 1, (30, 40))[0].shape == (30, 40, 3)          # the master at the source's size
+    assert SourceCodes(src, 1, (60, 80))[0].shape == (60, 80, 3)          # Output size 2x: the same shape
+    assert SourceCodes(src, 1, (1080, 1438))[0].shape == (1080, 1438, 3)  # a height rounded to even: within 2 %
+    with pytest.raises(ValueError, match='not the source this master was made from'):
+        SourceCodes(src, 1, (30, 60))[0]                                  # 4:3 frames, a 2:1 master
+
+
 def test_independent_windows_write_every_frame_once_in_order(tmp_path):
     """13 Nov 2026: --rerender-independent. Every window from the source alone, the frames two windows
     share held back and crossfaded: each frame is still written once, in order, and every pixel outside

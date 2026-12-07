@@ -638,7 +638,10 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     // Roadmap 3.5: where this reconstruction departs from what the SDR
     // supports, measured on the composite against its corrected baseline
     // (before the grade, which is the artist's, not the network's).
-    const NetworkLinearImage baseline = corrected_baseline(sdr, model.corpus_ev, baseline_curve_params(scalars, cp, model.corpus_ev));
+    // 7 Dec 2026: the composite's own baseline, the shoulder's hue kept (row 21b). Built without it, a bright saturated
+    // colour read as changed (rudra.changed, the classes, reinterpreted %) where nothing had been reconstructed.
+    const NetworkLinearImage baseline = corrected_baseline(sdr, model.corpus_ev, baseline_curve_params(scalars, cp, model.corpus_ev),
+                                                           shoulder_hue_keep_of(cp));
     const SupportStats support = support_stats(network, baseline, sdr);
     pyjson::List matte_names;
     if (q.mattes) {   // RUDRA 1.1 priority 3: the reconstruction's mattes, before the grade

@@ -689,7 +689,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
             status->setText(ok ? genfill_ready_text(*ok)
                                : QStringLiteral("Packages and base model are set up. ") + w);
             // The last part, the LoRA, is a model package (7 Nov 2026): one click to it.
-            if (auto* lora = findChild<QPushButton*>("genfillGetLora")) lora->setVisible(!ok && w.contains("no LoRA"));
+            if (auto* lora = findChild<QPushButton*>("genfillGetLora")) lora->setVisible(!ok && genfill_only_model_missing(w));
             refresh_found();
         });
         connect(proc, &QProcess::errorOccurred, this, [proc, run, status, busy, automatic, copy_log](QProcess::ProcessError e) {
@@ -728,12 +728,12 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
         });
     }
     from->setMenu(from_menu);
-    // 7 Nov 2026: the LoRA is File > Model packages > AI fill v3; this opens it (the dialog closes first,
-    // it is modal) when it is the only part missing.
-    auto* get_lora = box->addButton("Download AI fill v3…", QDialogButtonBox::ActionRole);
+    // 7 Nov 2026: the LoRA is a model package (File > Model packages); this opens it (the dialog closes first,
+    // it is modal) when it is the only part missing. 7 Dec 2026: AI fill v5 (v3 is retired).
+    auto* get_lora = box->addButton("Download AI fill v5…", QDialogButtonBox::ActionRole);
     get_lora->setObjectName("genfillGetLora");
-    get_lora->setToolTip("File > Model packages: AI fill v3 (the RUDRA LoRA, Apache 2.0), checked by its SHA-256");
-    get_lora->setVisible(!found && why.contains("no LoRA"));
+    get_lora->setToolTip("File > Model packages: AI fill v5 (the RUDRA LoRA, Apache 2.0), checked by its SHA-256");
+    get_lora->setVisible(!found && genfill_only_model_missing(why));
     connect(get_lora, &QPushButton::clicked, this, [this] {
         auto* mw = dynamic_cast<MainWindow*>(parentWidget());
         accept();
@@ -751,7 +751,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
         const auto ok = genfill_setup(&w);
         status->setText(ok ? genfill_ready_text(*ok) : w);
         if (auto* u = findChild<QPushButton*>(QStringLiteral("genfillUseV3"))) u->setVisible(ok && !ok->lora_is_v3 && !ok->v3_found.empty());
-        if (auto* l = findChild<QPushButton*>(QStringLiteral("genfillGetLora"))) l->setVisible(!ok && w.contains("no LoRA"));
+        if (auto* l = findChild<QPushButton*>(QStringLiteral("genfillGetLora"))) l->setVisible(!ok && genfill_only_model_missing(w));
         refresh_found();
     });
     connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);

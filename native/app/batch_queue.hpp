@@ -126,6 +126,20 @@ QJsonObject batch_request(const BatchJob& j, QString* why = nullptr);
 // A render name from a title: letters, digits, space, '.', '_' and '-'.
 QString batch_clean_name(const QString& title);
 
+// 7 Dec 2026 (the review of 1.5): what the AI fill of a queued shot's master reads. The region fill (the one AI fill
+// since v3 was retired) draws from the shot's own source; it took the shot open in the window instead, so a queued
+// shot could be filled from another shot's picture. `source`: the job's movie, or the folder its frames are in.
+// `start`: the source frame of the master's first frame (a movie's frame; in a folder, the place of the first frame
+// rendered among the folder's pictures, as rudra/genfill/decode.py lists them). `condition`: the route's inverse,
+// "bt1886" (analytic) or "aces" (learned). nullopt and `why` when the folder's pictures, in that order, are not this
+// job's frames one after another: no fill is better than one drawn from the wrong frames.
+struct BatchFillSource {
+    QString source;
+    int start = 0;
+    QString condition;
+};
+std::optional<BatchFillSource> batch_fill_source(const BatchJob& j, QString* why = nullptr);
+
 // The trims go with each job as they are when it is added; apply() changes them.
 struct BatchTrims {
     double strength = 1.0, saturation = 1.0, peak_nits = 0.0;
