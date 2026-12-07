@@ -7,6 +7,7 @@
 // it after the frame in hand; a failure stops it and says after how many.
 
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <functional>
@@ -60,10 +61,15 @@ public:
     void cancel() { cancel_ = true; }
     bool running() const { return running_; }
     const std::vector<std::filesystem::path>& targets() const { return targets_; }
+    // 1.5 (7 Dec 2026, review row 55): Reflection's grain seed of frame i is first + i, the shot's own frame number, as
+    // the viewer's preview and the movie export give it. Unset, every frame kept the request's one seed, so an EXR
+    // sequence or a Queue render had the same grain on every frame. Set it before start().
+    void set_reflection_seed_from(std::uint32_t first) { reflection_seed_from_ = first; }
 
 private:
     ModelConstants model_;
     MasterRequest request_;
+    std::optional<std::uint32_t> reflection_seed_from_;
     std::vector<std::filesystem::path> targets_;
     PrepareMasterFrame prepare_;
     std::atomic<bool> cancel_{false}, running_{false};

@@ -224,6 +224,10 @@ std::filesystem::path genfill_v4_lora();   // empty when none is found
 // 1.3: the v5 LoRA (QSettings genfill/loraV5, <download root>/rudra_genfill_v5, <root>/rudra_genfill_v5.safetensors,
 // the training workstation's run folder; only a file that is v5 by its SHA-256); empty when none is found.
 std::filesystem::path genfill_v5_lora();
+// 7 Dec 2026 (review row 58): the Setup dialog's LoRA field. A file that is the region fill's LoRA by its SHA-256 (v5,
+// or v4.3) is saved where the setup looks for it (genfill/loraV5, genfill/loraV4); an empty field finds it
+// automatically again. Any other file is not saved: the answer says why. Empty answer: saved.
+QString genfill_save_lora(const QString& path);
 // "v5" where the v5 LoRA is installed, else "v4.3": the region fill's name in the card and the frame line.
 QString genfill_region_name();
 // AI fill v4 (region re-render) is parked (13 Nov 2026: it passes 09V and the held-out clips, not a second

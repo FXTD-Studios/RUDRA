@@ -1191,6 +1191,15 @@ void MainWindow::rescan_models() {
                 .arg(retired_.size() == 1 ? "" : "s")
                 .arg(from_path(retired_.front().filename())));
     }
+    // 1.5 (row 54): AI fill v3, which an older RUDRA downloaded, is not used any more: said once.
+    if (!genfill_v3_logged_) {
+        if (const QString v3 = retired_genfill_v3_folder(default_download_root()); !v3.isEmpty()) {
+            genfill_v3_logged_ = true;
+            log(QStringLiteral("AI fill v3 in %1 is not used any more: it was retired in 1.5, and AI fill v5 is the one AI fill. "
+                               "The folder can be deleted.")
+                    .arg(QDir::toNativeSeparators(v3)));
+        }
+    }
     have_aces_package_.reset();
 }
 
@@ -1823,6 +1832,8 @@ void MainWindow::show_own_values() {
     if (viewer_) viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, cur->model});
 #endif
     apply_fill_view(/*quiet=*/true);
+    refl_shown_ = false;   // 7 Dec 2026 (review row 56): the frame was set again, and a preview being worked out is
+    ++refl_gen_;           // for the frame object it replaces
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
     run_stats();
@@ -2361,6 +2372,7 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     const bool filled = apply_fill_view(/*quiet=*/true);
     (void)filled;
     refl_shown_ = false;   // 1.5: a new frame replaced any reflection preview
+    ++refl_gen_;           // 7 Dec 2026 (review row 56): and one still being worked out is for the old frame
     cur->header = std::move(header);
     cur->index = current_;
     frame_ready_ok_ = true;
@@ -2933,6 +2945,8 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
     render_qc_context_ = qc_context_now(QStringLiteral("Analytic reconstruction"),
                                         QJsonDocument::fromJson(QByteArray::fromStdString(master_request_json(q))).object());
     master_job_ = std::make_unique<MasterJob>(model, q, *targets, std::move(prepare));
+    // 7 Dec 2026 (review row 55): each frame's grain seed is its frame number in the shot (a still: the frame on screen)
+    master_job_->set_reflection_seed_from(std::uint32_t(injected ? 0 : !sequence ? std::max(current_, 0) : ranged ? range_a : 0));
     // 1.3.2: the Render card's progress bar (render_progress): what is written, and for a MOV its first step.
     const QString ext = QString::fromStdString(targets->front().extension().string()).mid(1).toUpper();
     const QString stage = to_movie ? QStringLiteral("MOV 1 of 2: its frames")

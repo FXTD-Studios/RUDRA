@@ -368,6 +368,7 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
                            primaries_id(d->colour.primaries), std::move(d->alpha)};
     };
     batch_master_ = std::make_shared<MasterJob>(kAnalyticConstants, q, *targets, std::move(prepare));
+    batch_master_->set_reflection_seed_from(std::uint32_t(a));   // review row 55: frame a + i of the shot, as on screen
     const std::weak_ptr<MasterJob> weak = batch_master_;
     const auto written = *targets;
     batch_master_->start(

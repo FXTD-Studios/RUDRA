@@ -757,6 +757,7 @@ private:
     bool use_model_released_ = false;   // 1.2.5: said in Check this computer
     std::vector<std::filesystem::path> retired_;   // 1.2.5: Beta 2 packages found and not opened
     bool retired_logged_ = false;
+    bool genfill_v3_logged_ = false;   // 1.5 (row 54): an old AI fill v3 download, said once
     std::optional<bool> machine_blocked_;   // judged once a run (system_check.hpp)
     bool clip_pick_armed_ = false;
     bool region_pick_armed_ = false;   // 1.5: the next click on the picture sets the luminance region
@@ -1439,6 +1440,9 @@ private:
 public:
     void set_fill_view(bool on);
     bool fill_view_on() const { return fill_view_on_; }
+    // 7 Dec 2026 (review row 56): the Reflection preview, for the tests: on screen, and still being worked out.
+    bool reflection_preview_shown() const { return refl_shown_; }
+    bool reflection_preview_running() const { return refl_running_; }
 private:
     // Real-time playback by the clock (4 Nov 2026): the frame shown is the one due now.
     std::chrono::steady_clock::time_point aces_rt_t0_{};

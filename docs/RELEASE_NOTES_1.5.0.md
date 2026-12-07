@@ -107,6 +107,12 @@ Everything Auto sets can be changed afterwards.
   default by 7.3 dB PU21 at -3 EV (95 % interval +2.7 to +11.7) and 6.8 dB at +3 EV. The older **ACES** entry (a
   curve fit) stays as it was. ACES 1 and BT.2390 were tried the same way and did not pass on *Meridian*, so they are
   not in the menu. `configs/experiments/source_menu_curves_1_5.json`.
+- **How much the right Source is worth.** On 223 held-out frames made from *Meridian*'s HDR through eight common SDR
+  curves (143 shots), reading each frame with the exact inverse of the curve that made it came closer to the HDR
+  than the default shoulder by 4.75 dB PU21 at -3 EV (95 % interval +3.3 to +6.2) and 2.8 dB at +3 EV; where the
+  menu has that curve, its entry gave +3.2 and +3.0 dB. So when you know how the SDR was made (its grade's output
+  transform, a camera's look), choose that Source rather than the default. A measurement, not a change
+  (`configs/experiments/source_menu_curves_1_5.json`, step20_part1).
 - **Resolve and Nuke projects keep their Source.** A project saved with 1.3 whose Source was AgX, Camera log or sRGB
   would have opened in a 1.5 build with the curve one place up the list (AgX as Reinhard); the plug-in's list now only
   grows at the end.
@@ -243,6 +249,10 @@ A **Queue** tab renders a list of shots, on either route.
   by Reconstruct's **Shadows** mode and cleaned by **Clean compression**, without AI. Its model is **RUDRA AI fill
   v5** in File › Model packages; the v3 model is no longer used. On the learned ACES 2.0 route Auto leaves AI fill
   off (one check shot flickered past the limit there).
+- **Only v5 is offered.** File › Model packages and Check this computer list AI fill v5 alone, so ticking the AI
+  fill setup no longer downloads v3 (262 MB) beside it. A v3 folder an older RUDRA downloaded is said once in the
+  log, and in Check this computer, to be unused: it can be deleted. A downloaded LoRA is used only when it is v5 by
+  its SHA-256.
 
 - **A MOV is only a MOV.** With the AI fill, a movie is made from filled EXR frames; without **Keep the EXR masters**
   those working frames (and their masters) are now removed once the movie is made. They stay if it fails or is stopped.

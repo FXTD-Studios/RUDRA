@@ -40,9 +40,9 @@ public:
         rhi_.reset();
     }
 
-    static Result<std::unique_ptr<GpuCompositor>> make(GpuApi api) {
+    static Result<std::unique_ptr<GpuCompositor>> make(GpuApi api, bool timestamps) {
         auto self = std::unique_ptr<RhiCompositor>(new RhiCompositor());
-        if (auto r = self->init(api); !r) return r.error();
+        if (auto r = self->init(api, timestamps); !r) return r.error();
         return std::unique_ptr<GpuCompositor>(std::move(self));
     }
 
@@ -674,7 +674,8 @@ private:
     }
 
 private:
-    Result<void> init(GpuApi api) {
+    Result<void> init(GpuApi api, bool timestamps) {
+        const QRhi::Flags flags = timestamps ? QRhi::Flags(QRhi::EnableTimestamps) : QRhi::Flags();
         if (!QGuiApplication::instance())
             return make_error(ErrorCode::Unsupported, "The GPU compositor needs a QGuiApplication.");
         if (api == GpuApi::Auto) {
@@ -690,21 +691,21 @@ private:
             case GpuApi::D3D12: {
 #ifdef Q_OS_WIN
                 QRhiD3D12InitParams p;
-                rhi_.reset(QRhi::create(QRhi::D3D12, &p, QRhi::EnableTimestamps));
+                rhi_.reset(QRhi::create(QRhi::D3D12, &p, flags));
 #endif
                 break;
             }
             case GpuApi::D3D11: {
 #ifdef Q_OS_WIN
                 QRhiD3D11InitParams p;
-                rhi_.reset(QRhi::create(QRhi::D3D11, &p, QRhi::EnableTimestamps));
+                rhi_.reset(QRhi::create(QRhi::D3D11, &p, flags));
 #endif
                 break;
             }
             case GpuApi::Metal: {
 #if QT_CONFIG(metal)
                 QRhiMetalInitParams p;
-                rhi_.reset(QRhi::create(QRhi::Metal, &p, QRhi::EnableTimestamps));
+                rhi_.reset(QRhi::create(QRhi::Metal, &p, flags));
 #endif
                 break;
             }
@@ -716,7 +717,7 @@ private:
                 if (vk_->create()) {
                     QRhiVulkanInitParams p;
                     p.inst = vk_.get();
-                    rhi_.reset(QRhi::create(QRhi::Vulkan, &p, QRhi::EnableTimestamps));
+                    rhi_.reset(QRhi::create(QRhi::Vulkan, &p, flags));
                 }
 #endif
                 break;
@@ -726,7 +727,7 @@ private:
                 QRhiGles2InitParams p;
                 p.format = rhi_gl_format();
                 p.fallbackSurface = fallback_.get();
-                rhi_.reset(QRhi::create(QRhi::OpenGLES2, &p, QRhi::EnableTimestamps));
+                rhi_.reset(QRhi::create(QRhi::OpenGLES2, &p, flags));
                 break;
             }
             case GpuApi::Auto: break;
@@ -779,6 +780,8 @@ const char* to_string(GpuApi a) noexcept {
     return "?";
 }
 
-Result<std::unique_ptr<GpuCompositor>> GpuCompositor::create(GpuApi api) { return RhiCompositor::make(api); }
+Result<std::unique_ptr<GpuCompositor>> GpuCompositor::create(GpuApi api, bool timestamps) {
+    return RhiCompositor::make(api, timestamps);
+}
 
 }  // namespace rudra

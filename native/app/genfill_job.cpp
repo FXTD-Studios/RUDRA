@@ -356,6 +356,30 @@ QString genfill_v4_missing_text() {
 
 bool genfill_only_model_missing(const QString& why) { return !why.isEmpty() && why == genfill_v4_missing_text(); }
 
+QString genfill_save_lora(const QString& path) {
+    QSettings st;
+    const QString t = path.trimmed();
+    if (t.isEmpty()) {   // found automatically again
+        st.remove("genfill/loraV5");
+        st.remove("genfill/loraV4");
+        return {};
+    }
+    const fs::path p = pq(t);
+    std::error_code ec;
+    if (!fs::is_regular_file(p, ec)) return QStringLiteral("AI fill: there is no file at %1.").arg(QDir::toNativeSeparators(t));
+    if (genfill_lora_is_v3(p, QString::fromLatin1(kGenFillV5Sha256))) {
+        st.setValue("genfill/loraV5", t);
+        return {};
+    }
+    if (genfill_lora_is_v3(p, QString::fromLatin1(kGenFillV4Sha256))) {
+        st.setValue("genfill/loraV4", t);
+        return {};
+    }
+    return QStringLiteral("AI fill: %1 is not RUDRA AI fill v5 (its SHA-256 is neither v5's nor v4.3's), so it is not used. "
+                          "Download AI fill v5 from File \u203a Model packages\u2026, or choose that file.")
+        .arg(QFileInfo(t).fileName());
+}
+
 std::optional<GenFillSetup> genfill_setup_for(const GenFillOptions& o, QString* why) {
     auto s = genfill_setup(why);
     if (!s || !o.rerender) return s;

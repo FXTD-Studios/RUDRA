@@ -2899,7 +2899,12 @@ TEST(AppVideo, TheExportTilesQueueAMovieAndTheQueueWindowFollowsIt) {
     ASSERT_NE(qw, nullptr);
     EXPECT_TRUE(qw->isVisible());
     // The fakes cannot run a package, so the job fails; the window says why and offers Resume.
-    ASSERT_TRUE(wait_for([&] { return !w.video_queues().running() && app::read_queue_state(queue).status == "failed"; }));
+    // Row 51 (7 Dec 2026): up to 2 minutes, and a timeout says where the job stood. Run alone three times on 7 Dec, the
+    // test program's first queue ran for over a minute before its job failed, the next two for under 10 s; the full
+    // run's 10 s wait had failed.
+    ASSERT_TRUE(wait_for([&] { return !w.video_queues().running() && app::read_queue_state(queue).status == "failed"; }, 120000))
+        << app::read_queue_state(queue).status << " / " << app::read_queue_state(queue).phase << " / "
+        << app::read_queue_state(queue).error;
     static_cast<app::QueueWindow*>(qw)->refresh();
     auto* row = qw->findChild<QWidget*>("queueRow");
     ASSERT_NE(row, nullptr);
@@ -2909,7 +2914,7 @@ TEST(AppVideo, TheExportTilesQueueAMovieAndTheQueueWindowFollowsIt) {
     // The same name again: refused, nothing written (the first queue stays the only one).
     EXPECT_TRUE(w.queue_video_export("hdr10"));   // no master yet, so a second queue is allowed ...
     EXPECT_TRUE(std::filesystem::exists(out / "sh010.hdr10 2.queue.json"));   // ... under its own name
-    ASSERT_TRUE(wait_for([&] { return !w.video_queues().running(); }));
+    ASSERT_TRUE(wait_for([&] { return !w.video_queues().running(); }, 120000));
     { std::ofstream(out / "sh010.mp4") << "x"; }
     EXPECT_FALSE(w.queue_video_export("hdr10"));
     EXPECT_TRUE(last_log(w).contains("already there"));
@@ -8546,9 +8551,40 @@ TEST(Deliver, MattesBracketsAndTheDisplaySignal) {
     QSettings().clear();
 }
 
-#ifdef RUDRA_HAVE_STILL_DECODE
-// A downloaded AI fill LoRA is the one Deliver > AI fill uses (31 Oct 2026).
-TEST(AppModels, ADownloadedLoraBecomesTheAiFills) {
+// 1.5 (row 54): the list offers only the AI fill this RUDRA runs: v5, and v4.3 where RUDRA_GENFILL_V4=1 turns it on.
+// The published list keeps v3 for older RUDRAs, and Check this computer's AI fill tick downloaded it beside v5.
+TEST(AppModels, OnlyTheAiFillThisRudraRunsIsOffered) {
+    std::vector<app::RemoteModel> all;
+    for (const char* v : {"v3", "v4", "v5"}) {
+        app::RemoteModel m;
+        m.id = QStringLiteral("rudra_genfill_") + QLatin1String(v);
+        m.folder = m.id;
+        m.kind = QStringLiteral("genfill");
+        all.push_back(m);
+    }
+    app::RemoteModel aces;
+    aces.id = QStringLiteral("RUDRA_ACES_2");
+    aces.kind = QStringLiteral("aces_v2");
+    all.push_back(aces);
+    auto ids = [](std::vector<app::RemoteModel> l) {
+        app::drop_genfill_not_run_here(l);
+        QStringList s;
+        for (const auto& m : l) s << m.id;
+        return s.join(',').toStdString();
+    };
+    const QByteArray had = qgetenv("RUDRA_GENFILL_V4");
+    qunsetenv("RUDRA_GENFILL_V4");
+    EXPECT_EQ(ids(all), "rudra_genfill_v5,RUDRA_ACES_2");
+    qputenv("RUDRA_GENFILL_V4", "1");
+    EXPECT_EQ(ids(all), "rudra_genfill_v4,rudra_genfill_v5,RUDRA_ACES_2");
+    if (had.isNull()) qunsetenv("RUDRA_GENFILL_V4");
+    else qputenv("RUDRA_GENFILL_V4", had);
+}
+
+// A downloaded AI fill LoRA is the one Deliver > AI fill uses (31 Oct 2026). 1.5 (row 54): the list a RUDRA is given
+// offers no v3, a download is used only when it is v5 (or v4.3) by its SHA-256 (any downloaded LoRA was said to be
+// used), and an old v3 download folder is said not to be used, in the log and in Check this computer.
+TEST(AppModels, ADownloadedLoraIsUsedOnlyWhenItIsTheRegionFills) {
     QSettings().clear();
     QTemporaryDir tmp;
     QSettings().setValue("models/indexUrl", QUrl::fromLocalFile(tmp.path() + "/none.json").toString());
@@ -8564,20 +8600,51 @@ TEST(AppModels, ADownloadedLoraBecomesTheAiFills) {
                                  {"sha256", QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex())}});
     }
     QJsonArray models;
-    models.append(QJsonObject{{"id", "fill"}, {"title", "AI fill"}, {"version", "3"}, {"kind", "genfill"},
-                              {"folder", "rudra_genfill_v3"}, {"files", files}});
+    for (const char* v : {"v3", "v5"})
+        models.append(QJsonObject{{"id", QStringLiteral("rudra_genfill_") + QLatin1String(v)},
+                                  {"title", QStringLiteral("AI fill ") + QLatin1String(v)}, {"version", "1"}, {"kind", "genfill"},
+                                  {"folder", QStringLiteral("rudra_genfill_") + QLatin1String(v)}, {"files", files}});
     app::MainWindow w(false);
+    auto last_line = [&w] {
+        const QStringList lines = w.log_panel()->plain_text().split('\n', Qt::SkipEmptyParts);
+        return lines.isEmpty() ? QString() : lines.last();
+    };
     auto* md = w.model_downloads();
     md->set_root(tmp.path() + "/models");
     md->set_models(*app::parse_model_index(QJsonDocument(QJsonObject{{"version", 1}, {"models", models}}).toJson()));
-    ASSERT_TRUE(md->download("fill"));
+    EXPECT_EQ(md->model("rudra_genfill_v3"), nullptr);   // on the list for older RUDRAs, not offered here
+    ASSERT_NE(md->model("rudra_genfill_v5"), nullptr);
+    ASSERT_TRUE(md->download("rudra_genfill_v5"));
     ASSERT_TRUE(wait_for([&] { return md->active().isEmpty(); }));
-    EXPECT_EQ(md->state("fill"), app::InstallState::Installed);
-    EXPECT_EQ(QDir::cleanPath(QSettings().value("genfill/lora").toString()),
-              QDir::cleanPath(tmp.path() + "/models/rudra_genfill_v3/rudra_genfill.safetensors"));
+    EXPECT_EQ(md->state("rudra_genfill_v5"), app::InstallState::Installed);
+    // This stand-in is not v5 by its SHA-256: nothing is saved, and the log says why.
+    EXPECT_TRUE(QSettings().value("genfill/loraV5").toString().isEmpty());
+    EXPECT_TRUE(QSettings().value("genfill/lora").toString().isEmpty());
+    EXPECT_TRUE(last_line().contains("is not RUDRA AI fill v5")) << last_line().toStdString();
+    // An older RUDRA's v3 download: the log says once that it is not used, and Check this computer shows it.
+    ASSERT_TRUE(QDir().mkpath(tmp.path() + "/models/rudra_genfill_v3"));
+    w.rescan_models();
+    EXPECT_TRUE(last_line().contains("AI fill v3 in")) << last_line().toStdString();
+    w.log("next");
+    w.rescan_models();
+    EXPECT_EQ(last_line(), "next");
+    w.run("system-check");
+    auto* d = find<app::SystemCheckDialog>(w, "systemCheck");
+    ASSERT_NE(d, nullptr);
+    app::MachineFacts f;
+    f.windows = true;
+    f.os = "Windows 11";
+    f.windows_build = 26100;
+    f.cpu_arch = "x86_64";
+    f.gpus = std::vector<app::GpuFact>{{"NVIDIA GeForce RTX 4090", 24.0}};
+    f.ram_gb = 32;
+    f.free_gb = 120;
+    d->set_facts(f);
+    EXPECT_NE(d->findChild<QPushButton*>("checkShowGenfillV3"), nullptr);
+    EXPECT_TRUE(d->report().contains("Retired AI fill v3 found (not used)")) << d->report().toStdString();
+    d->accept();
     QSettings().clear();
 }
-#endif
 
 // 8 Nov 2026: the window fits the screen. A window narrower than the viewer's toolbar row
 // keeps the right rail (Grade, Deliver) inside it: the viewer column takes what is left and
@@ -8788,6 +8855,32 @@ TEST(GenFillIdentity, ASavedLoraThatIsNotTheRegionFillIsNotUsed) {
     st.remove("models/downloadRoot");
     for (const char* k : {"repo", "python", "base", "lora"}) st.remove(QStringLiteral("genfill/") + k);
     std::filesystem::remove_all(dir);
+}
+
+// 7 Dec 2026 (the review of 1.5, row 58): the Setup dialog's LoRA field did nothing once v3 was retired (the setup reads
+// only genfill/loraV5 and genfill/loraV4). A file that is the region fill's LoRA by its SHA-256 is saved there; any other
+// file is refused in words; an empty field finds it automatically again.
+TEST(GenFillIdentity, TheSetupsLoraFieldSavesOnlyTheRegionFillsLora) {
+    QSettings().clear();
+    const auto root = fresh_dir("genfill-save-lora");
+    std::filesystem::create_directories(root);
+    write_text(root / "other.safetensors", "not a fill");
+    const QString why = app::genfill_save_lora(QString::fromStdString((root / "other.safetensors").string()));
+    EXPECT_TRUE(why.contains("not RUDRA AI fill v5")) << why.toStdString();
+    EXPECT_TRUE(QSettings().value("genfill/loraV5").toString().isEmpty());
+    EXPECT_FALSE(app::genfill_save_lora(QString::fromStdString((root / "missing.safetensors").string())).isEmpty());
+    // A file that is v5 by its SHA-256 (the cache stands in for the hash of the real 300 MB file).
+    const auto v5 = root / "v5.safetensors";
+    write_text(v5, "v5");
+    seed_as_v5(v5);
+    QSettings().remove("genfill/loraV5");
+    EXPECT_TRUE(app::genfill_save_lora(QString::fromStdString(v5.string())).isEmpty());
+    EXPECT_EQ(QSettings().value("genfill/loraV5").toString(), QString::fromStdString(v5.string()));
+    EXPECT_EQ(app::genfill_v5_lora(), v5);
+    EXPECT_TRUE(app::genfill_save_lora(QStringLiteral("  ")).isEmpty());   // empty: found automatically again
+    EXPECT_TRUE(QSettings().value("genfill/loraV5").toString().isEmpty());
+    std::filesystem::remove_all(root);
+    QSettings().clear();
 }
 
 // 7 Dec 2026 (the review of 1.5): the scripts, the Python and the base model are there and only RUDRA's own AI fill
@@ -12892,3 +12985,38 @@ TEST(AppReflection, WithAModelOnTheMastersLeaveItOffAsTheCardSays) {
     EXPECT_TRUE(reflection_acts(w.master_request().reflection));
     QSettings().clear();
 }
+
+#if defined(RUDRA_APP_VIEWER) && defined(RUDRA_HAVE_STILL_DECODE)
+// 7 Dec 2026 (the review of 1.5, row 56): the Reflection preview is worked out off the UI thread. One that came back
+// after Reflection stopped acting (an undo, a switch off) was put on screen: the viewer showed a reflection taken out
+// while the card said nothing changed. Now a preview for a state or a frame that no longer holds is dropped.
+TEST(AppReflection, APreviewThatNoLongerHoldsIsDropped) {
+    QSettings().clear();
+    app::MainWindow w(true);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    w.open_source(QString::fromStdString((std::filesystem::path(RUDRA_GOLDEN_DIR) / "decode").string()));
+    ASSERT_GE(w.frame_count(), 2u);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
+    w.set_aces_viewer(false);   // the analytic picture, where Reflection shows (a workstation may have the ACES model)
+    w.set_use_model(false, false);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
+    ReflectionState on;
+    on.enabled = true;
+    on.amount = 0.5;
+    EXPECT_FALSE(reflection_acts(w.master_request().reflection));
+    w.session().set_reflection(on);   // a preview starts
+    ReflectionState off = on;
+    off.enabled = false;
+    w.session().set_reflection(off);  // and Reflection stops acting before it is back
+    ASSERT_TRUE(wait_for([&] { return !w.reflection_preview_running(); }, 30000));
+    QApplication::processEvents();
+    EXPECT_FALSE(w.reflection_preview_shown());
+    // On again, it is shown; off again, the viewer's own picture comes back.
+    w.session().set_reflection(on);
+    ASSERT_TRUE(wait_for([&] { return w.reflection_preview_shown(); }, 30000));
+    w.session().set_reflection(off);
+    EXPECT_FALSE(w.reflection_preview_shown());
+    QSettings().clear();
+}
+#endif

@@ -20,6 +20,8 @@
 
 #include <algorithm>
 
+#include "genfill_job.hpp"   // genfill_v4_enabled (1.5, row 54)
+
 namespace rudra::app {
 namespace {
 
@@ -238,6 +240,7 @@ const RemoteModel* ModelDownloads::model(const QString& id) const {
 
 void ModelDownloads::set_models(std::vector<RemoteModel> m) {
     models_ = std::move(m);
+    drop_genfill_not_run_here(models_);   // 1.5 (row 54)
     index_status_.clear();
     changed();
 }
@@ -277,6 +280,26 @@ std::vector<RemoteModel> builtin_models() {
     for (const F& f : files)
         m.files.push_back({QString::fromLatin1(f.path), base + QString::fromLatin1(f.path), f.size, QString::fromLatin1(f.sha)});
     return {m};
+}
+
+bool genfill_model_runs_here(const RemoteModel& m) {
+    if (m.kind != QStringLiteral("genfill")) return true;
+    auto names = [&](const char* s) {
+        return m.id.contains(QLatin1String(s), Qt::CaseInsensitive) || m.folder.contains(QLatin1String(s), Qt::CaseInsensitive);
+    };
+    if (names("genfill_v5")) return true;
+    return names("genfill_v4") && genfill_v4_enabled();
+}
+
+void drop_genfill_not_run_here(std::vector<RemoteModel>& models) {
+    models.erase(std::remove_if(models.begin(), models.end(), [](const RemoteModel& m) { return !genfill_model_runs_here(m); }),
+                 models.end());
+}
+
+QString retired_genfill_v3_folder(const QString& root) {
+    if (root.isEmpty()) return {};
+    const QString dir = QDir(root).filePath(QStringLiteral("rudra_genfill_v3"));
+    return QFileInfo(dir).isDir() ? QDir::cleanPath(dir) : QString();
 }
 
 void add_missing_builtins(std::vector<RemoteModel>& models) {
@@ -345,6 +368,7 @@ void ModelDownloads::fetch_index(const QString& url) {
                 } else {
                     models_ = std::move(*m);
                 }
+                drop_genfill_not_run_here(models_);   // 1.5 (row 54): v3 (and v4 unless turned on) stay for older RUDRAs
                 index_status_ = left_out > 0 ? QStringLiteral("%1 in the list %2 a newer RUDRA: update RUDRA to download %3.")
                                                    .arg(left_out == 1 ? QStringLiteral("One model") : QStringLiteral("%1 models").arg(left_out),
                                                         left_out == 1 ? QStringLiteral("needs") : QStringLiteral("need"),

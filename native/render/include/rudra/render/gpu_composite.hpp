@@ -40,8 +40,9 @@ struct GpuTiming {
 
 class GpuCompositor {
 public:
-    // Auto: D3D12 on Windows, Metal on macOS, Vulkan (then OpenGL) elsewhere.
-    static Result<std::unique_ptr<GpuCompositor>> create(GpuApi api);
+    // Auto: D3D12 on Windows, Metal on macOS, Vulkan (then OpenGL) elsewhere. timestamps false: the device is made
+    // without GPU timestamps, as the app's viewer makes its own (7 Dec 2026, row 53: rudra-gpu-parity --no-timestamps).
+    static Result<std::unique_ptr<GpuCompositor>> create(GpuApi api, bool timestamps = true);
     virtual ~GpuCompositor() = default;
     virtual GpuCompositorInfo info() const = 0;
     virtual bool supports(GpuPrecision p) const = 0;

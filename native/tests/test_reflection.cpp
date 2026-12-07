@@ -440,6 +440,74 @@ TEST(ReflectionRequest, TheJsonCarriesItOnlyWhenOnAndReadsItBack) {
     EXPECT_FALSE(bad);
 }
 
+#include <filesystem>
+#include <future>
+
+#include "rudra/deliver/exr.hpp"
+#include "rudra/engine/master_job.hpp"
+
+// 7 Dec 2026 (the review of 1.5, row 55): Reflection's grain is seeded by the frame number. An EXR sequence or a Queue
+// render kept one seed for every frame, so its grain stood still where a movie's moves. Frame N of a sequence is now
+// the still of frame N, and two frames' grain differs.
+TEST(ReflectionRequest, EachFrameOfASequenceHasItsOwnGrain) {
+    namespace fs = std::filesystem;
+    const SdrImage sdr = veiled_dial(96, 64);
+    const Fields f = analytic_fields(sdr.height(), sdr.width());
+    MasterRequest q = analytic_bt1886();
+    q.reflection.enabled = true;
+    q.reflection.amount = 0.0;
+    q.reflection.window.w = 0.5f, q.reflection.window.h = 0.5f;
+    ASSERT_TRUE(reflection_acts(q.reflection));
+    {   // the frame has grain where Reflection works: two seeds, two pictures
+        MasterRequest a = q, b = q;
+        a.reflection.seed = 5;
+        b.reflection.seed = 6;
+        auto ga = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, a);
+        auto gb = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, b);
+        ASSERT_TRUE(ga && gb);
+        const auto sa = ga->nits.span(), sb = gb->nits.span();
+        ASSERT_FALSE(std::equal(sa.begin(), sa.end(), sb.begin(), sb.end()));
+    }
+    auto run = [&](const char* name, int count, std::uint32_t first) {
+        const fs::path root = fs::temp_directory_path() / (std::string("rudra-reflection-seed-") + name);
+        fs::remove_all(root);
+        RenderPlan p;
+        p.render_dir = (root / "out").string();
+        p.render_name = "shot";
+        p.render_count = count;
+        p.sequence = count > 1;
+        auto targets = master_targets(p);
+        EXPECT_TRUE(targets) << (targets ? "" : targets.error().message);
+        std::vector<PlanarBuffer> px;
+        if (!targets) return px;
+        MasterJob job(kAnalyticConstants, q, *targets, [&](std::size_t) -> Result<MasterFrame> {
+            MasterFrame m;
+            m.sdr = sdr;
+            m.fields = f;
+            return m;
+        });
+        job.set_reflection_seed_from(first);
+        std::promise<MasterOutcome> done;
+        job.start(nullptr, nullptr, [&](const MasterOutcome& o) { done.set_value(o); });
+        const MasterOutcome o = done.get_future().get();
+        EXPECT_EQ(o.completed, std::size_t(count));
+        for (const auto& t : *targets) {
+            auto e = read_exr(t);
+            EXPECT_TRUE(e) << t;
+            if (e) px.push_back(std::move(e->pixels));
+        }
+        fs::remove_all(root);
+        return px;
+    };
+    const auto seq = run("sequence", 2, 5);   // frames 5 and 6 of a shot
+    const auto still = run("still", 1, 6);    // frame 6 alone
+    ASSERT_EQ(seq.size(), 2u);
+    ASSERT_EQ(still.size(), 1u);
+    const auto s0 = seq[0].span(), s1 = seq[1].span(), st = still[0].span();
+    EXPECT_TRUE(std::equal(s1.begin(), s1.end(), st.begin(), st.end()));    // frame 6 of the sequence is the still
+    EXPECT_FALSE(std::equal(s0.begin(), s0.end(), s1.begin(), s1.end()));   // and its grain is not frame 5's
+}
+
 #include "rudra/engine/project.hpp"
 #include "rudra/engine/session.hpp"
 

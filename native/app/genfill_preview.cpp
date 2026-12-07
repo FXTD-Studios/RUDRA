@@ -761,6 +761,7 @@ void MainWindow::start_analytic_preview_master(const QString& mdir, int a, int b
     const QPointer<MainWindow> self(this);
     const int frames = b - a + 1;
     genfill_preview_job_ = std::make_unique<MasterJob>(frame_constants(), q, std::move(targets), std::move(prepare));
+    genfill_preview_job_->set_reflection_seed_from(std::uint32_t(a));   // review row 55: the shot's frame numbers
     genfill_preview_job_->start(
         [self, frames](std::size_t i) {
             QMetaObject::invokeMethod(qApp, [self, i, frames] {

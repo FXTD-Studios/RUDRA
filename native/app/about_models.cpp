@@ -25,6 +25,7 @@
 
 #include "aces_engine.hpp"
 #include "aces_master.hpp"
+#include "genfill_job.hpp"   // genfill_save_lora (1.5, row 54)
 #include "main_window.hpp"
 
 #ifdef RUDRA_APP_VIEWER
@@ -57,13 +58,14 @@ ModelDownloads* MainWindow::model_downloads() {
             have_aces_package_.reset();
             log(QStringLiteral("model downloaded and checked: %1 %2 → %3").arg(m.title, m.version, folder));
             if (statusBar()) statusBar()->showMessage(m.title + QStringLiteral(" is downloaded and ready"), 6000);
-            // The AI fill's LoRA (with brightness.json beside it): what the AI fill (Reconstruct > AI generation) uses from now on.
+            // The AI fill's LoRA. 1.5 (row 54): the region fill finds AI fill v5 where File > Model packages puts it
+            // (genfill_v5_lora); a download is saved and said to be used only when it is v5 (or v4.3) by its SHA-256.
+            // Any downloaded LoRA was said to be used, v3 too, though 1.5 no longer runs it.
             if (m.kind == "genfill") {
-                const auto loras = QDir(folder).entryList({QStringLiteral("*.safetensors")}, QDir::Files, QDir::Name);
-                if (!loras.isEmpty()) {
-                    QSettings().setValue("genfill/lora", QDir(folder).filePath(loras.front()));
-                    log(QStringLiteral("AI fill: using the downloaded LoRA ") + QDir(folder).filePath(loras.front()));
-                }
+                const QString lora = QDir(folder).filePath(QStringLiteral("rudra_genfill.safetensors"));
+                const QString refused = genfill_save_lora(lora);
+                log(refused.isEmpty() ? QStringLiteral("AI fill: using the downloaded %1 (%2)").arg(m.title, QDir::toNativeSeparators(lora))
+                                      : refused);
             }
             // 1.2.6: Florence-2 (Suggest a prompt) from its download folder, offline, from now on.
             if (m.kind == "florence") {

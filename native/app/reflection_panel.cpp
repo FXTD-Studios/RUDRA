@@ -416,6 +416,9 @@ void MainWindow::apply_reflection_view() {
     MasterRequest q = master_request();
     const bool acts = route_ok && reflection_acts(q.reflection) && !playing();
     if (!acts) {
+        // 7 Dec 2026 (review row 56): a preview still being worked out is for a state that no longer holds (an undo, a
+        // switch off): it is dropped when it comes back, or the viewer would show a change while the card says none.
+        ++refl_gen_;
         if (refl_shown_) {
             refl_shown_ = false;
             const auto& cur = *current_frame_;
@@ -453,7 +456,8 @@ void MainWindow::apply_reflection_view() {
         QMetaObject::invokeMethod(qApp, [self, cur, img, base, codes = std::move(codes), gen] {
             if (!self) return;
             self->refl_running_ = false;
-            if (img && gen == self->refl_gen_ && self->viewer_ && self->current_frame_ && self->current_frame_->index == cur->index) {
+            // The same frame object, not the same index: another clip opened at that frame number is another frame.
+            if (img && gen == self->refl_gen_ && self->viewer_ && self->current_frame_ == cur) {
                 self->viewer_->set_composited(*img, *base, codes);
                 self->viewer_->set_source_sdr(cur->sdr);
                 self->refl_shown_ = true;

@@ -345,7 +345,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
         {"python", "Python (torch, diffusers, OpenEXR)", false, st.value("genfill/python").toString()},
         {"repo", "RUDRA repository (rudra/genfill)", true, st.value("genfill/repo").toString()},
         {"base", "Wan2.1-VACE-1.3B-diffusers folder", true, st.value("genfill/base").toString()},
-        {"lora", "RUDRA LoRA (rudra_genfill.safetensors)", false, st.value("genfill/lora").toString()},
+        {"lora", "AI fill v5 LoRA (rudra_genfill.safetensors)", false, st.value("genfill/lora").toString()},
         // 1.2.6 (checklist item 7): Suggest a prompt's Florence-2, from a folder (optional).
         {"florence", "Florence-2 folder (Suggest a prompt, optional)", true, st.value("genfill/florence").toString()},
     };
@@ -742,14 +742,18 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
     auto* check = box->addButton("Save and check", QDialogButtonBox::ApplyRole);
     connect(check, &QPushButton::clicked, this, [this, status] {
         QSettings s;
-        for (const char* k : {"python", "repo", "base", "lora", "florence"}) {
+        for (const char* k : {"python", "repo", "base", "florence"}) {
             const QString t = findChild<QLineEdit*>(QStringLiteral("genfillSetup_") + k)->text().trimmed();
             if (t.isEmpty()) s.remove(QStringLiteral("genfill/") + k);
             else s.setValue(QStringLiteral("genfill/") + k, t);
         }
+        // 7 Dec 2026 (review row 58): the LoRA is saved only if it is the region fill's by its SHA-256 (the setup has
+        // read only genfill/loraV5 and genfill/loraV4 since v3 was retired, so the field did nothing).
+        const QString refused = genfill_save_lora(findChild<QLineEdit*>(QStringLiteral("genfillSetup_lora"))->text());
         QString w;
         const auto ok = genfill_setup(&w);
-        status->setText(ok ? genfill_ready_text(*ok) : w);
+        const QString now = ok ? genfill_ready_text(*ok) : w;
+        status->setText(refused.isEmpty() ? now : refused + QStringLiteral("\n") + now);
         if (auto* u = findChild<QPushButton*>(QStringLiteral("genfillUseV3"))) u->setVisible(ok && !ok->lora_is_v3 && !ok->v3_found.empty());
         if (auto* l = findChild<QPushButton*>(QStringLiteral("genfillGetLora"))) l->setVisible(!ok && genfill_only_model_missing(w));
         refresh_found();
@@ -778,7 +782,10 @@ void GenFillSetupDialog::refresh_found() {
         auto* mark = findChild<QLabel*>(QStringLiteral("genfillSetupMark_") + key);
         if (!le || !mark) continue;
         const bool typed = !le->text().trimmed().isEmpty();
-        const bool ok = typed ? QFileInfo::exists(le->text().trimmed()) : !auto_path.isEmpty();
+        bool ok = typed ? QFileInfo::exists(le->text().trimmed()) : !auto_path.isEmpty();
+        // 7 Dec 2026 (review row 58): the LoRA's tick is the setup's: ticked only when the file typed is the one in use.
+        if (k == "lora")
+            ok = found && (!typed || QFileInfo(le->text().trimmed()).canonicalFilePath() == QFileInfo(auto_path).canonicalFilePath());
         le->setPlaceholderText(auto_path.isEmpty() ? QStringLiteral("not found: Browse…, or Set up automatically")
                                                    : QStringLiteral("found automatically: ") + QDir::toNativeSeparators(auto_path));
         le->setToolTip(auto_path.isEmpty() ? QStringLiteral("Not found on this computer")

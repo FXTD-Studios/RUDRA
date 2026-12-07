@@ -962,7 +962,10 @@ TEST_F(HeadroomFrames, PlaybackRealDecoderBackpressureCancelsAndReapsWithBorrowe
     constexpr std::size_t bytes = 256 * 144 * 3 * sizeof(float);
     auto player = HeadroomPlayback::create({bytes, 1}); ASSERT_TRUE(player);
     auto epoch = (*player)->open(file, kPolicy, ffmpeg, {0, 96}); ASSERT_TRUE(epoch);
-    auto held = (*player)->take(*epoch, 2s); ASSERT_TRUE(held);
+    // Row 51 (7 Dec 2026): the first frame waits up to 30 s. This test is about the cancel within 100 ms and the reap
+    // with a borrowed frame alive, not how fast FFmpeg starts: on a busy machine (a 192 s or 298 s core run) its first
+    // frame came at 2.2 to 2.3 s and the 2 s wait failed the test before it reached what it checks.
+    auto held = (*player)->take(*epoch, 30s); ASSERT_TRUE(held);
     const auto sample = held->pixels().encoded_rgb.at(0, 0, 0);
     std::this_thread::sleep_for(100ms); // real FFmpeg fills its output pipe
     EXPECT_EQ((*player)->stats().pixels.live, bytes);
