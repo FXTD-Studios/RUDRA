@@ -1116,7 +1116,8 @@ ViewerWindow::~ViewerWindow() {
 }
 
 void ViewerWindow::set_frame(ViewerFrame frame) {
-    d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev, baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev));
+    d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev, baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev),
+                                      shoulder_hue_keep_of(d_->composite));
     // The static hold: a frame shown unheld drops the state; a new held frame
     // steps it when it is composited; the same one again does not.
     if (!frame.hold.on) {
@@ -1169,6 +1170,7 @@ void ViewerWindow::set_composite(const CompositeParams& params) {
     // the Baseline view and the Changes tint read follows it; the composite
     // shader recomputes its own from the uniforms either way.
     const bool rebase = (params.source != d_->composite.source || params.own_codes != d_->composite.own_codes ||
+                         params.shoulder_hue_keep != d_->composite.shoulder_hue_keep ||
                          params.calibration != d_->composite.calibration || params.reference != d_->composite.reference) &&
                         d_->has_frame && !d_->precomposited;
     if (params.masks != d_->composite.masks && !(params.masks && d_->composite.masks && *params.masks == *d_->composite.masks))
@@ -1176,7 +1178,8 @@ void ViewerWindow::set_composite(const CompositeParams& params) {
     d_->composite = params;
     if (rebase) {
         d_->baseline = corrected_baseline(d_->frame.sdr, d_->frame.model.corpus_ev,
-                                          baseline_curve_params(d_->frame.scalars, params, d_->frame.model.corpus_ev));
+                                          baseline_curve_params(d_->frame.scalars, params, d_->frame.model.corpus_ev),
+                                          shoulder_hue_keep_of(params));
         d_->upload_dirty = true;
     }
     d_->composite_dirty = true;

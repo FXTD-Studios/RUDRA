@@ -18,8 +18,8 @@ a long shot plays in real time and a shot opened again is not rendered twice. **
 the whole window and keeps the controls you need in see-through floating widgets.
 
 The picture is cleaner too. **Clean skies** takes the bands out of skies and soft gradients from 8-bit sources, and
-far fewer purple specks appear near white on compressed video. Inside blown highlights the master is closer to
-Netflix's own HDR (*Meridian*). Each change was checked against footage it was not tuned on (see [Source](#source)).
+the purple specks that compressed video left near white are gone from the test movie. Inside blown highlights the
+master is closer to Netflix's own HDR (*Meridian*). Each change was checked against footage it was not tuned on (see [Source](#source)).
 
 **Reflection** (Experimental) dims a reflection on glass, a shop window or a watch face, inside a window you draw on
 the picture.
@@ -43,7 +43,8 @@ Download it only from this GitHub page; the checksums are listed with each relea
 - **Route**: the analytic route, or the learned ACES 2.0 route when the source was made through ACES and the model
   is loaded.
 - **AI fill**: on when the largest blown-out area (max of R, G, B at code 250 or above) covers at least 0.25 % of
-  the frame and AI generation is on and set up. Otherwise Auto says why it left AI fill off.
+  the frame, AI generation is on and set up, and the route is the analytic one (AI fill is checked there). Otherwise
+  Auto says why it left AI fill off.
 - **Master**: an ACES 2065-1 EXR sequence for grading.
 - An HDR source is left as it is.
 
@@ -111,21 +112,24 @@ Everything Auto sets can be changed afterwards.
   grows at the end.
 - **Reconstruct › Limit to a luminance region › Pick from the picture**: click a highlight on the viewer and RUDRA
   sets the region from it, for the reconstruction and the fill.
-- **Known limit: bright colours on BT.1886 shoulder.** The shoulder lifts each colour channel on its own above code
-  165, so in the brightest parts of a shot with strong colour it adds saturation and can turn the hue a little. On the
-  check shots, measured against the SDR in codes 180-250: +40 % saturation and 3.7 degrees of hue on one shot, +75 %
-  and 7.5 degrees on another, +6 % on a third. Shadows and mid-tones are unchanged. When bright colour matters more
-  than highlight range, choose **Source › BT.1886**: on the same shots it kept the SDR's colour in every range (0 %,
-  0.1 degree or less). AI fill does not add to this: inside its mask it stays closer to the SDR's colour than the
-  master does. The measurements are in `configs/experiments/step11_ai_fill_v6_1_5.json`
-  (amendment_2026_12_02_shot_check).
+- **Bright colours keep their hue on BT.1886 shoulder.** The shoulder lifts each colour channel above code 165 on
+  its own, so the brightest strong colours came out more saturated and their hue turned a little (on the check shots
+  up to +75 % saturation and 7.5 degrees). Each pixel above code 165 now shares half of its brightest channel's lift
+  and is then set back to the shoulder's own brightness: the highlight range is exactly as before and only the colour
+  changes. Skin, shadows and mid-tones are untouched. Measured against the HDR, the highlights' colour error fell by
+  3.3 on three titles it was gated on (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots; 95 % interval 0.8 to 6.2)
+  and by 3.2 on Netflix's *Meridian* SDR encode and *Sol Levante* (147 shots; 1.4 to 4.6). Brightness was unchanged
+  on every frame and flicker on every check shot (`configs/experiments/row21b_hue_lum_match_1_5.json`).
 - **Fewer purple specks near white on compressed video.** **Fill clipped highlights** smooths a compressed
   source's noise near white; it darkened each colour channel on its own, so a near-white with red a little under
   the clip could turn purple. It now keeps the pixel's lowest channel, and the fill's lift reaches the master as
   the fill computed it on every Source: on a test movie the specks fell from 72,511 to 54 with BT.1886 (444 to 119
   on the default Source). Measured against Netflix's HDR (*Meridian*, 97 frames), the highlights inside clipped
   areas are closer to the truth (+0.13 dB PU21 at -3 EV on the default Source, +1.1 dB on BT.1886), and flicker is
-  lower on all ten check shots. `configs/experiments/clipfill_composite_gain_1_5.json`.
+  lower on all ten check shots. `configs/experiments/clipfill_composite_gain_1_5.json`. A last rule then lifts a
+  partly clipped near-white's three channels by one amount, coming in gradually as the channels part, and takes
+  both counts to 0 with the highlights' truth unchanged (-0.002 dB on *Meridian*). One check shot (water) flickers
+  0.011 stop more, inside its registered limit (`configs/experiments/row24b_partial_lift_soft_1_5.json`).
 - **Clean skies: fewer bands in skies and soft gradients from 8-bit sources.** On the analytic route an 8-bit source
   (JPEG, 8-bit PNG or TIFF, H.264 or HEVC) is smoothed before the Source curve, only where the picture changes by
   less than 1.5 codes, so edges and texture stay. A compressed 8-bit movie also gets a light frame-to-frame denoise
@@ -232,6 +236,14 @@ A **Queue** tab renders a list of shots, on either route.
 
 ## AI fill
 
+- **One AI fill: v5, the region fill.** AI fill v3, which filled only fully clipped pixels (and could fill
+  shadows), is retired: the version switch is gone, and a project, preset or queued shot saved with v3 runs v5.
+  v5 redraws the whole bright region (a window, a lamp, a sky just under white) from the source, its colour and
+  level led by the source, and keeps everything outside it. It works on highlights only: crushed shadows are rebuilt
+  by Reconstruct's **Shadows** mode and cleaned by **Clean compression**, without AI. Its model is **RUDRA AI fill
+  v5** in File › Model packages; the v3 model is no longer used. On the learned ACES 2.0 route Auto leaves AI fill
+  off (one check shot flickered past the limit there).
+
 - **A MOV is only a MOV.** With the AI fill, a movie is made from filled EXR frames; without **Keep the EXR masters**
   those working frames (and their masters) are now removed once the movie is made. They stay if it fails or is stopped.
 - **Keep the unfilled picture as a layer** (Deliver > AI fill, ACEScg, off by default): each filled EXR also holds the
@@ -295,19 +307,6 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   features could not tell the curves apart (macro score 0.29 on held-out renders), so it is not in 1.5; the exact
   inverses stay manual in the Source menu, which gains **Reinhard**. Experiment:
   `configs/experiments/step16_source_curve_1_5.json`.
-- **A colour rule for highlights.** Lifting each channel on its own shifts bright, saturated colours (see the known
-  limit under [Source](#source)). A rule that shares the lift between channels was tested twice. On its first test
-  the highlights' colour came closer to the HDR, but the registered colour measure, which also counts brightness,
-  did not show it with enough certainty, and six check shots stayed above 0.10 stop of flicker, mostly the default's
-  own (`configs/experiments/step14_highlight_colour_1_5.json`). Its settings were then frozen and tested on footage it
-  had not seen (Netflix *Chimera* and *Sparks*, 400 clips; FXTD Studios datasets, 42 shots): bright colour came
-  closer to the HDR (colour error -1.09) and brightness and flicker were the same or better, but skin, though better
-  on average, did not pass its limit with enough certainty (`configs/experiments/shoulder_hue_kept_1_5.json`). A third
-  version left skin exactly as it is today and was scored on Netflix's own SDR beside its HDR (*Meridian*'s SDR
-  encode, 143 shots, and *Sol Levante*): highlight colour came clearly closer (colour error -3.18, 95 % interval
-  -4.59 to -1.33), skin and everything below the shoulder were unchanged and flicker was no worse, but brightness at
-  -3 EV, better on average (+0.64 dB), was not certain enough (lower end -0.12 dB against a limit of -0.10). So the
-  shoulder stays as it is in 1.5 (`configs/experiments/row21_hue_skin_guard_1_5.json`).
 - **A different default Source.** On Netflix's own SDR (*Meridian*'s SDR encode, 143 shots), reading it with
   **Reinhard** came closer to the HDR than the default BT.1886 shoulder. Tested on three titles it had not been
   chosen on (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), Reinhard was better in the darker exposures
@@ -321,10 +320,6 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   validation footage it gained 0.16 dB PU21-PSNR at -3 EV (95 % interval -0.33 to +0.66), short of the +0.3 dB it
   needed before the held-out test, so it was not scored on *Meridian* and the shoulder stays as it is
   (`configs/experiments/step13_light_surface_1_5.json`, result_2026_12_05).
-- **The last purple specks.** On the test movie 119 specks are left on the default Source. A rule that lifts a
-  partly clipped near-white's channels together removed all of them and changed nothing else measurable, but raised
-  one shot's flicker by 0.013 stop (95 % interval 0.011 to 0.015), past its limit of 0.01, so it is off in 1.5
-  (`configs/experiments/row24_partial_lift_shared_1_5.json`).
 - **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
   ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
   1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).

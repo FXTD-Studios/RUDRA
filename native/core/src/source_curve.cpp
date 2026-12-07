@@ -241,6 +241,56 @@ std::vector<float> build_params(SourceCurve c, bool own_codes = false) {
 
 }  // namespace
 
+// Row 21b (source_curve.hpp): ported from tools/row21_hue_skin.py and tools/row21b_hue_lum.py, the rule its gate scored.
+float shoulder_video_code(float sdr_value, bool own_codes) noexcept {
+    const float v = std::clamp(sdr_value, 0.0f, 1.0f);
+    const float read = own_codes ? bt709_inverse_oetf(v) : srgb_to_linear(v);
+    return bt709_oetf(std::clamp(read, 0.0f, 0.995f));
+}
+
+namespace {
+float smoothstep01(float e0, float e1, float x) noexcept {
+    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+}  // namespace
+
+float shoulder_skin_weight(const float c[3]) noexcept {
+    const float r = c[0], g = c[1], b = c[2];
+    const float m = std::max({r, g, b}), n = std::min({r, g, b});
+    const float sat = m > 1e-6f ? (m - n) / m : 0.0f;
+    const float d = std::max(m - n, 1e-9f);
+    float h;
+    if (m == r) {
+        h = std::fmod((g - b) / d, 6.0f);
+        if (h < 0.0f) h += 6.0f;   // numpy's % is never negative
+    } else if (m == g) {
+        h = (b - r) / d + 2.0f;
+    } else {
+        h = (r - g) / d + 4.0f;
+    }
+    h *= 60.0f;
+    if (h >= 0.0f && h <= 50.0f && sat >= 0.1f && sat <= 0.6f) return 1.0f;   // skin_mask
+    float dh = h <= 50.0f ? (h >= 0.0f ? 0.0f : -h) : h - 50.0f;
+    dh = std::min(dh, 360.0f - h);   // the hue wraps: 350 degrees is 10 from 0
+    const float ds = sat < 0.1f ? 0.1f - sat : (sat > 0.6f ? sat - 0.6f : 0.0f);
+    return (1.0f - smoothstep01(0.0f, 10.0f, dh)) * (1.0f - smoothstep01(0.0f, 0.05f, ds));
+}
+
+void shoulder_hue_keep(const float code[3], float v[3]) noexcept {
+    const float top = std::max({code[0], code[1], code[2]});
+    if (!(top > kShoulderKneeCode)) return;   // at or below the knee the shoulder adds nothing: unchanged to the bit
+    const float a = kShoulderHueKeepBlend * (1.0f - shoulder_skin_weight(code));
+    if (!(a > 0.0f)) return;                  // skin: the shoulder as it is
+    const float s_top = shoulder_log2(top);
+    float w[3];
+    for (int c = 0; c < 3; ++c) w[c] = v[c] * std::exp2(a * (s_top - shoulder_log2(code[c])));
+    const float y_shoulder = 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2];
+    const float y_rule = 0.2126f * w[0] + 0.7152f * w[1] + 0.0722f * w[2];
+    const float scale = y_rule > 0.0f ? y_shoulder / y_rule : 1.0f;
+    for (int c = 0; c < 3; ++c) v[c] = w[c] * scale;
+}
+
 std::string_view source_curve_id(SourceCurve c) noexcept {
     switch (c) {
         case SourceCurve::Aces: return "aces";

@@ -95,6 +95,24 @@ std::span<const float> source_curve_params(SourceCurve c, bool own_codes = false
 // BT.1886, BT.1886 shadows, BT.1886 shoulder and ACES 2: the curves that read own codes as video codes.
 bool reads_video_codes(SourceCurve c) noexcept;
 
+// 1.5 row 21b (configs/experiments/row21b_hue_lum_match_1_5.json, tools/row21b_hue_lum.py render_v2): the BT.1886
+// shoulder with its hue kept. shoulder_video_code: the BT.709 video code a BT.1886 entry reads an SDR value as (the
+// shoulder's own reading: own codes as video codes, else the BT.709 OETF of the sRGB light, display clamped to 0.995).
+// shoulder_skin_weight: 1 on skin (hue 0-50 degrees, saturation 0.1-0.6 of the video codes), falling to 0 over 10
+// degrees / 0.05 outside it (tools/row21_hue_skin.py skin_weight). shoulder_hue_keep: one pixel's three baseline values
+// (any linear light, in the SDR's own primaries) from its three video codes; each channel's shoulder gain moves
+// kShoulderHueKeepBlend x (1 - skin) of the way to the brightest channel's, then the pixel is scaled back to its
+// Rec.709 luminance. No change at or below the knee, on skin, or on a grey.
+inline constexpr float kShoulderHueKeepBlend = 0.5f;
+// What baseline.hpp corrected_baseline needs to apply it to a whole frame.
+struct ShoulderHueKeep {
+    bool on = false;
+    bool own_codes = false;   // the SDR holds video codes (source_curve_params' own_codes), else sRGB codes of BT.709 light
+};
+float shoulder_video_code(float sdr_value, bool own_codes) noexcept;
+float shoulder_skin_weight(const float video_code[3]) noexcept;
+void shoulder_hue_keep(const float video_code[3], float value[3]) noexcept;
+
 // What the composite feeds corrected_baseline: the model's own curve params
 // (FrameScalars.curve_params, the CurveHead if it has one) plus the source's,
 // summed in log2 after resampling the model's knots to the source's. Returns

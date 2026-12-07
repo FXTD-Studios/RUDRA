@@ -15,5 +15,21 @@
  },
  "pre_checks_2026_12_06": "Linux build (cloud workspace): every ClipFill and Master test passes (80 of 81, 1 skipped: a Windows-only sequence), the new soft check included. No render, no score.",
  "compute": "CPU, about 1-2 h: tmp/ROW24B_GATE_1_5.cmd",
- "status": "registered 6 Dec 2026; not run"
+ "status": "closed 7 Dec 2026: PASS; on by default (after_pass applied)",
+ "result_2026_12_06_parts": {
+  "run": "tmp/ROW24B_GATE_1_5.cmd, 6 Dec 22:20-22:53 UTC (reports/row24b_gate/report.md, reports/specks_09v_row24b_*.md; native tests reports/native_tests_2026-12-07_0002.txt)",
+  "part1_specks": "PASS: BT.1886 shoulder 119 -> 0 (limit 12), plain BT.1886 54 -> 0 (limit 54)",
+  "part2_truth": "PASS: Meridian, shoulder, lossy on: -0.002 dB [-0.014, +0.012], 97 frames / 64 shots",
+  "part3_flicker": "PASS: 9 shots within +0.01 (01V, 03V, Porch lower; fire +0.002); water 0.140 -> 0.151 (+0.011) went to the registered noise check (tmp/ROW24B_NOISE_1_5.cmd, reports/row24b_gate/flicker_noise_water.json): 123 frame pairs, 95 % interval +0.010 to +0.014. The p95 is read on the flicker histogram's 0.001-stop bins, so the lower end sits exactly on the limit (stored as 0.00999...); the rule fails it only if the lower end is ABOVE +0.01, so it passes, with no margin. Row 24 (5 Dec, all or nothing) was +0.011 to +0.015 on the same check and failed",
+  "part4_colour": "PASS: 04, 01V, 03V unchanged to the reported digits",
+  "part5_tests": "PASS: 641 core + 291 app tests (Windows, 7 Dec 00:02)",
+  "verdict": "PASS (7 Dec 2026), at the edge on water's flicker"
+ },
+ "applied_2026_12_07": {
+  "default": "native/core/include/rudra/core/clip_fill.hpp partial_lift_shared = true (acts only on lossy sources: smooth_px > 0); native/deliver master JSON clip_fill_partial_lift_shared default true, written only when false",
+  "tests": "native/tests/test_clip_fill.cpp: the old fill asked for with partial_lift_shared = false; the default checked on (soft 0.05). Cloud Linux build: all ClipFill and Master tests pass (95); the 9 other failures there are the cloud's EXR/queue/live-video environment, not clip fill. Windows run: scripts\\BUILD_TEST_RUN_1_5.cmd, before the commit",
+  "release_notes": "docs/RELEASE_NOTES_1.5.0.md: the specks line says both counts reach 0; the known limit 'The last purple specks' removed",
+  "picture_health": "nothing to change: Picture health has no purple-speck counter",
+  "gate_tools": "tools/clipfill_gate.py and tools/bisect_09v_specks.py already set the key explicitly in both arms"
+ }
 }

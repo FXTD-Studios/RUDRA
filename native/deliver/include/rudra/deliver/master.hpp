@@ -116,6 +116,10 @@ struct MasterRequest {
     // render_master and render_analytic_master set it for the still they decode, the app for every shot;
     // "own_codes" in the JSON.
     bool own_codes = false;
+    // 1.5 row 21b (core composite.hpp shoulder_hue_keep): on the BT.1886 shoulder, bright saturated colours keep their
+    // hue at the shoulder's brightness. On by default from 7 Dec 2026; "shoulder_hue_keep": false in the JSON gives the
+    // gate's "before". Not set by the app.
+    bool shoulder_hue_keep = true;
     // Roadmap 3.2: the anchors over it; empty for none, left out of the JSON
     // and the sidecar then.
     std::vector<CalibrationPoint> calibration;
@@ -143,9 +147,9 @@ struct MasterRequest {
     // 1.5 (3 Dec 2026), acceptance only: the clip fill handed over as a residual, as before (ClipFillOptions::
     // legacy_residual), for configs/experiments/clipfill_composite_gain_1_5.json's "before". Not set by the app.
     bool clip_fill_legacy_residual = false;
-    // Acceptance only (configs/experiments/row24_partial_lift_shared_1_5.json): true turns on 5 Dec's shared lift on
-    // partly clipped pixels, which failed its gate and is off in 1.5. Not set by the app.
-    bool clip_fill_partial_lift_shared = false;
+    // The shared lift on partly clipped near-whites (row 24): 7 Dec 2026 on by default, after its second registration
+    // passed (configs/experiments/row24b_partial_lift_soft_1_5.json). false gives the gates' "before". Not set by the app.
+    bool clip_fill_partial_lift_shared = true;
     // 6 Dec 2026 (row 24b): with the shared lift, how many stops of reordering bring it in fully (0: 5 Dec's all or nothing).
     double clip_fill_partial_lift_soft_stops = 0.05;
     // 1.5 (3 Dec 2026), Step 15 clean skies (core/clean_skies.hpp): the analytic route on an 8-bit source debands the

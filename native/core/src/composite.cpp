@@ -44,6 +44,10 @@ std::vector<float> baseline_curve_params(const FrameScalars& scalars, const Comp
     return merged;
 }
 
+ShoulderHueKeep shoulder_hue_keep_of(const CompositeParams& params) noexcept {
+    return {params.shoulder_hue_keep && params.source == SourceCurve::Bt1886Shoulder, params.own_codes};
+}
+
 std::vector<float> anchor_target_knots(const CompositeParams& params) {
     const bool plain = (params.source == SourceCurve::Unknown || params.source == SourceCurve::Aces) &&
                        params.calibration.empty() && params.reference.empty();
@@ -288,7 +292,8 @@ NetworkLinearImage composite(const SdrImage& sdr, const Fields& fields, const Fr
     PlanarBuffer clamped = sdr.buffer();
     for (float& v : clamped.span()) v = std::clamp(v, 0.0f, 1.0f);
     const SdrImage sdr_c(std::move(clamped));
-    const NetworkLinearImage base = corrected_baseline(sdr_c, model.corpus_ev, baseline_curve_params(scalars, params, model.corpus_ev));
+    const NetworkLinearImage base = corrected_baseline(sdr_c, model.corpus_ev, baseline_curve_params(scalars, params, model.corpus_ev),
+                                                       shoulder_hue_keep_of(params));
 
     const float log_scale = model.log_scale;
     const float log_ceiling = std::log1p(model.max_hdr * log_scale);

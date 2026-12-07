@@ -85,13 +85,18 @@ TEST(VideoGraded, AMovieExportTakesTheShotsDeadPixelsOut) {
     auto made = run_process({find_executable("ffmpeg")->string(), "-v", "error", "-y", "-f", "lavfi", "-i",
                              "color=c=0x606060:s=128x96:d=0.25:r=24,format=rgb24,"
                              "geq=r='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)':g='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)':"
-                             "b='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)',format=yuv444p",
+                             "b='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)',format=yuv444p,"
+                             // 6 Dec 2026: newer ffmpeg (Windows' 7.x/8.x) takes the colour tags from the frames, which the
+                             // filters leave unset, so -color_trc alone wrote none and the export refused the movie
+                             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
                              "-c:v", "ffv1", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                              "-color_range", "tv", src.string()});
     ASSERT_TRUE(made && made->exit_code == 0) << (made ? made->err : made.error().message);
     auto centre_over_side = [&](bool fix) -> double {
         VideoConvertArgs a;
         a.input = src;
+        // the source's colour said outright too (what this test checks is the dead pixel, not how tags are read)
+        a.input_transfer = "rec709", a.input_primaries = "rec709", a.input_matrix = "bt709", a.input_range = "limited";
         a.output = dir / (fix ? "fixed.mov" : "plain.mov");
         a.format = "prores4444";
         a.audio = "none";

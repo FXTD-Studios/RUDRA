@@ -1841,6 +1841,9 @@ QWidget* MainWindow::build_right_rail() {
                                "on the learned route it is untested. v3 = clipped pixels only, as released");
                 rr->clicked = [this](const QString& k) { set_deliver("ai_rerender", k == "v4" ? "1" : "0"); };
                 bv->addWidget(rr);
+                // 1.5 final (7 Dec 2026, Ahmed): AI fill v3 is retired; the region fill (v5) is the one AI fill, so the
+                // switch is no longer shown (kept, hidden, for projects and scripts that still name it).
+                rr->hide();
                 // 1.2.7 (multi-role review of 1.2.6): v4.3 redrew a floor grating and a practical lamp in 09V
                 auto* kd = new CheckRow("deliverAiKeepDetail", "Keep small and thin bright parts", "deliverAiKeepDetailHint",
                                         "region: gratings, railings, lamps stay the master", box);
@@ -1978,8 +1981,8 @@ QWidget* MainWindow::build_right_rail() {
                                "clipped areas (one per group of areas, the same for every frame), each drawn at up "
                                "to that size: a lamp or a window in a 4K frame at full resolution, a sky in a door "
                                "at about twice the detail. Each box is one more model run, so it takes longer. "
-                               "Small specks far from the main areas keep the master. Off = AI fill v3 as tested "
-                               "(the whole frame)");
+                               "Small specks far from the main areas keep the master. Off = the whole frame at the "
+                               "model's size");
                 fo->clicked = [this] { set_deliver("ai_focus", deliver_.ai.focus_region ? "0" : "1"); };
                 bv->addWidget(fo);
             }

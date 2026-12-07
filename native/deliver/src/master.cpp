@@ -155,6 +155,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         }
         r.source_curve = j.value("source_curve", std::string("unknown"));
         r.own_codes = j.value("own_codes", false);   // 24 Nov 2026
+        r.shoulder_hue_keep = j.value("shoulder_hue_keep", true);   // 7 Dec 2026: row 21b, on
         if (j.contains("calibration"))
             for (const auto& c : j.at("calibration"))
                 r.calibration.push_back({c.at("code").get<int>(), c.at("nits").get<double>()});
@@ -187,7 +188,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.highlight_detail = j.value("highlight_detail", 1.0);
         r.lossy_source = j.value("lossy_source", false);
         r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
-        r.clip_fill_partial_lift_shared = j.value("clip_fill_partial_lift_shared", false);
+        r.clip_fill_partial_lift_shared = j.value("clip_fill_partial_lift_shared", true);   // 7 Dec 2026: on (row 24b)
         r.clip_fill_partial_lift_soft_stops = j.value("clip_fill_partial_lift_soft_stops", 0.05);
         r.clean_skies = j.value("clean_skies", true);
         if (j.contains("reflection")) {   // 1.5 (5 Dec 2026)
@@ -267,6 +268,7 @@ std::string master_request_json(const MasterRequest& q) {
     j["regions"] = regions;
     if (q.source_curve != "unknown") j["source_curve"] = q.source_curve;
     if (q.own_codes) j["own_codes"] = true;   // 24 Nov 2026
+    if (!q.shoulder_hue_keep) j["shoulder_hue_keep"] = false;   // row 21b: on unless asked off
     if (!q.exr_half) j["exr_half"] = false;
     if (q.exr_zip) j["exr_zip"] = true;
     if (q.exr_zip && q.exr_zip_lines == 1) j["exr_zip_lines"] = 1;   // 1.3: ZIPS
@@ -289,7 +291,7 @@ std::string master_request_json(const MasterRequest& q) {
     if (q.highlight_detail != 1.0) j["highlight_detail"] = q.highlight_detail;
     if (q.lossy_source) j["lossy_source"] = true;
     if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
-    if (q.clip_fill_partial_lift_shared) j["clip_fill_partial_lift_shared"] = true;
+    if (!q.clip_fill_partial_lift_shared) j["clip_fill_partial_lift_shared"] = false;
     if (q.clip_fill_partial_lift_soft_stops != 0.05) j["clip_fill_partial_lift_soft_stops"] = q.clip_fill_partial_lift_soft_stops;
     if (!q.clean_skies) j["clean_skies"] = false;
     if (q.reflection.enabled) {   // 1.5 (5 Dec 2026)
@@ -417,6 +419,7 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     cp.region = q.region;
     cp.source = *source;
     cp.own_codes = q.own_codes;   // 24 Nov 2026: own codes as video codes under BT.1886
+    cp.shoulder_hue_keep = q.shoulder_hue_keep;   // 7 Dec 2026: row 21b
     for (const auto& c : q.calibration)
         if (c.nits > 0.0 && c.code >= 0 && c.code <= 255) cp.calibration.push_back(c);
     if (!cp.calibration.empty() && !calibration_is_monotone(cp.calibration, cp.source, model.corpus_ev))

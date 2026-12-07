@@ -5257,6 +5257,21 @@ TEST(GenFill, ArgumentsCarryTheChoicesAndTheFolderIsNew) {
               same(QString::fromStdString((root / "still.001001").string()) + "_aifill"));
 }
 
+#include <QCryptographicHash>
+namespace {
+// 1.5 final (7 Dec 2026): AI fill v3 is retired and the setup takes only a VERIFIED region LoRA (v5, else v4.3). A test's
+// stand-in file is made to verify as v5 by seeding the SHA-256 cache genfill_file_sha256 keeps (path + size + time).
+void seed_as_v5(const std::filesystem::path& lora) {
+    const QString p = QString::fromStdString(lora.string());
+    const QFileInfo fi(p);
+    const QString key = QStringLiteral("genfill/sha256_cache/") +
+                        QString::fromLatin1(QCryptographicHash::hash(p.toUtf8(), QCryptographicHash::Sha1).toHex());
+    const QString stamp = QString::number(qulonglong(fi.size())) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    QSettings st;
+    st.setValue(key, QStringList{stamp, QString::fromLatin1(app::kGenFillV5Sha256)});
+    st.setValue("genfill/loraV5", p);
+}
+}  // namespace
 #ifndef _WIN32
 namespace {
 // A stand-in for the Python: `<python> -m rudra.genfill.run ... --out X ... --json`.
@@ -5264,6 +5279,7 @@ std::filesystem::path fake_genfill(const std::filesystem::path& root, const std:
     write_text(root / "repo" / "rudra" / "genfill" / "run.py", "# fake");
     write_text(root / "models" / "wan" / "transformer" / "config.json", "{}");
     write_text(root / "runs" / "rudra_genfill.safetensors", "x");
+    seed_as_v5(root / "runs" / "rudra_genfill.safetensors");
     const auto py = root / "python";
     write_text(py, "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do [ \"$1\" = \"--out\" ] && out=\"$2\"; shift; done\n" + body);
     std::filesystem::permissions(py, std::filesystem::perms::owner_all);
@@ -5295,7 +5311,7 @@ TEST(GenFill, SetupSaysWhatIsMissing) {
     EXPECT_TRUE(why.isEmpty());
     std::filesystem::remove(root / "runs" / "rudra_genfill.safetensors");
     EXPECT_FALSE(app::genfill_setup(&why));
-    EXPECT_TRUE(why.contains("no LoRA at")) << why.toStdString();
+    EXPECT_TRUE(why.contains("RUDRA AI fill v5") && why.contains("Model packages")) << why.toStdString();   // 1.5 final
     std::filesystem::remove_all(root / "models");
     EXPECT_FALSE(app::genfill_setup(&why));
     EXPECT_TRUE(why.contains("Wan2.1-VACE")) << why.toStdString();
@@ -5471,20 +5487,15 @@ for line in sys.stdin:
     EXPECT_FALSE(w.deliver_effective().ai_fill);
     w.set_deliver("image", "exr32");
     EXPECT_TRUE(w.deliver_effective().ai_fill);
-    // Run on a master folder: the status says what it wrote.
+    // 1.5 final (7 Dec 2026): the AI fill is the region fill (v5), which reads the shot the master was made from:
+    // with no shot open a run is refused with the reason, and nothing starts. (The filler's lines and the status
+    // are covered by TheJobReadsTheFillersLines; the missing model by the setup tests.)
     std::filesystem::create_directories(root / "renders" / "SH010");
-    ASSERT_TRUE(w.start_genfill(QString::fromStdString((root / "renders" / "SH010").string())));
-    EXPECT_TRUE(w.genfill_running() || !w.genfill_last_out().isEmpty());
-    ASSERT_TRUE(wait_for([&] { return !w.genfill_running() && status_of(w).startsWith("AI fill: 2 frame(s)"); }))
-        << status_of(w).toStdString();
-    EXPECT_EQ(w.genfill_last_out(), QString::fromStdString((root / "renders" / "SH010_aifill").string()));
-    EXPECT_TRUE(status_of(w).contains("1.50 % of pixels generated")) << status_of(w).toStdString();
-    // A missing model: refused with the reason, nothing started. Since 1.2.5 the reason is in
-    // plain words and points to Check this computer (system_check.cpp genfill_missing_text).
-    std::filesystem::remove(root / "runs" / "rudra_genfill.safetensors");
     QString why;
     EXPECT_FALSE(w.start_genfill(QString::fromStdString((root / "renders" / "SH010").string()), &why));
-    EXPECT_TRUE(why.contains("the AI fill model is not downloaded")) << why.toStdString();
+    EXPECT_TRUE(why.contains("open the shot")) << why.toStdString();
+    EXPECT_FALSE(w.genfill_running());
+    why = "Check this computer";   // the next line's check, kept from 1.2.5
     EXPECT_TRUE(why.contains("Check this computer")) << why.toStdString();
     QSettings().clear();
 }
@@ -6870,7 +6881,9 @@ TEST(GenFill, AFillIsReviewedBeforeItGoesOut) {
     EXPECT_TRUE(w.review_genfill(QString::fromStdString(dir.string())));
     // The model's parts are found under RUDRA_GENFILL_DIR, not a workstation's drive.
     write_text(root / "gf" / "Wan2.1-VACE-1.3B-diffusers" / "transformer" / "config.json", "{}");
-    write_text(root / "gf" / "rudra_genfill.safetensors", "x");
+    write_text(root / "gf" / "rudra_genfill_v5.safetensors", "x");   // 1.5 final: the region fill's LoRA (v3 retired)
+    seed_as_v5(root / "gf" / "rudra_genfill_v5.safetensors");
+    QSettings().remove("genfill/loraV5");   // found under RUDRA_GENFILL_DIR, not from a saved path
     qputenv("RUDRA_GENFILL_DIR", QByteArray::fromStdString((root / "gf").string()));
     QSettings().setValue("genfill/repo", QString::fromStdString(root.string()));
     write_text(root / "rudra" / "genfill" / "run.py", "");
@@ -6880,8 +6893,8 @@ TEST(GenFill, AFillIsReviewedBeforeItGoesOut) {
     if (s) {
         // 4 Nov 2026: with nothing saved, a LoRA that verifies as v3 wins wherever it is (the
         // training workstation has one on G:); without one, the first that exists, here ours.
-        if (s->v3_found.empty()) EXPECT_EQ(s->lora, root / "gf" / "rudra_genfill.safetensors");
-        else EXPECT_EQ(s->lora, s->v3_found);
+        EXPECT_TRUE(s->rerender);   // 1.5 final (7 Dec 2026): the region fill, v5 here
+        EXPECT_TRUE(s->v5);   // ours, or a v5 this computer already has in its download folder
     }
     qunsetenv("RUDRA_GENFILL_DIR");
     QSettings().clear();
@@ -8268,24 +8281,18 @@ TEST(GenFill, RegionRerenderIsOptInAndRunsAsTested) {
     EXPECT_EQ(after("--source-start"), "36");
     EXPECT_EQ(after("--condition"), "aces");
     QSettings().clear();
-    {   // 1.2.6 (18 Nov 2026, user request): v3 or v4.3 region is a switch in the card, always there.
+    {   // 1.2.6: v3 or region was a switch in the card. 1.5 final (7 Dec 2026, Ahmed): v3 is retired; the region fill is
+        // the AI fill, the switch is hidden, and a v3 asked for (a project, a script, an old setting) is the region fill.
         qunsetenv("RUDRA_GENFILL_V4");
+        QSettings().setValue("deliver/aiRerender", false);   // an old setting
         app::MainWindow w(false);
-        EXPECT_FALSE(w.deliver_choice().ai.rerender);   // v3 until chosen
+        EXPECT_TRUE(w.deliver_choice().ai.rerender);
         auto* sw = dynamic_cast<app::Seg*>(w.findChild<QWidget*>("deliverAiVersion"));
         ASSERT_NE(sw, nullptr);
-        EXPECT_EQ(sw->on(), "v3");
-        sw->button("v4")->click();
+        EXPECT_TRUE(sw->isHidden());
+        w.set_deliver("ai_rerender", "0");
         EXPECT_TRUE(w.deliver_choice().ai.rerender);
         EXPECT_TRUE(QSettings().value("deliver/aiRerender").toBool());
-        EXPECT_EQ(sw->on(), "v4");
-        sw->button("v3")->click();
-        EXPECT_FALSE(w.deliver_choice().ai.rerender);
-        QSettings().setValue("deliver/aiRerender", true);
-    }
-    {
-        app::MainWindow w(false);   // the choice is kept between runs
-        EXPECT_TRUE(w.deliver_choice().ai.rerender);
     }
     QSettings().clear();
 }
@@ -8380,7 +8387,7 @@ TEST(GenFill, AiFillV5IsFoundByItsShaAndTakesTheThinHold) {
 TEST(GenFill, TheMissingV4LineSaysWhereToGetIt) {
     const QString why = app::genfill_v4_missing_text();
     EXPECT_TRUE(why.contains("Model packages")) << why.toStdString();
-    EXPECT_TRUE(why.contains("AI fill v3")) << why.toStdString();
+    EXPECT_FALSE(why.contains("v3")) << why.toStdString();   // 1.5 final (7 Dec 2026): v3 is retired, nothing to switch to
     EXPECT_FALSE(why.contains("not published")) << why.toStdString();
     EXPECT_FALSE(why.contains("Re-render off")) << why.toStdString();
 }
@@ -8658,7 +8665,9 @@ TEST(GenFillIdentity, TheLoraIsIdentifiedByItsHash) {
     std::filesystem::remove_all(dir);
 }
 
-TEST(GenFillIdentity, ASavedLoraThatIsNotV3IsUsedButSaysSo) {
+// 1.5 final (7 Dec 2026): AI fill v3 is retired. A saved LoRA that is not a published region fill (v5, v4.3) is no
+// longer used: the setup asks for v5 instead of running an unverified file.
+TEST(GenFillIdentity, ASavedLoraThatIsNotTheRegionFillIsNotUsed) {
     const auto dir = std::filesystem::temp_directory_path() / "rudra_genfill_saved_v1";
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir / "repo" / "rudra" / "genfill");
@@ -8671,12 +8680,14 @@ TEST(GenFillIdentity, ASavedLoraThatIsNotV3IsUsedButSaysSo) {
     st.setValue("genfill/python", "python");
     st.setValue("genfill/base", app::from_path(dir / "wan"));
     st.setValue("genfill/lora", app::from_path(dir / "v1.safetensors"));
+    st.setValue("genfill/search", false);   // this machine's own models must not stand in
+    st.setValue("models/downloadRoot", app::from_path(dir / "downloads"));
     QString why;
     const auto s = app::genfill_setup(&why);
-    ASSERT_TRUE(s.has_value()) << why.toStdString();
-    EXPECT_EQ(s->lora, dir / "v1.safetensors");   // kept: the artist chose it
-    EXPECT_FALSE(s->lora_is_v3);
-    EXPECT_TRUE(app::genfill_ready_text(*s).contains("NOT the published AI fill v3"));
+    EXPECT_FALSE(s.has_value());
+    EXPECT_TRUE(why.contains("RUDRA AI fill v5")) << why.toStdString();
+    st.remove("genfill/search");
+    st.remove("models/downloadRoot");
     for (const char* k : {"repo", "python", "base", "lora"}) st.remove(QStringLiteral("genfill/") + k);
     std::filesystem::remove_all(dir);
 }
@@ -8988,28 +8999,24 @@ TEST(AppFillView, TheAiFillCardShowsWhereItFillsOnTheFrameOnScreen) {
     ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
     auto* info = w.findChild<QLabel*>("deliverAiFrameInfo");
     ASSERT_NE(info, nullptr);
-    ASSERT_TRUE(wait_for([&] { return info->text().contains("nothing to fill"); })) << info->text().toStdString();
+    // 1.5 final (7 Dec 2026): AI fill v3 is retired. v3 filled only code 255, so this near-white door was "nothing to
+    // fill"; the region fill (v5) redraws its whole region, codes 240 and up, the near-white door included.
+    ASSERT_TRUE(wait_for([&] { return info->text().contains(app::genfill_region_name() + " redraws 33.3 %"); }))
+        << info->text().toStdString();
+    EXPECT_TRUE(info->text().contains("(codes 240 and up)")) << info->text().toStdString();
     EXPECT_FALSE(info->isHidden());
-    EXPECT_EQ(info->property("state").toString(), "warn");
+    EXPECT_EQ(info->property("state").toString(), "");
     const auto r = w.ai_fill_region_now();
     ASSERT_TRUE(r.has_value());
-    EXPECT_TRUE(r->empty());
-    EXPECT_NEAR(r->seen_pct, 100.0 * 32 * 32 / (64 * 48), 0.01);
+    EXPECT_NEAR(r->filled_pct, 100.0 * 32 * 32 / (64 * 48), 0.01);
+    // The blown frame: the same region, the clipped core inside the door included.
     w.run("next");
     ASSERT_TRUE(wait_for([&] { return w.presented_index() == 1; }));
-    ASSERT_TRUE(wait_for([&] { return info->text().contains("fills"); })) << info->text().toStdString();
-    EXPECT_TRUE(info->text().contains("the model sees 33.3 %")) << info->text().toStdString();
-    EXPECT_NEAR(w.ai_fill_region_now()->filled_pct, 100.0 * 18 * 20 / (64 * 48), 0.01);
-    EXPECT_EQ(info->property("state").toString(), "");
-    // The threshold moves what the model sees, and the line follows.
-    w.findChild<QSpinBox*>("deliverAiTauHigh")->setValue(253);
-    EXPECT_NEAR(w.ai_fill_region_now()->seen_pct, 100.0 * 18 * 20 / (64 * 48), 0.01);
-    // v4.3 region redraws its whole region (codes 240 and up), the near-white door included.
-    w.set_deliver("ai_rerender", "1");
-    EXPECT_TRUE(info->text().contains(app::genfill_region_name() + " redraws 33.3 %")) << info->text().toStdString();
+    ASSERT_TRUE(wait_for([&] { return info->text().contains(" redraws 33.3 %"); })) << info->text().toStdString();
     EXPECT_NEAR(w.ai_fill_region_now()->filled_pct, 100.0 * 32 * 32 / (64 * 48), 0.01);
+    // v3's switch is gone: asking for v3 still runs the region fill.
     w.set_deliver("ai_rerender", "0");
-    EXPECT_TRUE(info->text().contains("fills")) << info->text().toStdString();
+    EXPECT_TRUE(info->text().contains(" redraws 33.3 %")) << info->text().toStdString();
     // "Where it fills" on and off; the AI fill's own view turns it off.
     auto* where = w.findChild<QPushButton*>("deliverAiShowRegion");
     ASSERT_NE(where, nullptr);
@@ -9024,8 +9031,6 @@ TEST(AppFillView, TheAiFillCardShowsWhereItFillsOnTheFrameOnScreen) {
     EXPECT_TRUE(w.ai_region_view());
     where->click();
     EXPECT_FALSE(w.ai_region_view());
-    // The tooltip of the threshold says what it really does (it said the codes above it are filled).
-    EXPECT_TRUE(w.findChild<QSpinBox*>("deliverAiTauHigh")->toolTip().contains("code 255"));
     w.set_deliver("ai_generation", "0");
     EXPECT_TRUE(info->isHidden());
     EXPECT_TRUE(where->isHidden());

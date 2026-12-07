@@ -266,8 +266,8 @@ Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.
 ### Step 2: set up 1.5 (week 1)
 
 - [ ] Approve the 18-week target and the order: no training first, training last (Ahmed)
-- [ ] Open branch `feature/1.5` from main (Ahmed)
-- [ ] Put this plan in the repo as `docs/PLAN_1_5.md`
+- [x] Open branch `feature/1.5` from main (Ahmed)
+- [x] Put this plan in the repo as `docs/PLAN_1_5.md`
 - [ ] Say which FXTD plates may be used for training (Ahmed)
 - [ ] Decide the open questions: smoothing above code 250 on the analytic route, first-class 10-bit, default source curve, Keep super-whites finished or dropped (Ahmed)
 

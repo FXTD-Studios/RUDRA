@@ -28,6 +28,22 @@ echo       Built.
 
 if /i "%MODE%"=="app" goto start_app
 
+rem 7 Dec 2026: the tests load DLLs that are not all beside them: OpenCV sits beside the app only, so the core tests
+rem stopped with 0xC0000135 (-1073741515, a DLL missing). A conda environment's folders on PATH (the "(base)" prompt)
+rem can hand them an older copy of a DLL they share, which stops them with 0xC0000139 (-1073741511, an entry point
+rem missing). So the tests run with the build's own DLL folders first and conda's folders taken off PATH. The app is
+rem started afterwards with the PATH as it was.
+set "PATH_BEFORE=%PATH%"
+set "TESTPATH=%CD%\%B%\app\Release;%CD%\%B%\tests\Release"
+if exist "tmp\native_deps\opencv-4.10.0\opencv\build\x64\vc16\bin\opencv_world4100.dll" set "TESTPATH=%TESTPATH%;%CD%\tmp\native_deps\opencv-4.10.0\opencv\build\x64\vc16\bin"
+if exist "tmp\native_deps\ocio-2.5.2\bin" set "TESTPATH=%TESTPATH%;%CD%\tmp\native_deps\ocio-2.5.2\bin"
+if exist "tmp\native_deps\Qt\6.8.3\msvc2022_64\bin\Qt6Core.dll" set "TESTPATH=%TESTPATH%;%CD%\tmp\native_deps\Qt\6.8.3\msvc2022_64\bin"
+set "CLEANPATH="
+for /f "usebackq delims=" %%P in (`powershell -NoProfile -Command "($env:PATH -split ';' | Where-Object { $_ -and ($_ -notmatch '(?i)\\(ana|mini)conda|\\miniforge|\\mambaforge|\\conda\\envs') }) -join ';'"`) do set "CLEANPATH=%%P"
+if not defined CLEANPATH set "CLEANPATH=%PATH%"
+set "PATH=%TESTPATH%;%CLEANPATH%"
+set "CONDA_PREFIX="
+
 echo [2/3] App tests (about 4 minutes)...  log: %LOGS%\app_tests_1_5.log
 rem Off screen when Qt's offscreen plugin is there, so the test windows do not flash up.
 if exist "%B%\app\Release\platforms\qoffscreen.dll" set "QT_QPA_PLATFORM=offscreen"
@@ -41,11 +57,24 @@ echo [3/3] Core tests...  log: %LOGS%\core_tests_1_5.log
 set "CORE_RC=%errorlevel%"
 findstr /c:"[  PASSED  ]" /c:"[  FAILED  ]" "%LOGS%\core_tests_1_5.log"
 
+rem A test program that did not start: which DLL (Claude outputs\dll_check_1_5.txt), with the PATH the tests had.
+set "DLLCHECK="
+if "%APP_RC%"=="-1073741515" set "DLLCHECK=1"
+if "%APP_RC%"=="-1073741511" set "DLLCHECK=1"
+if "%CORE_RC%"=="-1073741515" set "DLLCHECK=1"
+if "%CORE_RC%"=="-1073741511" set "DLLCHECK=1"
+if defined DLLCHECK if exist "tmp\DLL_CHECK_1_5.ps1" powershell -NoProfile -ExecutionPolicy Bypass -File tmp\DLL_CHECK_1_5.ps1 "%B%\app\Release\rudra_app_tests.exe" "%B%\tests\Release\rudra_tests.exe"
+set "PATH=%PATH_BEFORE%"
+
 echo.
 if "%APP_RC%%CORE_RC%"=="00" (
   echo ALL TESTS PASSED.
 ) else (
   echo SOME TESTS FAILED: app tests exit %APP_RC%, core tests exit %CORE_RC%. See the logs above.
+  if "%APP_RC%"=="-1073741515" echo   app tests: did not start, a DLL is missing ^(0xC0000135^)
+  if "%APP_RC%"=="-1073741511" echo   app tests: did not start, a DLL on PATH is the wrong version ^(0xC0000139^)
+  if "%CORE_RC%"=="-1073741515" echo   core tests: did not start, a DLL is missing ^(0xC0000135^)
+  if "%CORE_RC%"=="-1073741511" echo   core tests: did not start, a DLL on PATH is the wrong version ^(0xC0000139^)
 )
 if /i "%MODE%"=="tests" (
   pause

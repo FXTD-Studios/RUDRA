@@ -146,7 +146,7 @@ void MainWindow::load_deliver_settings() {
     c.ai.focus_region = st.value("deliver/aiFocus", false).toBool();  // 7 Nov 2026: off (v3) unless turned on
     // 1.2.6 (18 Nov 2026, user request): v3 or v4.3 region is the user's choice, a switch in the AI
     // fill card; v4 runs where its LoRA is found (the setup line says when it is not).
-    c.ai.rerender = st.value("deliver/aiRerender", false).toBool();
+    c.ai.rerender = true;   // 1.5 final (7 Dec 2026): AI fill v3 retired; the region fill (v5) is the AI fill
     c.ai.rerender_keep_detail = st.value("deliver/aiKeepDetail", false).toBool();   // 1.2.7
     c.ai.keep_master_layer = st.value("deliver/aiKeepMasterLayer", false).toBool();   // 1.5
     c.ai.prompt_highlight = st.value("deliver/aiPromptHighlight").toString();
@@ -337,8 +337,11 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
         deliver_.ai.focus_region = value == "1" || value == "true";
         st.setValue("deliver/aiFocus", deliver_.ai.focus_region);
     } else if (key == "ai_rerender") {   // 12 Nov 2026: AI fill v4, region re-render (experimental)
-        deliver_.ai.rerender = value == "1" || value == "true" || value == "v4";   // 1.2.6: the switch
-        st.setValue("deliver/aiRerender", deliver_.ai.rerender);
+        // 1.2.6: the switch. 1.5 final (7 Dec 2026): v3 is retired, so every value means the region fill (v5); a
+        // project or preset saved with v3 opens on v5.
+        (void)value;
+        deliver_.ai.rerender = true;
+        st.setValue("deliver/aiRerender", true);
         refresh_prompt_chips();   // v4 shows the presets only
     } else if (key == "ai_keep_detail") {   // 1.2.7: v4.3 leaves thin and small bright parts to the master
         deliver_.ai.rerender_keep_detail = value == "1" || value == "true";
@@ -1282,6 +1285,7 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
     // master starts at (Current image renders one frame) and the route's inverse; and it runs with
     // the v4 LoRA. The master is taken to be of the shot that is open.
     GenFillOptions fill_options = options;
+    fill_options.rerender = true;   // 1.5 final (7 Dec 2026): v3 retired; a queued shot saved with v3 runs v5 too
     if (fill_options.rerender) {
         if (frames_.empty()) return refuse(QStringLiteral("AI fill region re-render: open the shot the master was made from."));
         const bool movie = shot_is_video() && !shot_sources_.empty();

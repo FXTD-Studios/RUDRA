@@ -874,12 +874,14 @@ TEST(ClipFillLossy, ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple) {
         for (int c = 0; c < 3; ++c) v[c] = std::pow(s.at(c, y, x), 2.4f) * std::exp2(f.gain_log2.plane(c)[std::size_t(y) * w + x]);
         return v[1] / std::min(v[0], v[2]);
     };
-    const ClipFillOptions before = lossy_source_clip_options({});   // the 1.5 default
+    ClipFillOptions before = lossy_source_clip_options({});
+    before.partial_lift_shared = false;   // 3 Dec's fill (7 Dec 2026: the shared lift is now on by default, row 24b)
     const ClipFill old_fill = reconstruct_clipped(sdr, kEv, before);
     ASSERT_FALSE(old_fill.gain_log2.empty());
     EXPECT_LT(green_ratio(old_fill, 4, 4), 0.97f);   // 3 Dec's fill: the speck
-    ClipFillOptions after = lossy_source_clip_options({});   // off by default in 1.5 (failed its gate): asked for here
-    after.partial_lift_shared = true;
+    ClipFillOptions after = lossy_source_clip_options({});   // the 1.5 default since 7 Dec 2026 (row 24b passed)
+    EXPECT_TRUE(after.partial_lift_shared);
+    EXPECT_DOUBLE_EQ(after.partial_lift_soft_stops, 0.05);
     const ClipFill f = reconstruct_clipped(sdr, kEv, after);
     ASSERT_FALSE(f.gain_log2.empty());
     for (int y = 3; y < h; ++y)

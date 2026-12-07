@@ -5,7 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <vector>
 
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/composite.hpp"
@@ -430,4 +432,124 @@ TEST(SourceCurve, Aces2IsTheBakedNeutralAxisAtEachVideoCode) {
     // The old entries are untouched: ACES is still the Narkowicz fit, the suggestion still BT.1886 shoulder.
     EXPECT_TRUE(source_curve_params(SourceCurve::Aces).empty());
     EXPECT_EQ(kSuggestedVideoCurve, SourceCurve::Bt1886Shoulder);
+}
+
+// 1.5 row 21b (configs/experiments/row21b_hue_lum_match_1_5.json, passed 7 Dec 2026): the BT.1886 shoulder with its hue
+// kept. The pinned values are tools/row21b_hue_lum.py render_v2 and tools/row21_hue_skin.py skin_weight (the rule the
+// gate scored), printed on 7 Dec in BT.2020 nits.
+namespace {
+
+// One pixel per row of codes 0..255, own codes (video codes, as the app reads a movie), corpus EV 0: x 10000 = nits.
+NetworkLinearImage shoulder_base(const std::vector<std::array<int, 3>>& px, bool keep, bool own_codes = true) {
+    PlanarBuffer b(3, int(px.size()), 1);
+    for (std::size_t i = 0; i < px.size(); ++i)
+        for (int c = 0; c < 3; ++c) b.at(c, int(i), 0) = float(px[i][std::size_t(c)]) / 255.0f;
+    return corrected_baseline(SdrImage(std::move(b)), 0.0f, source_curve_params(SourceCurve::Bt1886Shoulder, own_codes),
+                              ShoulderHueKeep{keep, own_codes});
+}
+
+std::array<double, 3> nits2020(const NetworkLinearImage& img, int row) {
+    static constexpr double M[3][3] = {{0.6273999810218811, 0.3292999863624573, 0.043299999088048935},
+                                       {0.06909999996423721, 0.9194999933242798, 0.01140000019222498},
+                                       {0.01640000008046627, 0.08799999952316284, 0.8956000208854675}};
+    std::array<double, 3> out{};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) out[std::size_t(r)] += M[r][c] * double(img.buffer().at(c, row, 0)) * 10000.0;
+    return out;
+}
+
+double luma709(const NetworkLinearImage& img, int row) {
+    const auto& b = img.buffer();
+    return 0.2126 * b.at(0, row, 0) + 0.7152 * b.at(1, row, 0) + 0.0722 * b.at(2, row, 0);
+}
+
+}  // namespace
+
+TEST(ShoulderHueKeep, SkinWeightIsTheGatesRule) {
+    struct Case { std::array<int, 3> px; float w; };
+    const Case cases[] = {{{250, 170, 150}, 1.0f}, {{250, 235, 150}, 0.972f},  {{250, 240, 150}, 0.648f},
+                          {{240, 175, 85}, 0.019675926f}, {{240, 170, 80}, 0.0f}, {{255, 150, 40}, 0.0f},
+                          {{60, 120, 250}, 0.0f}, {{200, 200, 200}, 0.0f}};
+    for (const auto& k : cases) {
+        const float c[3] = {k.px[0] / 255.0f, k.px[1] / 255.0f, k.px[2] / 255.0f};
+        EXPECT_NEAR(shoulder_skin_weight(c), k.w, 2e-4f) << k.px[0] << "," << k.px[1] << "," << k.px[2];
+    }
+}
+
+TEST(ShoulderHueKeep, MatchesTheRuleItsGateScored) {
+    // tools/row21b_hue_lum.py render_v2 (BT.2020 nits). Codes below 254 so the shoulder's 0.995 read clamp is not met.
+    const std::vector<std::array<int, 3>> px = {{250, 235, 150}, {250, 240, 150}, {240, 175, 85}, {240, 170, 80},
+                                                {60, 120, 250},  {250, 60, 200},  {230, 90, 20},  {250, 170, 150}};
+    const double want[][3] = {{496.881209, 338.766376, 89.8947499}, {507.17476, 408.526896, 104.529938},
+                              {238.700703, 116.101824, 30.339623},  {237.213336, 110.71412, 27.808515},
+                              {41.7882382, 48.8192982, 438.216361}, {377.505612, 52.2290593, 187.86994},
+                              {166.142648, 36.4779432, 6.47474759}, {418.19836, 114.208579, 67.8375405}};
+    const auto got = shoulder_base(px, true);
+    for (std::size_t i = 0; i < px.size(); ++i) {
+        const auto n = nits2020(got, int(i));
+        for (int c = 0; c < 3; ++c)
+            EXPECT_NEAR(n[std::size_t(c)] / want[i][c], 1.0, 3e-4) << "pixel " << i << " channel " << c;
+    }
+}
+
+TEST(ShoulderHueKeep, BrightnessIsTheShouldersAndTheHueMovesBackTowardTheSdr) {
+    const std::vector<std::array<int, 3>> px = {{255, 150, 40}, {60, 120, 250}, {250, 60, 200}, {230, 90, 20}};
+    const auto off = shoulder_base(px, false), on = shoulder_base(px, true);
+    for (int i = 0; i < int(px.size()); ++i) {
+        EXPECT_NEAR(luma709(on, i) / luma709(off, i), 1.0, 1e-5) << "pixel " << i;   // (2) luminance unchanged
+        // The two brightest channels' ratio: the shoulder alone stretches it far past the SDR's; kept, it is nearer.
+        const auto& p = px[std::size_t(i)];
+        int hi = 0;
+        for (int c = 1; c < 3; ++c) if (p[std::size_t(c)] > p[std::size_t(hi)]) hi = c;
+        const int lo = (hi + 1) % 3 == 0 ? 0 : ((p[std::size_t((hi + 1) % 3)] > p[std::size_t((hi + 2) % 3)]) ? (hi + 1) % 3 : (hi + 2) % 3);
+        const double sdr = std::log2(std::pow(p[std::size_t(hi)] / 255.0, 2.4) / std::pow(p[std::size_t(lo)] / 255.0, 2.4));
+        const double was = std::log2(off.buffer().at(hi, i, 0) / off.buffer().at(lo, i, 0));
+        const double now = std::log2(on.buffer().at(hi, i, 0) / on.buffer().at(lo, i, 0));
+        EXPECT_LT(std::abs(now - sdr), std::abs(was - sdr)) << "pixel " << i;
+    }
+}
+
+TEST(ShoulderHueKeep, BelowTheKneeSkinAndGreysAreUntouched) {
+    // (3) skin, (4) at or below the knee (code 165), and greys: the shoulder's own values, to the bit, read both ways.
+    const std::vector<std::array<int, 3>> px = {{165, 120, 40}, {150, 150, 150}, {250, 170, 150}, {245, 185, 140},
+                                                {255, 255, 255}, {200, 200, 200}, {0, 0, 0}, {165, 165, 0}};
+    for (bool own : {true, false}) {
+        const auto off = shoulder_base(px, false, own), on = shoulder_base(px, true, own);
+        for (int i = 0; i < int(px.size()); ++i)
+            for (int c = 0; c < 3; ++c)
+                EXPECT_EQ(on.buffer().at(c, i, 0), off.buffer().at(c, i, 0)) << "pixel " << i << " own " << own;
+    }
+}
+
+TEST(ShoulderHueKeep, OnByDefaultForTheShoulderOnly) {
+    CompositeParams p;
+    EXPECT_TRUE(p.shoulder_hue_keep);
+    p.source = SourceCurve::Bt1886Shoulder;
+    EXPECT_TRUE(shoulder_hue_keep_of(p).on);
+    p.own_codes = true;
+    EXPECT_TRUE(shoulder_hue_keep_of(p).own_codes);
+    for (SourceCurve s : all_source_curves()) {
+        p.source = s;
+        EXPECT_EQ(shoulder_hue_keep_of(p).on, s == SourceCurve::Bt1886Shoulder) << source_curve_id(s);
+    }
+    p.source = SourceCurve::Bt1886Shoulder;
+    p.shoulder_hue_keep = false;   // the gate's "before"
+    EXPECT_FALSE(shoulder_hue_keep_of(p).on);
+}
+
+TEST(ShoulderHueKeep, TheCompositeCarriesIt) {
+    // A bright orange through the analytic composite on the shoulder: on and off differ in colour, not in luminance.
+    PlanarBuffer b(3, 1, 1);
+    b.at(0, 0, 0) = 250 / 255.0f, b.at(1, 0, 0) = 140 / 255.0f, b.at(2, 0, 0) = 30 / 255.0f;
+    const SdrImage sdr(std::move(b));
+    const Fields f = analytic_fields(1, 1);
+    CompositeParams on;
+    on.source = SourceCurve::Bt1886Shoulder;
+    on.own_codes = true;
+    CompositeParams off = on;
+    off.shoulder_hue_keep = false;
+    const auto a = composite(sdr, f, FrameScalars{}, kAnalyticConstants, on);
+    const auto z = composite(sdr, f, FrameScalars{}, kAnalyticConstants, off);
+    EXPECT_NEAR(luma709(a, 0) / luma709(z, 0), 1.0, 1e-4);
+    EXPECT_GT(a.buffer().at(1, 0, 0), z.buffer().at(1, 0, 0) * 1.05f);   // green lifted toward red's gain
 }

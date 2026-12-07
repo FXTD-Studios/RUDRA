@@ -187,10 +187,19 @@ int main(int argc, char** argv) {
         // Roadmap 3.1: the source curve rides the CurveHead's path with one knot
         // per code; the shader's 72-vec4 buffer and curveLog2 must read it as
         // the CPU does. Three curves, on top of the frame's own head.
-        for (SourceCurve s : {SourceCurve::Hable, SourceCurve::CameraLog, SourceCurve::Bt1886}) {   // BT.1886: the default since 13 Oct 2026
+        // 7 Dec 2026: the BT.1886 shoulder (the default since 1.3.3), whose baseline keeps its hue (row 21b, the
+        // shader's hueKept), read both ways.
+        for (SourceCurve s : {SourceCurve::Hable, SourceCurve::CameraLog, SourceCurve::Bt1886, SourceCurve::Bt1886Shoulder}) {
             CompositeParams p;
             p.source = s;
             cases.emplace_back(name + " source " + std::string(source_curve_id(s)), p);
+            python.emplace_back();
+        }
+        {
+            CompositeParams p;
+            p.source = SourceCurve::Bt1886Shoulder;
+            p.own_codes = true;
+            cases.emplace_back(name + " source bt1886_shoulder own codes", p);
             python.emplace_back();
         }
         // Roadmap 3.2: three anchors over the filmic curve, the same knot path.

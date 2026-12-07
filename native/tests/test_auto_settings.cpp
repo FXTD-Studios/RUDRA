@@ -70,6 +70,12 @@ TEST(AutoSettings, ChoosesCurveRouteFillAndOutputWithTheReason) {
     EXPECT_EQ(c.curve, SourceCurve::Aces);
     EXPECT_EQ(c.route, "aces");
     EXPECT_EQ(c.image, "exr16");
+    // 1.5 final (7 Dec 2026): no AI fill on the learned route, said, even with AI generation on
+    in.ai_available = true;
+    c = auto_choose(in);
+    EXPECT_FALSE(c.ai_fill);
+    EXPECT_NE(c.reason.find("AI fill off (the learned ACES 2.0 route"), std::string::npos) << c.reason;
+    in.ai_available = false;
     in.learned_ready = false;
     EXPECT_EQ(auto_choose(in).route, "analytic");
     // Nothing clipped; not measured; a still.

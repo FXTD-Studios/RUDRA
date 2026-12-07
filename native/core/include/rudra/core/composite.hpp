@@ -124,6 +124,10 @@ struct CompositeParams {
     // re-encoded as sRGB (the command-line video path): BT.1886 and BT.1886 shadows then read each code as the
     // BT.709 video code it is (source_curve.hpp source_curve_params). Other curves: no change.
     bool own_codes = false;
+    // 1.5 row 21b (baseline.hpp ShoulderHueKeep, configs/experiments/row21b_hue_lum_match_1_5.json): on the BT.1886
+    // shoulder, bright saturated colours keep their hue at the shoulder's own brightness. On by default from 7 Dec
+    // 2026, after its gate passed; false gives the gate's "before". Other Source curves: no effect.
+    bool shoulder_hue_keep = true;
 };
 
 // The gate of spec section 2 steps 3 and 4 for one pixel: the priors at SDR
@@ -203,6 +207,9 @@ double exposure_gain(double ev) noexcept;
 // measure, the viewer and its probes) goes through this, so they agree on
 // what the baseline is.
 std::vector<float> baseline_curve_params(const FrameScalars& scalars, const CompositeParams& params, float corpus_ev);
+// Row 21b: whether the baseline keeps the shoulder's hue (on, and the Source is the BT.1886 shoulder), and how the SDR
+// codes are read. Every consumer passes it to corrected_baseline beside baseline_curve_params.
+ShoulderHueKeep shoulder_hue_keep_of(const CompositeParams& params) noexcept;
 
 // The anchor's target (roadmap 3.3; 13 Oct 2026, so the anchor follows the
 // Source picker). Below its knee the master's anchor puts each pixel back on

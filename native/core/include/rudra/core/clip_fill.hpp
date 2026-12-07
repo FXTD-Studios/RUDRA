@@ -102,7 +102,10 @@ struct ClipFillOptions {
     // lowest channel, its lift is one amount for the three channels (as its darkening already is). OFF in 1.5: it
     // cleared 09V's specks but failed its gate (configs/experiments/row24_partial_lift_shared_1_5.json: water's
     // flicker +0.013 stop, 95 % interval +0.011 to +0.015, against +0.01). Kept for a later registration.
-    bool partial_lift_shared = false;
+    // 7 Dec 2026: ON. Its second registration (configs/experiments/row24b_partial_lift_soft_1_5.json, the share coming
+    // in smoothly) passed: specks 119 -> 0 and 54 -> 0, truth and colour unchanged, water's flicker +0.011 with its
+    // registered noise check's lower end at +0.010 (not above the limit). It acts only on lossy sources (smooth_px > 0).
+    bool partial_lift_shared = true;
     // 6 Dec 2026 (row 24b): with partial_lift_shared, the share comes in smoothly over this many stops of reordering
     // (0: all or nothing, the 5 Dec rule). Fixed in advance at 0.05, under the 0.044 stop a speck test calls purple.
     double partial_lift_soft_stops = 0.05;

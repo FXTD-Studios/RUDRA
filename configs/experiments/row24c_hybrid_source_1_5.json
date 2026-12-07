@@ -20,5 +20,14 @@
   "fallback": "the shoulder stays the default; Reinhard stays in the menu"
  },
  "compute": "CPU, about 1-2 h with 6 workers: tmp/ROW21B_24C_1_5.cmd",
- "status": "registered 6 Dec 2026; not run"
+ "status": "closed 7 Dec 2026: FAIL; fallback applies",
+ "result_2026_12_07": {
+  "run": "tmp/ROW21B_24C_1_5.cmd, 7 Dec ~01:00 local (reports/row24c/gate.md)",
+  "meridian": "1411 frames, 143 shots: -3 EV +1.33 dB [+0.64, +2.08], +3 EV +0.45 [+0.25, +0.72]: part 1 PASS",
+  "aom": "1167 frames, 12 shots: -3 EV +1.76 [-0.31, +3.00], +3 EV +1.28 [-0.40, +2.37]: lower ends below -0.10, part 2 FAIL",
+  "dev_reported": "1517 frames, 24 shots: -3 EV +1.24 [+0.46, +2.04], +3 EV +1.01 [+0.40, +1.72]",
+  "flicker": "FAIL: 01V +0.009, 02V +0.011, 03V +0.008, 04V +0.007, 07V +0.005, 09V +0.003, fire +0.013, Porch +0.011, testwindow +0.010, water +0.007 (three shots over +0.01)",
+  "verdict": "FAIL (fallback: the shoulder stays the default; Reinhard stays in the menu)",
+  "note": "The means favour the hybrid on all three sets; aom fails on width (12 shots) and the flicker rise is everywhere. Whether to offer it as a non-default Source is a new decision for Ahmed, not this registration's"
+ }
 }

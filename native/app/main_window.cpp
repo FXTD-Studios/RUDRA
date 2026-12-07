@@ -2339,7 +2339,8 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     // builds the baseline on its own thread when this one is missing.
     if (!play_.isActive())
         cur->baseline = std::make_shared<const NetworkLinearImage>(corrected_baseline(
-            sdr, model.corpus_ev, baseline_curve_params(scalars, session_.composite_params(), model.corpus_ev)));
+            sdr, model.corpus_ev, baseline_curve_params(scalars, session_.composite_params(), model.corpus_ev),
+            shoulder_hue_keep_of(session_.composite_params())));
     // Into the frame first, then one copy for the viewer (it was copied twice: 4 Nov 2026).
     cur->sdr = std::move(sdr);
     cur->fields = std::move(fields);

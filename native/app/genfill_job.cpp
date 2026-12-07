@@ -306,13 +306,20 @@ QStringList genfill_arguments(const GenFillSetup& s, const GenFillOptions& o, co
 
 bool genfill_v4_enabled() { return qEnvironmentVariableIntValue("RUDRA_GENFILL_V4") == 1; }
 
+// genfill/search false (the tests; a site that wants only its own paths, saved_or above): the region fill's LoRA is
+// looked for only where this machine was told (the saved path, File > Model packages, the app's and the repository's
+// models/genfill, RUDRA_GENFILL_DIR), never on the training workstation's drive (7 Dec 2026: the test that a non-v5
+// LoRA is refused found the real v5 there on Ahmed's machine).
+static bool genfill_search_wider() { return QSettings().value("genfill/search", true).toBool(); }
+
 fs::path genfill_v4_lora() {
     std::vector<fs::path> places;
     if (const QString saved = QSettings().value("genfill/loraV4").toString(); !saved.isEmpty()) places.push_back(pq(saved));
     // File > Model packages: the published v4 package's folder (12 Nov 2026)
     places.push_back(pq(default_download_root()) / "rudra_genfill_v4" / "rudra_genfill.safetensors");
     for (const auto& r : genfill_roots(find_repo())) places.push_back(r / "rudra_genfill_v4.safetensors");
-    if (training_workstation()) places.push_back("G:/rudra_training/research_genfill_v4_2_20261114/rudra_genfill.safetensors");
+    if (training_workstation() && genfill_search_wider())
+        places.push_back("G:/rudra_training/research_genfill_v4_2_20261114/rudra_genfill.safetensors");
     std::error_code ec;
     for (const auto& p : places)
         if (fs::is_regular_file(p, ec) && genfill_lora_is_v3(p, QString::fromLatin1(kGenFillV4Sha256))) return p;
@@ -324,20 +331,27 @@ fs::path genfill_v5_lora() {
     if (const QString saved = QSettings().value("genfill/loraV5").toString(); !saved.isEmpty()) places.push_back(pq(saved));
     places.push_back(pq(default_download_root()) / "rudra_genfill_v5" / "rudra_genfill.safetensors");   // File > Model packages
     for (const auto& r : genfill_roots(find_repo())) places.push_back(r / "rudra_genfill_v5.safetensors");
-    if (training_workstation()) places.push_back("G:/rudra_training/research_genfill_v5_20261122/rudra_genfill.safetensors");
+    if (training_workstation() && genfill_search_wider())
+        places.push_back("G:/rudra_training/research_genfill_v5_20261122/rudra_genfill.safetensors");
     std::error_code ec;
     for (const auto& p : places)
         if (fs::is_regular_file(p, ec) && genfill_lora_is_v3(p, QString::fromLatin1(kGenFillV5Sha256))) return p;
     return {};
 }
 
-QString genfill_region_name() { return genfill_v5_lora().empty() ? QStringLiteral("v4.3") : QStringLiteral("v5"); }
+// 1.5 final (7 Dec 2026): v5 is the one AI fill, so with nothing installed the card names v5 (it said v4.3); v4.3 only
+// where it is installed and v5 is not.
+QString genfill_region_name() {
+    if (!genfill_v5_lora().empty()) return QStringLiteral("v5");
+    return genfill_v4_lora().empty() ? QStringLiteral("v5") : QStringLiteral("v4.3");
+}
 
 QString genfill_v4_missing_text() {
     // 1.2.7: the region fill is a published download (docs/MODELS.md) and v3 / region is a switch in the card.
     // 1.3: v5 is the one to get; v4.3 still runs where it is installed.
-    return QStringLiteral("AI fill v5 region: its model is not installed. Download it from File \u203a Model "
-                          "packages\u2026 (RUDRA AI fill v5, experimental), or switch the card to AI fill v3.");
+    // 1.5 final (7 Dec 2026): v3 is retired, so there is nothing to switch to.
+    return QStringLiteral("AI fill: its model (RUDRA AI fill v5) is not installed. Download it from File \u203a Model "
+                          "packages\u2026 (RUDRA AI fill v5).");
 }
 
 std::optional<GenFillSetup> genfill_setup_for(const GenFillOptions& o, QString* why) {
@@ -603,6 +617,8 @@ bool genfill_lora_is_v3(const fs::path& file, const QString& expected) {
 
 QString genfill_ready_text(const GenFillSetup& s) {
     const QString where = QStringLiteral("Wan2.1-VACE-1.3B (%1) + %2").arg(from_path(s.base), from_path(s.lora));
+    if (s.rerender)   // 1.5 final (7 Dec 2026): the region fill is the AI fill
+        return QStringLiteral("Ready: %1\nAI fill %2 (SHA-256 verified)").arg(where, s.v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"));
     return s.lora_is_v3 ? QStringLiteral("Ready: %1\nAI fill v3 (SHA-256 verified)").arg(where)
                         : QStringLiteral("Ready, but this LoRA is NOT the published AI fill v3 (SHA-256 %1…); it may be an "
                                          "older version, and only v3 passed RUDRA's gates:\n%2")
@@ -620,17 +636,11 @@ std::optional<GenFillSetup> genfill_setup(QString* why) {
     // what is found is saved, so the next start looks once.
     s.base = saved_or("genfill/base", "transformer/config.json",
                       [&] { return first_existing(genfill_base_candidates(s.repo), "transformer/config.json"); });
-    // The LoRA: with nothing saved, the first candidate that VERIFIES as v3, else the
-    // first that exists (4 Nov 2026: the first that exists could be an old v1).
-    const auto loras = genfill_lora_candidates(s.repo);
-    for (const auto& l : loras) {
-        std::error_code e;
-        if (fs::exists(l, e) && genfill_lora_is_v3(l)) {
-            s.v3_found = l;
-            break;
-        }
-    }
-    s.lora = saved_or("genfill/lora", nullptr, [&] { return !s.v3_found.empty() ? s.v3_found : first_existing(loras, nullptr); });
+    // 1.5 final (7 Dec 2026, Ahmed): AI fill v3 is retired. The LoRA is the region fill's: v5, or v4.3 where only it is
+    // installed, each verified by its SHA-256. A saved v3 path is no longer used.
+    const fs::path v5 = genfill_v5_lora();
+    const fs::path region = v5.empty() ? genfill_v4_lora() : v5;
+    s.lora = region;
     auto refuse = [why](const QString& w) -> std::optional<GenFillSetup> {
         if (why) *why = w;
         return std::nullopt;
@@ -645,10 +655,12 @@ std::optional<GenFillSetup> genfill_setup(QString* why) {
     if (const QString gone = genfill_wan_missing(s.base); !gone.isEmpty())
         return refuse(QStringLiteral("AI fill: the Wan2.1-VACE-1.3B download in %1 did not finish (%2 is not there yet): "
                                      "Set up automatically… carries on where it stopped.").arg(qp(s.base), gone));
-    if (!fs::exists(s.lora, ec))
-        return refuse(QStringLiteral("AI fill: no LoRA at %1 (File > Model packages > AI fill v3 > Download).").arg(qp(s.lora)));
+    if (s.lora.empty() || !fs::exists(s.lora, ec))
+        return refuse(genfill_v4_missing_text());
     if (why) why->clear();
-    s.lora_is_v3 = genfill_lora_is_v3(s.lora);
+    s.lora_is_v3 = true;   // verified: genfill_v5_lora / genfill_v4_lora return only a file whose SHA-256 matches
+    s.rerender = true;
+    s.v5 = !v5.empty();
     if (st.value("genfill/base").toString() != qp(s.base)) st.setValue("genfill/base", qp(s.base));
     if (st.value("genfill/lora").toString() != qp(s.lora)) st.setValue("genfill/lora", qp(s.lora));
     return s;

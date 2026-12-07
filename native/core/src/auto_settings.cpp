@@ -108,6 +108,10 @@ AutoChoice auto_choose(const AutoInput& in) {
     } else if (in.clip.largest_pct < kAutoAiLargestPct) {
         fill_why = "AI fill off (" + pct(in.clip.full_pct) + " % clipped in " + std::to_string(std::max(in.clip.areas, 1)) +
                    " small area(s): Fill clipped highlights rebuilds them)";
+    } else if (c.route == "aces") {
+        // 1.5 final (7 Dec 2026): the AI fill (v5) is checked on the analytic route; on the learned ACES 2.0 route one of
+        // the ten check shots flickered past the limit (02V, 0.118 stop) and its held-out fill was further from the truth.
+        fill_why = "AI fill off (the learned ACES 2.0 route; AI fill is checked on the analytic route)";
     } else if (!in.ai_available) {
         fill_why = "AI fill would help (one clipped area of " + pct(in.clip.largest_pct) +
                    " % of the frame) but AI generation is off or not set up";
