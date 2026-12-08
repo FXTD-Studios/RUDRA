@@ -29,5 +29,6 @@
   "flicker": "FAIL: 01V +0.009, 02V +0.011, 03V +0.008, 04V +0.007, 07V +0.005, 09V +0.003, fire +0.013, Porch +0.011, testwindow +0.010, water +0.007 (three shots over +0.01)",
   "verdict": "FAIL (fallback: the shoulder stays the default; Reinhard stays in the menu)",
   "note": "The means favour the hybrid on all three sets; aom fails on width (12 shots) and the flicker rise is everywhere. Whether to offer it as a non-default Source is a new decision for Ahmed, not this registration's"
- }
+ },
+ "decision_2026_12_08": "Ahmed, 8 Dec 2026: left out of 1.5, as a menu entry too. Its re-gate as the default waited for row 20 (configs/experiments/row20_bright_still_hold_1_5.json), which failed on 8 Dec. The release notes' What is not in 1.5 says so."
 }

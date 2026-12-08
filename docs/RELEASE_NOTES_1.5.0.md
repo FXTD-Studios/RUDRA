@@ -323,6 +323,12 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   chosen on (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), Reinhard was better in the darker exposures
   (+1.60 dB at -3 EV) but not in the highlights (-0.31 dB at +3 EV, 95 % interval -2.58 to +1.72), so the default
   stays the BT.1886 shoulder; Reinhard stays in the menu (`configs/experiments/row24a_default_source_1_5.json`).
+- **A shoulder with a Reinhard top.** The BT.1886 shoulder below its knee and Reinhard above it came closer to
+  Netflix's HDR on *Meridian* (+1.33 dB PU21 at -3 EV, +0.45 at +3 EV), but it raised flicker on every check shot (by
+  0.003 to 0.013 stop) and its gain on the 12 aom test shots was not certain (95 % intervals reaching -0.31 and -0.40
+  dB), so it failed its registered gate
+  (`configs/experiments/row24c_hybrid_source_1_5.json`). It is neither the default nor in the menu; **Try curves**
+  shows Reinhard beside the shoulder on any shot.
 - **Lamps lifted apart from white surfaces.** The idea was to sort the SDR's near-white areas into light (lamps, the
   sun, reflections) and surface (paper, walls, shirts) and lift only the light above the shoulder. Rules on each area's
   size, contrast, falloff and saturation could not tell the two apart on the development footage: how far an area
