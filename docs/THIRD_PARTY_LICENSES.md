@@ -1,47 +1,83 @@
 # Third-party components and licences (release record)
 
-Drafted 25 Oct 2026 for the ACES v2 release. **Status: draft, to verify against the exact files shipped.** Each row must be checked against the LICENSE file inside the shipped binary package before release, and NOTICE updated. This is a working record, not legal advice.
+The record for RUDRA 1.5.0, on Windows, macOS and Linux, written 8 Dec 2026 from the packaging scripts
+(`scripts/PACKAGE_WINDOWS.ps1`, `scripts/package_mac.sh`, `scripts/package_linux.sh`, `scripts/native_app.sh`),
+`native/cmake/RudraDeps.cmake`, `native/ofx/CMakeLists.txt` and the licence files of the pinned dependencies in
+`tmp/native_deps`. It replaces the draft of 25 Oct 2026, which covered Windows only. The notices users receive are in
+`NOTICE`, which every package carries. This is a working record, not legal advice.
 
-## Shipped with the desktop app or CLI (Windows package)
+## What the packages carry
 
-| Component | Version (pin) | How it ships | Licence | What must go with it |
-|---|---|---|---|---|
-| OpenColorIO | **2.5.2** exact (checkpoint contract) | DLL beside the exe | BSD-3-Clause | Copyright notice and licence text |
-| OCIO built-in config `cg-config-v4.0.0_aces-v2.0_ocio-v2.5` | compiled into OCIO 2.5.2 | inside OpenColorIO DLL | BSD-3-Clause (OpenColorIO-Config-ACES) | Covered by the OCIO notice; name the config in NOTICE |
-| OCIO dependencies: yaml-cpp, expat, Imath, pystring, minizip-ng, zlib | as built by vcpkg/OCIO | DLLs or static inside OCIO | MIT, MIT, BSD-3, BSD-3, zlib, zlib | One notice each. List what is actually in `bin\` |
-| OpenEXR (if linked) | per vcpkg | DLL | BSD-3-Clause | Notice and licence text |
-| LibTorch (from the pip torch used to build) | torch 2.x, record exact | DLLs | BSD-3-Clause style (PyTorch) plus bundled third-party notices | torch `LICENSE` and `NOTICE` |
-| CUDA runtime, cuDNN, cuBLAS (inside CUDA LibTorch) | record exact | DLLs | NVIDIA redistributable terms (CUDA EULA attachment A; cuDNN SLA) | Ship only redistributable files; keep the NVIDIA notices |
-| ONNX Runtime (DirectML build) | 1.24.4 | DLL | MIT | Licence and ThirdPartyNotices.txt |
-| DirectML | per ORT nuspec (≈1.15.x) | DLL | Microsoft DirectML redistributable licence | Licence file from the NuGet package |
-| OpenCV | 4.14.0 | `opencv_world` DLL | Apache-2.0 | Licence and NOTICE |
-| Qt 6 (app only) | 6.8.3 | DLLs, dynamically linked | LGPL-3.0 (or commercial) | LGPL text; users must be able to relink or replace the Qt DLLs; offer the Qt source or say where it is |
-| nlohmann/json | per vcpkg | header-only | MIT | Notice |
-| zlib (ZIP and ZIPS EXR masters) | 1.3.1, SHA-256 pinned (`native/cmake/RudraDeps.cmake`), or the system's / vcpkg's | static inside RUDRA.exe and rudra-native.exe (1.3) | zlib | None required in a binary; listed here as good practice |
-| FFmpeg (ffmpeg.exe, ffprobe.exe) | 8.1.2 gyan.dev "full", SHA-256 pinned | separate programs | **GPL-3.0** | Already handled: `ffmpeg\LICENSE.txt`, `ffmpeg\SOURCE.txt`, NOTICE section. Run as a separate process, never linked |
+Every package copies `LICENSE` and `NOTICE`; the Windows package also carries ffmpeg with its `LICENSE.txt` and
+`SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
 
-Not shipped: GoogleTest (tests only, BSD-3), Python and its packages (research tools only).
+| Component | Version | Where | How it ships | Licence | In NOTICE |
+|---|---|---|---|---|---|
+| Qt | 6.8.3 | all | dynamic libraries beside the app (windeployqt, macdeployqt, `lib/` on Linux) | LGPL-3.0, Qt's third-party parts under their own | yes: relinking, where the source is |
+| OpenColorIO | 2.5.2 (pinned by SHA-256) | all | DLL / dylib / `.so`, with yaml-cpp, Expat, Imath, pystring, minizip-ng and zlib built into it | BSD-3-Clause; MIT, MIT, BSD-3, BSD-3, zlib, zlib | yes, with each holder |
+| OpenColorIO-Config-ACES (`cg-config-v4.0.0_aces-v2.0_ocio-v2.5`) | built into OCIO 2.5.2 | all | inside OpenColorIO | BSD-3-Clause | yes |
+| ONNX Runtime | 1.24.4 | all (DirectML build on Windows, Core ML on macOS, CPU on Linux) | DLL / dylib / `.so` | MIT, with its ThirdPartyNotices | yes, points at its ThirdPartyNotices |
+| DirectML | 1.15.4 (the ORT 1.24.4 package's dependency) | Windows | `DirectML.dll` | Microsoft Software License Terms (DirectML): redistributable in an application, Windows only | yes |
+| OpenCV | 4.14.0 (pinned by SHA-256 on Windows) | all | Windows: the prebuilt `opencv_world` DLL; macOS, Linux: core, imgproc, imgcodecs built from source, static | Apache-2.0; its bundled parts under their own (below) | yes |
+| OpenEXR, Imath, libdeflate | 3.3.2, 3.1, as OpenEXR fetches it | all | static (`RUDRA_OPENEXR_FETCH`) | BSD-3-Clause, BSD-3-Clause, MIT | yes |
+| zlib | 1.3.1 (pinned by SHA-256) | where the system has none | static | zlib | yes |
+| nlohmann/json | 3.11.3 (pinned by SHA-256) | all | header-only | MIT | yes |
+| OpenFX SDK | OFX_Release_1.5.1 | the OFX plug-in | compiled into `RUDRA.ofx` | BSD-3-Clause | yes |
+| MSVC runtime | Visual Studio's redistributable folder | Windows | DLLs beside the app | Visual Studio redistributable terms | yes |
+| FFmpeg, FFprobe | 8.1.2 gyan.dev "full" (pinned by SHA-256) | Windows | separate programs, never linked | GPL-3.0 | yes (as before) |
+| Linux system libraries the package brings (xcb-util, xkbcommon-x11 and the like) | as on AlmaLinux 8 | Linux | `lib/` | MIT / X11 style | no: see open item 3 |
+
+Not shipped: LibTorch and CUDA (only a `-WithAcesEngine` Windows build carries them; `release.yml` does not pass it),
+GoogleTest (tests only), Python and its packages (AI fill's setup installs them on the user's computer).
+
+OpenCV's Windows `opencv_world` includes libjpeg-turbo, libpng, libtiff, OpenJPEG, OpenEXR 2 and Imath, zlib,
+protobuf, FlatBuffers, ittnotify, SoftFloat and Intel IPP ICV; their texts are in `opencv\build\etc\licenses` of the
+OpenCV 4.14.0 Windows release. The macOS and Linux build (`scripts/native_app.sh`) has only zlib, libpng,
+libjpeg-turbo, libtiff and libwebp in it (`-DBUILD_LIST=core,imgproc,imgcodecs`, OpenEXR, OpenJPEG and FFmpeg off).
+
+## Downloaded by RUDRA, not in the packages
+
+| What | From | Licence |
+|---|---|---|
+| RUDRA ACES 2, RUDRA AI fill v5 | huggingface.co/fxtdstudios/rudra-models (`dist/hf/models_1_5.json`) | Apache-2.0, shown in Model packages before download |
+| Wan2.1-VACE-1.3B (AI fill's base model) | `Wan-AI/Wan2.1-VACE-1.3B-diffusers` (`rudra/genfill/setup.py`) | Apache-2.0 |
+| Florence-2-base (Suggest a prompt) | `florence-community/Florence-2-base` | MIT |
+| AI fill's Python, PyTorch (CUDA 12.8 build) and packages | `scripts/genfill_bootstrap.ps1` / `.sh`, `scripts/genfill_constraints.txt` | each its own |
 
 ## Codecs and formats
 
-- **FFV1 in MKV** (16-bit PQ master video): FFV1 is an open codec (IETF RFC 9043) and Matroska is an open container. Encoding goes through the bundled GPL ffmpeg.exe as a separate process. Record the exact ffmpeg build in each master's provenance.
-- **x265, ProRes (prores_ks)** for review movies come from the same ffmpeg build. HEVC encoding may carry **patent-pool obligations** for commercial distribution, separate from copyright licences. Get a decision from counsel before a commercial release that encodes HEVC.
-- **OpenEXR** files: no licence obligations on outputs.
+- **FFV1 in MKV** and **OpenEXR** outputs carry no licence obligations.
+- **HEVC (x265) and ProRes (prores_ks)** come from the bundled GPL ffmpeg, run as a separate program. HEVC encoding
+  may carry patent-pool obligations for commercial distribution, separate from copyright: open item 5.
 
-## Model weights (ACES v2)
+## Model weights
 
-- Fine-tune rows used by `tools/train_partial_display.py` (25 Oct 2026): 63 rows from `aces_consistent_exposures_v2_20261024/train` and 288 from `aces_temporal_context_pairs_20261024/train`. **All 351 are CC0 with `commercial_ok = true`** (read from the corpus reports).
-- The retained sampler-v2 declared-data audit covers 527 rows: 399 CC0 receipt matches and 128 original procedural declarations, with all 527 content-hash checks passing and no unresolved declared rows. Evidence: `G:/rudra_training/aces_context_sampler_v2_6000_20261024/declared_data_receipt_audit_527_20261024.json`. This records the existing audit; it is not a new download/source verification or a blanket weights-distribution clearance.
-- Initialization reproducibility remains incomplete. The guarded600 provenance archive traces seven checkpoints and resolves ten recorded code hashes. Its root run declares scratch initialization, but four of its five recorded source hashes differ from current files; the archive reports no retained matching versions after its earlier search. An exact historical replay is therefore not currently available. A new fully archived scratch run would establish a new lineage, not retroactively prove the old run. Evidence: `G:/rudra_training/provenance_guarded_projected600_20261025/README.md` and the root run's `recipe.json`.
-- The existing NOTICE's non-commercial statement about shipped v8 weights must not automatically be applied to this distinct ACES v2 lineage. No restricted initializer has been established by the reproducibility gap. The ACES v2 weights still need their own release determination; no licence selection or distribution authorization is implied here.
-- Outputs are marked as reconstructions (`rudra.reconstructed` mask, provenance "not camera RAW").
+- RUDRA ACES 2 and RUDRA AI fill v5 are published under Apache 2.0 (`dist/hf/models_1_5.json`, Hugging Face
+  revision 6fd8893). The NOTICE's non-commercial statement covers only the withdrawn Beta 2 weights
+  (`sdr2hdr_*`), which no package carries (`package_mac.sh` and `package_linux.sh` refuse them; a public Windows
+  package carries no weights).
+- The ACES v2 data audit of 25 Oct 2026 stands as recorded then: 351 fine-tune rows, all CC0 with
+  `commercial_ok = true`; 527 sampler-v2 rows with every content-hash check passing
+  (`G:/rudra_training/aces_context_sampler_v2_6000_20261024/declared_data_receipt_audit_527_20261024.json`). The
+  initialisation's exact replay is still not available (`G:/rudra_training/provenance_guarded_projected600_20261025/README.md`).
+- The 1.5 experiments used Netflix Open Content (CC BY 4.0) and *Tears of Steel* (CC BY 3.0) to train and score; no
+  model in 1.5 was trained on either. Both are credited in NOTICE and the release notes.
+- Outputs are marked as reconstructions (`rudra.reconstructed`, `rudra.generated`, provenance "not camera RAW").
 
-## Release checklist (signing is last, by decision)
+## Open items before the tag (for Ahmed)
 
-1. Build the release package with pinned versions and record every DLL in `bin\` with its SHA-256.
-2. For each DLL, copy the matching licence file into `licenses\<component>\`.
-3. Add NOTICE sections for OpenColorIO (and the ACES config), LibTorch, NVIDIA CUDA, ONNX Runtime and DirectML, OpenCV and Qt (app).
-4. Confirm that the Qt LGPL relink requirement is met (dynamic linking, Qt DLLs replaceable).
-5. Get a decision on HEVC patent licensing for commercial use.
-6. Get a decision on the ACES v2 weights licence after the ancestry confirmation.
-7. **Sign last:** code signing of the exe, DLLs and installer once everything above is final.
+1. **Licence texts beside the binaries.** The packages copy only `LICENSE` and `NOTICE` (and ffmpeg's). NOTICE now
+   holds the MIT, BSD-3-Clause and zlib texts, which covers most components, but not: the LGPL-3.0 text for Qt
+   (LGPL asks for it), OpenCV's `etc/licenses` folder for what `opencv_world` bundles (Windows), ONNX Runtime's and
+   DirectML's `ThirdPartyNotices.txt` and DirectML's `LICENSE.txt`. The simplest fix is a `licenses\` folder in each
+   package with those files; it is a change to the three packaging scripts.
+2. **Qt LGPL.** Qt is linked dynamically and its libraries can be replaced (met). NOTICE says where Qt's source is.
+   Nothing else is needed for LGPL-3.0 with dynamic linking, other than the text in item 1.
+3. **Linux `lib/`.** `package_linux.sh` copies libraries a Rocky 8 install may lack (xcb-util, xkbcommon-x11 and
+   others). Their licences (MIT / X11 style) are not listed: list what lands in `lib/` from a release package
+   (`ls lib/`) and add them to NOTICE, or their licence files to item 1's folder.
+4. **DirectML's data clause.** Its licence (section 2a) says the software may collect usage data and send it to
+   Microsoft. `docs/PRIVACY.md` says RUDRA has no telemetry; whether DirectML.dll sends anything in RUDRA's use is not
+   measured. Decide whether PRIVACY.md should name it.
+5. **HEVC patents** for commercial use of HDR10 exports: a decision for counsel, as before.
+6. **Signing** stays last: 1.5 is released unsigned while SignPath's approval is awaited (decided 7 Dec).
