@@ -350,8 +350,8 @@ std::string clean_skies_text(const MasterRequest& q, int source_bits) {
 }
 }  // namespace
 
-bool reflection_acts(const ReflectionRequest& r) noexcept {
-    return r.enabled && (r.amount < 1.0 || r.glass || r.view != "picture");
+bool reflection_acts(const ReflectionRequest& r, double exposure_ev) noexcept {
+    return r.enabled && (r.amount < 1.0 || (r.glass && exposure_ev < 0.0) || r.view != "picture");
 }
 
 namespace {
@@ -398,7 +398,10 @@ void apply_reflection_request(NitsFrame& nits, const SdrImage& sdr, const Reflec
     }
     for (int c = 0; c < 3; ++c)
         for (std::size_t i = 0; i < n; ++i)
-            if (specular || L.region[i] > 0.0f) nits.plane(c)[i] = double(out.buffer().plane(c)[i]) * unexpose * kWhite;
+            if (specular || L.region[i] > 0.0f) {
+                const double v = double(out.buffer().plane(c)[i]) * unexpose * kWhite;
+                if (std::isfinite(v)) nits.plane(c)[i] = v;   // 1.5 row 59: a value that is not finite keeps the master's
+            }
 }
 
 }  // namespace
@@ -452,7 +455,7 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     // 1.5 (5 Dec 2026): Reflection inside the drawn window, on the master at 0 EV, before the Region EV and Exposure (as
     // the plug-in does). Glass below 0 EV applies the exposure with the reflection's own fall, then takes it back out,
     // so apply_region_ev applies Exposure once for every pixel.
-    if (reflection_acts(q.reflection)) apply_reflection_request(g.nits, sdr, q.reflection, cp.source, q.own_codes, q.exposure_ev);
+    if (reflection_acts(q.reflection, q.exposure_ev)) apply_reflection_request(g.nits, sdr, q.reflection, cp.source, q.own_codes, q.exposure_ev);
     apply_region_ev(g.nits, bands, q.region_softness_stops, double(model.max_hdr) * 10000.0, cp.masks.get(), q.exposure_ev);
     g.params = std::move(cp);
     return g;

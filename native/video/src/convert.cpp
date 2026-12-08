@@ -200,7 +200,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     if (encoders->find(profile->encoder) == std::string::npos || filters->find("zscale") == std::string::npos)
         return make_error(ErrorCode::Unsupported, "This FFmpeg build needs " + profile->encoder + " and zscale support");
     if (!(0 <= a.shadow_smoothing && a.shadow_smoothing < 1) || !(0 < a.cut_threshold && a.cut_threshold <= 1) ||
-        !(0 <= a.temporal_smoothing && a.temporal_smoothing <= 10) || (a.static_hold != "on" && a.static_hold != "off"))
+        !(0 <= a.temporal_smoothing && a.temporal_smoothing <= 10) || (a.static_hold != "on" && a.static_hold != "off") ||
+        (a.bright_hold != "on" && a.bright_hold != "off"))
         return refuse("Invalid smoothing/cut threshold");
     if (a.tile_size < 0 || a.tile_overlap < 0 || (a.tile_size && a.tile_overlap >= a.tile_size))
         return refuse("Invalid tile size/overlap");
@@ -248,7 +249,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     };
     const double retention =
         a.shadow_smoothing != 0.0 ? a.shadow_smoothing : retention_for(video->clock.fps, a.temporal_smoothing);
-    ShadowSmoother smoother(retention, a.cut_threshold, a.static_hold == "on");
+    ShadowSmoother smoother(retention, a.cut_threshold, a.static_hold == "on", a.bright_hold == "on");
     const auto started = std::chrono::steady_clock::now();
     auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
 
@@ -285,6 +286,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         {"warnings", a.shadow_smoothing != 0.0 ? pyjson::List{"Scalar shadow smoothing is not validated temporal reconstruction"}
                                         : pyjson::List{}},
     };
+    if (a.bright_hold == "on") pyjson::set(report, "bright_hold", a.bright_hold);   // 1.5 row 20; off: the report as before
     if (graded) {
         // What made the picture: the app's settings, the file they came from.
         const MasterRequest& g = a.shots ? a.shots->base : *a.grade;
@@ -334,7 +336,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
                 const int shot = shot_index(*a.shots, index);
                 if (shot != current_shot) {
                     shot_start = current_shot != -2;
-                    if (shot_start) smoother = ShadowSmoother(retention, a.cut_threshold, a.static_hold == "on");
+                    if (shot_start) smoother = ShadowSmoother(retention, a.cut_threshold, a.static_hold == "on", a.bright_hold == "on");
                     current_shot = shot;
                 }
             }

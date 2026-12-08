@@ -84,3 +84,37 @@ def test_the_memory_cap_bounds_what_counts_as_free(monkeypatch):
         return
     monkeypatch.setenv("RUDRA_GENFILL_MEMORY_CAP_GB", "0.001")
     assert M.gpu_free_bytes() <= int(0.001 * 2 ** 30)                   # the cap less what PyTorch holds already
+
+
+def test_a_cut_short_cache_file_is_made_again_and_a_save_is_whole(tmp_path, monkeypatch):
+    """1.5 row 60: a fill killed while it saved a prompt's embeddings left half a .pt, and every later fill with that
+    prompt stopped on it. Now it is made again, and a save is written whole (.part, then renamed)."""
+    class Tok:
+        def __call__(self, texts, **kw):
+            class T:
+                input_ids = torch.zeros(1, 4, dtype=torch.long)
+                attention_mask = torch.ones(1, 4, dtype=torch.long)
+            return T()
+    made = []
+
+    def encode(enc, ids, mask, device):
+        made.append(1)
+        return torch.ones(1, 4, 2)
+    monkeypatch.setattr(M, "encode_tokens", encode)
+    bank = M.PromptBank("base", tmp_path)
+    bank._encoder = (Tok(), None, "cpu")
+    k = bank.key("warm sun")
+    (tmp_path / f"{k}.pt").write_bytes(b"cut")                          # half a file
+    e = bank.get("warm sun")
+    assert made == [1] and torch.equal(e, torch.ones(1, 4, 2))
+    assert not list(tmp_path.glob("*.part"))
+    again = M.PromptBank("base", tmp_path)                               # read back whole: no encoder
+    assert torch.equal(again.get("warm sun"), e) and made == [1]
+    assert json.loads((tmp_path / f"{k}.json").read_text())["tokens"] == 4
+
+
+@pytest.mark.parametrize("value,on", [(None, False), ("", False), ("0", False), ("false", False), (" Off ", False),
+                                      ("no", False), ("1", True), ("yes", True), ("true", True)])
+def test_the_profile_switch_is_off_for_0_and_false(value, on):
+    """1.5 row 60: RUDRA_GENFILL_PROFILE=0 turned the profiling (and its GPU syncs) on."""
+    assert M.env_on(value) is on

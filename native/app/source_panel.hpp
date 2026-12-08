@@ -9,12 +9,16 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QToolButton>
 #include <QWidget>
 
 #include <functional>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "rudra/core/calibration.hpp"
+#include "rudra/core/curve_strip.hpp"
 #include "rudra/core/reference_fit.hpp"
 #include "rudra/core/source_curve.hpp"
 #include "rudra/media/exr_input.hpp"
@@ -65,6 +69,13 @@ public:
     void sync(SourceCurve source, const std::vector<CalibrationPoint>& calibration, float corpus_ev,
               const ReferenceFit& reference = {});
     std::function<void(SourceCurve)> picked;
+    // 1.5 row 45: the "Try curves" strip under the card's links. Asked for when it opens and when its exposure
+    // changes; the app answers with set_curve_strip (the frame on screen through each curve of the menu, made by
+    // rudra/core/curve_strip.hpp). No tiles: no frame to show, and the strip says so.
+    std::function<void(double ev)> try_curves;
+    void set_curve_strip(const std::vector<CurveStripTile>& tiles);
+    bool curve_strip_open() const;
+    double curve_strip_ev() const { return strip_ev_; }
     // Calibrate (3.2): a slot's pick button was pressed (the app arms the
     // viewer; set_picked() when the click lands), its nits were typed (code -1:
     // keep), or Clear.
@@ -146,6 +157,15 @@ private:
     std::vector<CalibrationPoint> calibration_;
     ReferenceFit reference_;
     bool syncing_ = false;
+    // 1.5 row 45: the "Try curves" strip
+    QPushButton* strip_link_ = nullptr;
+    QWidget* strip_ = nullptr;
+    QWidget* strip_tiles_ = nullptr;
+    QLabel* strip_note_ = nullptr;
+    QPushButton *strip_ev_low_ = nullptr, *strip_ev_zero_ = nullptr;
+    double strip_ev_ = -2.0;
+    std::vector<std::pair<SourceCurve, QToolButton*>> strip_buttons_;
+    void sync_strip_checks();
 };
 
 

@@ -206,6 +206,7 @@ TEST(AppSourceInspection, StillProfileAndFallbackAreExplicitAndPlainText) {
 #include <QStackedWidget>
 #include "system_check.hpp"
 #include "rudra/core/view.hpp"
+#include "rudra/core/curve_strip.hpp"
 #include "rudra/infer/ocio_viewer.hpp"
 #ifdef RUDRA_APP_VIEWER
 #include "rudra/render/viewer_window.hpp"
@@ -5500,8 +5501,6 @@ for line in sys.stdin:
     EXPECT_FALSE(w.start_genfill(QString::fromStdString((root / "renders" / "SH010").string()), &why));
     EXPECT_TRUE(why.contains("open the shot")) << why.toStdString();
     EXPECT_FALSE(w.genfill_running());
-    why = "Check this computer";   // the next line's check, kept from 1.2.5
-    EXPECT_TRUE(why.contains("Check this computer")) << why.toStdString();
     QSettings().clear();
 }
 #endif
@@ -6979,6 +6978,26 @@ TEST(GenFill, AFillIsReviewedBeforeItGoesOut) {
     QTest::keyClick(&d, Qt::Key_Left);
     EXPECT_EQ(d.current(), 0);
     EXPECT_TRUE(d.findChild<QLabel*>("fillReviewCaption")->text().contains("SH010.1001.exr"));
+    EXPECT_FALSE(r->stopped);
+    EXPECT_FALSE(d.findChild<QLabel*>("fillReviewSummary")->text().contains("Stopped"));
+    // 1.5 row 60: a fill stopped part-way says so in the Review, with how far it got.
+    {
+        const auto sdir = root / "SH010_aifill_stopped";
+        std::filesystem::create_directories(sdir / "review");
+        write_text(sdir / "genfill.json", R"({"model": "wan", "review": {"folder": "review", "exposure_stops": -3, "temporal_flag_stops": 0.25},
+          "stats": {"frames": 48, "cancelled": true, "frames_done": 1, "complete": false},
+          "frames": [{"name": "SH010.1001.exr", "generated_fraction": 0.01, "temporal_excess_stops": null, "flagged": false}]})");
+        auto rs = app::read_genfill_review(QString::fromStdString(sdir.string()), &why);
+        ASSERT_TRUE(rs) << why.toStdString();
+        EXPECT_TRUE(rs->stopped);
+        EXPECT_EQ(rs->frames_total, 48);
+        app::GenFillReviewDialog ds(*rs);
+        EXPECT_TRUE(ds.findChild<QLabel*>("fillReviewSummary")->text().startsWith("Stopped part-way: 1 of 48 frames filled."))
+            << ds.findChild<QLabel*>("fillReviewSummary")->text().toStdString();
+        write_text(sdir / "genfill.json", R"({"model": "wan", "review": {"folder": "review"}, "stats": {"frames": 48, "cancelled": true}, "frames": []})");
+        EXPECT_FALSE(app::read_genfill_review(QString::fromStdString(sdir.string()), &why));
+        EXPECT_TRUE(why.contains("stopped before its first frame")) << why.toStdString();
+    }
     // The window opens it from the Deliver tab (here without a window: read only).
     app::MainWindow w(false);
     EXPECT_TRUE(w.review_genfill(QString::fromStdString(dir.string())));
@@ -8340,6 +8359,11 @@ TEST(GenFill, RegionRerenderIsOptInAndRunsAsTested) {
     app::GenFillSetup s{"/py", "/repo", "/models/wan", "/runs/v4.safetensors"};
     app::GenFillOptions o;
     EXPECT_FALSE(app::genfill_arguments(s, o, "m", "o").contains("--region-rerender"));
+    {   // 1.5 row 60: a region fill's setup runs with the region fill's arguments, whatever saved options say
+        app::GenFillSetup rs = s;
+        rs.rerender = true;
+        EXPECT_TRUE(app::genfill_arguments(rs, o, "m", "o").contains("--region-rerender"));
+    }
     o.rerender = true;
     o.source = "D:/video/09V.mp4";
     o.tau_high = 250;       // v3's own controls: not what v4 runs with
@@ -8473,8 +8497,12 @@ TEST(GenFill, AiFillV5IsFoundByItsShaAndTakesTheThinHold) {
     EXPECT_FALSE(a.contains("--rerender-cap-master") || a.contains("--rerender-blend-still") || a.contains("--mask-first-frame"));
     s.v5 = true;
     o.condition = "bt1886";
-    o.rerender = false;   // v3 has no hold
-    EXPECT_FALSE(app::genfill_arguments(s, o, "m", "o").contains("--rerender-hold-clipped"));
+    // 1.5 row 60: options saved with v3 no longer run v5's LoRA with v3's arguments: the setup is the region
+    // fill, so the region fill and its hold run (v3 was retired on 7 Dec 2026).
+    o.rerender = false;
+    a = app::genfill_arguments(s, o, "m", "o");
+    EXPECT_TRUE(a.contains("--region-rerender"));
+    EXPECT_EQ(a.value(a.indexOf("--rerender-hold-clipped") + 1), "thin");
     {
         app::MainWindow w(false);
         auto* sw = dynamic_cast<app::Seg*>(w.findChild<QWidget*>("deliverAiVersion"));
@@ -11479,6 +11507,59 @@ TEST(Media, OneImportAKindFilterAndASort) {
     std::filesystem::remove_all(dir);
 }
 
+// 1.5 row 45 (8 Dec 2026): Try curves. The link opens the strip and asks for it; a tile per curve, the one in use
+// ticked; a click picks that curve; no frame says so.
+TEST(AppSourceInspection, TryCurvesShowsEachCurveAndAClickPicksIt) {
+    rudra::app::SourcePanel panel;
+    std::vector<double> asked;
+    panel.try_curves = [&](double ev) { asked.push_back(ev); };
+    std::optional<rudra::SourceCurve> chosen;
+    panel.picked = [&](rudra::SourceCurve c) { chosen = c; };
+    panel.sync(rudra::SourceCurve::Bt1886Shoulder, {}, 0.f, {});
+    auto* link = panel.findChild<QPushButton*>("sourceTryCurves");
+    ASSERT_NE(link, nullptr);
+    auto* strip = panel.findChild<QWidget*>("sourceCurveStrip");
+    ASSERT_NE(strip, nullptr);
+    EXPECT_TRUE(strip->isHidden());
+    link->click();
+    EXPECT_FALSE(strip->isHidden());
+    ASSERT_EQ(asked.size(), 1u);
+    EXPECT_EQ(asked.back(), -2.0);   // the highlights first, where the curves differ most
+    EXPECT_TRUE(panel.curve_strip_open());
+
+    rudra::SdrImage sdr(18, 32);
+    for (int c = 0; c < 3; ++c)
+        for (int y = 0; y < 18; ++y)
+            for (int x = 0; x < 32; ++x) sdr.buffer().at(c, y, x) = float(x) / 31.f;
+    const std::array<rudra::SourceCurve, 3> curves{rudra::SourceCurve::Bt1886Shoulder, rudra::SourceCurve::Hable,
+                                                   rudra::SourceCurve::Agx};
+    panel.set_curve_strip(rudra::curve_strip(sdr, rudra::FrameScalars{}, -1.0f, rudra::CompositeParams{}, curves, -2.0));
+    auto* shoulder = panel.findChild<QToolButton*>("sourceCurveTile_bt1886_shoulder");
+    auto* hable = panel.findChild<QToolButton*>("sourceCurveTile_hable");
+    ASSERT_NE(shoulder, nullptr);
+    ASSERT_NE(hable, nullptr);
+    EXPECT_NE(panel.findChild<QToolButton*>("sourceCurveTile_agx"), nullptr);
+    EXPECT_TRUE(shoulder->isChecked());
+    EXPECT_FALSE(hable->isChecked());
+    hable->click();
+    ASSERT_TRUE(chosen.has_value());
+    EXPECT_EQ(*chosen, rudra::SourceCurve::Hable);
+    panel.sync(rudra::SourceCurve::Hable, {}, 0.f, {});
+    EXPECT_TRUE(hable->isChecked());
+    EXPECT_FALSE(shoulder->isChecked());
+
+    panel.findChild<QPushButton*>("sourceCurveStripEvZero")->click();
+    ASSERT_EQ(asked.size(), 2u);
+    EXPECT_EQ(asked.back(), 0.0);
+    EXPECT_EQ(panel.curve_strip_ev(), 0.0);
+
+    panel.set_curve_strip({});
+    EXPECT_TRUE(panel.findChild<QLabel*>("sourceCurveStripNote")->text().startsWith("Open a shot"));
+    link->click();
+    EXPECT_TRUE(strip->isHidden());
+    EXPECT_FALSE(panel.curve_strip_open());
+}
+
 // The Source report as rows, with the whole of it under Details (UI review: it was one wall of text).
 TEST(AppSourceInspection, TheReportIsRowsWithTheRestUnderDetails) {
     QSettings().remove("ui/sourceDetails");
@@ -12964,6 +13045,73 @@ TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
     }
 }
 
+// 1.5 row 59: a click without a drag leaves the window as it was (the press's own dot drew a window of 0.5 %), and a
+// drag draws it upright with the shape and the edge kept.
+TEST(AppReflection, AClickIsNotADraw) {
+    ReflectionWindow old;
+    old.ellipse = false, old.cx = 0.3f, old.cy = 0.6f, old.w = 0.2f, old.h = 0.1f, old.angle_deg = 30.0f, old.feather = 0.07f;
+    const QSize hd(1920, 1080), uhd(3840, 2160);
+    EXPECT_FALSE(app::reflection_drawn_window({100, 100}, {100, 100}, hd, old));
+    EXPECT_FALSE(app::reflection_drawn_window({100, 100}, {102, 101}, hd, old));   // under 3 px
+    EXPECT_FALSE(app::reflection_drawn_window({100, 100}, {115, 100}, uhd, old));  // under 0.5 % of 3840 (19 px)
+    EXPECT_FALSE(app::reflection_drawn_window({0, 0}, {500, 500}, QSize(), old));
+    const auto w = app::reflection_drawn_window({192, 108}, {576, 540}, hd, old);
+    ASSERT_TRUE(w);
+    EXPECT_FLOAT_EQ(w->cx, 0.2f);
+    EXPECT_FLOAT_EQ(w->cy, 0.3f);
+    EXPECT_FLOAT_EQ(w->w, 0.2f);
+    EXPECT_FLOAT_EQ(w->h, 0.4f);
+    EXPECT_EQ(w->angle_deg, 0.0f);
+    EXPECT_FALSE(w->ellipse);
+    EXPECT_FLOAT_EQ(w->feather, 0.07f);
+    const auto back = app::reflection_drawn_window({576, 540}, {192, 108}, hd, old);   // either way round
+    ASSERT_TRUE(back);
+    EXPECT_TRUE(*back == *w);
+}
+
+// 1.5 row 59: each control of the card writes its own field. Every control wrote the whole state back from the card,
+// so a change to Reflection put the number boxes' rounding (0.1 %) into a drawn window.
+TEST(AppReflection, AControlWritesOnlyItsOwnField) {
+    Window win("full");
+    auto& w = win.w;
+    ReflectionState r;
+    r.enabled = true;
+    r.window.cx = 0.123456f, r.window.cy = 0.654321f, r.window.w = 0.234567f, r.window.h = 0.345678f;
+    r.window.feather = 0.012345f, r.window.angle_deg = 12.345f;
+    r.glass_falloff = 1.23456;
+    w.session().set_reflection(r);
+    auto* amount = w.findChild<QSlider*>("reflAmount");
+    ASSERT_NE(amount, nullptr);
+    auto* glass = w.findChild<QCheckBox*>("reflGlass");
+    auto* view = w.findChild<QComboBox*>("reflView");
+    auto* cx = w.findChild<QDoubleSpinBox*>("reflCx");
+    ASSERT_NE(glass, nullptr);
+    ASSERT_NE(view, nullptr);
+    ASSERT_NE(cx, nullptr);
+    glass->setChecked(true);
+    view->setCurrentIndex(1);
+    auto same_window_but = [&](const char* what) {
+        const ReflectionState& now = w.session().grade.reflection;
+        EXPECT_EQ(now.window.cy, r.window.cy) << what;
+        EXPECT_EQ(now.window.w, r.window.w) << what;
+        EXPECT_EQ(now.window.h, r.window.h) << what;
+        EXPECT_EQ(now.window.feather, r.window.feather) << what;
+        EXPECT_EQ(now.window.angle_deg, r.window.angle_deg) << what;
+        EXPECT_EQ(now.glass_falloff, r.glass_falloff) << what;
+    };
+    EXPECT_TRUE(w.session().grade.reflection.glass);
+    EXPECT_EQ(w.session().grade.reflection.view, "base");
+    EXPECT_EQ(w.session().grade.reflection.window.cx, r.window.cx);
+    same_window_but("glass and view");
+    cx->setValue(40.0);   // X writes X alone
+    EXPECT_FLOAT_EQ(w.session().grade.reflection.window.cx, 0.4f);
+    same_window_but("X");
+    amount->setValue(40);   // a key or a click on the track: Reflection alone
+    EXPECT_DOUBLE_EQ(w.session().grade.reflection.amount, 0.4);
+    same_window_but("Reflection");
+    QSettings().clear();
+}
+
 // 7 Dec 2026 (the review of 1.5): while a model reconstructs, the card says Reflection is off and the viewer does not
 // show it, so the masters and movies made then leave it off too. The artist's setting is kept for the analytic picture.
 TEST(AppReflection, WithAModelOnTheMastersLeaveItOffAsTheCardSays) {
@@ -13017,6 +13165,54 @@ TEST(AppReflection, APreviewThatNoLongerHoldsIsDropped) {
     ASSERT_TRUE(wait_for([&] { return w.reflection_preview_shown(); }, 30000));
     w.session().set_reflection(off);
     EXPECT_FALSE(w.reflection_preview_shown());
+    QSettings().clear();
+}
+
+// 1.5 row 59: Draw is one pointer mode among the others, a click is not a draw, and a draw (Reflection turned on with
+// it) is one undo step.
+TEST(AppReflection, ADrawIsOneUndoStepAndOnePointerMode) {
+    QSettings().clear();
+    app::MainWindow w(true);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    w.open_source(QString::fromStdString((std::filesystem::path(RUDRA_GOLDEN_DIR) / "decode").string()));
+    ASSERT_GE(w.frame_count(), 1u);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
+    const ReflectionState before = w.session().grade.reflection;
+    ASSERT_FALSE(before.enabled);
+    // One pointer mode at a time: Draw puts the brush away, and the brush, Calibrate and the region pick put Draw away.
+    w.arm_mask(0);
+    ASSERT_EQ(w.session().painted_band(), 0);
+    w.set_reflection_drawing(true);
+    EXPECT_TRUE(w.reflection_drawing());
+    EXPECT_EQ(w.session().painted_band(), -1);
+    w.arm_mask(0);
+    EXPECT_FALSE(w.reflection_drawing());
+    w.set_reflection_drawing(true);
+    w.arm_calibration(0);
+    EXPECT_FALSE(w.reflection_drawing());
+    w.arm_calibration(-1);
+    w.set_reflection_drawing(true);
+    w.arm_region_pick(true);
+    EXPECT_FALSE(w.reflection_drawing());
+    w.arm_region_pick(false);
+    // Draw alone does not turn Reflection on (an undo step of its own before); a click changes nothing and Draw stays.
+    w.set_reflection_drawing(true);
+    EXPECT_TRUE(w.session().grade.reflection == before);
+    EXPECT_TRUE(w.reflection_drag(40, 30, 40, 30));
+    EXPECT_TRUE(w.reflection_drag_end());
+    EXPECT_TRUE(w.session().grade.reflection == before);
+    EXPECT_TRUE(w.reflection_drawing());
+    // A drag: Reflection on and the window drawn, Draw off, and one undo puts all of it back.
+    EXPECT_TRUE(w.reflection_drag(10, 10, 10, 10));
+    EXPECT_TRUE(w.reflection_drag(10, 10, 30, 20));
+    EXPECT_TRUE(w.reflection_drag(30, 20, 60, 40));
+    EXPECT_TRUE(w.reflection_drag_end());
+    EXPECT_FALSE(w.reflection_drawing());
+    EXPECT_TRUE(w.session().grade.reflection.enabled);
+    EXPECT_FALSE(w.session().grade.reflection.window == before.window);
+    w.session().undo();
+    EXPECT_TRUE(w.session().grade.reflection == before);
     QSettings().clear();
 }
 #endif

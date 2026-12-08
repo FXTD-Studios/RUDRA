@@ -242,7 +242,9 @@ fs::path genfill_bootstrap_script(const fs::path& repo) {
 }
 
 QStringList genfill_arguments(const GenFillSetup& s, const GenFillOptions& o, const QString& master, const QString& out) {
-    if (o.rerender) {
+    // 1.5 row 60: the region fill's arguments whenever the setup is the region fill (since v3 was retired, always),
+    // not only when the options asked for it: options saved with v3 would have run v5's LoRA with v3's arguments.
+    if (o.rerender || s.rerender) {
         // AI fill v4, region re-render: the amended inference of 11 Nov 2026, exactly as it was
         // tested (tmp/09V_test/v4_gates/HANDOFF_v4_region_rerender.md). v3's own controls
         // (thresholds, brightness, detail, focus, the flicker fallback) do not apply to it.

@@ -240,13 +240,8 @@ int main(int argc, char** argv) {
     }
     w.use_merged_title_bar();   // Windows: one dark bar instead of the caption, the menu row and the toolbar
     w.restore_settings();   // the window, rails, tab, container and Render fields of the last run
-    // 12 Nov 2026: where the v4 LoRA is (1.2.7: a published download since 1.2.4, File > Model packages),
-    // AI fill starts as v4, region re-render, until it is switched off; everywhere else it is v3. Only while
-    // the choice has never been made: Reconstruct > AI generation's v3 / v4.3 switch sets it (21 Nov 2026).
-    if (!QSettings().contains("deliver/aiRerender") && !rudra::app::genfill_v4_lora().empty()) {
-        w.set_deliver("ai_rerender", "1");
-        w.log("AI fill: v4, region re-render, is on (the v4 LoRA was found); Reconstruct \u203a AI generation switches to v3");
-    }
+    // 1.5 row 60 (8 Dec 2026): the start no longer turns the v4 region fill on where its LoRA is found and says
+    // "switches to v3": v3 is retired and the region fill (v5) is the one AI fill whatever is installed.
     w.open_compare_view();  // SDR | RUDRA wipe at 1 000 nits; a project below sets its own peak
     // 12 Nov 2026: the technical readouts are off until asked for (View > Technical details)
     w.set_details(QSettings().value("ui/details", false).toBool());

@@ -46,8 +46,9 @@ struct ReflectionRequest {
     std::uint32_t seed = 0;         // the grain's seed (the frame number); runtime, not in the JSON
     bool operator==(const ReflectionRequest&) const = default;
 };
-// Whether it changes anything (a window drawn and the controls off their neutral values).
-bool reflection_acts(const ReflectionRequest& r) noexcept;
+// Whether it changes anything at this Exposure (a window drawn and the controls off their neutral values). Glass acts
+// only below 0 EV (1.5 row 59: at 0 EV or above and Reflection at 100 % the split ran and changed nothing).
+bool reflection_acts(const ReflectionRequest& r, double exposure_ev = 0.0) noexcept;
 
 struct MasterRequest {
     std::string checkpoint;                 // recorded, not loaded: the package is the model

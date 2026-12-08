@@ -65,13 +65,15 @@ static_assert(sizeof(ViewUbo) == 108 * sizeof(float));
 
 // The Hold block of shaders/hold.frag (the static hold while playing).
 struct HoldUbo {
-    float hold[4];   // x retention^frames since the previous one shown, y 1: the shot's first frame
+    float hold[4];   // x retention^frames since the previous one shown, y 1: the shot's first frame,
+                     // z 1: bright still pixels held too (1.5 row 20, ShadowSmoother bright_still_hold)
 };
 
-inline HoldUbo hold_ubo(double strength, bool reset) {
+inline HoldUbo hold_ubo(double strength, bool reset, bool bright_still = false) {
     HoldUbo u{};
     u.hold[0] = float(std::clamp(strength, 0.0, 1.0));
     u.hold[1] = reset ? 1.0f : 0.0f;
+    u.hold[2] = bright_still ? 1.0f : 0.0f;
     return u;
 }
 

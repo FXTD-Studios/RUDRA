@@ -9,7 +9,12 @@
 #include <QPainterPath>
 #include <QPushButton>
 #include <QSettings>
+#include <QIcon>
+#include <QImage>
+#include <QPixmap>
+#include <QScrollArea>
 #include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -816,6 +821,17 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         fold->setCursor(Qt::PointingHandCursor);
         fold->setFocusPolicy(Qt::NoFocus);
         lh->addWidget(fold);
+        // 1.5 row 45 (8 Dec 2026): Try curves, the frame through every curve of the menu, side by side
+        strip_link_ = new QPushButton(QStringLiteral("Try curves \u25b8"), links);
+        strip_link_->setObjectName("sourceTryCurves");
+        strip_link_->setCheckable(true);
+        strip_link_->setProperty("role", "link");
+        strip_link_->setFlat(true);
+        strip_link_->setCursor(Qt::PointingHandCursor);
+        strip_link_->setFocusPolicy(Qt::NoFocus);
+        strip_link_->setToolTip("This frame through every curve in the menu, side by side: click the one that looks "
+                                "right. When you know how the SDR was made, that curve is the one to use");
+        lh->addWidget(strip_link_);
         lh->addStretch(1);
         if (QWidget* old = details_btn_->parentWidget(); old && old->layout()) old->layout()->removeWidget(details_btn_);
         details_btn_->setParent(links);
@@ -824,8 +840,115 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         // the file report opens under the links, over the graph
         v->removeWidget(inspection_);
         v->insertWidget(at + 1, inspection_);
+        // the strip opens right under the links
+        strip_ = new QWidget(this);
+        strip_->setObjectName("sourceCurveStrip");
+        auto* sv = new QVBoxLayout(strip_);
+        sv->setContentsMargins(0, 2, 0, 4);
+        sv->setSpacing(4);
+        auto* head = new QWidget(strip_);
+        auto* hh = new QHBoxLayout(head);
+        hh->setContentsMargins(0, 0, 0, 0);
+        hh->setSpacing(6);
+        strip_note_ = new QLabel(head);
+        strip_note_->setObjectName("sourceCurveStripNote");
+        strip_note_->setProperty("role", "note");
+        strip_note_->setWordWrap(true);
+        hh->addWidget(strip_note_, 1);
+        auto ev_button = [&](const char* name, const QString& text, double ev) {
+            auto* b = new QPushButton(text, head);
+            b->setObjectName(name);
+            b->setCheckable(true);
+            b->setChecked(ev == strip_ev_);
+            b->setFixedHeight(22);
+            b->setToolTip(ev < 0 ? QStringLiteral("2 stops down: the highlights, where the curves differ most")
+                                 : QStringLiteral("At the view's own exposure: the mid-tones and the shadows"));
+            connect(b, &QPushButton::clicked, this, [this, ev] {
+                strip_ev_ = ev;
+                strip_ev_low_->setChecked(ev < 0);
+                strip_ev_zero_->setChecked(ev >= 0);
+                if (try_curves) try_curves(strip_ev_);
+            });
+            hh->addWidget(b);
+            return b;
+        };
+        strip_ev_low_ = ev_button("sourceCurveStripEvLow", QStringLiteral("\u22122 EV"), -2.0);
+        strip_ev_zero_ = ev_button("sourceCurveStripEvZero", QStringLiteral("0 EV"), 0.0);
+        sv->addWidget(head);
+        auto* scroll = new QScrollArea(strip_);
+        scroll->setObjectName("sourceCurveStripScroll");
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setWidgetResizable(true);
+        strip_tiles_ = new QWidget(scroll);
+        strip_tiles_->setObjectName("sourceCurveStripTiles");
+        auto* th = new QHBoxLayout(strip_tiles_);
+        th->setContentsMargins(0, 0, 0, 0);
+        th->setSpacing(6);
+        th->addStretch(1);
+        scroll->setWidget(strip_tiles_);
+        sv->addWidget(scroll);
+        strip_->hide();
+        v->insertWidget(at + 1, strip_);
+        connect(strip_link_, &QPushButton::toggled, this, [this](bool on) {
+            strip_->setVisible(on);
+            strip_link_->setText(on ? QStringLiteral("Try curves \u25be") : QStringLiteral("Try curves \u25b8"));
+            if (on && try_curves) try_curves(strip_ev_);
+        });
     }
     sync(SourceCurve::Unknown, {}, -1.0f);
+}
+
+bool SourcePanel::curve_strip_open() const { return strip_link_ && strip_link_->isChecked(); }
+
+void SourcePanel::set_curve_strip(const std::vector<CurveStripTile>& tiles) {
+    if (!strip_tiles_) return;
+    auto* th = static_cast<QHBoxLayout*>(strip_tiles_->layout());
+    for (auto& [c, b] : strip_buttons_) {
+        th->removeWidget(b);
+        b->deleteLater();
+    }
+    strip_buttons_.clear();
+    if (tiles.empty()) {
+        strip_note_->setText(QStringLiteral("Open a shot to try the curves on its frame."));
+        return;
+    }
+    const QString ev = strip_ev_ < 0 ? QStringLiteral("\u22122 EV, the highlights") : QStringLiteral("0 EV");
+    strip_note_->setText(QStringLiteral("This frame through each curve (%1). Click the one that looks right: "
+                                        "it becomes the Source.").arg(ev));
+    int at = 0;
+    for (const auto& t : tiles) {
+        if (t.picture.width <= 0 || t.picture.height <= 0) continue;
+        const QImage img(t.picture.rgb.data(), t.picture.width, t.picture.height, t.picture.width * 3,
+                         QImage::Format_RGB888);
+        const QPixmap pm = QPixmap::fromImage(img.copy());
+        const QString name = QString::fromUtf8(source_curve_label(t.curve).data(), int(source_curve_label(t.curve).size()));
+        auto* b = new QToolButton(strip_tiles_);
+        b->setObjectName(QStringLiteral("sourceCurveTile_") +
+                         QString::fromUtf8(source_curve_id(t.curve).data(), int(source_curve_id(t.curve).size())));
+        b->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        b->setCursor(Qt::PointingHandCursor);
+        const int w = 128, h = std::max(1, int(std::lround(128.0 * t.picture.height / t.picture.width)));
+        b->setIconSize(QSize(w, h));
+        b->setIcon(QIcon(pm));
+        b->setText(name);
+        b->setToolTip(QString::fromUtf8(source_curve_detail(t.curve).data(), int(source_curve_detail(t.curve).size())));
+        const SourceCurve curve = t.curve;
+        connect(b, &QToolButton::clicked, this, [this, curve] {
+            if (picked) picked(curve);
+            sync_strip_checks();
+        });
+        th->insertWidget(at++, b);
+        strip_buttons_.emplace_back(curve, b);
+    }
+    sync_strip_checks();
+}
+
+void SourcePanel::sync_strip_checks() {
+    for (auto& [c, b] : strip_buttons_) b->setChecked(c == source_);
 }
 
 void SourcePanel::emit_anchor(int slot, int code) {
@@ -854,6 +977,7 @@ void SourcePanel::sync(SourceCurve source, const std::vector<CalibrationPoint>& 
     reference_ = reference;
     plot_->set_reference(reference);
     sync_suggestion();
+    sync_strip_checks();   // 1.5 row 45: the tile of the curve in use is the one ticked
     const bool has_ref = !reference.empty();
     calibrate_->setEnabled(!has_ref);
     ref_stats_->setVisible(has_ref);

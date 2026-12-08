@@ -8,8 +8,9 @@ The record for RUDRA 1.5.0, on Windows, macOS and Linux, written 8 Dec 2026 from
 
 ## What the packages carry
 
-Every package copies `LICENSE` and `NOTICE`; the Windows package also carries ffmpeg with its `LICENSE.txt` and
-`SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
+Every package copies `LICENSE`, `NOTICE` and a `licenses` folder (`docs/licenses/README.md`: the LGPL-3.0 and GPL-3.0
+texts for Qt, ONNX Runtime's ThirdPartyNotices, and on Windows DirectML's licence and notices and OpenCV's
+`etc/licenses`); the Windows package also carries ffmpeg with its `LICENSE.txt` and `SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
 
 | Component | Version | Where | How it ships | Licence | In NOTICE |
 |---|---|---|---|---|---|
@@ -66,13 +67,12 @@ libjpeg-turbo, libtiff and libwebp in it (`-DBUILD_LIST=core,imgproc,imgcodecs`,
 
 ## Open items before the tag (for Ahmed)
 
-1. **Licence texts beside the binaries.** The packages copy only `LICENSE` and `NOTICE` (and ffmpeg's). NOTICE now
-   holds the MIT, BSD-3-Clause and zlib texts, which covers most components, but not: the LGPL-3.0 text for Qt
-   (LGPL asks for it), OpenCV's `etc/licenses` folder for what `opencv_world` bundles (Windows), ONNX Runtime's and
-   DirectML's `ThirdPartyNotices.txt` and DirectML's `LICENSE.txt`. The simplest fix is a `licenses\` folder in each
-   package with those files; it is a change to the three packaging scripts.
-2. **Qt LGPL.** Qt is linked dynamically and its libraries can be replaced (met). NOTICE says where Qt's source is.
-   Nothing else is needed for LGPL-3.0 with dynamic linking, other than the text in item 1.
+1. **Licence texts beside the binaries.** Done 8 Dec in the three packaging scripts: every package has a `licenses`
+   folder (`docs/licenses/README.md`) with what NOTICE does not hold. Each script stops if a file it should copy is
+   missing. Not yet run: the release run (row 41) is the first package built with it; look in the package's
+   `licenses` folder then. `tmp\ROWS_59_60_PY_1_5.cmd` parses `PACKAGE_WINDOWS.ps1`.
+2. **Qt LGPL.** Qt is linked dynamically and its libraries can be replaced (met). NOTICE says where Qt's source is,
+   and the LGPL-3.0 and GPL-3.0 texts are in `licenses` (item 1).
 3. **Linux `lib/`.** `package_linux.sh` copies libraries a Rocky 8 install may lack (xcb-util, xkbcommon-x11 and
    others). Their licences (MIT / X11 style) are not listed: list what lands in `lib/` from a release package
    (`ls lib/`) and add them to NOTICE, or their licence files to item 1's folder.

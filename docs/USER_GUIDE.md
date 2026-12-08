@@ -120,8 +120,12 @@ grade and does not identify the original tone mapper.
 **The Source card** (1.5) lists the file's facts in rows (a file without colour
 tags reads *Not tagged*), then the Curve menu with the curve the tags suggest
 under it: amber with **Use** while another curve is in use, green *in use* once
-it is. Two links at the card's foot open **Curve details** (the curve's graph
-and its readouts) and **File report** (every tag the file carries).
+it is. Links at the card's foot open **Curve details** (the curve's graph and
+its readouts), **Try curves** and **File report** (every tag the file carries).
+**Try curves** shows the frame on screen through every curve of the menu, side
+by side, at −2 EV (the highlights, where the curves differ most) or 0 EV; click
+the one that looks right and it becomes the Source. Tags cannot tell how an
+SDR was made, so the strip lets you see it instead.
 
 - **File > Open frames…** (O) adds stills; a movie (`.mov`, `.mp4`, `.mxf`,
   `.mkv`, …) opens as a shot of its own. Dropping files or a folder on the

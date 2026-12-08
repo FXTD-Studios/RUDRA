@@ -1484,6 +1484,7 @@ QWidget* MainWindow::build_right_rail() {
         auto scard = card(rec, 12, 12);
         source_panel_ = new SourcePanel(scard.first);
         source_panel_->picked = [this](SourceCurve c) { session_.set_source(source_curve_id(c)); };
+        source_panel_->try_curves = [this](double ev) { refresh_curve_strip(ev); };   // 1.5 row 45
         source_panel_->arm = [this](int slot) { arm_calibration(slot); };
         source_panel_->anchor_changed = [this](int slot, int code, double nits) {
             session_.set_calibration(slot, code, nits);
@@ -1911,7 +1912,9 @@ QWidget* MainWindow::build_right_rail() {
                 fold->setObjectName("deliverAiAdvanced");
                 fold->setCheckable(true);
                 fold->setFixedHeight(26);
-                fold->setToolTip("Thresholds, seed, steps, brightness, strengths, detail and the flicker fallback");
+                // 1.5 row 60: what the fold holds for the region fill (v5); v3's thresholds, brightness, strengths, detail
+                // and flicker fallback are hidden since v3 was retired.
+                fold->setToolTip("Seed and steps. The region fill sets the rest itself");
                 auto* adv = new QWidget(box);
                 adv->setObjectName("deliverAiAdvancedBox");
                 auto* av = column(adv, 0, 2);
@@ -1935,7 +1938,7 @@ QWidget* MainWindow::build_right_rail() {
             spin("deliverAiTauLow", "ai_tau_low", -1, 64, "off",
                  "Shadow threshold (8-bit code)|Codes at or below it are filled; off fills no shadows");
             spin("deliverAiSeed", "ai_seed", 0, 999999, {}, "Seed|Another seed gives another plausible fill");
-            spin("deliverAiSteps", "ai_steps", 1, 100, {}, "Steps|Denoising steps: more is slower, often cleaner (30)");
+            spin("deliverAiSteps", "ai_steps", 1, 100, {}, "Steps|Denoising steps: more is slower, often cleaner (20)");
             {   // v3 (30 Oct 2026): the AI draws the shape; how bright it is comes from RUDRA's estimate plus this
                 auto* r = new QWidget(box);
                 auto* rcol = column(r, 0, 2);

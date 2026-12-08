@@ -5,12 +5,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <vector>
 
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/composite.hpp"
+#include "rudra/core/curve_strip.hpp"
 #include "rudra/core/source_curve.hpp"
 #include "rudra/engine/session.hpp"
 
@@ -552,4 +554,93 @@ TEST(ShoulderHueKeep, TheCompositeCarriesIt) {
     const auto z = composite(sdr, f, FrameScalars{}, kAnalyticConstants, off);
     EXPECT_NEAR(luma709(a, 0) / luma709(z, 0), 1.0, 1e-4);
     EXPECT_GT(a.buffer().at(1, 0, 0), z.buffer().at(1, 0, 0) * 1.05f);   // green lifted toward red's gain
+}
+
+
+// ---- 1.5 row 45 (8 Dec 2026): the Source card's "Try curves" strip (core/curve_strip.hpp) ----
+
+namespace {
+// A frame whose codes run from black to white across it, the same on every row and channel but blue a little lower.
+SdrImage curve_strip_ramp(int h, int w) {
+    SdrImage s(h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const float v = float(x) / float(w - 1);
+            s.buffer().at(0, y, x) = v;
+            s.buffer().at(1, y, x) = v;
+            s.buffer().at(2, y, x) = v * 0.8f;
+        }
+    return s;
+}
+}  // namespace
+
+TEST(CurveStrip, TheThumbnailFitsTheSideAndAveragesBlocks) {
+    const SdrImage big = curve_strip_ramp(1080, 1920);
+    const SdrImage t = curve_strip_thumbnail(big, kCurveStripSide);
+    EXPECT_LE(std::max(t.height(), t.width()), kCurveStripSide);
+    EXPECT_EQ(t.width(), 1920 / 10);
+    EXPECT_EQ(t.height(), 1080 / 10);
+    // the first block's average: the mean of the first ten columns' values
+    float sum = 0.0f;
+    for (int x = 0; x < 10; ++x) sum += float(x) / 1919.0f;
+    EXPECT_NEAR(t.buffer().at(0, 0, 0), sum / 10.0f, 1e-6f);
+    const SdrImage small = curve_strip_ramp(90, 160);
+    const SdrImage same = curve_strip_thumbnail(small, kCurveStripSide);
+    EXPECT_EQ(same.width(), 160);
+    EXPECT_TRUE(std::ranges::equal(same.buffer().span(), small.buffer().span()));
+    EXPECT_TRUE(curve_strip_thumbnail(SdrImage{}, kCurveStripSide).buffer().empty());
+}
+
+TEST(CurveStrip, OneTilePerMenuCurveEachTheAppsOwnBaseline) {
+    const SdrImage small = curve_strip_ramp(9, 64);
+    const FrameScalars scalars;
+    const float ev0 = kAnalyticConstants.corpus_ev;
+    CompositeParams params;
+    params.source = SourceCurve::Bt1886Shoulder;
+    params.own_codes = true;
+    std::vector<SourceCurve> curves(all_source_curves().begin(), all_source_curves().end());
+    const auto tiles = curve_strip(small, scalars, ev0, params, curves, -2.0);
+    const auto menu = std::count_if(curves.begin(), curves.end(), [](SourceCurve c) { return c != SourceCurve::Unknown; });
+    ASSERT_EQ(std::ptrdiff_t(tiles.size()), menu);
+    for (const auto& t : tiles) {
+        EXPECT_NE(t.curve, SourceCurve::Unknown);
+        EXPECT_EQ(t.picture.width, 64);
+        EXPECT_EQ(t.picture.height, 9);
+        EXPECT_EQ(t.picture.rgb.size(), std::size_t(64 * 9 * 3));
+    }
+    // each tile is what the app builds for that Source (main_window present_frame), through exposure_bracket
+    for (const auto& t : tiles) {
+        CompositeParams cp = params;
+        cp.source = t.curve;
+        const NetworkLinearImage base =
+            corrected_baseline(small, ev0, baseline_curve_params(scalars, cp, ev0), shoulder_hue_keep_of(cp));
+        const Rgb8Image want = exposure_bracket(base, -2.0);
+        EXPECT_EQ(t.picture.rgb, want.rgb) << source_curve_id(t.curve);
+    }
+    // the curves read the same frame differently: the strip is worth looking at
+    const auto find = [&](SourceCurve c) {
+        return std::find_if(tiles.begin(), tiles.end(), [c](const CurveStripTile& t) { return t.curve == c; });
+    };
+    ASSERT_NE(find(SourceCurve::Hable), tiles.end());
+    ASSERT_NE(find(SourceCurve::Bt1886), tiles.end());
+    EXPECT_NE(find(SourceCurve::Hable)->picture.rgb, find(SourceCurve::Bt1886)->picture.rgb);
+}
+
+TEST(CurveStrip, TheCalibrationAndReferenceDoNotReachTheTiles) {
+    const SdrImage small = curve_strip_ramp(9, 64);
+    const FrameScalars scalars;
+    const float ev0 = kAnalyticConstants.corpus_ev;
+    CompositeParams plain;
+    plain.source = SourceCurve::Bt1886;
+    CompositeParams calibrated = plain;
+    calibrated.calibration = {CalibrationPoint{128, 60.0}, CalibrationPoint{230, 900.0}};
+    const std::array<SourceCurve, 2> curves{SourceCurve::Bt1886, SourceCurve::Agx};
+    const auto a = curve_strip(small, scalars, ev0, plain, curves, 0.0);
+    const auto b = curve_strip(small, scalars, ev0, calibrated, curves, 0.0);
+    ASSERT_EQ(a.size(), 2u);
+    ASSERT_EQ(b.size(), 2u);
+    for (std::size_t i = 0; i < a.size(); ++i) EXPECT_EQ(a[i].picture.rgb, b[i].picture.rgb);
+    // and Unknown, which the menu does not offer, gives no tile
+    const std::array<SourceCurve, 1> unknown{SourceCurve::Unknown};
+    EXPECT_TRUE(curve_strip(small, scalars, ev0, plain, unknown, 0.0).empty());
 }

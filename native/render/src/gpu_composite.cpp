@@ -387,7 +387,7 @@ public:
     }
 
     Result<std::vector<PlanarBuffer>> hold_sequence(const std::vector<SdrImage>& sdr, const std::vector<PlanarBuffer>& hdr,
-                                                    double retention) override {
+                                                    double retention, bool bright_still) override {
         if (!supports(GpuPrecision::Fp32))
             return make_error(ErrorCode::Unsupported, "This GPU cannot render to RGBA32F.");
         if (!hold_.isValid()) return make_error(ErrorCode::NotFound, "The hold shader is missing from the build.");
@@ -449,7 +449,7 @@ public:
             const PlanarBuffer& s = sdr[i].buffer();
             for (std::size_t p = 0; p < s.plane_size(); ++p)
                 for (int c = 0; c < 3; ++c) a[p * 4 + std::size_t(c)] = s.plane(c)[p];
-            const detail::HoldUbo u = detail::hold_ubo(retention, i == 0);
+            const detail::HoldUbo u = detail::hold_ubo(retention, i == 0, bright_still);
             QRhiCommandBuffer* cb = nullptr;
             if (rhi_->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
                 return make_error(ErrorCode::BackendError, "GPU frame could not start.");

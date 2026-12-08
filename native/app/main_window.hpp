@@ -479,6 +479,8 @@ public:
     // gets it now, the measurements follow on their own thread.
     // `own_shadow_weight`: the frame's own when `scalars` carries a held one (playing).
     // `pixel`: the static hold's step for the viewer (playing held; off otherwise).
+    // 1.5 row 45: the Source card's Try curves strip from the frame on screen (empty with none), at `ev` stops.
+    void refresh_curve_strip(double ev);
     void present_frame(SdrImage sdr, Fields fields, FrameScalars scalars, ModelConstants model, FrameHeader header,
                        std::optional<float> own_shadow_weight = std::nullopt, PlaybackHold::PixelStep pixel = {});
     // Measure the frame on screen now, on this thread (the tests).
@@ -1413,9 +1415,6 @@ private:
     // 1.5 (5 Dec 2026): Reflection in a drawn window (app/reflection_panel.cpp).
     void build_reflection_card(QWidget* parent, QVBoxLayout* into);
     void sync_reflection_card();
-    void set_reflection_drawing(bool on);
-    bool reflection_drag(double x0, double y0, double x1, double y1);   // false: not drawing a window
-    bool reflection_drag_end();
     MasterRequest with_reflection(MasterRequest q) const;
     void apply_reflection_view();
     QWidget* refl_card_ = nullptr;
@@ -1428,6 +1427,7 @@ private:
                    *refl_angle_ = nullptr, *refl_feather_ = nullptr;
     bool refl_syncing_ = false, refl_drawing_ = false, refl_shown_ = false, refl_running_ = false, refl_again_ = false;
     std::optional<QPointF> refl_drag_from_;
+    bool refl_drag_moved_ = false;   // 1.5 row 59: the pointer has moved far enough to be a drag, not a click
     int refl_gen_ = 0;
     std::thread refl_worker_;   // the reflection preview off the UI thread; joined, never left running
     // 6 Dec 2026 (Ahmed: "Draw does not work"): the window drawn on the picture, outlined over the viewer in a see-through
@@ -1443,6 +1443,13 @@ public:
     // 7 Dec 2026 (review row 56): the Reflection preview, for the tests: on screen, and still being worked out.
     bool reflection_preview_shown() const { return refl_shown_; }
     bool reflection_preview_running() const { return refl_running_; }
+    // Draw: the next drag on the picture draws the Reflection window (frame pixels), one undo step; a click without a
+    // drag leaves it as it was (1.5 row 59). Draw is one pointer mode among Calibrate, the mask brush, the region and
+    // clip-peak picks: arming one turns the others off.
+    void set_reflection_drawing(bool on);
+    bool reflection_drawing() const { return refl_drawing_; }
+    bool reflection_drag(double x0, double y0, double x1, double y1);   // false: not drawing a window
+    bool reflection_drag_end();
 private:
     // Real-time playback by the clock (4 Nov 2026): the frame shown is the one due now.
     std::chrono::steady_clock::time_point aces_rt_t0_{};
@@ -1497,5 +1504,10 @@ private:
     bool headroom_export_running_ = false;
     QString headroom_export_result_;
 };
+
+// 1.5 row 59: the window a drag from `from` to `to` (frame pixels) draws on a frame of `frame` pixels, upright, the shape
+// and the edge kept from `old`; nullopt for a click (the pointer moved less than 0.5 % of the frame's longer side, at
+// least 3 pixels), which leaves the window as it was.
+std::optional<ReflectionWindow> reflection_drawn_window(QPointF from, QPointF to, QSize frame, const ReflectionWindow& old);
 
 }  // namespace rudra::app

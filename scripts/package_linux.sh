@@ -139,6 +139,11 @@ if [ -n "$BUNDLE_MODELS" ]; then
   find "$OUT/models" -name "*.safetensors" -delete -o -name "*.config.json" -delete
 fi
 cp LICENSE NOTICE "$OUT/"
+# 1.5 (8 Dec 2026, checklist row 64): the licence texts the components ask to travel with them (docs/licenses/README.md)
+mkdir -p "$OUT/licenses"
+cp docs/licenses/* "$OUT/licenses/"
+[ -f "$ORT_ROOT/ThirdPartyNotices.txt" ] || fail "no $ORT_ROOT/ThirdPartyNotices.txt for the package's licenses folder"
+cp "$ORT_ROOT/ThirdPartyNotices.txt" "$OUT/licenses/onnxruntime-ThirdPartyNotices.txt"
 PYDIR=$(cd "$OUT" && pwd)/python
 mkdir -p "$PYDIR"
 for d in rudra config; do

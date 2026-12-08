@@ -178,7 +178,8 @@ PlanarBuffer ShadowSmoother::hold_pixels(std::vector<double> luma, std::vector<d
     const std::vector<double> moved = mean3x3(diff, h, w);
     bool any_both_clipped = false;
     for (std::size_t i = 0; i < n && !any_both_clipped; ++i)
-        any_both_clipped = std::min(peak[i], pixel_peak_[i]) >= kStaticClipped;
+        any_both_clipped = (bright_still_hold_ ? std::max(peak[i], pixel_peak_[i]) : std::min(peak[i], pixel_peak_[i])) >=
+                           kStaticClipped;
     std::vector<double> hdr_moved;
     if (any_both_clipped) {
         for (std::size_t i = 0; i < n; ++i)
@@ -192,12 +193,19 @@ PlanarBuffer ShadowSmoother::hold_pixels(std::vector<double> luma, std::vector<d
         const double t = std::clamp((moved[i] - kStaticStill) / (kStaticMoved - kStaticStill), 0.0, 1.0);
         double hold = retention_ * smooth_release(t);
         const bool both_clipped = std::min(peak[i], pixel_peak_[i]) >= kStaticClipped;
-        if (both_clipped) {
+        const bool bright = std::max(peak[i], pixel_peak_[i]) >= kStaticClipped;
+        // 1.5 row 20: a bright pixel whose source held still is held as a still one; a real change of its HDR
+        // (over kStaticBrightHdrStill a frame) still goes through.
+        const bool bright_still = bright_still_hold_ && bright && std::fabs(peak[i] - pixel_peak_[i]) <= kStaticBrightStill;
+        if (bright_still) {
+            const double tb =
+                std::clamp((hdr_moved[i] - kStaticBrightHdrStill) / (kStaticBrightHdrMoved - kStaticBrightHdrStill), 0.0, 1.0);
+            hold = retention_ * smooth_release(t) * smooth_release(tb);
+        } else if (both_clipped) {
             const double th = std::clamp((hdr_moved[i] - kStaticHdrStill) / (kStaticHdrMoved - kStaticHdrStill), 0.0, 1.0);
             hold = retention_ * smooth_release(th);
         }
-        if ((std::max(peak[i], pixel_peak_[i]) >= kStaticClipped && !both_clipped) ||
-            std::min(peak[i], pixel_peak_[i]) <= kStaticCrushed || yh[i] < 0.0)
+        if ((bright && !both_clipped && !bright_still) || std::min(peak[i], pixel_peak_[i]) <= kStaticCrushed || yh[i] < 0.0)
             hold = 0.0;
         const double held = hold * pixel_gain_[i] + (1.0 - hold) * gain[i];
         pixel_gain_[i] = held;

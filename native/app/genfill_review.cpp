@@ -179,8 +179,13 @@ std::optional<GenFillReview> read_genfill_review(const QString& fill_dir, QStrin
     r.review_stops = rv.value("exposure_stops").toDouble(-3);
     r.model = o.value("model").toVariant().toString();
     const QDir pics(QDir(fill_dir).filePath(rv.value("folder").toString("review")));
+    const QJsonObject st = o.value("stats").toObject();
+    r.stopped = st.value("cancelled").toBool() || (st.contains("complete") && !st.value("complete").toBool(true));
+    r.frames_total = st.value("frames").toInt(0);
     const QJsonArray frames = o.value("frames").toArray();
-    if (frames.isEmpty()) return no(QStringLiteral("This fill has no review (made before 28 Oct 2026): run it again."));
+    if (frames.isEmpty())
+        return no(r.stopped ? QStringLiteral("This fill was stopped before its first frame: there is nothing to review.")
+                            : QStringLiteral("This fill has no review (made before 28 Oct 2026): run it again."));
     for (const auto& v : frames) {
         const QJsonObject fo = v.toObject();
         GenFillReview::Frame fr;
@@ -225,11 +230,17 @@ GenFillReviewDialog::GenFillReviewDialog(GenFillReview review, QWidget* parent) 
         if (it) show_frame(list_->indexOfTopLevelItem(it), which_);
     });
     auto* left = new QVBoxLayout;
-    auto* summary = new QLabel(QStringLiteral("%1 frames · %2 flagged for flicker · pictures %3 stops down so invented "
-                                              "highlights show. The master is untouched; the fill is a copy.")
-                                   .arg(r_.frames.size())
-                                   .arg(r_.flagged())
-                                   .arg(r_.review_stops, 0, 'f', 0),
+    // 1.5 row 60: a fill stopped part-way says how far it got
+    const QString stopped = r_.stopped ? (r_.frames_total > 0 ? QStringLiteral("Stopped part-way: %1 of %2 frames filled. ")
+                                                                    .arg(r_.frames.size())
+                                                                    .arg(r_.frames_total)
+                                                              : QStringLiteral("Stopped part-way. "))
+                                       : QString();
+    auto* summary = new QLabel(stopped + QStringLiteral("%1 frames · %2 flagged for flicker · pictures %3 stops down so invented "
+                                                        "highlights show. The master is untouched; the fill is a copy.")
+                                             .arg(r_.frames.size())
+                                             .arg(r_.flagged())
+                                             .arg(r_.review_stops, 0, 'f', 0),
                                this);
     summary->setObjectName("fillReviewSummary");
     summary->setWordWrap(true);

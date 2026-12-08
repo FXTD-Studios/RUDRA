@@ -364,12 +364,15 @@ Plane crop(const Plane& p, const Box& b) {
     return o;
 }
 
+// 1.5 row 59: a value that is not finite reads as 0, so it does not spread through the envelopes and blurs (its pixel
+// is left out of the region by stage_frame, so the result there is the master's own value).
 Rgb planes_of(const SceneImage709& img) {
     Rgb r;
     for (int c = 0; c < 3; ++c) {
         r[std::size_t(c)] = Plane(img.width(), img.height());
         const float* src = img.buffer().plane(c);
-        std::copy(src, src + img.buffer().plane_size(), r[std::size_t(c)].v.begin());
+        std::transform(src, src + img.buffer().plane_size(), r[std::size_t(c)].v.begin(),
+                       [](float v) { return std::isfinite(v) ? v : 0.0f; });
     }
     return r;
 }
@@ -398,6 +401,12 @@ bool stage_frame(Stage& S, const SceneImage709& master, const ReflectionSource& 
     S.region.assign(N, 0.0f);
     if (region_in.size() != N || W < 8 || H < 8) return false;
     for (std::size_t i = 0; i < N; ++i) S.region[i] = std::clamp(region_in[i], 0.0f, 1.0f);
+    // 1.5 row 59: a pixel the master holds as NaN or infinity is left out of the region: it keeps the master's value.
+    for (int c = 0; c < 3; ++c) {
+        const float* m = master.buffer().plane(c);
+        for (std::size_t i = 0; i < N; ++i)
+            if (!std::isfinite(m[i])) S.region[i] = 0.0f;
+    }
     std::size_t inside = 0;
     for (float r : S.region) inside += r > 0.5f;
     S.inside = inside;
@@ -461,7 +470,8 @@ bool stage_frame(Stage& S, const SceneImage709& master, const ReflectionSource& 
     Plane steep(w2, h2);
     {
         Plane Lg(w2, h2);
-        for (std::size_t i = 0; i < Lg.v.size(); ++i) Lg.v[i] = std::log2(SbY.v[i] + 1e-3f * ref / kRefPeak);
+        // 1.5 row 59: a level below 0 (a colour outside Rec.709) gave log2 of a negative, NaN, which the blur spread
+        for (std::size_t i = 0; i < Lg.v.size(); ++i) Lg.v[i] = std::log2(std::max(SbY.v[i], 0.0f) + 1e-3f * ref / kRefPeak);
         for (int y = 0; y < h2; ++y)
             for (int x = 0; x < w2; ++x) {
                 auto at = [&](int xx, int yy) { return Lg.at(reflect101(xx, w2), reflect101(yy, h2)); };
@@ -733,7 +743,10 @@ SceneImage709 apply_reflection(const SceneImage709& master, const ReflectionLaye
         const float* m = master.buffer().plane(c);
         const float* b = L.base.plane(c);
         for (std::size_t i = 0; i < master.buffer().plane_size(); ++i)
-            if (L.region[i] > 0.0f) o[i] = m[i] - t * (m[i] - b[i]);
+            if (L.region[i] > 0.0f) {
+                const float v = m[i] - t * (m[i] - b[i]);
+                o[i] = std::isfinite(v) ? v : m[i];   // 1.5 row 59: a value that is not finite keeps the master's
+            }
     }
     return out;
 }
@@ -783,7 +796,10 @@ SceneImage709 apply_glass(const SceneImage709& master, const ReflectionLayers& L
         Plane s(W, H);
         const float* m = master.buffer().plane(c);
         const float* b = L.base.plane(c);
-        for (std::size_t i = 0; i < N; ++i) s.v[i] = m[i] - b[i];
+        for (std::size_t i = 0; i < N; ++i) {
+            const float d = m[i] - b[i];
+            s.v[i] = std::isfinite(d) ? d : 0.0f;   // 1.5 row 59: a master's NaN is not blurred into its neighbours
+        }
         spec_s[std::size_t(c)] = any ? gauss(s, 3.0f * sf) : s;
     }
     for (int c = 0; c < 3; ++c) {
@@ -796,7 +812,8 @@ SceneImage709 apply_glass(const SceneImage709& master, const ReflectionLayers& L
             const float dome = std::max(spec_s[std::size_t(c)].v[i], 0.0f) * std::exp2(st.rise_stops * depth.v[i]);
             const float w = std::clamp(L.generated[i], 0.0f, 1.0f);
             const float sg = spec + (1.0f - k) * w * (dome - spec);
-            o[i] = gain * (b[i] + k * sg);
+            const float v = gain * (b[i] + k * sg);
+            o[i] = std::isfinite(v) ? v : gain * m[i];   // 1.5 row 59: a value that is not finite keeps the master's
         }
     }
     return out;

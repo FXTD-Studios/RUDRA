@@ -1211,6 +1211,9 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         raise
     writer.close()                                   # every frame on disk before the report
     stats['seconds'] = round(time.time() - t0, 1)
+    # 1.5 row 60: a fill stopped part-way says so and how far it got; the Review shows it (genfill_review.cpp)
+    stats['frames_done'] = len(per_frame)
+    stats['complete'] = not stats.get('cancelled') and len(per_frame) >= n_real
     stats['timing_seconds'] = {k: round(v, 1) for k, v in tm.items()}
     try:   # 1.5 Step 21: the model's parts, when RUDRA_GENFILL_PROFILE is set (rudra/genfill/model.py)
         from rudra.genfill import model as _gm

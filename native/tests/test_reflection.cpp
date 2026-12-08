@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "rudra/core/reflection.hpp"
@@ -140,6 +141,36 @@ TEST(Reflection, OutsideTheRegionIsUntouched) {
         ASSERT_EQ(L.generated[i], 0.0f);
     }
     EXPECT_GT(outside, 1000u);
+}
+
+// 1.5 row 59: a master holding NaN, infinity or a level below 0 (a colour outside Rec.709) inside the window. A level
+// below 0 gave log2 of a negative, NaN, which the blurs spread; now every result is finite wherever the master is, and
+// a pixel the master holds as not finite keeps the master's value.
+TEST(Reflection, AValueThatIsNotFiniteKeepsTheMasters) {
+    Scene s = make_scene(320, 180, 1.0f);
+    const std::size_t centre = std::size_t(0.4f * 180) * 320 + std::size_t(0.45f * 320);
+    s.master.buffer().plane(0)[centre] = std::numeric_limits<float>::quiet_NaN();
+    s.master.buffer().plane(2)[centre + 20] = std::numeric_limits<float>::infinity();
+    for (std::size_t i = centre + 640; i < centre + 680; ++i) s.master.buffer().plane(1)[i] = -0.05f;
+    ASSERT_GT(s.region[centre], 0.0f);
+    const ReflectionLayers L = split(s);
+    const SceneImage709 k = apply_reflection(s.master, L, 0.25f);
+    const SceneImage709 g = apply_glass(s.master, L, -2.0f, ReflectionSettings{});
+    std::size_t changed = 0;
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < s.region.size(); ++i) {
+            const float m = s.master.buffer().plane(c)[i];
+            const float kv = k.buffer().plane(c)[i], gv = g.buffer().plane(c)[i];
+            if (std::isfinite(m)) {
+                ASSERT_TRUE(std::isfinite(L.base.plane(c)[i]) && std::isfinite(kv) && std::isfinite(gv)) << c << " " << i;
+                changed += kv != m;
+            } else {
+                EXPECT_TRUE(std::isnan(m) ? std::isnan(kv) && std::isnan(gv) : kv == m && gv == m * 0.25f) << c << " " << i;
+            }
+        }
+    EXPECT_GT(changed, 1000u);   // the split still works around them
+    EXPECT_EQ(L.region[centre], 0.0f);   // left out of the window
+    EXPECT_EQ(L.region[centre + 20], 0.0f);
 }
 
 TEST(Reflection, BaseIsBetweenZeroAndTheMaster) {
@@ -400,6 +431,33 @@ TEST(ReflectionRequest, OffOrAtOneTheMasterIsBitForBit) {
     const auto sa = a->nits.span(), sb = b->nits.span();
     ASSERT_EQ(sa.size(), sb.size());
     for (std::size_t i = 0; i < sa.size(); ++i) ASSERT_EQ(sa[i], sb[i]) << i;
+}
+
+// 1.5 row 59: Glass dims the reflection only below 0 EV. At 0 EV or above with Reflection at 100 % the split ran and
+// changed nothing; now it does not run, and the master is the plain master's to the bit.
+TEST(ReflectionRequest, GlassAtExposureZeroOrAboveAndOneDoesNotRun) {
+    const SdrImage sdr = veiled_dial(96, 64);
+    const Fields f = analytic_fields(sdr.height(), sdr.width());
+    MasterRequest plain = analytic_bt1886();
+    MasterRequest glass = plain;
+    glass.reflection.enabled = true;
+    glass.reflection.glass = true;
+    glass.reflection.window.w = 0.5f, glass.reflection.window.h = 0.5f;
+    EXPECT_FALSE(reflection_acts(glass.reflection, 0.0));
+    EXPECT_FALSE(reflection_acts(glass.reflection, 1.5));
+    EXPECT_TRUE(reflection_acts(glass.reflection, -0.5));
+    glass.reflection.amount = 0.9;
+    EXPECT_TRUE(reflection_acts(glass.reflection, 1.5));   // the slider below 100 % still acts
+    glass.reflection.amount = 1.0;
+    for (double ev : {0.0, 1.0}) {
+        plain.exposure_ev = glass.exposure_ev = ev;
+        auto a = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, plain);
+        auto b = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, glass);
+        ASSERT_TRUE(a && b);
+        const auto sa = a->nits.span(), sb = b->nits.span();
+        ASSERT_EQ(sa.size(), sb.size());
+        for (std::size_t i = 0; i < sa.size(); ++i) ASSERT_EQ(sa[i], sb[i]) << ev << " " << i;
+    }
 }
 
 TEST(ReflectionRequest, AtZeroTheVeilInsideTheWindowFallsAndOutsideNothingMoves) {

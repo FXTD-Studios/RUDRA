@@ -497,14 +497,13 @@ void MainWindow::preview_genfill() {
     if (auto* btn = findChild<QPushButton*>("deliverAiPreview")) btn->setText(QStringLiteral("Stop preview"));
     const int frames = b - a + 1;
     // Which fill this is, in the log and the status (12 Nov 2026: v3 or v4 could not be told apart).
-    log(c.ai.rerender ? QStringLiteral("AI fill preview: %1, region re-render (LoRA %2, condition %3)")
-                            .arg(setup->v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"), from_path(setup->lora),
-                                 learned ? QStringLiteral("aces") : QStringLiteral("bt1886"))
-                      : QStringLiteral("AI fill preview: v3, clipped pixels only (LoRA %1)").arg(from_path(setup->lora)));
+    log(QStringLiteral("AI fill preview: %1 (LoRA %2, condition %3)")   // 1.5 row 60: no "region re-render", no v3
+            .arg(setup->v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"), from_path(setup->lora),
+                 learned ? QStringLiteral("aces") : QStringLiteral("bt1886")));
     // 12 Nov 2026: the prompt in the log too (an empty box looked filled: its grey example text)
     log(c.ai.prompt_highlight.trimmed().isEmpty()
             ? QStringLiteral("AI fill preview: no highlight prompt%1")
-                  .arg(c.ai.rerender ? QStringLiteral(" (v4 then draws texture with no subject: type what is in the bright region)") : QString())
+                  .arg(c.ai.rerender ? QStringLiteral(" (the fill then draws texture with no subject: type what is in the bright region)") : QString())
             : QStringLiteral("AI fill preview: highlight prompt \"%1\"").arg(c.ai.prompt_highlight.trimmed()));
     say(QStringLiteral("AI fill preview: rendering the master of frames %1–%2…").arg(a + 1).arg(b + 1));
     set_ai_progress(0.0, QStringLiteral("master"));

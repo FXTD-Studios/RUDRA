@@ -1,8 +1,3 @@
-<!-- DRAFT for v1.5.0, updated 6 Dec 2026 (the final app design: Queue, Picture only widgets, Source card, Calibration fold; Reflection Experimental; the final training data with Chimera 59.94p and Tears of Steel). Earlier: 4 Dec (the window: Log, Media, timeline, playback disk cache; Clean compression in the shadows; Deliver Frames). Scope: docs/PLAN_1_5.md Parts A, B and S; the head-to-head was dropped
-     (2 Dec), the blind viewing compares RUDRA's HDR with the SDR original. Steps 9, 10, 11, 13/16 and 14 are closed;
-     Step 15 (clean skies) and the clip-fill -> composite fix passed and are in; Step 17 (AI fill only where nothing is
-     left) failed its gates on 4 Dec and is out. Before release, check every line against the
-     Windows build and the release run, and settle the items marked TODO. -->
 # RUDRA 1.5
 
 RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
@@ -27,9 +22,11 @@ the picture.
 A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
 [What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
 
+RUDRA 1.5 is the final free release.
+
 ## Opening it the first time
 
-- **Windows**: if Windows asks, choose **More info** › **Run anyway**. <!-- TODO: SignPath status at release. -->
+- **Windows**: if Windows asks, choose **More info** › **Run anyway**.
 - **macOS**: right-click RUDRA.app › **Open** › **Open** (or System Settings › Privacy & Security › **Open Anyway**).
 - **Linux**: unpack `RUDRA-1.5.0-linux-x86_64.tar.gz` and run `RUDRA` inside it.
 
@@ -83,8 +80,9 @@ Everything Auto sets can be changed afterwards.
     first) and **Clear**.
   - The first time it is used RUDRA says where the cache is and offers another folder. A fast SSD plays best.
 - **Source card**: the source's facts in rows (a file without colour tags reads **Not tagged**), the Curve menu with
-  the suggested curve under it, amber with **Use** or green **in use**, and two links: **Curve details** and **File
-  report**.
+  the suggested curve under it, amber with **Use** or green **in use**, and three links: **Curve details**, **Try
+  curves** and **File report**. **Try curves** shows the frame through every curve of the menu side by side, at -2 EV
+  or 0 EV: click the one that looks right and it becomes the Source.
 - **Picture only** (Tab, or **Panels | Picture only** on the toolbar): the panels step aside and the picture gets the
   whole window. A glass rail of icons on its left edge opens see-through floating widgets that hold the panels' own
   controls: **Look** (the curve and the reconstruction), **Picture health**, **Highlights**, **Waveform in nits** and
@@ -144,8 +142,9 @@ Everything Auto sets can be changed afterwards.
   makes the cleaned copy without being asked (once per shot; **Use the original** goes back and stays there). The
   command line does not run this check. On the ten check shots
   the banding measure (Netflix CAMBI) fell from 0.8-5.1 to about 0.001, most of it from the dither; detail on
-  Netflix *Meridian* is unchanged; flicker is lower on all ten shots, though five are still above 0.10 stop (seven
-  were). On by default: **Reconstruct › Clean skies (8-bit sources)**, or `"clean_skies": false` in the command
+  Netflix *Meridian* is unchanged; flicker is lower on all ten shots, though five were still above 0.10 stop
+  on that gate's meter (seven were before; on real exports of the shipped build three are: see
+  [What is not in 1.5](#what-is-not-in-15)). On by default: **Reconstruct › Clean skies (8-bit sources)**, or `"clean_skies": false` in the command
   line's parameters. The viewer shows the picture before it; the master carries it. It does not run on the AI
   route, under **Keep super-whites**, or in the OFX plug-in, where the host decodes and encodes the picture.
   `configs/experiments/step15_clean_skies_1_5.json`.
@@ -176,7 +175,7 @@ Everything Auto sets can be changed afterwards.
 - **Dead pixels: a finder that finds them.** **Picture health › Dead pixels** reads frames spread over the whole shot
   and finds hot, stuck and dead sensor pixels where they show best (on black too). It also finds them when the debayer
   or a codec has spread them over a few pixels, and when two sit side by side, and the fix takes out the whole spot.
-  On simulated sensor faults in five of the D:\video shots, delivered lossless, as ProRes and as H.264 and HEVC, it
+  On simulated sensor faults in five of the test shots, delivered lossless, as ProRes and as H.264 and HEVC, it
   finds 95 % of the faults a viewer would plainly see in moving shots (the first version: 50 %), with no false
   alarms. A spot that could be a
   small light in the scene (its surroundings do not move, or it is one of a group) is marked and left out of the fix
@@ -273,7 +272,7 @@ A **Queue** tab renders a list of shots, on either route.
 ## Resolve and Nuke (OFX)
 
 - **RUDRA SDR to HDR (Mask)**: a second effect for hosts that give an effect only one input, such as Resolve. It
-  takes its mask from the input picture's luminance. <!-- TODO: confirm in Resolve (Ahmed). -->
+  takes its mask from the input picture's luminance.
 - **Colour management (OpenFX 1.5)**: the plug-in now also accepts sRGB display input and reads it as the same
   light in BT.1886 codes before anything else sees it. Wide-gamut SDR (P3, Rec.2020) is still flagged, not
   converted. Details: [OFX_PLUGIN.md](OFX_PLUGIN.md).
@@ -299,6 +298,8 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
 
 ## What is not in 1.5
 
+- **A retrained highlight model.** A highlight model that reads the source curve as an input was not trained for 1.5:
+  1.5 ships on the fixed BT.1886 shoulder, with the exact inverses in the Source menu.
 - **A learned shoulder.** A small network that sets the BT.1886 shoulder per shot was trained and scored on held-out
   footage, including 143 shots of Netflix's *Meridian*. On real camera footage it was level with the fixed shoulder
   RUDRA already uses (33.97 against 33.80 dB PU21-PSNR at -3 EV, inside the noise), so the fixed shoulder stays.
@@ -331,8 +332,10 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   needed before the held-out test, so it was not scored on *Meridian* and the shoulder stays as it is
   (`configs/experiments/step13_light_surface_1_5.json`, result_2026_12_05).
 - **Flicker under 0.10 stop on every shot.** Clean skies and the specks fix lowered the master's own flicker on all
-  ten check shots, but five are still above 0.10 stop (p95): 01V, 02V, 03V, Porch and fire. This is a known limit of
-  1.5 (`configs/experiments/step15_clean_skies_1_5.json`, result_2026_12_03).
+  ten check shots. Measured on real exports of the shipped build, three are still above 0.10 stop (p95): 03V 0.25,
+  water 0.15 and Porch 0.14. Holding bright still pixels steady too lowered all three (03V 0.22, water 0.13, Porch
+  0.10) and raised none, but did not bring 03V and water under 0.10, so it failed its registered gate and is not on
+  (`configs/experiments/row20_bright_still_hold_1_5.json`). This is a known limit of 1.5.
 - **AI fill only where nothing is left.** A version of AI fill that keeps the master's own level and adds detail only
   in the fully clipped core (codes 250 to 255) was scored on 97 Meridian frames (64 shots) against the HDR truth. At
   -3 EV it was 0.10 dB below no fill at all (95 % interval -0.33 to +0.10 dB) and level with v5 (+0.06 dB, interval
@@ -342,12 +345,12 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
 ## For developers
 
 - Training-data tools for later releases: SDR paths through OCIO, a damage stage, camera moves through HDRIs, a pair
-  generator and a data report (`reports/data_report_1_5_*.md`).
+  generator and a data report.
 - The 1.5 training set: 1.09 hours of video in 2,598 shots in its training split (1.33 hours, 3,135 shots in all
   splits) from Netflix Open Content (now with *Chimera* at 59.94p and *Cosmos Laundromat*), *Tears of Steel*, Poly
   Haven and FXTD Studios datasets, three named cinema cameras (RED EPIC-X Dragon, Sony F65, ARRI ALEXA). The plan's
   target of 2 hours and five cameras was not reached; the data gate (`configs/data_gate_1_5.json`) is set just under
-  what is held, so the set can only grow (`reports/data_report_1_5_row11_train.md`).
+  what is held, so the set can only grow.
 - CI runs the release workflow on every pull request into main labelled `release`. Publishing still happens only
   from a tag.
 
@@ -362,4 +365,4 @@ provides it as is, without warranties, and does not endorse RUDRA. No model in t
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), is in the 1.5 training set (frames sampled and converted;
 not redistributed, and no frame of it is published: its actors keep their personality rights). No model in this
 release was trained on it either. Full
-notices: [NOTICE](../NOTICE). <!-- Checked 4 Dec 2026: the models 1.5 ships or downloads are RUDRA_ACES_2 and AI fill v5 (CC0 Poly Haven and ambientCG, authored Blender scenes, FXTD footage; research_genfill_v5_data_20261122 "commercial_clean"); the packagers refuse the Beta 2 sdr2hdr_* weights, and checkpoints/models.json only serves the Python web UI. Step 13's small model (trained on development pairs that include Netflix Nocturne) did not ship: it missed its val trigger on 5 Dec 2026, so this sentence stands. -->
+notices: [NOTICE](../NOTICE).

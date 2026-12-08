@@ -102,6 +102,7 @@
 #include <thread>
 
 #include "rudra/core/baseline.hpp"
+#include "rudra/core/curve_strip.hpp"
 #include "rudra/core/clip_fill.hpp"
 #include "rudra/deliver/master.hpp"
 #include "rudra/core/video_predict.hpp"
@@ -2387,6 +2388,22 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     maybe_show_clean_compare();       // 1.5 final: a clean asked from the pixel check shows before and after
     maybe_find_dead_pixels();         // 1.5 final: the dead pixel finder, once a shot (deadPixels/watch)
     sync_dead_pixel_status();
+    if (source_panel_ && source_panel_->curve_strip_open() && !play_.isActive())
+        refresh_curve_strip(source_panel_->curve_strip_ev());   // 1.5 row 45: the strip follows the frame
+}
+
+void MainWindow::refresh_curve_strip(double ev) {
+    if (!source_panel_) return;
+    const auto cur = current_frame_;
+    if (!cur || cur->sdr.height() <= 0 || cur->sdr.width() <= 0) {
+        source_panel_->set_curve_strip({});
+        return;
+    }
+    // A thumbnail of the frame (about 192 pixels across) through each curve: a few milliseconds a curve.
+    const std::vector<SourceCurve> curves(all_source_curves().begin(), all_source_curves().end());
+    const SdrImage small = curve_strip_thumbnail(cur->sdr);
+    source_panel_->set_curve_strip(
+        curve_strip(small, cur->scalars, cur->model.corpus_ev, session_.composite_params(), curves, ev));
 }
 
 void MainWindow::schedule_stats() {
@@ -3810,6 +3827,8 @@ void MainWindow::arm_calibration(int slot) {
     if (on) {
         arm_mask(-1);   // one pointer mode at a time (3.3)
         if (region_pick_armed_) arm_region_pick(false);
+        if (clip_pick_armed_) arm_clip_peak(false);
+        set_reflection_drawing(false);   // 1.5 row 59: Reflection's Draw too
     }
     source_panel_->set_armed(on ? slot : -1);
 #ifdef RUDRA_APP_VIEWER
@@ -3875,9 +3894,11 @@ void MainWindow::arm_mask(int band) {
     if (on) {
         arm_calibration(-1);   // one pointer mode at a time
         if (region_pick_armed_) arm_region_pick(false);   // PR #109 review: the region picker too
+        if (clip_pick_armed_) arm_clip_peak(false);
+        set_reflection_drawing(false);   // 1.5 row 59: Reflection's Draw too
     }
 #ifdef RUDRA_APP_VIEWER
-    if (viewer_) viewer_->set_paint_mode(on);
+    if (viewer_) viewer_->set_paint_mode(on || refl_drawing_);   // Draw keeps the drags when the brush is put away
 #endif
 }
 
@@ -3944,6 +3965,7 @@ void MainWindow::arm_clip_peak(bool on) {
         arm_mask(-1);          // one pointer mode at a time
         arm_calibration(-1);
         if (region_pick_armed_) arm_region_pick(false);
+        set_reflection_drawing(false);   // 1.5 row 59
         log("click a clipped region (a lamp, the sun, a blown sky) to set its peak");
     }
     clip_pick_armed_ = on;
@@ -4002,6 +4024,7 @@ void MainWindow::arm_region_pick(bool on) {
         arm_mask(-1);          // one pointer mode at a time
         arm_calibration(-1);
         if (clip_pick_armed_) arm_clip_peak(false);
+        set_reflection_drawing(false);   // 1.5 row 59
         log("click the brightest area to keep (a lamp, a window, a sky): the region starts just under it");
     }
     region_pick_armed_ = on;

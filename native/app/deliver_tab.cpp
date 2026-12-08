@@ -1281,9 +1281,8 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
     };
     if (genfill_running()) return refuse(QStringLiteral("An AI fill is already running."));
     QString w;
-    // AI fill v4 (region re-render): the fill needs the shot the master was made from, the frame the
-    // master starts at (Current image renders one frame) and the route's inverse; and it runs with
-    // the v4 LoRA. With no source named, the master is taken to be of the shot that is open.
+    // The region fill (v5): it needs the shot the master was made from, the frame the master starts at (Current image
+    // renders one frame) and the route's inverse. With no source named, the master is taken to be of the shot that is open.
     GenFillOptions fill_options = options;
     fill_options.rerender = true;   // 1.5 final (7 Dec 2026): v3 retired; a queued shot saved with v3 runs v5 too
     // 7 Dec 2026 (the review of 1.5): a caller that names the source (the Queue: batch_fill_source, the job's own shot,
@@ -1303,9 +1302,9 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
         return refuse(fill_options.rerender ? w : genfill_missing_text(w));
     }
     if (!genfill_) genfill_ = std::make_shared<GenFillJob>(this);
-    log(fill_options.rerender ? QStringLiteral("AI fill: v4, region re-render (LoRA %1, condition %2, source %3)")
-                                    .arg(qp(setup->lora), fill_options.condition, fill_options.source)
-                              : QStringLiteral("AI fill: v3, clipped pixels only (LoRA %1)").arg(qp(setup->lora)));
+    // 1.5 row 60: the log names the fill that runs (it said "v4, region re-render" whichever ran)
+    log(QStringLiteral("AI fill %1 (LoRA %2, condition %3, source %4)")
+            .arg(setup->v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"), qp(setup->lora), fill_options.condition, fill_options.source));
     const QString out = genfill_out_dir(out_base.isEmpty() ? master_dir : out_base);
     auto* status = findChild<QLabel*>("renderStatus");
     // 1.3 (23 Nov 2026): disk space, time and a busy GPU, before anything starts (genfill_preflight).

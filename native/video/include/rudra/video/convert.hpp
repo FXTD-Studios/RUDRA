@@ -14,6 +14,7 @@
 #include <string>
 
 #include "rudra/core/model_manifest.hpp"
+#include "rudra/core/video_predict.hpp"   // kBrightStillHoldDefault (1.5 row 20)
 #include "rudra/deliver/master.hpp"
 #include "rudra/deliver/shot_grades.hpp"
 #include "rudra/infer/backend.hpp"
@@ -44,6 +45,10 @@ struct VideoConvertArgs {
     // "on": where the source pixel is still, the HDR's gain over it held the
     // same way (ShadowSmoother::hold_pixels); "off": per frame.
     std::string static_hold = "on";
+    // 1.5 row 20 (configs/experiments/row20_bright_still_hold_1_5.json): "on": the static hold also holds bright
+    // pixels that hold still (ShadowSmoother bright_still_hold); "off": as before. Its default follows
+    // kBrightStillHoldDefault (off until the row's gate passes).
+    std::string bright_hold = kBrightStillHoldDefault ? "on" : "off";
     // "on": a PQ master gets its dynamic HDR metadata per shot beside it
     // (<name>_hdr10plus.json, _dovi_generate.json, _hdr_analysis.json,
     // _hdr10plus_scenes.json), and HDR10 carries HDR10+ when this ffmpeg's x265

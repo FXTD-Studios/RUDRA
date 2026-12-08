@@ -33,6 +33,7 @@
 #include "passes.hpp"
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/hdr10.hpp"
+#include "rudra/core/video_predict.hpp"   // kBrightStillHoldDefault (1.5 row 20)
 
 namespace rudra {
 namespace {
@@ -839,7 +840,8 @@ struct ViewerWindow::Impl {
                 cb->endPass();
                 if (holding) {
                     QRhiResourceUpdateBatch* hu = rhi->nextResourceUpdateBatch();
-                    const detail::HoldUbo hb = detail::hold_ubo(frame.hold.strength, !hold_read);
+                    // 1.5 row 20: bright still pixels as the export holds them (kBrightStillHoldDefault)
+                    const detail::HoldUbo hb = detail::hold_ubo(frame.hold.strength, !hold_read, kBrightStillHoldDefault);
                     hu->updateDynamicBuffer(hold_ubo.get(), 0, sizeof(hb), &hb);
                     cb->beginPass(hold_rt[hold_write].get(), Qt::black, {1.0f, 0}, hu);
                     cb->setGraphicsPipeline(hold_pipe[hold_write].get());

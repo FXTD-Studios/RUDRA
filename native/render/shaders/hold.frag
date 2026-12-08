@@ -11,6 +11,9 @@
 // clipped in both frames the HDR's own change (3x3 mean |dlog2 Yh|, held under
 // 0.05, its own over 0.25) decides; a pixel clipped in one frame only, a
 // crushed one and one whose HDR is negative are never held.
+// 1.5 row 20 (hold.z, ShadowSmoother bright_still_hold): a pixel bright in
+// either frame whose largest code moved by at most 2 codes is held as a still
+// pixel, released only by the HDR's own change from 0.25 to 0.50.
 //
 // Two outputs: the held picture (rgb times held/G, alpha as the composite
 // wrote it) and the state the next frame reads (x luma code, y largest code,
@@ -20,7 +23,8 @@ layout(location = 0) out vec4 held;
 layout(location = 1) out vec4 state;
 
 layout(std140, binding = 0) uniform Hold {
-    vec4 hold;   // x retention^frames since the previous one shown, y 1: the shot's first frame
+    vec4 hold;   // x retention^frames since the previous one shown, y 1: the shot's first frame,
+                 // z 1: bright still pixels held too (1.5 row 20)
 };
 
 layout(binding = 1) uniform sampler2D model;       // the composite: rgb network units, a anchor target
@@ -31,6 +35,7 @@ const float kStill = 1.5 / 255.0, kMoved = 6.0 / 255.0;
 const float kSdrFloor = 1e-4, kHdrFloor = 1e-6;
 const float kClipped = 0.98, kCrushed = 0.02;
 const float kHdrStill = 0.05, kHdrMoved = 0.25;
+const float kBrightStill = 2.0 / 255.0 + 1e-6, kBrightHdrStill = 0.25, kBrightHdrMoved = 0.50;
 const vec3 kLuma709 = vec3(0.2126, 0.7152, 0.0722);
 const vec3 kLuma2020 = vec3(0.2627, 0.6780, 0.0593);
 
@@ -64,20 +69,28 @@ void main() {
     }
     vec4 prev = texelFetch(previous, p, 0);
     bool bothClipped = min(peak, prev.y) >= kClipped;
-    float moved = 0.0;
+    bool bright = max(peak, prev.y) >= kClipped;
+    bool brightStill = hold.z > 0.5 && bright && abs(peak - prev.y) <= kBrightStill;
+    float movedCode = 0.0, movedHdr = 0.0;
     for (int dy = -1; dy <= 1; ++dy)
         for (int dx = -1; dx <= 1; ++dx) {
             ivec2 q = clampTo(p + ivec2(dx, dy), size);
-            if (bothClipped)
-                moved += abs(logHdr(hdrLuma(q)) - logHdr(texelFetch(previous, q, 0).w));
-            else
-                moved += abs(codeLuma(q) - texelFetch(previous, q, 0).x);
+            if (bothClipped || brightStill)
+                movedHdr += abs(logHdr(hdrLuma(q)) - logHdr(texelFetch(previous, q, 0).w));
+            if (!bothClipped || brightStill)
+                movedCode += abs(codeLuma(q) - texelFetch(previous, q, 0).x);
         }
-    moved /= 9.0;
-    float t = bothClipped ? clamp((moved - kHdrStill) / (kHdrMoved - kHdrStill), 0.0, 1.0)
-                          : clamp((moved - kStill) / (kMoved - kStill), 0.0, 1.0);
-    float h = hold.x * release(t);
-    if ((max(peak, prev.y) >= kClipped && !bothClipped) || min(peak, prev.y) <= kCrushed || yh < 0.0) h = 0.0;
+    movedCode /= 9.0;
+    movedHdr /= 9.0;
+    float t = clamp((movedCode - kStill) / (kMoved - kStill), 0.0, 1.0);
+    float h;
+    if (brightStill)
+        h = hold.x * release(t) * release(clamp((movedHdr - kBrightHdrStill) / (kBrightHdrMoved - kBrightHdrStill), 0.0, 1.0));
+    else if (bothClipped)
+        h = hold.x * release(clamp((movedHdr - kHdrStill) / (kHdrMoved - kHdrStill), 0.0, 1.0));
+    else
+        h = hold.x * release(t);
+    if ((bright && !bothClipped && !brightStill) || min(peak, prev.y) <= kCrushed || yh < 0.0) h = 0.0;
     float heldGain = h * prev.z + (1.0 - h) * gain;
     held = vec4(m.rgb * (heldGain / gain), m.a);
     state = vec4(luma, peak, heldGain, yh);

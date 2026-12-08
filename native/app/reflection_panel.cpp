@@ -212,33 +212,44 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     });
     into->addWidget(refl_route_);
 
-    // Every control writes the whole state back: one undo step per change (a slider: one per drag).
-    auto commit = [this](bool undo_step) {
+    // Each control writes its own field only: one undo step per change (a slider: one per drag). 1.5 row 59: every control
+    // wrote the whole state back from the card, so a change to Reflection put the number boxes' rounding (0.1 %) into a
+    // drawn window.
+    using Set = std::function<void(ReflectionState&)>;
+    auto commit = [this](bool undo_step, const Set& set) {
         if (refl_syncing_) return;
         ReflectionState r = session_.grade.reflection;
-        r.enabled = refl_on_->isChecked();
-        r.window.ellipse = refl_shape_->currentData().toString() == "ellipse";
-        r.amount = refl_amount_->value() / 100.0;
-        r.glass = refl_glass_->isChecked();
-        r.glass_falloff = refl_falloff_->value();
-        r.view = refl_view_->currentData().toString().toStdString();
-        r.window.cx = float(refl_cx_->value() / 100.0), r.window.cy = float(refl_cy_->value() / 100.0);
-        r.window.w = float(refl_w_->value() / 100.0), r.window.h = float(refl_h_->value() / 100.0);
-        r.window.angle_deg = float(refl_angle_->value()), r.window.feather = float(refl_feather_->value() / 100.0);
+        set(r);
         if (undo_step) session_.set_reflection(r);
         else session_.reflection_input(r);
     };
-    connect(refl_on_, &QCheckBox::toggled, this, [commit] { commit(true); });
-    connect(refl_shape_, &QComboBox::currentIndexChanged, this, [commit] { commit(true); });
-    connect(refl_glass_, &QCheckBox::toggled, this, [commit] { commit(true); });
-    connect(refl_view_, &QComboBox::currentIndexChanged, this, [commit] { commit(true); });
-    for (auto* s : {refl_falloff_, refl_cx_, refl_cy_, refl_w_, refl_h_, refl_angle_, refl_feather_})
-        connect(s, &QDoubleSpinBox::valueChanged, this, [commit] { commit(true); });
+    connect(refl_on_, &QCheckBox::toggled, this, [commit](bool on) { commit(true, [on](ReflectionState& r) { r.enabled = on; }); });
+    connect(refl_shape_, &QComboBox::currentIndexChanged, this, [this, commit] {
+        const bool ellipse = refl_shape_->currentData().toString() == "ellipse";
+        commit(true, [ellipse](ReflectionState& r) { r.window.ellipse = ellipse; });
+    });
+    connect(refl_glass_, &QCheckBox::toggled, this, [commit](bool on) { commit(true, [on](ReflectionState& r) { r.glass = on; }); });
+    connect(refl_view_, &QComboBox::currentIndexChanged, this, [this, commit] {
+        const std::string view = refl_view_->currentData().toString().toStdString();
+        commit(true, [view](ReflectionState& r) { r.view = view; });
+    });
+    const std::pair<QDoubleSpinBox*, std::function<void(ReflectionState&, double)>> fields[] = {
+        {refl_falloff_, [](ReflectionState& r, double v) { r.glass_falloff = v; }},
+        {refl_cx_, [](ReflectionState& r, double v) { r.window.cx = float(v / 100.0); }},
+        {refl_cy_, [](ReflectionState& r, double v) { r.window.cy = float(v / 100.0); }},
+        {refl_w_, [](ReflectionState& r, double v) { r.window.w = float(v / 100.0); }},
+        {refl_h_, [](ReflectionState& r, double v) { r.window.h = float(v / 100.0); }},
+        {refl_angle_, [](ReflectionState& r, double v) { r.window.angle_deg = float(v); }},
+        {refl_feather_, [](ReflectionState& r, double v) { r.window.feather = float(v / 100.0); }}};
+    for (const auto& [box, field] : fields)
+        connect(box, &QDoubleSpinBox::valueChanged, this, [commit, field](double v) {
+            commit(true, [&field, v](ReflectionState& r) { field(r, v); });
+        });
     connect(refl_amount_, &QSlider::sliderPressed, this, [this] { session_.reflection_press(); });
     connect(refl_amount_, &QSlider::valueChanged, this, [this, commit](int v) {
         refl_amount_val_->setText(QStringLiteral("%1 %").arg(v));
-        if (!refl_amount_->isSliderDown()) commit(true);   // a key or a click on the track
-        else commit(false);
+        const Set set = [v](ReflectionState& r) { r.amount = v / 100.0; };
+        commit(!refl_amount_->isSliderDown(), set);   // a key or a click on the track: a step of its own
     });
     connect(refl_draw_, &QPushButton::toggled, this, [this](bool on) { set_reflection_drawing(on); });
     sync_reflection_card();
@@ -265,13 +276,18 @@ void MainWindow::sync_reflection_card() {
     refl_falloff_->setEnabled(r.enabled && r.glass);
     refl_syncing_ = false;
     QString s;
-    if (!r.enabled) s = QStringLiteral("Off. Turn it on and Draw a window over the glass.");
+    // 1.5 row 59: Glass changes nothing at Exposure 0 or above, so at 100 % the picture is unchanged then too
+    const bool unchanged = r.amount >= 1.0 && (!r.glass || session_.grade.exposure_ev >= 0.0) && r.view == "picture";
+    if (refl_drawing_) s = QStringLiteral("Drag across the glass to draw the window (Draw again to stop).");
+    else if (!r.enabled) s = QStringLiteral("Off. Turn it on and Draw a window over the glass.");
     else if (use_model_) s = QStringLiteral("Reflection works on the analytic reconstruction; it is off while a model reconstructs.");
     else if (aces_routed())
         s = QStringLiteral("The viewer shows the learned ACES 2.0 picture, and Reflection works on the analytic one: you can "
                            "draw the window here, and see its effect after switching below.");
     else if (headroom_routed()) s = QStringLiteral("Reflection works on the analytic picture; it is off while Keep super-whites shows it.");
-    else if (r.amount >= 1.0 && !r.glass && r.view == "picture") s = QStringLiteral("At 100 %: the picture is unchanged. Lower Reflection to dim it.");
+    else if (unchanged)
+        s = r.glass ? QStringLiteral("At 100 % and Exposure 0 or above: the picture is unchanged. Lower Reflection or Exposure to dim it.")
+                    : QStringLiteral("At 100 %: the picture is unchanged. Lower Reflection to dim it.");
     else s = QStringLiteral("Shown on the frame on screen and in every master and movie made from this shot.");
     refl_status_->setText(s);
     if (refl_route_) {
@@ -318,7 +334,14 @@ void MainWindow::place_reflection_overlay() {
 }
 
 void MainWindow::set_reflection_drawing(bool on) {
-    if (on && session_.painted_band() >= 0) arm_mask(-1);   // one pointer mode at a time
+    if (on) {   // one pointer mode at a time (1.5 row 59: Calibrate and the region and clip-peak picks too, not only the brush)
+        if (session_.painted_band() >= 0) arm_mask(-1);
+        arm_calibration(-1);
+        if (region_pick_armed_) arm_region_pick(false);
+        if (clip_pick_armed_) arm_clip_peak(false);
+    } else if (!refl_drawing_ && !refl_drag_from_) {
+        return;   // already off: nothing to put back (the other modes call this when they arm)
+    }
 #ifdef RUDRA_APP_VIEWER
     // 6 Dec 2026 (Ahmed: Draw does nothing): the drag has to land on the picture itself. A Before | After or scan page
     // in front of it takes the drag instead, so Draw brings the picture forward, and says in the log what it saw.
@@ -336,6 +359,7 @@ void MainWindow::set_reflection_drawing(bool on) {
 #endif
     refl_drawing_ = on;
     refl_drag_from_.reset();
+    refl_drag_moved_ = false;
     if (refl_draw_ && refl_draw_->isChecked() != on) {
         refl_syncing_ = true;
         refl_draw_->setChecked(on);
@@ -344,13 +368,10 @@ void MainWindow::set_reflection_drawing(bool on) {
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) viewer_->set_paint_mode(on || session_.painted_band() >= 0);
 #endif
-    if (on && !session_.grade.reflection.enabled) {
-        ReflectionState r = session_.grade.reflection;
-        r.enabled = true;
-        session_.set_reflection(r);
-    }
+    // 1.5 row 59: Draw no longer turns Reflection on by itself (an undo step of its own before the drag's): the drag
+    // does, in its one undo step. The card says what to do meanwhile.
     if (!on) apply_reflection_view();   // the drag is over: the frame through the new window (skipped while dragging)
-    place_reflection_overlay();
+    sync_reflection_card();
 }
 
 // A drag on the picture while Draw is on: the window spans from where it started to where the pointer is (frame
@@ -362,30 +383,52 @@ QSize MainWindow::reflection_frame_size() const {
     return {};
 }
 
+std::optional<ReflectionWindow> reflection_drawn_window(QPointF from, QPointF to, QSize frame, const ReflectionWindow& old) {
+    if (frame.isEmpty()) return std::nullopt;
+    const double W = std::max(frame.width(), 1), H = std::max(frame.height(), 1);
+    const double click = std::max(3.0, 0.005 * std::max(W, H));
+    if (std::hypot(to.x() - from.x(), to.y() - from.y()) < click) return std::nullopt;
+    ReflectionWindow w = old;
+    w.cx = float((from.x() + to.x()) / 2.0 / W), w.cy = float((from.y() + to.y()) / 2.0 / H);
+    w.w = float(std::max(std::abs(to.x() - from.x()) / W, 0.005)), w.h = float(std::max(std::abs(to.y() - from.y()) / H, 0.005));
+    w.angle_deg = 0.0f;
+    return w;
+}
+
 bool MainWindow::reflection_drag(double x0, double y0, double x1, double y1) {
     const QSize fs = reflection_frame_size();   // 6 Dec: any route (on the learned ACES route there is no legacy frame)
     if (!refl_drawing_ || fs.isEmpty()) return false;
-    const double W = std::max(fs.width(), 1), H = std::max(fs.height(), 1);
     if (!refl_drag_from_) {
         refl_drag_from_ = QPointF(x0, y0);
-        session_.reflection_press();
+        refl_drag_moved_ = false;
         log(QStringLiteral("Reflection Draw: drag started at %1, %2 (frame pixels)").arg(x0, 0, 'f', 0).arg(y0, 0, 'f', 0));
     }
-    const QPointF a = *refl_drag_from_;
+    // 1.5 row 59: a click (the press's own dot) drew a window of 0.5 % and replaced the one there; now the window
+    // changes once the pointer has moved, and the whole draw, Reflection turned on with it, is one undo step.
+    const auto drawn = reflection_drawn_window(*refl_drag_from_, QPointF(x1, y1), fs, session_.grade.reflection.window);
+    if (!drawn && !refl_drag_moved_) return true;
+    if (!refl_drag_moved_) {
+        refl_drag_moved_ = true;
+        session_.reflection_press();
+    }
     ReflectionState r = session_.grade.reflection;
     r.enabled = true;
-    r.window.cx = float((a.x() + x1) / 2.0 / W), r.window.cy = float((a.y() + y1) / 2.0 / H);
-    r.window.w = float(std::max(std::abs(x1 - a.x()) / W, 0.005)), r.window.h = float(std::max(std::abs(y1 - a.y()) / H, 0.005));
-    r.window.angle_deg = 0.0f;
+    if (drawn) r.window = *drawn;   // back within a click of the start: the last window drawn stays
     session_.reflection_input(r);
     return true;
 }
 
 bool MainWindow::reflection_drag_end() {
     if (!refl_drawing_) return false;
-    const bool drew = refl_drag_from_.has_value();
+    const bool started = refl_drag_from_.has_value(), drew = started && refl_drag_moved_;
     refl_drag_from_.reset();
-    if (drew) set_reflection_drawing(false);   // one window per Draw
+    refl_drag_moved_ = false;
+    if (drew) {
+        set_reflection_drawing(false);   // one window per Draw
+    } else if (started) {
+        log(QStringLiteral("Reflection Draw: a click, not a drag: the window is as it was (drag across the glass)"));
+        place_reflection_overlay();
+    }
     return true;
 }
 
@@ -414,7 +457,7 @@ void MainWindow::apply_reflection_view() {
     if (refl_drag_from_) return;   // 6 Dec: while the window is being dragged only its outline moves; the frame follows on release
     const bool route_ok = !use_model_ && !aces_routed() && !headroom_routed();
     MasterRequest q = master_request();
-    const bool acts = route_ok && reflection_acts(q.reflection) && !playing();
+    const bool acts = route_ok && reflection_acts(q.reflection, q.exposure_ev) && !playing();
     if (!acts) {
         // 7 Dec 2026 (review row 56): a preview still being worked out is for a state that no longer holds (an undo, a
         // switch off): it is dropped when it comes back, or the viewer would show a change while the card says none.

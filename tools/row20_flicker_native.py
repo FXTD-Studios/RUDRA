@@ -69,7 +69,11 @@ def input_flags(shot: Path) -> list[str]:
 def export(exe: Path, shot: Path, out: Path, hold: str, grade: Path, fresh: bool = False) -> None:
     if out.is_file() and out.stat().st_size > 0 and not fresh:
         return
-    out.unlink(missing_ok=True)
+    # 7 Dec 2026: the CLI refuses to write over an export's sidecar and dynamic metadata files too (video/src/convert.cpp
+    # video_sidecar_path, dynamic_metadata_paths): an export made again replaces them with it.
+    for p in [out, Path(str(out) + ".json")] + [out.parent / (out.name + s) for s in
+              ("_hdr10plus.json", "_dovi_generate.json", "_hdr_analysis.json", "_hdr10plus_scenes.json")]:
+        p.unlink(missing_ok=True)
     cmd = [str(exe), "video", "-", str(shot), "--output", str(out), "--grade", str(grade), "--format", "ffv1rgb16",
            "--audio", "none", "--static-hold", hold] + input_flags(shot)
     r = subprocess.run(cmd, capture_output=True, text=True)

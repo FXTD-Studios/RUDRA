@@ -39,7 +39,12 @@ import torch.nn.functional as F
 # the GPU is synchronised around each part so the seconds are the part's own (it slows the run a little, which is why
 # it is off for users). run.py reports PROFILE beside its own timings.
 PROFILE: dict[str, float] = {'vae_encode': 0.0, 'vae_decode': 0.0, 'transformer': 0.0}
-_PROFILING = bool(os.environ.get('RUDRA_GENFILL_PROFILE'))
+def env_on(value: str | None) -> bool:
+    """1.5 row 60: a switch in the environment; "", "0", "false", "off" and "no" are off (any value was on before)."""
+    return (value or '').strip().lower() not in ('', '0', 'false', 'off', 'no')
+
+
+_PROFILING = env_on(os.environ.get('RUDRA_GENFILL_PROFILE'))
 
 
 class _part:
@@ -215,9 +220,13 @@ class PromptBank:
             return self._mem[k]
         f = self.cache / f'{k}.pt' if self.cache else None
         if f and f.exists():
-            e = torch.load(f, map_location='cpu', weights_only=True)
-            self._mem[k] = e
-            return e
+            try:
+                e = torch.load(f, map_location='cpu', weights_only=True)
+            except Exception:  # noqa: BLE001 - 1.5 row 60: a cache file cut short (a run killed mid-save) is made again
+                e = None
+            if e is not None:
+                self._mem[k] = e
+                return e
         if self.base is None:
             raise KeyError(f'no embeddings for prompt {text!r} and no text encoder to make them')
         t0 = time.time()
@@ -229,10 +238,15 @@ class PromptBank:
         n = int(t.attention_mask.gt(0).sum())
         e = encode_tokens(enc, t.input_ids, t.attention_mask, device)
         self.seconds += time.time() - t0
-        if f:
+        if f:   # 1.5 row 60: written whole or not at all (.part, then renamed), so a killed run leaves no half file
             f.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(e, f)
-            (f.with_suffix('.json')).write_text(json.dumps({'text': text, 'tokens': n}))
+            part = f.with_name(f.name + '.part')
+            torch.save(e, part)
+            os.replace(part, f)
+            j = f.with_suffix('.json')
+            jpart = j.with_name(j.name + '.part')
+            jpart.write_text(json.dumps({'text': text, 'tokens': n}))
+            os.replace(jpart, j)
         self._mem[k] = e
         return e
 
