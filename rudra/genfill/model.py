@@ -45,6 +45,12 @@ def env_on(value: str | None) -> bool:
 
 
 _PROFILING = env_on(os.environ.get('RUDRA_GENFILL_PROFILE'))
+# 1.5 row 57 (8 Dec 2026): VAE variants for the benchmark (tools/row57_vae_bench.py). All off unless set in the
+# environment, and the app sets none of them: the shipped fill is unchanged. One that is set is recorded in the model's
+# identity, so the fill's genfill.json says how it ran. RUDRA_GENFILL_VAE_DTYPE: '' (float32), 'fp16' or 'bf16'.
+_VAE_DTYPE = os.environ.get('RUDRA_GENFILL_VAE_DTYPE', '').strip().lower()
+_VAE_CHANNELS_LAST = env_on(os.environ.get('RUDRA_GENFILL_VAE_CHANNELS_LAST'))
+_CUDNN_BENCHMARK = env_on(os.environ.get('RUDRA_GENFILL_CUDNN_BENCHMARK'))
 
 
 class _part:
@@ -339,6 +345,15 @@ class WanFill:
         from diffusers import AutoencoderKLWan, WanVACETransformer3DModel
         from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
         vae = AutoencoderKLWan.from_pretrained(base, subfolder='vae', torch_dtype=torch.float32).to(device).eval()
+        variants = {}   # row 57: the benchmark's VAE variants, none by default
+        if _VAE_DTYPE in ('fp16', 'bf16'):
+            vae = vae.to({'fp16': torch.float16, 'bf16': torch.bfloat16}[_VAE_DTYPE])
+        if _VAE_CHANNELS_LAST:
+            vae = vae.to(memory_format=torch.channels_last_3d)
+            variants['vae_channels_last'] = True
+        if _CUDNN_BENCHMARK and torch.cuda.is_available():
+            torch.backends.cudnn.benchmark = True
+            variants['cudnn_benchmark'] = True
         tr = WanVACETransformer3DModel.from_pretrained(base, subfolder='transformer', torch_dtype=dtype)
         if lora:
             load_lora(tr, lora)
@@ -351,7 +366,8 @@ class WanFill:
             pb.make_room = lambda: self._transformer_to_device(False)   # denoise() brings it back
         self.identity = {'base': str(base), 'lora': str(lora) if lora else None,
                          'lora_sha256': sha256_file(lora) if lora else None, 'flow_shift': flow_shift,
-                         'dtype': str(dtype).replace('torch.', ''), 'vae_dtype': 'float32'}
+                         'dtype': str(dtype).replace('torch.', ''),
+                         'vae_dtype': str(next(vae.parameters()).dtype).replace('torch.', ''), **variants}
         return self
 
     # ------------------------------------------------------------------------------ VAE
@@ -361,7 +377,10 @@ class WanFill:
         if self._swap:
             self._transformer_to_device(False)
         with _part('vae_encode', self.device):
-            z = self.vae.encode(video.to(self.device, torch.float32)).latent_dist.mode()
+            x = video.to(self.device, next(self.vae.parameters()).dtype)
+            if _VAE_CHANNELS_LAST:
+                x = x.contiguous(memory_format=torch.channels_last_3d)
+            z = self.vae.encode(x).latent_dist.mode()
         return (z.float() - self._mean.to(z.device)) * self._inv_std.to(z.device)
 
     @torch.no_grad()
@@ -369,6 +388,9 @@ class WanFill:
         if self._swap:
             self._transformer_to_device(False)
         z = z.to(self.device, torch.float32) / self._inv_std.to(self.device) + self._mean.to(self.device)
+        z = z.to(next(self.vae.parameters()).dtype)   # float32 as shipped; row 57's fp16 / bf16 variants
+        if _VAE_CHANNELS_LAST:
+            z = z.contiguous(memory_format=torch.channels_last_3d)
         with _part('vae_decode', self.device):
             return self.vae.decode(z, return_dict=False)[0].float().clamp(-1, 1)
 

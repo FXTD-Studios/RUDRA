@@ -1340,6 +1340,13 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
         }
         statusBar()->showMessage(pf.text, 15000);
     }
+    // 1.5 row 57 (8 Dec 2026): the warm preview model is freed before a fill starts, so the fill has the GPU's memory
+    // (on the 16 GB card the two together leave the fill crawling or out of memory). It loads again at the next preview.
+    if (genfill_server_ && genfill_server_->loaded()) {
+        if (genfill_server_->busy()) return refuse(QStringLiteral("AI fill: the preview is still drawing; wait for it, then render."));
+        genfill_server_.reset();
+        log(QStringLiteral("AI fill: the preview's model was freed for the render (it loads again at the next preview)."));
+    }
     const QPointer<MainWindow> self(this);
     const bool ok = genfill_->start(
         *setup, fill_options, master_dir, out,
@@ -1368,6 +1375,9 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                 self->set_ai_progress(std::max(was, 0.98 * o.value("index").toInt() / std::max(1, o.value("of").toInt())),
                                       QStringLiteral("frame %1 / %2").arg(o.value("index").toInt()).arg(o.value("of").toInt()));
                 self->log("AI fill saved " + o.value("file").toString());
+            } else if (ev == "note") {   // 1.5 row 57: e.g. drawn again in low-memory mode after running out of GPU memory
+                st->setText(QStringLiteral("AI fill: ") + o.value("text").toString());
+                self->log(QStringLiteral("AI fill: ") + o.value("text").toString());
             }
             st->show();
         },

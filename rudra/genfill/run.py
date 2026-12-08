@@ -1311,6 +1311,11 @@ def pick_device(requested: str = 'auto'):
 # gets 'on'. Which card sizes AI fill is offered on (setup.py MIN_MEMORY_GB, the app's Check this
 # computer) is decided from tools/bench_genfill_memory.py's measurements, not guessed: still 16 GB.
 LOW_MEMORY_BELOW_GB = 15.5
+# 1.5 row 57 (8 Dec 2026, reports/row57/vae_bench.md): on the 16 GB RTX 4080 SUPER, 'off' reserved 16.19 GB and the VAE
+# decode crawled for want of memory (87 s a 33-frame window); 'swap' gave the same picture bit for bit, 12.69 GB, the
+# decode in 5.4 s and the window in 131 s against 488 s. So a card under SWAP_BELOW_GB (the 16 GB ones) swaps; a
+# 24 GB card has the room and runs as gated ('off').
+SWAP_BELOW_GB = 20.0
 
 
 def gpu_memory_gb(device: str) -> float | None:
@@ -1336,10 +1341,15 @@ def apply_memory_cap(device: str) -> float | None:
 
 
 def memory_mode(requested: str, memory_gb: float | None) -> str:
-    """--low-memory: 'auto' is 'on' under LOW_MEMORY_BELOW_GB of GPU memory, else 'off' (as gated)."""
+    """--low-memory: 'auto' is 'on' under LOW_MEMORY_BELOW_GB of GPU memory, 'swap' under SWAP_BELOW_GB (row 57: the
+    same picture, faster on a 16 GB card), else 'off' (as gated)."""
     if requested != 'auto':
         return requested
-    return 'on' if memory_gb is not None and memory_gb < LOW_MEMORY_BELOW_GB else 'off'
+    if memory_gb is None:
+        return 'off'
+    if memory_gb < LOW_MEMORY_BELOW_GB:
+        return 'on'
+    return 'swap' if memory_gb < SWAP_BELOW_GB else 'off'
 
 
 def memory_report(device: str) -> dict:
@@ -1505,7 +1515,7 @@ def main(argv=None):
     ap.add_argument('--device', default='auto', help='auto (CUDA, else Apple MPS, else CPU), cuda, mps or cpu')
     ap.add_argument('--low-memory', default='auto', choices=('auto', 'off', 'swap', 'tile', 'on'),
                     help="GPU memory mode (model.py): 'swap' moves the transformer off the GPU while the VAE runs "
-                         "(same result), 'tile' tiles the VAE, 'on' both; 'auto' is 'on' under 15.5 GB, else 'off'")
+                         "(same result), 'tile' tiles the VAE, 'on' both; 'auto' is 'on' under 15.5 GB, 'swap' under 20 GB (a 16 GB card), else 'off'")
     ap.add_argument('--ocio-threads', type=int, default=8)
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--blend-high', type=int, default=MaskSettings.blend_high,
@@ -1665,7 +1675,8 @@ def main(argv=None):
         if a.json:
             watch_stdin(stop)
         brightness = brightness_settings(a, a.brightness_offset)
-        rep = fill_master(Path(a.master), out, model, view, s, ms, a.window, a.overlap, a.max_area, emit,
+        def run_fill():
+            return fill_master(Path(a.master), out, model, view, s, ms, a.window, a.overlap, a.max_area, emit,
                           cancel=stop.is_set, pattern=a.glob, brightness=brightness, region=region,
                           fallback=a.fallback, focus=a.focus, settle_alpha=a.settle_alpha,
                           keep_master_layer=a.keep_master_layer, preroll=a.preroll, pipeline=not a.serial,
@@ -1677,6 +1688,18 @@ def main(argv=None):
                                             a.rerender_fast_low, a.rerender_level_master, a.rerender_from_code,
                                             a.rerender_full_code)
                           if a.region_rerender else None, save_raw=Path(a.save_raw) if a.save_raw else None)
+        try:
+            rep = run_fill()
+        except torch.cuda.OutOfMemoryError:
+            # 1.5 row 57: out of GPU memory (another program took some since the start): once more in low-memory mode
+            # ('on': swap and the VAE in tiles), as the OFX plug-in's job does. The frames are written again.
+            if model.memory_mode == 'on' or stop.is_set():
+                raise
+            emit(event='note', text='Not enough GPU memory, so the fill is drawn again in low-memory mode '
+                                    '(the same frames, a little slower).')
+            torch.cuda.empty_cache()
+            model.set_memory_mode('on')
+            rep = run_fill()
         emit(event='done', ok=True, out=str(out), memory=memory_report(device) | {'mode': model.memory_mode},
              **rep['stats'])
         return 0

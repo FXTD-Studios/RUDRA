@@ -269,6 +269,12 @@ A **Queue** tab renders a list of shots, on either route.
 - **20 steps instead of 30 by default** (Deliver › AI fill › Advanced): about a quarter faster on 09V (22 against
   29 minutes) with the same flicker and stripe checks passing. 15 passed only just and 12 showed stripes. A shot
   whose time goes into writing frames rather than the model (04) gains little. Your own saved setting is kept.
+- **Much faster on 16 GB cards.** On a 16 GB GPU the fill now moves its transformer off the GPU while the VAE turns the
+  drawing back into frames. The picture is the same, bit for bit; the VAE no longer waits for memory. On 09V on an RTX
+  4080 SUPER one 33-frame window took 131 s instead of 488 s (the VAE's part 5 s instead of 87 s), and the peak GPU
+  memory fell from 16.2 to 12.7 GB. Cards of 20 GB or more run as before. If a fill still runs out of GPU memory
+  (another program took some), it is drawn again once in low-memory mode, and RUDRA says so. The AI fill preview's
+  model is freed before a render, so the two no longer share the card.
 - **Faster on long shots.** Each window's finishing work now runs while the GPU draws the next one, and frames are
   written in the background. The result is the same, bit for bit.
 

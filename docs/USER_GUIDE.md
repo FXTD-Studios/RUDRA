@@ -37,7 +37,7 @@ version inside the app; F1 opens this page.
 | Older cards | Turing (RTX 20, Quadro RTX) and Pascal (Quadro P5000 / P6000) are untested and not recommended: AI fill runs in bfloat16, which they do not do natively, and current PyTorch may not support Pascal. |
 | Mac | Apple silicon with 16 GB of memory or more. |
 | Disk | About 23 GB for its setup (its Python and PyTorch, and Wan2.1-VACE-1.3B), and room for each fill (about 30 MB a frame at 1080p). |
-| Speed | On an RTX 4080 SUPER at the default 20 steps, about 7 seconds a 1080p frame: 100 frames in about 11 minutes. |
+| Speed | On an RTX 4080 SUPER (16 GB) at the default 20 steps, about 4 seconds a 1080p frame: 100 frames in about 7 minutes. A 16 GB card moves the fill's transformer off the GPU while its VAE works (1.5): the same picture, bit for bit, and far less waiting for memory. |
 
 Check this computer (below) reads your computer and says what runs on it. On a
 computer that cannot run AI fill, everything else in RUDRA still runs.
