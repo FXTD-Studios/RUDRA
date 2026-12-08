@@ -104,7 +104,10 @@ Everything Auto sets can be changed afterwards.
   axis, taken from OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it is closer to the HDR than the
   default by 7.3 dB PU21 at -3 EV (95 % interval +2.7 to +11.7) and 6.8 dB at +3 EV. The older **ACES** entry (a
   curve fit) stays as it was. ACES 1 and BT.2390 were tried the same way and did not pass on *Meridian*, so they are
-  not in the menu. `configs/experiments/source_menu_curves_1_5.json`.
+  not in the menu (`configs/experiments/source_menu_curves_1_5.json`). BT.2390 was tried again as the exact inverse on
+  the brightest of R, G and B, keeping each pixel's colour ratios: +1.73 dB at -3 EV (95 % interval -0.18 to +3.71)
+  and +1.81 dB at +3 EV (+0.26 to +3.47), so it missed its gate at -3 EV and is not in the menu either
+  (`configs/experiments/source_menu_bt2390_maxrgb_1_5.json`).
 - **How much the right Source is worth.** On 223 held-out frames made from *Meridian*'s HDR through eight common SDR
   curves (143 shots), reading each frame with the exact inverse of the curve that made it came closer to the HDR
   than the default shoulder by 4.75 dB PU21 at -3 EV (95 % interval +3.3 to +6.2) and 2.8 dB at +3 EV; where the

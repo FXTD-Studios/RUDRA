@@ -233,13 +233,99 @@ def cmd_gate17a(a) -> int:
     return 0
 
 
+# ---- 17a amendment (8 Dec 2026): BT.2390 on max(R,G,B), configs/experiments/source_menu_bt2390_maxrgb_1_5.json ----
+T17B = REPO / "configs" / "source_menu_bt2390_maxrgb_table_1_5.json"
+PEAK17B = 1000.0
+
+
+def table17b() -> np.ndarray:
+    """The entry's table, as the engine bakes it: at each video code k of a pixel's brightest channel, log2 of the
+    gain that takes every channel's BT.1886 display light (k/255)^2.4 x 100 nits back through the inverse BT.2390
+    EETF of a 1,000-nit master (step16_curves.inv_bt2390_eetf): log2(s / m). 0 where m is 0 (black)."""
+    m = (np.arange(256, dtype=np.float64) / 255.0) ** 2.4 * 100.0
+    s = sc.inv_bt2390_eetf(m[:, None], PEAK17B)[:, 0]
+    return np.where(m > 1e-12, np.log2(np.maximum(s, 1e-300) / np.maximum(m, 1e-300)), 0.0)
+
+
+def apply17b(codes: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """SDR codes (..., 3) 0..1 -> scene-linear (diffuse white 1.0): each channel's BT.1886 light, all three scaled by
+    the table's gain at the brightest channel's code (linear between knots), / 203 nits."""
+    c = np.clip(np.asarray(codes, np.float64), 0.0, 1.0)
+    g = np.exp2(np.interp(c.max(axis=-1, keepdims=True) * 255.0, np.arange(256), table))
+    return (c ** 2.4 * 100.0 * g / 203.0).astype(np.float32)
+
+
+def cmd_bake17b(a) -> int:
+    t = table17b()
+    T17B.write_text(json.dumps({"tool": "tools/step20_curve_aware.py table17b (step16_curves.inv_bt2390_eetf)",
+                                "registration": "configs/experiments/source_menu_bt2390_maxrgb_1_5.json",
+                                "master_peak_nits": PEAK17B, "target_peak_nits": 100.0,
+                                "index": "the brightest channel's 8-bit video code, 0..255",
+                                "value": "log2 of the gain on every channel's BT.1886 light (x 100 nits), before / 203",
+                                "log2_gain": [round(float(v), 9) for v in t]}, indent=1) + "\n", encoding="utf-8")
+    print(f"wrote {T17B}: log2 gain at codes 128, 200, 235, 255 = "
+          f"{t[128]:.4f}, {t[200]:.4f}, {t[235]:.4f}, {t[255]:.4f}")
+    return 0
+
+
+def cmd_gate17b(a) -> int:
+    """Gate part (2) of the amendment: every Meridian frame made with BT.2390 (whatever its master's peak), the entry
+    (apply17b with the baked table) against the shoulder; 95 % interval by bootstrap over shots, 20,000 draws, seed
+    20261208. Passes when the lower end is above 0 at -3 EV and at +3 EV."""
+    s16.MAPS[:] = [tuple(m.split("=", 1)) for m in a.path_map]
+    table = np.asarray(json.loads(T17B.read_text(encoding="utf-8"))["log2_gain"], np.float64)
+    rows = []
+    for it in json.loads(SET.read_text(encoding="utf-8"))["items"]:
+        if it["kind"] != "meridian":
+            continue
+        own = sc.candidate_of_recipe(json.loads(Path(s16.P(meta_path(it))).read_text(encoding="utf-8"))["sdr_render"])
+        if own["curve"] != "bt2390":
+            continue
+        fr = s16.read_frame(it["sdr_path"], it["hdr_path"], "2020", WIDTH)
+        if fr is None:
+            continue
+        codes, true = fr
+        r = {"shot": it["shot"], "candidate": sc.candidate_id(own),
+             "methods": {"shoulder": s16.score_pred(sc.invert(codes, s16.SHOULDER), codes, true),
+                         "entry": s16.score_pred(apply17b(codes, table), codes, true)}}
+        if all(r["methods"].values()):
+            rows.append(r)
+    res = {"registration": "configs/experiments/source_menu_bt2390_maxrgb_1_5.json success_criteria.gate part (2)",
+           "table": str(T17B.relative_to(REPO)).replace("\\", "/"), "frames": len(rows),
+           "shots": len({r["shot"] for r in rows}), "by_master": {}}
+    for r in rows:
+        res["by_master"][r["candidate"]] = res["by_master"].get(r["candidate"], 0) + 1
+    ok = True
+    for ev in EVS:
+        diffs = defaultdict(list)
+        for r in rows:
+            m = r["methods"]
+            if np.isfinite(m["shoulder"][ev]) and np.isfinite(m["entry"][ev]):
+                diffs[r["shot"]].append(m["entry"][ev] - m["shoulder"][ev])
+        mean, lo, hi = s10.cluster_bootstrap(diffs, draws=20000, seed=20261208)
+        res[ev] = {"gain": round(mean, 3), "ci95": [round(lo, 3), round(hi, 3)]}
+        ok = ok and lo > 0
+    res["pass"] = ok
+    L = ["# Row 17a amendment, gate part (2): BT.2390 (1,000-nit master) on max(R,G,B), Meridian (held out)", "",
+         "PU21-PSNR gain of the entry over the shoulder on every Meridian frame made with BT.2390; 95 % interval by "
+         "bootstrap over shots (20,000 draws, seed 20261208). Passes when the lower end is above 0 at -3 EV and at +3 EV.",
+         "", f"Frames {res['frames']}, shots {res['shots']}; by the master the frame was made from: {res['by_master']}.", "",
+         "| -3 EV | +3 EV | part (2) |", "|---|---|---|",
+         f"| {fmt(res['pu_-3ev'])} | {fmt(res['pu_+3ev'])} | {'PASS' if ok else 'FAIL'} |"]
+    (OUT / "bt2390_maxrgb_gate.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+    (OUT / "bt2390_maxrgb_gate.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    print("\n".join(L))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("score", "report", "gate17a"))
+    ap.add_argument("cmd", choices=("score", "report", "gate17a", "bake17b", "gate17b"))
     ap.add_argument("--path-map", action="append", default=[], help="FROM=TO, e.g. 'G:\\=/mnt/g/'")
     ap.add_argument("--budget", type=float, default=0.0, help="score: seconds per run (0 = no limit)")
     a = ap.parse_args(argv)
-    return {"score": cmd_score, "report": cmd_report, "gate17a": cmd_gate17a}[a.cmd](a)
+    return {"score": cmd_score, "report": cmd_report, "gate17a": cmd_gate17a, "bake17b": cmd_bake17b,
+            "gate17b": cmd_gate17b}[a.cmd](a)
 
 
 if __name__ == "__main__":
