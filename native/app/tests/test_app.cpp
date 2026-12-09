@@ -2951,7 +2951,7 @@ TEST(AppVideo, TheExportTilesQueueAMovieAndTheQueueWindowFollowsIt) {
     // run's 10 s wait had failed.
     ASSERT_TRUE(wait_for([&] { return !w.video_queues().running() && app::read_queue_state(queue).status == "failed"; }, 120000))
         << app::read_queue_state(queue).status << " / " << app::read_queue_state(queue).phase << " / "
-        << app::read_queue_state(queue).error;
+        << app::read_queue_state(queue).error << " / log: " << last_log(w).toStdString();
     static_cast<app::QueueWindow*>(qw)->refresh();
     auto* row = qw->findChild<QWidget*>("queueRow");
     ASSERT_NE(row, nullptr);
@@ -2979,6 +2979,19 @@ TEST(AppVideo, TheExportTilesQueueAMovieAndTheQueueWindowFollowsIt) {
     st.status = "complete";
     EXPECT_EQ(app::QueueWindow::describe(st, false, false), "Complete, QC passed");
     QSettings().clear();
+}
+
+// Row 71 (9 Dec 2026): a queue that cannot start says why in the Log, instead of reading "pending" for ever.
+TEST(AppVideo, AQueueThatCannotStartSaysWhyInTheLog) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    const auto dir = fresh_dir("queue-cannot-start");
+    std::filesystem::create_directories(dir);
+    const auto q = dir / "broken.queue.json";
+    { std::ofstream(q) << "{ not json"; }
+    w.video_queues().run({q, "broken"}, {});
+    ASSERT_TRUE(wait_for([&] { return w.log_panel()->plain_text().contains("broken.queue.json stopped: "); }, 20000))
+        << w.log_panel()->plain_text().toStdString();
 }
 #endif
 
@@ -12240,6 +12253,7 @@ TEST(PixelScan, TheLoupeSitsBesideItsBlockInsideThePicture) {
     EXPECT_FALSE(v->inspector()->verdict_text().isEmpty());
 }
 
+#ifdef RUDRA_HAVE_STILL_DECODE   // decode_dir(): the still decoder's golden files
 TEST(PixelScan, CheckCompressionShowsThePixelCheckFirst) {
     QSettings().clear();
     app::MainWindow w(false);
@@ -12258,6 +12272,7 @@ TEST(PixelScan, CheckCompressionShowsThePixelCheckFirst) {
     EXPECT_FALSE(scan->active());
     EXPECT_NE(stack->currentWidget(), scan);
 }
+#endif  // RUDRA_HAVE_STILL_DECODE
 
 // ---- 1.5 final (4 Dec 2026, design audit approved by Ahmed) -----------------------------------------------------------
 
@@ -12451,6 +12466,7 @@ TEST(DeadPixelsApp, AClickAddsAPixelTheFinderMissed) {
     EXPECT_EQ(view.pixels().size(), 1u);
 }
 
+#ifdef RUDRA_HAVE_STILL_DECODE   // decode_dir(): the still decoder's golden files
 TEST(DeadPixelsApp, AStillCannotTell) {
     QSettings().clear();
     app::MainWindow w(false);
@@ -12462,6 +12478,7 @@ TEST(DeadPixelsApp, AStillCannotTell) {
     EXPECT_TRUE(view->pixels().empty());
     EXPECT_FALSE(view->findChild<QPushButton*>("deadFix")->isVisible());
 }
+#endif  // RUDRA_HAVE_STILL_DECODE
 
 // The toolbar is one row: the shot, the tabs, Auto and the one blue button; the rest is in the menus.
 TEST(AppLayout, OneToolbarAndOneBlueButton) {

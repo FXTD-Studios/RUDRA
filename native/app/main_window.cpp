@@ -207,6 +207,15 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
         if (aces_monitor_ != "hdr1000") aces_monitor_ = "scene";
     }
     session_.on_change([this](std::uint32_t what) { session_changed(what); });
+    // 9 Dec 2026 (row 71): a queue that cannot even start (its lock, its file, its state) used to end without a word:
+    // run_queue's error reached no one and the queue read "pending" for ever. Now the Log says why. Posted through the
+    // application with a guarded pointer: the export thread may finish after the window is gone.
+    queues_->finished = [self = QPointer<MainWindow>(this)](const std::filesystem::path& q, const Result<int>& r) {
+        if (r) return;
+        const QString m = QStringLiteral("The export queue ") + QString::fromStdWString(q.filename().wstring()) +
+                          QStringLiteral(" stopped: ") + QString::fromStdString(r.error().message);
+        QMetaObject::invokeMethod(qApp, [self, m] { if (self) self->log(m); }, Qt::QueuedConnection);
+    };
     build_ui(with_viewer);
     {   // 1.5: Qt's own warnings and errors in the Log panel too, from any thread, on the window's
         QPointer<LogPanel> panel(log_panel_);
@@ -361,7 +370,7 @@ MainWindow::~MainWindow() {
         if (feeder_slot_->feeder) feeder_slot_->feeder->stop();   // releases a loader waiting in take()
         feeder_slot_->feeder.reset();
     }
-    queues_->finished = nullptr;
+    // queues_->finished stays: it only posts, guarded, so an export thread ending later is harmless (row 71).
     queues_->stop();      // a running export is left interrupted, as Ctrl+C leaves it; one held for the GPU
     queues_->gpu_lane_busy = false;   // lane leaves through the cancel path, never starts (PR #109 review)
     queues_.reset();
