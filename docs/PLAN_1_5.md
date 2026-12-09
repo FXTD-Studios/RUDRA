@@ -4,7 +4,7 @@ Nov 28, 2026 · FXTD Studios
 
 ## Goal
 
-RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where Topaz Hyperion 2.5, Runway Ruby, Beeble SwitchHDR 2.0 and LTX LumiVid lead today, without giving up what they lack: the exact picture below SDR white, local processing and a map of every invented pixel. Target: about 18 weeks from the 1.3.2 release, so roughly early April 2027 (estimate). Work that needs no training comes first; training comes last.
+RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where Topaz Hyperion 2.5, Runway Ruby and two other commercial tools (C and D below) lead today, without giving up what they lack: the exact picture below SDR white, local processing and a map of every invented pixel. Target: about 18 weeks from the 1.3.2 release, so roughly early April 2027 (estimate). Work that needs no training comes first; training comes last.
 
 | Measure | Today (1.3.2) | 1.5 target |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 
 ## Scorecard: 1.3.2 against 1.5
 
-1.5 moves RUDRA from 51 to 67 out of 70 if every gate passes, and to 63 if the residual model (Phase 3) fails. Scores are FXTD's own, 1 to 5, on the criteria of the 24 Nov LTX comparison plus new rows; 1.5 is projected.
+1.5 moves RUDRA from 51 to 67 out of 70 if every gate passes, and to 63 if the residual model (Phase 3) fails. Scores are FXTD's own, 1 to 5, on the criteria of the 24 Nov competitor comparison plus new rows; 1.5 is projected.
 
 | Criterion | 1.3.2 now | 1.5, all gates pass | 1.5, Phase 3 fails |
 | --- | --- | --- | --- |
@@ -76,7 +76,7 @@ RUDRA 1.5 closes the picture-quality gap on everyday Rec.709 and sRGB SDR, where
 | Cost and licence | 5 | 5 | 5 |
 | **Total** | **51 / 70** | **67 / 70** | **63 / 70** |
 
-Picture quality stops at 4: the gates prove RUDRA beats its own analytic route, and only the head-to-head can show it matches Topaz, Runway or Beeble. Signing depends on SignPath's approval and the Apple Developer account; without them that row stays at 1 and each 1.5 total drops by 4.
+Picture quality stops at 4: the gates prove RUDRA beats its own analytic route, and only the head-to-head can show it matches Topaz, Runway or tool C. Signing depends on SignPath's approval and the Apple Developer account; without them that row stays at 1 and each 1.5 total drops by 4.
 
 ## Rules that don't change
 
@@ -124,7 +124,7 @@ The cheapest real gain: the fixed BT.1886 shoulder lifted the welder's lamps fro
 
 The step that decides success: the model can only learn everyday SDR from everyday SDR paths.
 
-1. **HDR side:** the originals from Phase 0, plus synthetic camera orbits through HDRIs (as LumiVid did).
+1. **HDR side:** the originals from Phase 0, plus synthetic camera orbits through HDRIs (as tool D did).
 2. **SDR side, many real paths per shot:** ARRI K1S1, RED IPP2, Sony s709, ACES 1.x and 2.0, Resolve's DRT, BT.2390 and Hable tone maps, random grades.
 3. **Damage real files carry:** 8-bit H.264 and HEVC 4:2:0 at several bitrates, resizing, sharpening, ±2 EV.
 4. Store each pair with its path and settings, so any result can be traced back.
@@ -159,7 +159,7 @@ For regions with nothing left to recover, such as a blown sky or a lamp core.
 
 1. **Auto button:** curve, route, whether AI fill is needed (by its own checks), preset, and the reason in one line.
 2. **OFX:** Phase 3's route and the v6 fill in Resolve and Nuke; OFX 1.5 colour management so the host hands the right input.
-3. **Head-to-head:** the ten D:\video shots plus about 50 public camera clips against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX, with LumiVid's metrics. Needs Ahmed's OK and budget for the uploads.
+3. **Head-to-head:** the ten D:\video shots plus about 50 public camera clips against Ruby, Hyperion 2.5 and tools C and D, with D's published metrics. Needs Ahmed's OK and budget for the uploads.
 4. **Blind viewing** at 1,000 nits; update the paper with the results.
 5. **Release:** SignPath signing if approved, release notes, website, user guide, models on Hugging Face.
 
@@ -213,11 +213,11 @@ Decisions needed from Ahmed:
 
 | Gap against competitors | Leader today | Closed by |
 | --- | --- | --- |
-| Picture quality on everyday SDR | Topaz, Runway, Beeble, LTX | Step 5 (by rule), Steps 8 to 10 (trained) |
-| Rebuilt highlights with no settings | Topaz, Runway, LTX | Steps 5 and 7 (Auto, first version), Steps 9 and 12 |
-| Detail in fully blown areas | Beeble, LTX | Step 11 (fill v6, ACEScct) |
+| Picture quality on everyday SDR | Topaz, Runway, tools C and D | Step 5 (by rule), Steps 8 to 10 (trained) |
+| Rebuilt highlights with no settings | Topaz, Runway, tool D | Steps 5 and 7 (Auto, first version), Steps 9 and 12 |
+| Detail in fully blown areas | Tools C and D | Step 11 (fill v6, ACEScct) |
 | AI fill speed and GPU memory | All four (their GPUs) | Step 7 (fewer steps, FP8), Step 11 (distilled) |
-| Published evidence | LTX (paper, viewer study) | Step 4 (early head-to-head), Step 12 (published) |
+| Published evidence | Tool D (paper, viewer study) | Step 4 (early head-to-head), Step 12 (published) |
 | Ease of use | Topaz, Runway | Step 6 (Batch tab, click to pick), Step 7 (Auto) |
 | Signed installers | All four | Step 6 (SignPath, Apple Developer) |
 
@@ -282,7 +282,7 @@ Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.
 
 - [ ] Fix `tools/compare_hdr_renders.py` to take one source per method
 - [ ] Budget (about $10 to 20, estimate) and OK to upload the ten D:\video shots (Ahmed)
-- [ ] Run them through Runway Ruby, Topaz Hyperion 2.5, Beeble SwitchHDR 2.0 and LTX
+- [ ] Run them through Runway Ruby, Topaz Hyperion 2.5 and tools C and D
 - [ ] Compare with RUDRA 1.3.2 (analytic, learned, AI fill v5): range gained, change below white, flicker, colour, a look on an HDR display
 - [ ] Write down which kinds of shot each competitor wins: these become the targets for Steps 5 and 9 to 11
 
@@ -534,7 +534,7 @@ picture is the master bit for bit wherever the detector looks, so a wrong detect
 
 - [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship
 - [x] ~~Budget and OK for uploads to the four competitors~~ dropped (Ahmed, 2 Dec 2026)
-- [x] ~~Head-to-head against Ruby, Hyperion 2.5, SwitchHDR 2.0 and LTX~~ dropped (Ahmed, 2 Dec 2026)
+- [x] ~~Head-to-head against Ruby, Hyperion 2.5 and tools C and D~~ dropped (Ahmed, 2 Dec 2026)
 - [ ] Part S (Steps 13 to 18) done or its failed steps left out
 - [ ] Blind viewing at 1,000 nits: RUDRA's HDR against the SDR original (after the release: Ahmed, 4 Dec 2026)
 - [ ] Update the paper with the results (after the release: Ahmed, 4 Dec 2026)
