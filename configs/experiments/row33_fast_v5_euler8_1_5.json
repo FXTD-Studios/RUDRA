@@ -2,7 +2,7 @@
  "name": "row33_fast_v5_euler8_1_5",
  "purpose": "1.5 checklist row 33 (docs/PLAN_1_5.md Step 21): a fast mode for AI fill, v5 itself run at 8 Euler steps instead of 20 UniPC steps, offered as an option beside the default. No training: the Euler path is the one built for v6 (rudra/genfill/model.py SOLVERS). The default stays v5 at 20 steps whatever this gate says.",
  "registered": "2026-12-08, before any AI fill at 8 Euler steps on these shots or frames and before any of the gates below was run",
- "status": "approved: the gates run with tmp/ROW33_FAST_V5_GATE_1_5.cmd; nothing filled or scored yet",
+ "status": "closed 9 Dec 2026: FAIL at gate 4 (speed); Ahmed closed it (03:55): AI fill v5 at 20 steps stays the only mode",
  "approved": "9 Dec 2026 02:15, Ahmed ('yes', to the gates and limits as registered)",
  "parent": "configs/experiments/step11_ai_fill_v6_1_5.json (result_2026_12_02 note_for_later: 'v5 itself at 8 Euler steps matched the trained student: a fast v5 mode is worth its own registration and gates')",
  "disclosed_before_registration": {
@@ -36,5 +36,16 @@
  "after_pass": "the app's AI fill gains 'Fast (8 steps)' under Advanced, off by default; on, genfill_arguments sends --steps 8 --solver euler. App test, user guide and release notes with this gate's numbers. The default stays 20 steps.",
  "after_fail": "closed, nothing built: AI fill v5 at 20 steps stays the only mode. Row 35 (AI fill v6, 'only if row 33 fails') is Ahmed's decision, as is whether the release notes name it.",
  "compute": "GPU: gate 1 one 58-frame fill (about 3 to 5 min); gates 2 to 4 nineteen more (about 1 h); gate 5 five clips again, then 99 clips of 9 frames (about 30 to 60 min; another 99 at 20 steps if the reference no longer reproduces). Disk: about 0.75 GB a fill on D: (15 GB for twenty; D: had 23 GB free on 8 Dec).",
- "tools": "tools/row33_fast_v5_gate.py (tests/test_row33_gate.py), tools/genfill_gate4.py; tmp/ROW33_FAST_V5_GATE_1_5.cmd runs it all in order. Writes reports/row33/gate.json and gate.md."
+ "tools": "tools/row33_fast_v5_gate.py (tests/test_row33_gate.py), tools/genfill_gate4.py; tmp/ROW33_FAST_V5_GATE_1_5.cmd runs it all in order. Writes reports/row33/gate.json and gate.md.",
+ "result_2026_12_09": {
+  "run": "9 Dec 2026, 02:15 to 03:45 Cairo time (00:15 to 01:45 UTC), tmp/ROW33_FAST_V5_GATE_1_5.cmd on the RTX 4080 SUPER, memory mode auto (swap); reports/row33/gate.md and gate.json",
+  "gate_1": "PASS: 09V at 8 Euler steps, stripes 0.0247 stop (20 steps on 6 Dec: 0.0263), flicker p95 0.035 EV",
+  "gate_2": "PASS: no shot worse. Stripes at 8 Euler / 20 UniPC: 01V 0.076 / 0.0781, 02V 0 / 0.0043, 03V 0 / 0, 09V 0.0247 / 0.0263, Porch 0.0501 / 0.0506, fire 0 / 0, testwindow 0.0025 / 0.0024, water 0.0599 / 0.0605 (04V and 07V: nothing to measure). Flicker p95 equal or lower on every shot (water 0.116 / 0.117).",
+  "gate_3": "PASS: 0 pixels changed outside the mask on every frame of every 8-step fill",
+  "gate_4": "FAIL: the ten 8-step fills took 41.6 minutes against 47.6 for 20 steps, 12.7 % less; the gate asks at least 15 %",
+  "gate_5": "not run: the run stops at the first gate that fails",
+  "timing_fault": "The fill's CPU half (the composite: the same work for both variants of a shot) took 84 to 87 s on every 1080p shot in 6 Dec's quiet profile run (110 s on water, 1440p). In this run it took 83 to 324 s, and the two variants of one shot differed by up to 3.7 times (Porch 87 / 264 s, fire 306 / 83 s, 03V 172 / 254, 07V 301 / 324); reading and writing frames slowed with it. Something else was using the machine through much of the run, from 02:27 to 03:29 Cairo time (00:27 to 01:29 UTC). That includes CPU work in the desktop VM for row 72 (feature reads 02:47 to 03:03, scoring 03:09 to 03:15, a resize check 03:26 to 03:29), which should not have run beside a timed GPU test; the fills slowed most from 02:30 to 03:08, though, and the two fills that ran during the heaviest VM work (09V at 20 steps, Porch at 8) were clean. D: also filled to 3.3 GB free by the end. On the four shots whose fills both ran clean (composite within 10 % of 6 Dec: 01V, 09V, testwindow, water) the 8-step fill took 681 s against 839, 18.9 % less (01V 24 %, 09V 9 % with the first fill's cold start, testwindow 26 %, water 18 %); the model's GPU part was 44 % less over all ten (648 s against 1,156).",
+  "reading": "As registered, row 33 fails and the fallback applies: AI fill v5 at 20 steps stays the only mode. The picture held up (gates 1 to 3) and the clean pairs suggest the speed would pass on a quiet machine, but that is a reading after the result, not a test. A re-time would be a new decision by Ahmed, written here as an amendment before it runs."
+ },
+ "decision_2026_12_09": "Ahmed, 9 Dec 2026 03:55 ('Close it'): row 33 closes as registered, FAIL at gate 4, with no re-time; the fallback applies (AI fill v5 at 20 steps, the only mode). The timing fault stays on record (result_2026_12_09.timing_fault). Row 35 (AI fill v6, 'only if row 33 fails') is Ahmed's to decide."
 }
