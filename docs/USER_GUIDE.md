@@ -323,6 +323,11 @@ need, **Calibration** and Region exposure.
   fill: off with it, and only on the analytic route. Where the source is
   truly flat (every pixel at the last two or three codes) there is nothing
   to amplify, and it changes nothing; that is the AI fill's territory.
+- **Video restoration** (1.5): Clean skies, Clean compression (in time and in
+  the shadows) and Check compression, below, restore what compression did to a
+  source: banding, the codec's blocks and crawl. They clean the damage; they
+  cannot bring back detail the codec threw away, and ringing around sharp
+  edges is not their target.
 - **Clean skies** (1.5). An 8-bit source has only 256 steps, and the HDR
   expansion stretches them into visible bands in a sky or a soft wall.
   **Reconstruct > Clean skies (8-bit sources)** (on by default) smooths the

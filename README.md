@@ -57,6 +57,11 @@ the SDR clipped, and writes a master you can grade, deliver or hand to a colouri
 - **Open what you have.** Stills, movies (MOV, MP4, MXF, MKV and more) and image
   sequences (EXR, DPX, PNG, TIFF): drop any one frame and the whole sequence
   opens, the way Nuke reads it.
+- **Clean up compressed sources.** Clean compression takes codec blocking and
+  crawl out of a compressed movie (it averages each frame with its neighbours,
+  then cleans the shadows a raised exposure would show), Clean skies takes the
+  bands out of 8-bit skies and gradients, and Check compression shows what it
+  finds, block by block.
 - **Deliver what you need.** ACES EXR, HDR10, HLG, ProRes or DPX, from one-click
   presets.
 - **Work where you grade.** The RUDRA OFX plug-in runs the same reconstruction

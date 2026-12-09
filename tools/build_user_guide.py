@@ -228,7 +228,7 @@ news = f'''<section class="page" id="whats-new" data-title="What’s new">
 <li><strong>Deliver › For</strong>: one choice for an HDR TV (HDR10), a phone or YouTube (HLG), or a colourist (ACES 2065-1 EXR). The viewer can show the SDR <strong>as graded at 100 nits</strong> beside the HDR.</li>
 <li><strong>The window</strong>: a Log panel, a Media panel with a column table, hover scrubbing and relinking, a timeline with in and out points, markers and J K L, a playback cache on disk, and <strong>Picture only</strong> (Tab) with floating widgets.</li>
 <li><strong>Source</strong>: a Source card with the suggested curve, <strong>Curve details</strong> and <strong>File report</strong>; <strong>ACES 2 (SDR 100 nits)</strong> and <strong>Reinhard</strong> in the menu; bright colours keep their hue on the default BT.1886 shoulder.</li>
-<li><strong>A cleaner picture</strong>: Clean skies takes bands out of 8-bit skies, Clean compression cleans in time and in the shadows with a pixel check to see what it finds, and Dead pixels finds hot, stuck and dead pixels across the shot.</li>
+<li><strong>Video restoration</strong>: Clean skies takes bands out of 8-bit skies, Clean compression cleans in time and in the shadows with a pixel check to see what it finds, and Dead pixels finds hot, stuck and dead pixels across the shot.</li>
 <li><strong>AI fill v5</strong> is the one AI fill: v3 is retired. 20 steps by default, steadier on slow pumping highlights, and a stripe check in the QC report.</li>
 <li><strong>Keep super-whites</strong> is no longer experimental and reads 4:2:0 and 4:2:2 movies.</li>
 <li><strong>Reflection</strong> (Experimental): dims a reflection on glass inside a window you draw, or inside the plug-in’s Mask.</li>
