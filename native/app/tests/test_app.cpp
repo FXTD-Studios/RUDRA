@@ -2821,12 +2821,15 @@ TEST(AppWorkflow, ExistingOutputsAndAmbiguousModesAreRefused) {
 }
 #endif
 
+namespace {   // outside the still decoder's block: the live-scan tests use it too
+bool have_ffmpeg() { return rudra::find_executable("ffmpeg") && rudra::find_executable("ffprobe"); }
+}  // namespace
+
 #ifdef RUDRA_HAVE_STILL_DECODE
 // Phase 4 step 11: a movie is a shot, read a frame at a time; its exports go to
 // the queue as batch.py queues, shown in the queue window to their end.
 namespace {
 std::filesystem::path movie(const char* clip) { return std::filesystem::path(RUDRA_GOLDEN_DIR) / "video" / "clips" / clip; }
-bool have_ffmpeg() { return rudra::find_executable("ffmpeg") && rudra::find_executable("ffprobe"); }
 }  // namespace
 
 TEST(AppVideo, AMovieOpensAsAShotAndScrubs) {
@@ -11869,6 +11872,7 @@ TEST(Media, HoverScrubsThroughAClipsFrames) {
     std::ofstream(dir / "c.mov") << "x";
     const QString c = QString::fromStdString((dir / "c.mov").string());
     lib.add(c);
+    panel->set_sidebar(false);   // the hover scrub is the full panel's; 1.5 final opens on the sidebar
     panel->set_list_mode(false);
     std::vector<QImage> frames;
     for (int i = 0; i < 8; ++i) {
@@ -12052,6 +12056,9 @@ TEST(CleanCompression, TheMotionCleanMakesATenBitCopyWithEveryFrame) {
 
 // 5 Dec 2026: a running clean can be stopped; the shot stays the original and no copy is left to be taken for one.
 TEST(CleanCompression, AStopLeavesTheOriginalAndNoCopy) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";   // the movie opens through it (open_source)
+#else
     const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
     if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
     QSettings().clear();
@@ -12084,6 +12091,7 @@ TEST(CleanCompression, AStopLeavesTheOriginalAndNoCopy) {
     const QDir cache(app::clean_cache_dir(src, 0, app::ShadowClean::Standard, true));
     EXPECT_TRUE(cache.entryList({"*.mkv", "*.rudra_clean.json"}, QDir::Files).isEmpty()) << cache.path().toStdString();
     QSettings().clear();
+#endif
 }
 
 // 5 Dec 2026: the pixel check's card stops a running clean, and offers the motion clean (clean/motion).
@@ -12353,6 +12361,9 @@ std::vector<std::filesystem::path> dead_pixel_frames(const std::filesystem::path
 }  // namespace
 
 TEST(DeadPixelsApp, FindsTheSensorsPixelsAndFixesThemInEveryFrame) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";   // its frames are PNG files
+#else
     QSettings().clear();
     app::MainWindow w(false);
     w.resize(1600, 1000);
@@ -12395,6 +12406,7 @@ TEST(DeadPixelsApp, FindsTheSensorsPixelsAndFixesThemInEveryFrame) {
     EXPECT_NE(stack->currentWidget(), view);
     w.set_dead_pixel_fix(false);
     EXPECT_FALSE(w.dead_pixel_fix_on());
+#endif
 }
 
 // 5 Dec 2026 (accuracy review): a spot the finder cannot tell from the scene is listed, marked, and left out of the fix
@@ -12986,6 +12998,9 @@ TEST(LiveScan, AMovieIsReadEveryStepthFrameLikeTheOneFrameCheck) {
 // Check compression opens the live check for a shot of more than one frame; Inspect this frame opens the one-frame check
 // on the frame on screen, and its Close comes back to the live check; Esc goes back to the picture.
 TEST(LiveScan, CheckCompressionPlaysTheShotLive) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";   // its frames are PNG files
+#else
     QSettings().clear();
     QSettings().setValue("pixelScan/live", true);
     const auto dir = std::filesystem::temp_directory_path() / ("rudra-live-shot-" + std::to_string(QCoreApplication::applicationPid()));
@@ -13042,10 +13057,14 @@ TEST(LiveScan, CheckCompressionPlaysTheShotLive) {
     }
     std::filesystem::remove_all(dir);
     QSettings().clear();
+#endif
 }
 
 // When the cleaned copy is the shot, Check compression plays the original and the copy in step: Before | After.
 TEST(LiveScan, TheCleanedCopyPlaysAgainstItsOriginal) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";   // the movie opens through it (open_source)
+#else
     if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg is not on PATH";
     QSettings().clear();
     QSettings().setValue("pixelScan/live", true);
@@ -13084,6 +13103,7 @@ TEST(LiveScan, TheCleanedCopyPlaysAgainstItsOriginal) {
     }
     std::filesystem::remove_all(dir);
     QSettings().clear();
+#endif
 }
 
 // 6 Dec 2026 (Ahmed: "I can't tick it"): the Reflection card answers clicks with no shot and with one.
