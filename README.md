@@ -162,7 +162,9 @@ an SDR screen. Long 4K movies need more memory.
 
 No account and no telemetry. The only automatic connection is a daily update
 check, which you can turn off in the installer or in **Help**. Models download
-only when you ask. Details: [docs/PRIVACY.md](docs/PRIVACY.md).
+only when you ask. On Windows, Microsoft's DirectML (the GPU library RUDRA uses) writes
+diagnostic events that Windows may send to Microsoft under your diagnostic data setting.
+Details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Help and support
 

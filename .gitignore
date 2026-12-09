@@ -66,6 +66,9 @@ training/input.jpg
 # Documentation that is meant to be read, and the two model cards, one of which
 # a test reads off disk.
 !/docs/*.md
+# The licences folder's README travels in every package (scripts/package_*: docs/licenses/*); 9 Dec 2026, row 64:
+# it had never been committed, so CI's packages went without it.
+!/docs/licenses/README.md
 !/STATUS.md
 # The native build guide, linked from the root README.
 !/native/README.md

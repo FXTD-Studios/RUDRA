@@ -26,7 +26,8 @@ texts for Qt, ONNX Runtime's ThirdPartyNotices, and on Windows DirectML's licenc
 | OpenFX SDK | OFX_Release_1.5.1 | the OFX plug-in | compiled into `RUDRA.ofx` | BSD-3-Clause | yes |
 | MSVC runtime | Visual Studio's redistributable folder | Windows | DLLs beside the app | Visual Studio redistributable terms | yes |
 | FFmpeg, FFprobe | 8.1.2 gyan.dev "full" (pinned by SHA-256) | Windows | separate programs, never linked | GPL-3.0 | yes (as before) |
-| Linux system libraries the package brings (xcb-util, xkbcommon-x11 and the like) | as on AlmaLinux 8 | Linux | `lib/` | MIT / X11 style | no: see open item 3 |
+| ICU | 73.2 (with Qt) | Linux | `lib/libicu*` | Unicode License (ICU) | yes: `licenses/ICU-73-LICENSE.txt` |
+| Linux system libraries the package brings | as on AlmaLinux 8 | Linux | `lib/` | MIT (xcb-util, libxcb parts, xkbcommon-x11), libpng, LGPL-2.1+ (GnuTLS, libtasn1), LGPL-3.0+ or GPL-2.0+ (Nettle, GMP, libidn2, libunistring), BSD-3-Clause (p11-kit), OpenSSL / SSLeay (libcrypto 1.1) | yes: NOTICE, and `licenses/system-libraries.txt` with each package's licence files, written by `package_linux.sh` |
 
 Not shipped: LibTorch and CUDA (only a `-WithAcesEngine` Windows build carries them; `release.yml` does not pass it),
 GoogleTest (tests only), Python and its packages (AI fill's setup installs them on the user's computer).
@@ -73,11 +74,18 @@ libjpeg-turbo, libtiff and libwebp in it (`-DBUILD_LIST=core,imgproc,imgcodecs`,
    `licenses` folder then. `tmp\ROWS_59_60_PY_1_5.cmd` parses `PACKAGE_WINDOWS.ps1`.
 2. **Qt LGPL.** Qt is linked dynamically and its libraries can be replaced (met). NOTICE says where Qt's source is,
    and the LGPL-3.0 and GPL-3.0 texts are in `licenses` (item 1).
-3. **Linux `lib/`.** `package_linux.sh` copies libraries a Rocky 8 install may lack (xcb-util, xkbcommon-x11 and
-   others). Their licences (MIT / X11 style) are not listed: list what lands in `lib/` from a release package
-   (`ls lib/`) and add them to NOTICE, or their licence files to item 1's folder.
-4. **DirectML's data clause.** Its licence (section 2a) says the software may collect usage data and send it to
-   Microsoft. `docs/PRIVACY.md` says RUDRA has no telemetry; whether DirectML.dll sends anything in RUDRA's use is not
-   measured. Decide whether PRIVACY.md should name it.
+3. **Linux `lib/`.** Done 9 Dec. RUDRA 1.3.3's released Linux package (same packaging script, build image and
+   dependency versions as 1.5) has, besides Qt, ONNX Runtime and OpenColorIO: ICU 73.2 (with Qt), xcb-util and
+   six of its parts, seven libxcb parts, libxkbcommon-x11, libpng16, and GnuTLS with what it needs (Nettle, GMP,
+   libtasn1, libidn2, libunistring, p11-kit) and OpenSSL 1.1's libcrypto, which come in as dependencies of system
+   libraries the build links. NOTICE now names them and their licences; `package_linux.sh` writes
+   `licenses/system-libraries.txt` (each library's package, version and licence from rpm) and copies each
+   package's licence files to `licenses/system/<package>/`; ICU's licence is `licenses/ICU-73-LICENSE.txt`. Check
+   in the release run's package (row 41) that `system-libraries.txt` lists every file in `lib/`.
+4. **DirectML's data clause.** Decided 9 Dec: PRIVACY.md names it. DirectML.dll imports no network API, only
+   Windows' event tracing (EventRegister, EventWriteTransfer), and registers the TraceLogging providers
+   Microsoft.Windows.AI.MachineLearning.Dml(.Diagnostics) with telemetry tags: Windows may send those events to
+   Microsoft under its diagnostic data setting. ONNX Runtime's Windows builds do the same by default; RUDRA now
+   turns that off (`Ort::Env::DisableTelemetryEvents`, `native/infer/src/onnxruntime_backend.cpp`).
 5. **HEVC patents** for commercial use of HDR10 exports: a decision for counsel, as before.
 6. **Signing** stays last: 1.5 is released unsigned while SignPath's approval is awaited (decided 7 Dec).

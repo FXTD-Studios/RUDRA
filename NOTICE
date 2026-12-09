@@ -171,6 +171,31 @@ Microsoft Visual C++ runtime (Windows)
     Copyright (c) Microsoft Corporation. Redistributed under the Visual
     Studio redistributable terms.
 
+ICU 73.2 (Linux package, lib/libicu*; comes with Qt)
+    Copyright (c) 2016 and later Unicode, Inc. and others. Unicode License
+    (ICU license); the full text, with ICU's third-party parts, is
+    licenses/ICU-73-LICENSE.txt.
+
+Linux package: libraries lib/ takes from the build system (AlmaLinux 8)
+    licenses/system-libraries.txt names each with its package, version and
+    licence, and licenses/system/<package>/ holds that package's licence
+    files. In RUDRA 1.3.3's package these were:
+    xcb-util, xcb-util-cursor, xcb-util-image, xcb-util-keysyms,
+        xcb-util-renderutil, xcb-util-wm (libxcb-icccm), libxcb's randr,
+        render, shape, shm, xfixes and xkb parts, libxkbcommon-x11 -- MIT.
+    libpng 1.6 -- the libpng licence.
+    GnuTLS 3.6 and libtasn1 -- LGPL-2.1-or-later.
+    Nettle (libnettle, libhogweed), GMP, libidn2, libunistring --
+        LGPL-3.0-or-later or GPL-2.0-or-later (used under the LGPL-3.0).
+    p11-kit -- BSD-3-Clause.
+    OpenSSL 1.1.1 (libcrypto) -- the OpenSSL and SSLeay licences. This
+        product includes software developed by the OpenSSL Project for use
+        in the OpenSSL Toolkit (http://www.openssl.org/). This product
+        includes cryptographic software written by Eric Young
+        (eay@cryptsoft.com).
+    Each is a shared library beside RUDRA and can be replaced; their
+    source is in AlmaLinux 8's source packages (https://vault.almalinux.org).
+
 ------------------------------------------------------------------------
 Downloaded by RUDRA, not in the packages
 ------------------------------------------------------------------------
