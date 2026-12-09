@@ -40,9 +40,9 @@ public:
         rhi_.reset();
     }
 
-    static Result<std::unique_ptr<GpuCompositor>> make(GpuApi api, bool timestamps) {
+    static Result<std::unique_ptr<GpuCompositor>> make(GpuApi api, bool timestamps, bool debug_layer) {
         auto self = std::unique_ptr<RhiCompositor>(new RhiCompositor());
-        if (auto r = self->init(api, timestamps); !r) return r.error();
+        if (auto r = self->init(api, timestamps, debug_layer); !r) return r.error();
         return std::unique_ptr<GpuCompositor>(std::move(self));
     }
 
@@ -674,7 +674,7 @@ private:
     }
 
 private:
-    Result<void> init(GpuApi api, bool timestamps) {
+    Result<void> init(GpuApi api, bool timestamps, bool debug_layer) {
         const QRhi::Flags flags = timestamps ? QRhi::Flags(QRhi::EnableTimestamps) : QRhi::Flags();
         if (!QGuiApplication::instance())
             return make_error(ErrorCode::Unsupported, "The GPU compositor needs a QGuiApplication.");
@@ -691,6 +691,7 @@ private:
             case GpuApi::D3D12: {
 #ifdef Q_OS_WIN
                 QRhiD3D12InitParams p;
+                p.enableDebugLayer = debug_layer;
                 rhi_.reset(QRhi::create(QRhi::D3D12, &p, flags));
 #endif
                 break;
@@ -698,6 +699,7 @@ private:
             case GpuApi::D3D11: {
 #ifdef Q_OS_WIN
                 QRhiD3D11InitParams p;
+                p.enableDebugLayer = debug_layer;
                 rhi_.reset(QRhi::create(QRhi::D3D11, &p, flags));
 #endif
                 break;
@@ -780,8 +782,8 @@ const char* to_string(GpuApi a) noexcept {
     return "?";
 }
 
-Result<std::unique_ptr<GpuCompositor>> GpuCompositor::create(GpuApi api, bool timestamps) {
-    return RhiCompositor::make(api, timestamps);
+Result<std::unique_ptr<GpuCompositor>> GpuCompositor::create(GpuApi api, bool timestamps, bool debug_layer) {
+    return RhiCompositor::make(api, timestamps, debug_layer);
 }
 
 }  // namespace rudra

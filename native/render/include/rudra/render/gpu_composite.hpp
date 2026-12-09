@@ -42,7 +42,9 @@ class GpuCompositor {
 public:
     // Auto: D3D12 on Windows, Metal on macOS, Vulkan (then OpenGL) elsewhere. timestamps false: the device is made
     // without GPU timestamps, as the app's viewer makes its own (7 Dec 2026, row 53: rudra-gpu-parity --no-timestamps).
-    static Result<std::unique_ptr<GpuCompositor>> create(GpuApi api, bool timestamps = true);
+    // debug_layer (9 Dec 2026, row 69): Direct3D's debug layer on D3D12 and D3D11 (needs the Graphics Tools feature
+    // on Windows); ignored elsewhere. For rudra-gpu-parity --debug-layer, never the app.
+    static Result<std::unique_ptr<GpuCompositor>> create(GpuApi api, bool timestamps = true, bool debug_layer = false);
     virtual ~GpuCompositor() = default;
     virtual GpuCompositorInfo info() const = 0;
     virtual bool supports(GpuPrecision p) const = 0;

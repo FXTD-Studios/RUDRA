@@ -128,7 +128,14 @@ int main(int argc, char** argv) {
     QCommandLineOption skip_opt("skip", "leave out every case whose name contains this text", "text");
     QCommandLineOption only_opt("only", "run only the cases whose name contains this text (and the reductions and the hold)", "text");
     QCommandLineOption no_ts_opt("no-timestamps", "make the device without GPU timestamps, as the app's viewer does");
-    cli.addOptions({api_opt, golden_opt, report_opt, bench_opt, budget_opt, machine_opt, trace_opt, skip_opt, only_opt, no_ts_opt});
+    // 9 Dec 2026 (row 69): on Direct3D 12 the run stopped in the NVIDIA driver once it had made every check (158),
+    // at the static hold; any four checks fewer and it finished. Each check makes its own textures, bindings and
+    // pipeline, so the hold and the timings now get a device of their own (--one-device keeps the old way, to
+    // look for what fills up), and --debug-layer turns on Direct3D's debug layer for that search.
+    QCommandLineOption one_device_opt("one-device", "run the static hold and the timings on the same device as the checks");
+    QCommandLineOption debug_layer_opt("debug-layer", "Direct3D's debug layer (D3D12, D3D11; needs Windows' Graphics Tools)");
+    cli.addOptions({api_opt, golden_opt, report_opt, bench_opt, budget_opt, machine_opt, trace_opt, skip_opt, only_opt, no_ts_opt,
+                    one_device_opt, debug_layer_opt});
     cli.process(app);
     const bool tracing = cli.isSet(trace_opt);
     const QString skip = cli.value(skip_opt), only = cli.value(only_opt);
@@ -149,7 +156,7 @@ int main(int argc, char** argv) {
                      : a == "vulkan" ? GpuApi::Vulkan : a == "gl" ? GpuApi::OpenGL : GpuApi::Auto;
     QTextStream out(stdout);
     trace("creating the GPU compositor (" + a.toStdString() + (cli.isSet(no_ts_opt) ? ", no timestamps)" : ")"));
-    auto gpu = GpuCompositor::create(api, !cli.isSet(no_ts_opt));
+    auto gpu = GpuCompositor::create(api, !cli.isSet(no_ts_opt), cli.isSet(debug_layer_opt));
     if (!gpu) {
         out << "rudra-gpu-parity: " << QString::fromStdString(gpu.error().message) << " "
             << QString::fromStdString(gpu.error().detail) << "\n";
@@ -578,6 +585,16 @@ int main(int argc, char** argv) {
 
     // The static hold while playing (11 Oct 2026): hold.frag over a short shot
     // against ShadowSmoother::hold_pixels, frame by frame.
+    if (!cli.isSet(one_device_opt)) {   // row 69: a fresh device for the hold and the timings
+        trace("a fresh GPU device for the static hold and the timings");
+        (*gpu).reset();
+        auto fresh = GpuCompositor::create(api, !cli.isSet(no_ts_opt), cli.isSet(debug_layer_opt));
+        if (!fresh) {
+            out << "rudra-gpu-parity: " << QString::fromStdString(fresh.error().message) << "\n";
+            return 2;
+        }
+        *gpu = std::move(*fresh);
+    }
     out << "Static hold (hold.frag), against core ShadowSmoother::hold_pixels\n";
     QJsonArray jhold;
     // 1.5 row 20: as shipped, then with bright still pixels held too (bright_still_hold).
