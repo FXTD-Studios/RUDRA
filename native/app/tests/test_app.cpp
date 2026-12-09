@@ -2521,6 +2521,52 @@ TEST(AppOpen, RecentShotsNewestFirstAndClearable) {
     EXPECT_FALSE(w.action("recent-clear")->isEnabled());
 }
 // 1.3.3: a new session starts on BT.1886 shoulder (Ahmed's decision, engine kDefaultSource), the curve the Source panel suggests for video.
+// 1.5 row 72 (9 Dec 2026): the Source card suggests Reinhard when the shot's highlights reach near white and roll off
+// softly, and Auto takes it; a shot whose highlights pile up at 255 stays on the BT.1886 shoulder. Stills with no
+// colour tag (BMP), read as video frames.
+TEST(AppSourceInspection, TheShotsHighlightsChooseTheSuggestedSource) {
+    QSettings().clear();
+    auto save = [](const std::filesystem::path& p, bool soft) {
+        QImage img(320, 180, QImage::Format_RGB888);
+        for (int y = 0; y < 180; ++y)
+            for (int x = 0; x < 320; ++x) {
+                const int t = 319 - x;
+                int r = soft ? (x < 200 ? x : 254 - (t * t) / 300) : std::min(255, (x * 255) / 260);
+                if (soft && x == 318 && y % 30 == 0) r = 255;   // a few isolated whites: no pile-up, nothing flat
+                img.setPixel(x, y, qRgb(r, (r * 9) / 10, (r * 3) / 4));
+            }
+        return img.save(QString::fromStdString(p.string()));
+    };
+    const auto soft = fresh_dir("row72-soft"), hard = fresh_dir("row72-hard");
+    std::filesystem::create_directories(soft);
+    std::filesystem::create_directories(hard);
+    for (int f = 1; f <= 3; ++f) {
+        ASSERT_TRUE(save(soft / ("SOFT.000" + std::to_string(f) + ".bmp"), true));
+        ASSERT_TRUE(save(hard / ("HARD.000" + std::to_string(f) + ".bmp"), false));
+    }
+    app::MainWindow w(false);
+    w.open_source(QString::fromStdString(soft.string()));
+    ASSERT_EQ(w.frame_count(), 3u);
+    ASSERT_TRUE(wait_for([&] { return w.shot_highlights().has_value(); }, 30000));
+    EXPECT_EQ(w.shot_highlights()->frames, 3);
+    EXPECT_EQ(source_from_highlights(*w.shot_highlights()).curve, SourceCurve::Reinhard);
+    auto* suggest = w.findChild<QLabel*>("sourceSuggest");
+    ASSERT_NE(suggest, nullptr);
+    ASSERT_TRUE(wait_for([&] { return suggest->text().contains("Reinhard"); })) << suggest->text().toStdString();
+    EXPECT_TRUE(suggest->toolTip().contains("roll off softly")) << suggest->toolTip().toStdString();
+    EXPECT_TRUE(w.run_auto().contains("roll off softly"));
+    EXPECT_EQ(w.session().source_curve(), SourceCurve::Reinhard);
+    // The next shot's highlights pile up at 255: the shoulder.
+    w.open_source(QString::fromStdString(hard.string()));
+    ASSERT_TRUE(wait_for([&] {
+        return w.shot_highlights().has_value() && source_from_highlights(*w.shot_highlights()).curve == SourceCurve::Bt1886Shoulder;
+    }, 30000));
+    ASSERT_TRUE(wait_for([&] { return suggest->text().contains("BT.1886 shoulder"); })) << suggest->text().toStdString();
+    EXPECT_TRUE(suggest->toolTip().contains("pile up at 255")) << suggest->toolTip().toStdString();
+    w.run_auto();
+    EXPECT_EQ(w.session().source_curve(), SourceCurve::Bt1886Shoulder);
+}
+
 TEST(AppSourceInspection, ANewSessionStartsOnBt1886Shoulder) {
     QSettings().clear();
     app::MainWindow w(false);

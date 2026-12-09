@@ -88,6 +88,19 @@ AutoChoice auto_choose(const AutoInput& in) {
         else if (!in.still_tag.empty() || !in.still_profile.empty())
             why = "profile " + (in.still_profile.empty() ? in.still_tag : in.still_profile);
         else why = "no colour tag";
+        // 1.5 row 72 (9 Dec 2026; configs/experiments/row72_auto_source_softroll_1_5.json, gate passed): where the
+        // tags can only say video, how the shot's highlights end chooses between the shoulder and Reinhard.
+        if (sug.curve == kSuggestedVideoCurve && in.picture_rule) {
+            if (in.highlights && in.highlights->frames > 0) {
+                const PictureSource ps = source_from_highlights(*in.highlights);
+                c.curve = ps.curve;
+                c.from_picture = ps.soft;
+                // The reason without its bracket: the Deliver note drops bracketed text, and brackets do not nest.
+                why += "; " + ps.reason.substr(0, ps.reason.find(" ("));
+            } else {
+                why += "; the shot's highlights are not read yet";
+            }
+        }
     }
     // The route.
     std::string route_why;
@@ -112,6 +125,9 @@ AutoChoice auto_choose(const AutoInput& in) {
         // 1.5 final (7 Dec 2026): the AI fill (v5) is checked on the analytic route; on the learned ACES 2.0 route one of
         // the ten check shots flickered past the limit (02V, 0.118 stop) and its held-out fill was further from the truth.
         fill_why = "AI fill off (the learned ACES 2.0 route; AI fill is checked on the analytic route)";
+    } else if (c.from_picture) {
+        // 1.5 row 72: AI fill v5 was checked with the BT.1886 shoulder only, so Auto does not pair it with Reinhard.
+        fill_why = "AI fill off (Reinhard from the shot's highlights; AI fill is checked with the BT.1886 shoulder)";
     } else if (!in.ai_available) {
         fill_why = "AI fill would help (one clipped area of " + pct(in.clip.largest_pct) +
                    " % of the frame) but AI generation is off or not set up";

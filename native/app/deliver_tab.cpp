@@ -192,6 +192,9 @@ QString MainWindow::run_auto() {
     }
     in.learned_ready = aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready;
     in.ai_available = ai_generation() && genfill_ready_;
+    // 1.5 row 72: how this shot's highlights end, when they have been read (else Auto says so and keeps the shoulder)
+    in.picture_rule = !shot_has_exr();   // EXR frames are linear: no SDR curve to read from them
+    if (const QString key = shot_highlights_key(); !key.isEmpty() && key == shot_highlights_for_) in.highlights = shot_highlights_;
     QString text;
     if (frames_.empty() && !in.clip_measured) {
         text = QStringLiteral("Auto: open a shot first.");

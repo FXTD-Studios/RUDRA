@@ -1482,4 +1482,97 @@ void MainWindow::load_dead_pixel_fix() {
     dead_fix_->w = w, dead_fix_->h = h;
 }
 
+
+// ---- 1.5 row 72: how the shot's highlights end ----------------------------------------------------------------
+
+QString MainWindow::shot_highlights_key() const {
+    return frames_.empty() ? QString() : same_path(shot_source(shot_video_, frames_));
+}
+
+void MainWindow::start_shot_highlights() {
+    // 9 Dec 2026 (configs/experiments/row72_auto_source_softroll_1_5.json, gate passed): up to 12 frames spread over the
+    // shot, each measured at 960 wide (core/highlight_end.hpp), off the UI thread; the Source card and Auto read the
+    // mean. A movie is read as the dead pixel finder reads it, its keyframes spread over the shot through one ffmpeg,
+    // scaled to 960 wide by area as the gate read its check shots; too few keyframes, or stills: the frames picked.
+    const QString key = shot_highlights_key();
+    shot_highlights_for_ = key;
+    shot_highlights_.reset();
+    if (key.isEmpty() || shot_has_exr()) return;   // EXR frames are linear: no SDR curve to read from them
+    const int n = int(frames_.size());
+    std::vector<std::filesystem::path> picks;
+    for (int i : highlight_end_picks(n)) picks.push_back(frames_[std::size_t(i)]);
+    QString movie;
+    int mw = 0, mh = 0;
+    double spacing = 0.0;   // seconds between the keyframes read: twelve spread over the whole shot
+    if (shot_video_ && shot_video_->stream) {
+        movie = from_path(shot_video_->path);
+        mw = shot_video_->stream->width, mh = shot_video_->stream->height;
+        spacing = double(n) / std::max(1.0, shot_video_->fps.value_or(24.0)) / double(kHighlightEndFrames);
+    }
+    const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    const ExrInput exr = exr_input_;
+    const QPointer<MainWindow> self(this);
+    std::thread([self, key, picks = std::move(picks), movie, mw, mh, spacing, ffmpeg, exr] {
+        std::vector<HighlightEnd> read;
+        if (!movie.isEmpty() && !ffmpeg.isEmpty() && mw > 2 && mh > 2) {
+            const int ow = std::min(mw, kHighlightEndWidth);
+            const int oh = std::max(2, int(std::lround(double(mh) * double(ow) / double(mw) / 2.0)) * 2);
+            QStringList vf;
+            if (spacing > 0.05)
+                vf << QStringLiteral("select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,%1)'").arg(spacing * 0.9, 0, 'f', 3);
+            vf << QStringLiteral("scale=%1:%2:flags=area").arg(ow).arg(oh);
+            QProcess p;
+            p.start(ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-threads"),
+                             QStringLiteral("2"), QStringLiteral("-skip_frame"), QStringLiteral("nokey"), QStringLiteral("-i"), movie,
+                             QStringLiteral("-vf"), vf.join(QLatin1Char(',')), QStringLiteral("-vsync"), QStringLiteral("0"),
+                             QStringLiteral("-frames:v"), QString::number(kHighlightEndFrames), QStringLiteral("-f"),
+                             QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"), QStringLiteral("rgb24"), QStringLiteral("-")});
+            if (p.waitForFinished(60000)) {
+                const QByteArray all = p.readAllStandardOutput();
+                const qsizetype one = qsizetype(ow) * oh * 3;
+                for (qsizetype at = 0; at + one <= all.size(); at += one) {
+                    PlanarBuffer b(3, oh, ow);
+                    const auto* px = reinterpret_cast<const unsigned char*>(all.constData() + at);
+                    for (int c = 0; c < 3; ++c) {
+                        float* pl = b.plane(c);
+                        for (qsizetype i = 0, k = qsizetype(ow) * oh; i < k; ++i) pl[i] = px[i * 3 + c] / 255.f;
+                    }
+                    read.push_back(highlight_end_frame(b));
+                }
+            } else {
+                p.kill();
+                p.waitForFinished(2000);
+            }
+        }
+#ifdef RUDRA_HAVE_STILL_DECODE
+        if (read.size() < 4) {   // too few keyframes to stand for the shot, or stills: the frames picked, one by one
+            read.clear();
+            for (const auto& f : picks) {
+                auto file = ensure_frame_file(f);
+                if (!file) continue;
+                auto d = decode_sdr_file(*file, exr);
+                if (!d) continue;
+                read.push_back(highlight_end_frame(d->rgb.buffer()));
+            }
+        }
+#else
+        (void)exr;
+#endif
+        std::optional<HighlightEnd> found;
+        if (!read.empty()) found = highlight_end_mean(read);
+        QMetaObject::invokeMethod(qApp, [self, key, found] {
+            if (!self || self->shot_highlights_for_ != key) return;
+            self->shot_highlights_ = found;
+            if (found) {
+                const PictureSource ps = source_from_highlights(*found);
+                const auto lab = source_curve_label(ps.curve);
+                self->log(QStringLiteral("Source: the shot's highlights on %1 frame(s): %2; suggests %3")
+                              .arg(found->frames)
+                              .arg(QString::fromStdString(ps.reason), QString::fromUtf8(lab.data(), int(lab.size()))));
+            }
+            self->inspect_source();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
 }  // namespace rudra::app

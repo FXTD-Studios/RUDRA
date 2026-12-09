@@ -222,8 +222,24 @@ void SourcePanel::set_exr_input(bool shown, ExrInput current) {
     }
 }
 
+namespace {
+// 1.5 row 72 (9 Dec 2026; configs/experiments/row72_auto_source_softroll_1_5.json, gate passed): where the tags can only
+// say video, how the shot's highlights end (core/highlight_end.hpp, up to 12 frames spread over it) chooses between the
+// shoulder and Reinhard. Before they are read, the tags' suggestion stands.
+std::pair<SourceCurve, QString> with_highlights(const SourceCurveSuggestion& sug, const std::optional<HighlightEnd>& hl) {
+    QString why = QString::fromStdString(sug.reason);
+    if (sug.hdr || sug.curve != kSuggestedVideoCurve || !hl || hl->frames <= 0) return {sug.curve, why};
+    const PictureSource ps = source_from_highlights(*hl);
+    why += QStringLiteral(" From the picture (%1 frame%2): %3.")
+               .arg(hl->frames)
+               .arg(hl->frames == 1 ? QString() : QStringLiteral("s"), QString::fromStdString(ps.reason));
+    return {ps.curve, why};
+}
+}  // namespace
+
 void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<VideoStreamInfo>& stream,
-                                 const std::optional<StillColour>& still, const std::optional<SourceWhiteProbe>& whites) {
+                                 const std::optional<StillColour>& still, const std::optional<SourceWhiteProbe>& whites,
+                                 const std::optional<HighlightEnd>& highlights) {
     if (compression_) compression_->setVisible(loaded);
     QString text = "Open a source to inspect its color information.";
     if (loaded && !movie) {
@@ -237,9 +253,9 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             if (sug.hdr) {   // a PQ or HLG still (cICP): no SDR curve to suggest, as for a movie (PR #109 review)
                 text += QStringLiteral("\n%1").arg(QString::fromStdString(sug.reason));
             } else {
-                const auto lab = source_curve_label(sug.curve);
-                text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())),
-                                                                         QString::fromStdString(sug.reason));
+                const auto [curve, why] = with_highlights(sug, highlights);
+                const auto lab = source_curve_label(curve);
+                text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())), why);
             }
         }
     }
@@ -272,9 +288,9 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             // 1.5 Step 5 (28 Nov 2026): what the tags point to, and why.
             const auto sug = suggest_source_curve(true, stream->color_transfer.value_or(std::string()));
             if (!sug.hdr) {
-                const auto lab = source_curve_label(sug.curve);
-                text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())),
-                                                                         QString::fromStdString(sug.reason));
+                const auto [curve, why] = with_highlights(sug, highlights);
+                const auto lab = source_curve_label(curve);
+                text += QStringLiteral("\nSuggested Source: %1. %2").arg(QString::fromUtf8(lab.data(), int(lab.size())), why);
             }
         }
     }
@@ -323,10 +339,11 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
         }
         const auto sug = suggest_source_curve(true, stream->color_transfer.value_or(std::string()));
         if (!sug.hdr) {
-            const auto lab = source_curve_label(sug.curve);
+            const auto [curve, reason] = with_highlights(sug, highlights);
+            const auto lab = source_curve_label(curve);
             suggestion = QString::fromUtf8(lab.data(), int(lab.size()));
-            why = QString::fromStdString(sug.reason);
-            suggested_ = sug.curve;
+            why = reason;
+            suggested_ = curve;
         }
     } else if (loaded && !movie && still) {
         rows = {{QStringLiteral("Kind"), QStringLiteral("Still / frame sequence")},
@@ -336,10 +353,11 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             flag = QString::fromStdString(sug.reason);
             bad = true;
         } else {
-            const auto lab = source_curve_label(sug.curve);
+            const auto [curve, reason] = with_highlights(sug, highlights);
+            const auto lab = source_curve_label(curve);
             suggestion = QString::fromUtf8(lab.data(), int(lab.size()));
-            why = QString::fromStdString(sug.reason);
-            suggested_ = sug.curve;
+            why = reason;
+            suggested_ = curve;
         }
     }
     if (suggestion.isEmpty()) suggested_.reset();

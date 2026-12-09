@@ -36,7 +36,9 @@ Download it only from this GitHub page; the checksums are listed with each relea
 
 **Deliver › Auto** sets the shot up in one click and writes the reason in one line under the button:
 
-- **Source curve** from the file's tags: **BT.1886 shoulder** for SDR video (an ACES source stays ACES).
+- **Source curve** from the file's tags: **BT.1886 shoulder** for SDR video (an ACES source stays ACES); for video,
+  **Reinhard** when the shot's highlights reach near white and roll off softly (see [Source](#source)). Auto then
+  leaves AI fill off: AI fill was checked with the shoulder.
 - **Route**: the analytic route, or the learned ACES 2.0 route when the source was made through ACES and the model
   is loaded.
 - **AI fill**: on when the largest blown-out area (max of R, G, B at code 250 or above) covers at least 0.25 % of
@@ -100,6 +102,17 @@ Everything Auto sets can be changed afterwards.
 
 - A new session starts on **BT.1886 shoulder** (since 1.3.3). The Source panel suggests a source curve from the
   file's tags once the frame's colour has been read (**Suggested Source: …**) and says why.
+- **The shot's highlights choose between the shoulder and Reinhard.** Where the tags can only say video, RUDRA reads
+  up to 12 frames spread over the shot and looks at how its highlights end. When they reach near white and roll off
+  softly (few pixels at 255, no flat clipped areas), the Source card suggests **Reinhard** and Auto takes it;
+  otherwise the shoulder stays, with the reason. Scored once, on footage it was not developed on: on Netflix's
+  *Meridian* SDR encode it sent 8 of 143 shots to Reinhard and came closer to the HDR than the shoulder by 0.37 dB
+  PU21-PSNR at -3 EV (95 % interval +0.12 to +0.73) and 0.53 dB at +3 EV (+0.17 to +1.04); on the *Meridian* and
+  *Sol Levante* pairs, 3 of 12 shots, +1.11 and +1.13 dB. Every shot it sent to Reinhard gained, by 4.5 to 8.4 dB;
+  on renders through other curves it did no harm (+0.04 and +0.10 dB). It stays on the shoulder whenever a shot
+  does not reach near white, which is most shots (115 of the 143), so it leaves much of what the right curve is
+  worth for Try curves. Of the ten check shots it changes one (testwindow).
+  `configs/experiments/row72_auto_source_softroll_1_5.json`.
 - **Source › ACES 2 (SDR 100 nits)**: for SDR made with the ACES 2.0 SDR view, the inverse of that view's neutral
   axis, taken from OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it is closer to the HDR than the
   default by 7.3 dB PU21 at -3 EV (95 % interval +2.7 to +11.7) and 6.8 dB at +3 EV. The older **ACES** entry (a
@@ -326,7 +339,8 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   1 or 2, BT.2390, Hable, Reinhard, AgX-like, clip, camera log) and undo it exactly was built and scored. Overall
   features could not tell the curves apart (macro score 0.29 on held-out renders), so it is not in 1.5; the exact
   inverses stay manual in the Source menu, which gains **Reinhard**. Experiment:
-  `configs/experiments/step16_source_curve_1_5.json`.
+  `configs/experiments/step16_source_curve_1_5.json`. What 1.5 does read from the picture is narrower: whether a
+  shot's highlights roll off softly enough for Reinhard (see [Source](#source)).
 - **A different default Source.** On Netflix's own SDR (*Meridian*'s SDR encode, 143 shots), reading it with
   **Reinhard** came closer to the HDR than the default BT.1886 shoulder. Tested on three titles it had not been
   chosen on (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), Reinhard was better in the darker exposures

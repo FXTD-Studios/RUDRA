@@ -19,6 +19,7 @@
 
 #include "rudra/core/calibration.hpp"
 #include "rudra/core/curve_strip.hpp"
+#include "rudra/core/highlight_end.hpp"
 #include "rudra/core/reference_fit.hpp"
 #include "rudra/core/source_curve.hpp"
 #include "rudra/media/exr_input.hpp"
@@ -63,7 +64,8 @@ class SourcePanel : public QWidget {
 public:
     explicit SourcePanel(QWidget* parent = nullptr);
     void inspect_source(bool loaded, bool movie, const std::optional<VideoStreamInfo>& stream,
-                        const std::optional<StillColour>& still = {}, const std::optional<SourceWhiteProbe>& whites = {});
+                        const std::optional<StillColour>& still = {}, const std::optional<SourceWhiteProbe>& whites = {},
+                        const std::optional<HighlightEnd>& highlights = {});   // 1.5 row 72: the shot's, once read
     // The session's choice, its anchors by slot, and the loaded model's
     // exposure convention.
     void sync(SourceCurve source, const std::vector<CalibrationPoint>& calibration, float corpus_ev,

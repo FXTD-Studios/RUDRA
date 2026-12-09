@@ -127,6 +127,16 @@ by side, at −2 EV (the highlights, where the curves differ most) or 0 EV; clic
 the one that looks right and it becomes the Source. Tags cannot tell how an
 SDR was made, so the strip lets you see it instead.
 
+**The shot's highlights** (1.5) also count where the tags can only say
+video. When a shot opens, RUDRA reads up to 12 frames spread over it and looks
+at how its highlights end: when they reach near white and roll off softly
+(few pixels at 255, no flat clipped areas), the card suggests **Reinhard**,
+which reads such highlights brighter; otherwise **BT.1886 shoulder** stays,
+with the reason in the suggestion's tooltip. On Netflix's own SDR every shot it
+sent to Reinhard came closer to the HDR master, by 4.5 to 8.4 dB PU21-PSNR, and
+it leaves a shot on the shoulder whenever the picture cannot tell. Nothing
+changes until you click **Use** or **Auto**.
+
 - **File > Open frames…** (O) adds stills; a movie (`.mov`, `.mp4`, `.mxf`,
   `.mkv`, …) opens as a shot of its own. Dropping files or a folder on the
   window does the same. (1.5: **Open folder of frames…** is off the File
@@ -598,7 +608,10 @@ The AI fill is in three places, each with one job:
 
 - **Auto** (1.5): sets the shot up in one click and writes why in one
   line under the button. It takes the source curve from the file's tags
-  (BT.1886 shoulder for SDR video; an ACES source stays ACES); the analytic route, or the learned ACES 2.0
+  (BT.1886 shoulder for SDR video; an ACES source stays ACES), and for video
+  from the shot's highlights too (**Reinhard** when they reach near white and
+  roll off softly, as the Source card suggests; then it leaves AI fill off,
+  which was checked with the shoulder); the analytic route, or the learned ACES 2.0
   route when the source was made through ACES and the model is loaded; AI
   fill when the largest fully clipped area (R, G or B at code 250 or above)
   covers at least 0.25 % of the frame, AI generation is on and set up, and the

@@ -52,7 +52,8 @@ TEST(AutoSettings, ChoosesCurveRouteFillAndOutputWithTheReason) {
     EXPECT_FALSE(c.ai_fill);
     EXPECT_EQ(c.output, "sequence");
     EXPECT_EQ(c.image, "exr32");
-    EXPECT_NE(c.reason.find("BT.1886 shoulder (tagged bt709)"), std::string::npos) << c.reason;
+    EXPECT_NE(c.reason.find("BT.1886 shoulder (tagged bt709; the shot's highlights are not read yet)"), std::string::npos)
+        << c.reason;
     EXPECT_NE(c.reason.find("6 small area(s)"), std::string::npos) << c.reason;
     // One large clipped area: AI fill on.
     in.clip = {3.0, 2.5, 2};
@@ -95,6 +96,53 @@ TEST(AutoSettings, ChoosesCurveRouteFillAndOutputWithTheReason) {
     EXPECT_TRUE(c.hdr_source);
     EXPECT_EQ(c.curve, SourceCurve::Bt1886);
     EXPECT_NE(c.reason.find("tagged HDR"), std::string::npos) << c.reason;
+}
+
+TEST(AutoSettings, TheShotsHighlightsChooseBetweenTheShoulderAndReinhard) {
+    // 1.5 row 72 (9 Dec 2026): where the tags can only say video, how the shot's highlights end chooses.
+    AutoInput in;
+    in.movie = true;
+    in.transfer = "bt709";
+    in.clip_measured = true;
+    in.clip = {3.0, 2.5, 2};                              // one large clipped area
+    in.ai_available = true;
+    in.highlights = HighlightEnd{-0.68, -8.9, 0.0, 12};   // testwindow's: near white, soft, no flat 255
+    AutoChoice c = auto_choose(in);
+    EXPECT_EQ(c.curve, SourceCurve::Reinhard);
+    EXPECT_TRUE(c.from_picture);
+    EXPECT_NE(c.reason.find("Reinhard (tagged bt709; the highlights reach near white and roll off softly"), std::string::npos)
+        << c.reason;
+    EXPECT_EQ(c.reason.find("(few pixels"), std::string::npos) << c.reason;   // no bracket inside the bracket
+    EXPECT_FALSE(c.ai_fill);   // AI fill was checked with the shoulder only: not paired with Reinhard, said
+    EXPECT_NE(c.reason.find("AI fill is checked with the BT.1886 shoulder"), std::string::npos) << c.reason;
+    EXPECT_EQ(c.route, "analytic");
+    in.highlights = HighlightEnd{-1.28, -1.43, 0.087, 12};   // 04V's: they pile up at 255
+    c = auto_choose(in);
+    EXPECT_EQ(c.curve, SourceCurve::Bt1886Shoulder);
+    EXPECT_FALSE(c.from_picture);
+    EXPECT_TRUE(c.ai_fill);
+    EXPECT_NE(c.reason.find("pile up at 255"), std::string::npos) << c.reason;
+    // An sRGB still keeps its tag's curve; ACES set by the colorist is kept; not read yet: the shoulder, said.
+    in = {};
+    in.still_tag = "srgb";
+    in.highlights = HighlightEnd{-0.68, -8.9, 0.0, 1};
+    EXPECT_EQ(auto_choose(in).curve, SourceCurve::Clip);
+    in = {};
+    in.movie = true;
+    in.current = SourceCurve::Aces;
+    in.highlights = HighlightEnd{-0.68, -8.9, 0.0, 12};
+    EXPECT_EQ(auto_choose(in).curve, SourceCurve::Aces);
+    in = {};
+    in.movie = true;
+    c = auto_choose(in);
+    EXPECT_EQ(c.curve, SourceCurve::Bt1886Shoulder);
+    EXPECT_NE(c.reason.find("highlights are not read yet"), std::string::npos) << c.reason;
+    // EXR frames are linear: the rule does not read them, and Auto does not wait for it.
+    in.picture_rule = false;
+    in.highlights = HighlightEnd{-0.68, -8.9, 0.0, 12};
+    c = auto_choose(in);
+    EXPECT_EQ(c.curve, SourceCurve::Bt1886Shoulder);
+    EXPECT_EQ(c.reason.find("highlights"), std::string::npos) << c.reason;
 }
 
 }  // namespace

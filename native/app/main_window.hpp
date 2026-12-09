@@ -35,6 +35,7 @@
 #include "clean_compression.hpp"
 #include "rudra/core/composite.hpp"
 #include "rudra/core/dead_pixels.hpp"
+#include "rudra/core/highlight_end.hpp"
 #include "rudra/core/fill_region.hpp"
 #include "rudra/core/model_manifest.hpp"
 #include "rudra/core/scopes.hpp"
@@ -486,6 +487,8 @@ public:
     // Measure the frame on screen now, on this thread (the tests).
     void measure_now();
     const FrameMeasure* measurement() const { return measure_.get(); }
+    // 1.5 row 72: how the open shot's highlights end, once read (start_shot_highlights); empty before.
+    const std::optional<HighlightEnd>& shot_highlights() const { return shot_highlights_; }
     // The probe at a frame pixel, as a hover with Probe on shows it; nullopt
     // clears it. `global` places the floating box.
     void probe_pixel(std::optional<std::pair<double, double>> px, QPoint global = {});
@@ -1272,6 +1275,13 @@ private:
     std::thread source_whites_worker_;
     rudra::stop_source source_whites_stop_;
     void start_source_whites_probe();
+    // 1.5 row 72 (9 Dec 2026): how the shot's highlights end (core/highlight_end.hpp), read once a shot off the UI
+    // thread from up to 12 frames spread over it; the Source card's suggestion and Auto choose the shoulder or
+    // Reinhard by it (configs/experiments/row72_auto_source_softroll_1_5.json).
+    std::optional<HighlightEnd> shot_highlights_;
+    QString shot_highlights_for_;
+    QString shot_highlights_key() const;
+    void start_shot_highlights();
     std::optional<BackendChoice> backend_choice_;
     QPointer<QDialog> manager_, first_run_, sheet_, aces_master_, system_check_;
     std::shared_ptr<AcesEngine> aces_engine_;   // shared_ptr: the type stays incomplete here

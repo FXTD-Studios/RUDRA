@@ -2033,9 +2033,12 @@ void MainWindow::inspect_source() {
             still = source_sizes_->colour[std::size_t(current_)];
     }
     if (shot_video_ && shot_video_->stream && shot_video_->path != source_whites_for_) start_source_whites_probe();
+    const QString highlights_key = shot_highlights_key();   // 1.5 row 72: how the highlights end, read once a shot
+    if (!highlights_key.isEmpty() && highlights_key != shot_highlights_for_) start_shot_highlights();
     source_panel_->inspect_source(!frames_.empty(), shot_video_.has_value(),
                                   shot_video_ ? shot_video_->stream : std::nullopt, still,
-                                  shot_video_ && shot_video_->path == source_whites_for_ ? source_whites_ : std::nullopt);
+                                  shot_video_ && shot_video_->path == source_whites_for_ ? source_whites_ : std::nullopt,
+                                  highlights_key == shot_highlights_for_ ? shot_highlights_ : std::nullopt);
     // 29 Nov 2026: the EXR colourspace row, with a shot that has EXR frames.
     source_panel_->set_exr_input(shot_has_exr(), exr_input_);
 }

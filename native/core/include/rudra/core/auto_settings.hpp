@@ -3,6 +3,8 @@
 // knows about the shot, with the reason in one line:
 //   curve   Step 5's suggestion from the tags (suggest_source_curve: BT.1886 shoulder for video), except
 //           that a curve set to ACES is kept (no tag says an SDR came out of ACES 2.0; the colorist does);
+//           1.5 row 72 (9 Dec 2026): where the tags can only say video, how the shot's highlights end
+//           (core/highlight_end.hpp) chooses between the shoulder and Reinhard;
 //   route   learned ACES 2.0 only for an ACES 2.0 SDR with the model loaded, else analytic (the route
 //           the learned model's own warning sends every other grade to);
 //   AI fill only where the clip fill alone is not enough: one area of the fill's own mask (max(R, G, B)
@@ -16,6 +18,7 @@
 #include <optional>
 #include <string>
 
+#include "rudra/core/highlight_end.hpp"
 #include "rudra/core/source_curve.hpp"
 
 namespace rudra {
@@ -45,6 +48,8 @@ struct AutoInput {
     bool clip_measured = false;
     bool learned_ready = false;                        // the learned ACES 2.0 model is loaded
     bool ai_available = false;                         // AI generation on and the fill set up
+    std::optional<HighlightEnd> highlights;            // 1.5 row 72: how the shot's highlights end, once read
+    bool picture_rule = true;                          // false for EXR frames: linear, no SDR curve to read
 };
 
 struct AutoChoice {
@@ -52,6 +57,7 @@ struct AutoChoice {
     bool hdr_source = false;                           // PQ / HLG: not an SDR source, nothing changed
     std::string route = "analytic";                    // "analytic" or "aces"
     bool ai_fill = false;
+    bool from_picture = false;                         // 1.5 row 72: Reinhard, chosen by the shot's highlights
     std::string output = "sequence";                   // "still" or "sequence"
     std::string image = "exr32";                       // "exr32" (analytic) or "exr16" (learned)
     std::string preset;                                // in words
