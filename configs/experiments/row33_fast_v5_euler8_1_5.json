@@ -1,0 +1,40 @@
+{
+ "name": "row33_fast_v5_euler8_1_5",
+ "purpose": "1.5 checklist row 33 (docs/PLAN_1_5.md Step 21): a fast mode for AI fill, v5 itself run at 8 Euler steps instead of 20 UniPC steps, offered as an option beside the default. No training: the Euler path is the one built for v6 (rudra/genfill/model.py SOLVERS). The default stays v5 at 20 steps whatever this gate says.",
+ "registered": "2026-12-08, before any AI fill at 8 Euler steps on these shots or frames and before any of the gates below was run",
+ "status": "approved: the gates run with tmp/ROW33_FAST_V5_GATE_1_5.cmd; nothing filled or scored yet",
+ "approved": "9 Dec 2026 02:15, Ahmed ('yes', to the gates and limits as registered)",
+ "parent": "configs/experiments/step11_ai_fill_v6_1_5.json (result_2026_12_02 note_for_later: 'v5 itself at 8 Euler steps matched the trained student: a fast v5 mode is worth its own registration and gates')",
+ "disclosed_before_registration": {
+  "stripes_by_steps": "reports/steps_test_1_5_2026-12-01_1818.txt, 09V, UniPC: 30 steps 0.0215, 20 steps 0.0261, 15 steps 0.0299, 12 steps 0.0362 stop (limit 0.03). The stripe meter exists because 1.3.1's 8-step fill of 09V passed every other gate and showed stripes. 8 Euler steps is fewer steps and a first-order solver: gate 1 is the one most likely to fail.",
+  "v6_dev_gap": "step11 result_2026_12_02: v5 at 8 Euler steps (with v6's preroll 8 and fast_low) was 0.0131 from the 20-step teacher on the dev clips, level with the trained student (0.0133). Not a picture score.",
+  "reference_meters": "v5 at 20 steps on the ten check shots, 6 Dec (D:/rudra_step21_profile/<shot>/fill/genfill.json): stripes over 0.03 on 01V 0.0781, Porch 0.0506, water 0.0605; flicker p95 over 0.10 on water 0.117; 09V stripes 0.0263, flicker 0.035. Gates 1 and 2 are written so that the shipped fill passes them.",
+  "meridian_reference": "reports/genfill_gate4_v5_20steps (1-3 Dec): v5 at 20 steps against the master, 97 Meridian frames, 64 shots: -0.16 dB [-0.77, +0.41] PU21 at -3 EV. Step 17 paired against it: +0.06 [-0.51, +0.65], per-frame spread 2.2 dB: the sizing of gate 5.",
+  "speed": "Row 57 (8 Dec, memory mode swap, one 33-frame window of 09V): 119.6 s run, model 56.3 s (transformer 40.7, VAE 12.1), composite 47.0 s. At 8 steps the transformer would take about 16 s; on two-window shots the composite, which runs beside the GPU, then becomes the slower side. Expected saving on these 58-frame shots: about 15 to 20 %."
+ },
+ "candidate": {
+  "lora": "G:/rudra_training/research_genfill_v5_20261122/rudra_genfill.safetensors (sha256 5c5d4ab4107088f86bdc8213ae2ec21c1a882cc6d942141f0e12fb7733fda5e6)",
+  "steps": 8,
+  "solver": "euler",
+  "preroll": 0,
+  "fast_low": false,
+  "everything_else": "as the app sends AI fill v5 (native/app/genfill_job.cpp genfill_arguments, the region re-render), exactly as tools/profile_genfill_1_5.py fill_args: only --steps, --solver and the output folder differ (tests/test_row33_gate.py checks it)"
+ },
+ "reference": "v5 at 20 UniPC steps, what 1.5 ships, filled in the same run as the candidate (gates 2 to 4); for gate 5 the 1-3 Dec gate4 run if it still reproduces",
+ "data": {
+  "shots": "the ten check shots of Step 21 (01V, 02V, 03V, 04V, 07V, 09V, Porch, fire, testwindow, water), the first 58 frames of each (two windows), on the analytic masters tools/profile_genfill_1_5.py made on 6 Dec (D:/rudra_step21_profile/<shot>/master). Both variants fill the same masters.",
+  "meridian": "the frames of reports/genfill_gate4_v5_20steps/selection.json (Step 10's frozen Meridian frames with at least 200 clipped pixels; 99 frames), scored by tools/genfill_gate4.py as it scored v5"
+ },
+ "gates": {
+  "order": "in this order; the first that fails ends the run and the fallback applies",
+  "1_09V_first": "09V filled at 8 Euler steps: stripes (fill_stripes_max_stops) at most 0.03 stop and flicker (fill_flicker_p95_ev) at most 0.10 EV, run.py's own meters and limits",
+  "2_no_shot_worse": "the ten shots, each filled with both variants: for stripes and for flicker, where v5 at 20 steps is within the limit the candidate must be too; where v5 is over it, the candidate may be at most 0.005 stop (stripes) or 0.01 EV (flicker) above v5's value. A meter with nothing to measure on a shot is not counted.",
+  "3_nothing_outside_the_mask": "every frame of every candidate fill: each pixel the fill did not generate (rudra.generated 0) is the master's, R G B bit for bit",
+  "4_speed": "the ten candidate fills' total wall time at least 15 % below the ten reference fills', the two alternating shot by shot in one run (memory mode auto, RUDRA_GENFILL_PROFILE=1 for both). Below 15 % a second mode is not worth offering.",
+  "5_meridian": "first, 5 of the reference's frames are filled again at 20 steps with today's code: if their scores differ from the 1-3 Dec rows by 1e-6 dB or more, the whole reference is filled again and that is used. Then the candidate minus v5 at 20 steps, PU21-PSNR at -3 EV inside the clipped region, paired by frame, mean over frames with a 95 % interval by bootstrap over shots (20,000 draws, seed 20261208): pass when the lower end is above -0.60 dB. 0 and +3 EV and the fill time are reported. Sizing: a candidate equal to v5 would show an interval about 0.55 dB either side (Step 17's pairing), so this gate catches a loss of about 0.6 dB or more, not a small one; gates 1 and 2 carry the failure fewer steps are known for (stripes)."
+ },
+ "after_pass": "the app's AI fill gains 'Fast (8 steps)' under Advanced, off by default; on, genfill_arguments sends --steps 8 --solver euler. App test, user guide and release notes with this gate's numbers. The default stays 20 steps.",
+ "after_fail": "closed, nothing built: AI fill v5 at 20 steps stays the only mode. Row 35 (AI fill v6, 'only if row 33 fails') is Ahmed's decision, as is whether the release notes name it.",
+ "compute": "GPU: gate 1 one 58-frame fill (about 3 to 5 min); gates 2 to 4 nineteen more (about 1 h); gate 5 five clips again, then 99 clips of 9 frames (about 30 to 60 min; another 99 at 20 steps if the reference no longer reproduces). Disk: about 0.75 GB a fill on D: (15 GB for twenty; D: had 23 GB free on 8 Dec).",
+ "tools": "tools/row33_fast_v5_gate.py (tests/test_row33_gate.py), tools/genfill_gate4.py; tmp/ROW33_FAST_V5_GATE_1_5.cmd runs it all in order. Writes reports/row33/gate.json and gate.md."
+}
