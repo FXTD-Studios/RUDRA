@@ -238,6 +238,9 @@ A **Queue** tab renders a list of shots, on either route.
 - **Queued shots keep the settings they were added with.** When the Deliver tab has changed since, the Queue tab
   says so and **Use the Deliver tab's** updates the waiting shots. A movie asked of a single still says it renders
   an EXR still.
+- **A queue that cannot start says why.** When a queue cannot even start (its lock, its file or its saved state),
+  the Log now says which queue stopped and why. Before, it ended without a word and still looked as if it were
+  waiting.
 
 ## Keep super-whites
 
@@ -371,6 +374,19 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   -0.51 to +0.65), so it passed neither registered gate and is not in 1.5: AI fill stays v5 at 20 steps
   (`configs/experiments/step17_fill_detail_on_master_1_5.json`, result_2026_12_04).
 
+## Privacy and licences
+
+- **ONNX Runtime's telemetry is off.** ONNX Runtime's official builds can write telemetry events (on Windows through
+  Windows' event tracing, on by default). RUDRA now turns them off when it starts, on every system.
+- **DirectML in the privacy policy.** On Windows, Microsoft's DirectML (which runs RUDRA's models on the GPU) writes
+  diagnostic events through Windows' event tracing too, and RUDRA cannot turn those off: Windows decides whether
+  they are sent to Microsoft, under your diagnostic data setting (Settings > Privacy & security > Diagnostics &
+  feedback). Nothing goes to FXTD Studios, and RUDRA still has no account and no telemetry of its own. Details:
+  [PRIVACY.md](PRIVACY.md), section 3. The macOS and Linux builds do not use DirectML.
+- **The Linux package names its system libraries.** The libraries in `lib/` that come from the build system are
+  listed with their package, version and licence in `licenses/system-libraries.txt`, and each package's licence
+  files are in `licenses/system/`. ICU 73.2, which comes with Qt, is now in [NOTICE](../NOTICE) with its licence.
+
 ## For developers
 
 - Training-data tools for later releases: SDR paths through OCIO, a damage stage, camera moves through HDRIs, a pair
@@ -382,6 +398,9 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   what is held, so the set can only grow.
 - CI runs the release workflow on every pull request into main labelled `release`. Publishing still happens only
   from a tag.
+- **The GPU parity probe finishes on Direct3D 12.** `rudra-gpu-parity` stopped inside the NVIDIA driver once it had
+  made every check; the static hold and the timings now run on a device of their own. `--one-device` keeps the old
+  way, and `--debug-layer` turns on Direct3D's debug layer (D3D12, D3D11).
 
 ## Credits
 
