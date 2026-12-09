@@ -134,7 +134,7 @@ def cmd_freeze(a) -> int:
     if SET.exists():
         old = json.loads(SET.read_text(encoding="utf-8"))
         if old["manifest_sha256"] != hashlib.sha256(raw).hexdigest() or [i["asset_id"] for i in old["items"]] != [i["asset_id"] for i in items]:
-            sys.exit(f"{SET.name} is frozen and the corpus differs now: stop and tell Claude")
+            sys.exit(f"{SET.name} is frozen and the corpus differs now: stop and look into it before going on")
         print(f"already frozen: {len(items)} frames")
         return 0
     SET.write_text(json.dumps({

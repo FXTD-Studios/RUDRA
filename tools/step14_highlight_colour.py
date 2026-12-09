@@ -249,7 +249,7 @@ def cmd_freeze(a):
     ch = json.loads((OUT / "choice.json").read_text(encoding="utf-8"))
     reg = json.loads(EXP.read_text(encoding="utf-8"))
     if reg.get("frozen_choice") and (reg["frozen_choice"]["a"], reg["frozen_choice"]["b"]) != (ch["a"], ch["b"]):
-        sys.exit("a different choice is already frozen: stop and tell Claude")
+        sys.exit("a different choice is already frozen: stop and look into it before going on")
     reg.setdefault("frozen_choice", {"frozen": time.strftime("%Y-%m-%d"), "a": ch["a"], "b": ch["b"],
                                      "note": "chosen on train/val only, before any Meridian or check-shot scoring"})
     EXP.write_text(json.dumps(reg, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

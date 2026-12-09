@@ -91,7 +91,7 @@ def main(argv=None) -> int:
                 for p in shots_now]
         if frozen and frozen.get("shots") != rows:
             sys.exit("the check shots are already frozen in the registration and differ from what is in "
-                     f"{a.video} now: stop and tell Claude")
+                     f"{a.video} now: stop and look into it before going on")
         if not frozen:
             import datetime
             reg.setdefault("baselines_measured", {})["check_shots"] = {
@@ -120,7 +120,7 @@ def main(argv=None) -> int:
     for mv in movies:
         sha = hashlib.sha256(mv.read_bytes()).hexdigest()
         if frozen and {r["shot"]: r["sha256"] for r in frozen["shots"]}.get(mv.name) != sha:
-            sys.exit(f"{mv.name} is not the frozen check shot (SHA-256 changed): stop and tell Claude")
+            sys.exit(f"{mv.name} is not the frozen check shot (SHA-256 changed): stop and look into it before going on")
         meters = {"analytic_shoulder": Meter(), **({"step10": Meter()} if net else {})}
         allf = list(frames(mv, a.width))   # the shots are short (seconds); kept whole for the mirrored ends
         for i, f in enumerate(allf):

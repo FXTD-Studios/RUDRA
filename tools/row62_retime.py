@@ -59,7 +59,7 @@ def main(argv=None) -> int:
         print(f"run {i + 1}: {name} {wall:.0f} s", flush=True)
     med = {n: statistics.median([r["wall_s"] for r in rows if r["shot"] == n]) for n in ("02V", "03V", "04V")}
     ratio = med["04V"] / med["02V"]
-    verdict = "not reproduced: row 62 closes" if ratio <= LIMIT else "04V is slower: Claude looks at why"
+    verdict = "not reproduced: row 62 closes" if ratio <= LIMIT else "04V is slower: find out why before closing row 62"
     L = ["# Row 62: quiet re-time of 04V against 02V and 03V", "",
          f"{time.strftime('%Y-%m-%d %H:%M')}; {a.exe.name}; row 20 gate settings; order {', '.join(ORDER)}.", "",
          "| run | shot | wall s | the export's own s |", "|---|---|---|---|"]

@@ -16,6 +16,19 @@ set "MODE=%~1"
 set "TARGETS=--target RUDRA rudra_app_tests rudra_tests"
 if /i "%MODE%"=="app" set "TARGETS=--target RUDRA"
 
+rem 9 Dec 2026: scripts\NATIVE_GATE_B.ps1 configures this folder with the tests and the CLI off, and then the
+rem build below stopped with MSB1009 (rudra_app_tests.vcxproj not in the build). Turn them back on first; the
+rem rest of the cache (generator, Qt, the probe) stays as it is.
+findstr /b /c:"RUDRA_BUILD_TESTS:BOOL=ON" "%B%\CMakeCache.txt" >nul 2>&1 && findstr /b /c:"RUDRA_BUILD_CLI:BOOL=ON" "%B%\CMakeCache.txt" >nul 2>&1
+if errorlevel 1 (
+  echo [0/3] Turning the tests and the CLI back on in %B% ^(NATIVE_GATE_B.ps1 turns them off^)...
+  "%CMAKE%" -S native -B %B% -DRUDRA_BUILD_TESTS=ON -DRUDRA_BUILD_CLI=ON > "%LOGS%\configure_1_5.log" 2>&1
+  if errorlevel 1 (
+    echo CONFIGURE FAILED. See %LOGS%\configure_1_5.log
+    pause
+    exit /b 1
+  )
+)
 echo [1/3] Building (%B%, Release)...  log: %LOGS%\build_1_5.log
 "%CMAKE%" --build %B% --config Release %TARGETS% -- /m /v:m > "%LOGS%\build_1_5.log" 2>&1
 if errorlevel 1 (

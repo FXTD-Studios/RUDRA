@@ -1,7 +1,7 @@
 # RUDRA 1.4 plan: the Batch tab
 
-Written 24 Nov 2026, after the mockup was approved (Design canvas "RUDRA Batch tab mockup",
-https://claude.ai/artifact/9snKd3H2xDvVK4JPdV5JJf: the tab and the sheet shown before a batch starts).
+Written 24 Nov 2026, after the mockup was approved (design canvas "RUDRA Batch tab mockup", outside the repository:
+the tab and the sheet shown before a batch starts).
 Status: **moved into 1.3.0 (24 Nov 2026, Ahmed)**. Built in 1.3: the tab with both queues in one list (steps 3 and 6
 in part; see "In 1.3.0" at the end). Steps 1, 2, 4, 5 (one runner for both routes, presets, the sheet before
 starting) stay for 1.3.x / 1.4.

@@ -45,7 +45,7 @@ def export_bright(exe: Path, shot: Path, out: Path, grade: Path) -> None:
         raise SystemExit(f"export failed ({shot.name}, bright hold on): {said}")
     report = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.is_file() else {}
     if report.get("bright_hold") != "on":
-        raise SystemExit(f"{shot.name}: the export's report does not say bright_hold on ({sidecar}): stop and tell Claude")
+        raise SystemExit(f"{shot.name}: the export's report does not say bright_hold on ({sidecar}): stop and look into it before going on")
 
 
 def main(argv=None) -> int:

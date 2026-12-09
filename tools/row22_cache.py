@@ -245,7 +245,7 @@ def cmd_dev(a) -> int:
         sys.exit(f"{out}: under 3 GB free; free some space or pass --out on another drive")
     items = json.loads((REPO / "configs" / "compare_set_realsdr_dev_1_5.json").read_text(encoding="utf-8"))["items"]
     if {i["title"] for i in items} - {"Cosmos Laundromat", "Nocturne", "Sparks"}:
-        sys.exit("the development set holds another title: stop and tell Claude")
+        sys.exit("the development set holds another title: stop and look into it before going on")
     shots = defaultdict(list)
     for it in items:
         shots[f"{it['title']}:{it['shot']}"].append(it)

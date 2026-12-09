@@ -491,7 +491,7 @@ def cmd_freeze(a):
     sha = _sha(MODEL)
     fz = reg.get("frozen_detector")
     if fz and fz["sha256"] != sha:
-        sys.exit("a different detector is already frozen in the registration: stop and tell Claude")
+        sys.exit("a different detector is already frozen in the registration: stop and look into it before going on")
     if not fz:
         d = json.loads(MODEL.read_text(encoding="utf-8"))
         reg["frozen_detector"] = {"frozen": time.strftime("%Y-%m-%d"), "file": "models/step16_detector.json",
