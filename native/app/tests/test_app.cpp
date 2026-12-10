@@ -7702,10 +7702,14 @@ TEST(AppSimple, TheViewMenuDoesWhatTheCompareControlsDid) {
         if (a) a->trigger();
     };
     act("viewSdr");
-    EXPECT_EQ(w.session().show, "baseline");
+    EXPECT_EQ(w.session().show, "sdr");   // the SDR as opened, not the baseline (10 Dec 2026)
     EXPECT_TRUE(w.findChild<QPushButton*>("viewMenuBtn")->text().contains("Original SDR"));
+    w.session().set_wipe_sources("model", "sdr");   // sides left flipped by an earlier A | B
+    w.session().toggle_wipe();
     act("viewWipe");
     EXPECT_TRUE(w.session().wipe.has_value());
+    EXPECT_EQ(w.session().wipe_left, "sdr");   // what the item says: SDR left, HDR right
+    EXPECT_EQ(w.session().wipe_right, "model");
     act("viewFalseColour");
     EXPECT_EQ(w.session().view_layer, 1);
     act("viewChanged");
