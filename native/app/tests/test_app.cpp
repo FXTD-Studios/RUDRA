@@ -59,6 +59,7 @@
 #include "json_lines.hpp"
 #include "rudra/core/hdr10.hpp"
 #include "rudra/video/ffmpeg_check.hpp"   // A2 test: is prores_ks there
+#include "rudra/deliver/sequence_encode.hpp"   // A2 test: the movie's colour tags
 #include "rudra/platform/hash.hpp"
 #include "scope_widgets.hpp"
 #include "genfill_review.hpp"
@@ -12907,16 +12908,17 @@ TEST(AppSecondAudit, BatchMakesAMovieOfAnImageSequenceOnTheAnalyticRoute) {
         EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate" / "plate_frames" / (std::string("plate.") + num + ".exr")))
             << listing;
     }
-    // four frames in the movie, ProRes, tagged PQ
+    // four frames in the movie, ProRes, tagged PQ BT.2020 as the encoder checks it (ffprobe alone can say "unknown"
+    // for a ProRes stream's transfer: the tags are in its frame header and the colr atom)
     QProcess probe;
     probe.start("ffprobe", {"-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
-                            "stream=codec_name,nb_read_frames,color_transfer", "-of", "csv=p=0",
-                            QString::fromStdString(mov.string())});
+                            "stream=codec_name,nb_read_frames", "-of", "csv=p=0", QString::fromStdString(mov.string())});
     ASSERT_TRUE(probe.waitForFinished(30000));
     const QString info = QString::fromUtf8(probe.readAllStandardOutput()).trimmed();
     EXPECT_TRUE(info.startsWith("prores")) << info.toStdString();
-    EXPECT_TRUE(info.contains("smpte2084")) << info.toStdString();
     EXPECT_TRUE(info.endsWith(",4")) << info.toStdString();
+    const auto tags = rudra::verify_sequence_tags(mov, "prores4444");
+    EXPECT_TRUE(bool(tags)) << (tags ? std::string() : tags.error().message);
     w.batch_queue().remove({job.id});
     QSettings().clear();
     std::filesystem::remove_all(root);
@@ -13650,7 +13652,8 @@ TEST(AppReflection, AFreeShapeIsDrawnEditedAndKeyed) {
     ASSERT_TRUE(cx);
     // frame 0 is a key: that key alone
     cx->setValue(cx->value() + 5.0);
-    EXPECT_NEAR(w.session().grade.reflection.keys[0].window.cx - r.keys[0].window.cx, 0.05f, 1e-4);
+    EXPECT_NEAR(w.session().grade.reflection.keys[0].window.cx, cx->value() / 100.0, 1e-4);   // as the box shows it
+    EXPECT_NEAR(w.session().grade.reflection.keys[0].window.cx - r.keys[0].window.cx, 0.05f, 0.006);
     EXPECT_NEAR(w.session().grade.reflection.keys[1].window.cx, r.keys[1].window.cx, 1e-6);
     QSettings().clear();
 }

@@ -1493,6 +1493,7 @@ ReflectionWindow reflection_free_window(const std::vector<std::array<double, 2>>
     const double W = width, H = height;
     ReflectionWindow w = like;
     w.free = true;
+    w.ellipse = false;   // a free shape is never an ellipse, as the project and master readers set it
     w.angle_deg = 0.0f;
     w.cx = float(std::clamp((x0 + x1) / 2.0 / W, -0.5, 1.5)), w.cy = float(std::clamp((y0 + y1) / 2.0 / H, -0.5, 1.5));
     w.w = float(std::clamp((x1 - x0) / W, 0.005, 2.0)), w.h = float(std::clamp((y1 - y0) / H, 0.005, 2.0));

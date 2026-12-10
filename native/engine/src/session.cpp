@@ -575,6 +575,7 @@ ReflectionState clamped(ReflectionState r) {
     for (auto& pt : w.points)   // 10 Dec 2026: a free shape's points
         pt = {std::clamp(ff(pt[0], 0.0f), -2.0f, 2.0f), std::clamp(ff(pt[1], 0.0f), -2.0f, 2.0f)};
     if (w.free && w.points.size() < 3) w.points = reflection_points_like(ReflectionWindow{});   // never a shape without points
+    if (w.free) w.ellipse = false;   // one rule with the readers (project, master): a free shape is not an ellipse
     for (ReflectionKey& k : r.keys) {   // 1.5 (10 Dec 2026): each key as the window and amount are
         ReflectionState one;
         one.window = k.window, one.amount = k.amount;

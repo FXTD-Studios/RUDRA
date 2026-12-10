@@ -1501,6 +1501,7 @@ public:
     bool reflection_drawing() const { return refl_drawing_; }
     void set_reflection_editing(bool on);   // 10 Dec 2026: Edit points on a free shape
     bool reflection_editing() const { return refl_editing_; }
+    bool viewer_cleans_skies() const { return engine_clean_skies_; }   // 10 Dec 2026: the running engine applies Clean skies
     // false: not drawing or editing a window. alt: Alt held (Edit points: Alt-click takes a point away).
     bool reflection_drag(double x0, double y0, double x1, double y1, bool alt = false);
     bool reflection_drag_end();

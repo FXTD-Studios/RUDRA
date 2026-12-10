@@ -338,6 +338,7 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
                     for (auto& k : r.keys) k.window.points = pts;
                 }
                 r.window.free = true;
+                r.window.ellipse = false;   // the points above came from the shape that was there
             } else {
                 r.window.free = false;
                 r.window.ellipse = kind == "ellipse";
