@@ -1004,6 +1004,11 @@ void MainWindow::show_keyboard() {
 
 void MainWindow::session_changed(std::uint32_t what) {
     if (what & (Session::Grade | Session::Peak | Session::Delivery)) mark_dirty();   // what a project keeps
+    // 10 Dec 2026: Clean skies is in the frames the viewer decodes (start_engine): a change, or its undo, decodes
+    // them again. With the model it does nothing (the master's clean is analytic only).
+    if ((what & Session::Grade) && !frames_.empty() && !headroom_routed() &&
+        engine_clean_skies_ != (session_.grade.clean_skies && !use_model_))
+        start_engine(frames_, current_);
     // The clip fill is in the fields, not the composite: a change (or its
     // undo) composes the frames again. With the model it does nothing.
     if ((what & Session::Grade) && !use_model_ && !frames_.empty() && !headroom_routed()) {
@@ -1548,9 +1553,13 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     source_sizes_ = std::make_shared<SourceSizes>();
     source_sizes_->size.assign(files.size(), {0, 0});
     source_sizes_->colour.resize(files.size());
+    source_sizes_->bits.assign(files.size(), 0);
+    // 10 Dec 2026: the viewer shows Clean skies where the master applies it (deliver clean_skies_applies: the analytic
+    // route, the switch on, an 8-bit source), so an artifact the master does not have is not judged on screen.
+    engine_clean_skies_ = session_.grade.clean_skies && !use_model_;
     engine_ = std::make_unique<FrameEngine>(
         [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_,
-         dead = dead_fix_](int i) -> Result<SdrImage> {
+         dead = dead_fix_, clean = engine_clean_skies_](int i) -> Result<SdrImage> {
 #ifdef RUDRA_HAVE_STILL_DECODE
             // Playing a movie: the decoder that runs in order (MovieFeeder).
             std::shared_ptr<MovieFeeder> feeder;
@@ -1560,8 +1569,18 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
             }
             if (feeder && feeder->covers(i))
                 if (auto img = feeder->take(i)) {
-                    std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, where its pixels land at this size
-                    if (!dead->pixels.empty()) fix_dead_pixels(img->buffer(), dead->pixels, dead->w, dead->h);
+                    {
+                        std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, where its pixels land at this size
+                        if (!dead->pixels.empty()) fix_dead_pixels(img->buffer(), dead->pixels, dead->w, dead->h);
+                    }
+                    // 10 Dec 2026: Clean skies on the feeder's frame, at the preview's size while playing (its radius
+                    // scales with the width; the frame decodes again at full size where playback stops).
+                    int bits = 0;
+                    {
+                        std::lock_guard lock(sizes->mu);
+                        bits = sizes->last_bits;
+                    }
+                    if (clean && bits == 8) clean_skies_sdr(img->buffer());
                     return std::move(*img);
                 }
             auto file = ensure_frame_file(files[std::size_t(i)]);   // a movie's frame is extracted on first use
@@ -1576,7 +1595,12 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
                 std::lock_guard lock(sizes->mu);
                 sizes->size[std::size_t(i)] = {d->rgb.width(), d->rgb.height()};
                 sizes->colour[std::size_t(i)] = d->colour;
+                sizes->bits[std::size_t(i)] = d->bits;
+                sizes->last_bits = d->bits;
             }
+            // 10 Dec 2026: Clean skies as the master runs it (deliver clean_skies_frame, no temporal pass on a single
+            // frame): at the frame's own size, before the preview's fit, so the viewer shows the master's SDR.
+            if (clean && d->bits == 8) clean_skies_sdr(d->rgb.buffer());
             // The Studio's preview: 1600 on the long side (ui/server.py _fit);
             // masters decode again at full size.
             return fit_max_side(d->rgb, side);
@@ -1990,6 +2014,7 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
         pixel = play_hold_.pixel_step();
     }
     present_frame(*f.sdr, f.fields->fields, scalars, model, header, own, pixel);
+    if (!play_.isActive() && !f.from_cache) sync_inspector_card();   // 10 Dec 2026: the frame's depth is known now
     // A tick came while this frame was on its way: the next step now, not a
     // whole tick later (that halved the rate whenever a frame ran a little long).
     if (play_.isActive() && play_tick_missed_) {
@@ -2145,7 +2170,7 @@ void MainWindow::sync_inspector_card() {
     const auto& g = session_.grade;
     const bool sw = g.headroom_policy != HeadroomPolicy::Disabled;
     hl_clean_skies_->set_on(g.clean_skies);
-    hl_clean_skies_->set_hint(g.clean_skies ? QStringLiteral("on: banding smoothed") : QStringLiteral("off"));
+    hl_clean_skies_->set_hint(clean_skies_hint());   // 10 Dec 2026: what it does to this shot, not only the switch
     hl_super_whites_->set_on(sw);
     hl_super_whites_->set_hint(sw ? QStringLiteral("on: detail above white kept") : QStringLiteral("off: rebuilt"));
     hl_ai_fill_->set_on(ai_generation_);
@@ -2162,6 +2187,22 @@ void MainWindow::sync_inspector_card() {
         // Deliver has its own Add to Batch in its Render card: one button per page
         if (QWidget* foot = insp_render_->parentWidget()) foot->setVisible(workspace_ != "simple" && shown_tab() != "deliver");
     }
+}
+
+QString MainWindow::clean_skies_hint() const {
+    // 10 Dec 2026: "on: banding smoothed" was shown on every shot, also where the master does nothing (a 10-bit
+    // movie decodes to 16-bit frames; the learned routes): the words now say what the master gets.
+    if (!session_.grade.clean_skies) return QStringLiteral("off");
+    if (use_model_ || aces_routed()) return QStringLiteral("on: does nothing in the learned route");
+    int bits = 0;
+    if (source_sizes_) {
+        std::lock_guard lock(source_sizes_->mu);
+        if (current_ >= 0 && std::size_t(current_) < source_sizes_->bits.size()) bits = source_sizes_->bits[std::size_t(current_)];
+        if (!bits) bits = source_sizes_->last_bits;
+    }
+    if (bits > 8) return QStringLiteral("on: nothing to do, the source is deeper than 8 bits");
+    if (bits == 8) return QStringLiteral("on: banding smoothed");
+    return QStringLiteral("on");
 }
 
 void MainWindow::sync_ui() {

@@ -1310,9 +1310,15 @@ private:
         std::mutex mu;
         std::vector<std::pair<int, int>> size;
         std::vector<std::optional<StillColour>> colour;
+        std::vector<int> bits;                    // 10 Dec 2026: each decoded frame's bits (DecodedSdr::bits), 0 until decoded
+        int last_bits = 0;                        // the last frame's, for the movie feeder's frames (one source, one depth)
     };
     std::shared_ptr<SourceSizes> source_sizes_;
     int preview_max_side_ = 1600;                 // media/still.hpp kPreviewMaxSide
+    // 10 Dec 2026: the viewer cleans an 8-bit frame as the master does (Step 15, deliver clean_skies_frame): whether
+    // the engine running now was started with it (analytic and Clean skies on), so a change decodes the frames again.
+    bool engine_clean_skies_ = false;
+    QString clean_skies_hint() const;             // the Clean skies row's words: what it does to this shot, in this route
 
     // Headroom preview (E1). The driver is destroyed before the engine.
     bool headroom_capable_ = false;
