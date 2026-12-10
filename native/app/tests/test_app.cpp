@@ -1143,6 +1143,18 @@ TEST(AppDeliver, AutoChoosesForTheShotAndSaysWhy) {
     EXPECT_EQ(w.deliver_choice().image, "exr32");
     EXPECT_FALSE(w.deliver_choice().ai_fill);
     EXPECT_NE(w.session().source_curve(), SourceCurve::Unknown);
+#ifdef RUDRA_HAVE_STILL_DECODE
+    // PR #109 review: a folder opened over the shot replaces it without closing it; Auto's line for the old shot goes.
+    const auto dir = std::filesystem::temp_directory_path() / "rudra-auto-note-next-shot";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    QImage next(64, 36, QImage::Format_RGB888);
+    next.fill(QColor(120, 120, 120));
+    ASSERT_TRUE(next.save(QString::fromStdString((dir / "next_0001.png").string())));
+    w.open_source(QString::fromStdString(dir.string()), true);
+    EXPECT_TRUE(note->isHidden());
+    EXPECT_TRUE(note->text().isEmpty()) << note->text().toStdString();
+#endif
 }
 
 TEST(AppMeasure, TheFramePanelAndBarsShowTheMeasurement) {

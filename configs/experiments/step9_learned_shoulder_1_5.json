@@ -51,7 +51,7 @@
           "+3ev": 24.58
         }
       },
-      "note": "Step 5's rule-based shoulder was dropped (it did not beat the fixed one), so `fixed_shoulder` is that baseline. Oracle = each shot's best (knee, stops) chosen against its own truth: the ceiling for a one-answer-per-shot shoulder, not a method."
+      "note": "Step 5's rule-based shoulder was dropped (it did not beat the fixed one), so `fixed_shoulder` is that baseline. Oracle = each shot's best (knee, stops) by mean absolute log error against its own truth: a log-error oracle, close to but not by construction the PU21 ceiling (review_corrections.oracle); not a method."
     }
   },
   "success_criteria": {
@@ -92,7 +92,7 @@
         "+3ev": 23.77
       }
     },
-    "gate": "PASS by its letter: beats fixed on test at both EVs; below code 140 at most 0.009 stop; no flicker (one answer per shot)",
+    "gate": "PU21 and code-140 parts met: beats fixed on test at both EVs; below code 140 at most 0.009 stop. The flicker part (T-gate p95) was not measured, so the registered gate is not claimed as passed (review_corrections.flicker)",
     "caveats": [
       "paired bootstrap 95 % intervals of the gain cross zero (test -3 EV -0.16..+0.81, +3 EV -0.18..+0.62); better on 30 / 29 of 49 shots, worse on 11 / 7",
       "loses slightly on test aces2, agx and bt2390 (+3 EV); wins mostly on aces1, clip, hable, camera_log",
@@ -143,7 +143,7 @@
           -0.22,
           0.23
         ],
-        "gate": "PASS by its letter"
+        "gate": "PU21 and code-140 parts met; flicker part not measured (review_corrections.flicker)"
       },
       "v2_per_set": {
         "meridian_test_143": {

@@ -88,8 +88,10 @@ def check_sentinel(dst: Path, payload: dict) -> None:
         path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         return
     existing = json.loads(path.read_text(encoding="utf-8"))
+    # PR #109 review: the renderer's settings too (the paths that could be drawn, the vendor LUTs found among them,
+    # the exposure jitter and the codec share), so an append never mixes pairs rendered two ways.
     keys = ("hdr_io_version", "storage", "target_size", "tonemap", "tonemap_ev",
-            "sdr_encoding")
+            "sdr_encoding", "sdr_paths", "ev_jitter", "codec_probability")
     for key in keys:
         if existing.get(key) != payload.get(key):
             raise SystemExit(

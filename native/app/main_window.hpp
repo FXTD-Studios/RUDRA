@@ -906,6 +906,7 @@ private:
     void adopt_model(std::shared_ptr<LoadedModel> loaded, const std::function<void(bool, QString)>& done);
     void set_model_pills();
     void close_frames();
+    void clear_auto_note();   // PR #109 review: Auto's line goes with its shot
     void step_to(int i);
     void toggle_play();
     void frame_ready(const ReadyFrame& f, const ModelConstants& model);

@@ -252,7 +252,7 @@ def load_cache(path):
     for line in Path(path).read_text(encoding="utf-8").splitlines():
         if line.strip():
             e = json.loads(line)
-            if "features" in e:
+            if e.get("features") is not None and e.get("pu"):   # the same test `features` uses for done (PR #109 review)
                 shots.append(e)
     return shots
 
@@ -447,7 +447,8 @@ def cmd_eval(a) -> int:
         Path(a.report).write_text(text, encoding="utf-8")
     if a.json:
         Path(a.json).write_text(json.dumps({"summary": summ, "shots": dict(n), "below_max": below_max,
-                                            "gate_pass": ok_ev and ok_below, "picks": picks_log}, indent=1),
+                                            "pu21_code140_pass": ok_ev and ok_below, "flicker": "not measured",
+                                            "picks": picks_log}, indent=1),
                                 encoding="utf-8")
     return 0
 

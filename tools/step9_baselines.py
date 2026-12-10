@@ -189,7 +189,7 @@ def render(res: dict, sources) -> str:
             L.append(f"| {name} | {sp} | {d.get(f'{sp}/pu_-3ev', float('nan')):.2f} | {d.get(f'{sp}/pu_+3ev', float('nan')):.2f} "
                      f"| {d.get(f'{sp}/stops_above_140', float('nan')):.3f} |")
     L += ["", f"Oracle (each shot's best knee / stops on the grid): median knee {res['oracle_knee_median']}, "
-          f"median stops {res['oracle_stops_median']}. The oracle is the ceiling for a one-answer-per-shot shoulder; "
+          f"median stops {res['oracle_stops_median']}. The oracle is each shot's best grid point by log error: close to, not by construction, the PU21 ceiling; "
           "Step 9's gate asks the learned one to beat `fixed` on the test split at -3 and +3 EV."]
     return "\n".join(L) + "\n"
 

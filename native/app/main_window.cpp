@@ -1450,6 +1450,7 @@ void MainWindow::open_source(const QString& preset, bool folder) {
     } else {
         frames = {to_path(path)};
     }
+    clear_auto_note();   // PR #109 review: a movie or folder opened over a shot replaces it without close_frames
     remember_source(path);
     if (!restoring_) restore_clip_settings(path);   // 1.2.6: a clip with its own settings brings them back
     sequence_clip_.clear();   // a movie or a folder is a clip by its own path
@@ -1468,6 +1469,16 @@ void MainWindow::open_source(const QString& preset, bool folder) {
 #endif
 }
 
+// Auto's one line under its button is about the shot it ran on: hidden and emptied when that shot goes, by any path
+// (closing it, or a movie, folder or sequence opened over it). Auto sets and shows it again for the new shot.
+void MainWindow::clear_auto_note() {
+    if (auto* n = findChild<QLabel*>("deliverAutoNote")) {
+        n->clear();
+        n->setToolTip({});
+        n->hide();
+    }
+}
+
 void MainWindow::close_frames() {
     // The clip being closed keeps what is on screen, while it is still known which one it is (code
     // review, 19 Nov 2026: remember_source ran after this, found no clip open, and the grade was lost).
@@ -1475,7 +1486,7 @@ void MainWindow::close_frames() {
     sequence_clip_.clear();
     halt_playback();
     stop_headroom();
-    if (auto* n = findChild<QLabel*>("deliverAutoNote")) n->hide();   // Auto's reason was for that shot (PR #109 review)
+    clear_auto_note();   // Auto's reason was for that shot (PR #109 review)
     engine_.reset();
     ++engine_gen_;
     frames_.clear();
@@ -3261,6 +3272,7 @@ void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString&
     // (1.3.3, PR review): its first file stands for it in the Media panel and its settings, whichever frame was
     // dropped, and stepping through it never swaps the grade frame by frame as stills opened together do.
     const QString clip = seq.numbered() ? from_path(seq.files.front()) : picked;
+    clear_auto_note();   // a shot of its own: the last shot's Auto reason goes (PR #109 review)
     remember_source(clip);
     if (!restoring_) restore_clip_settings(clip);
     sequence_clip_ = seq.numbered() ? MediaLibrary::clean(clip) : QString();

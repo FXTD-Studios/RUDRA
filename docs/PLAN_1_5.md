@@ -204,7 +204,7 @@ Decisions needed from Ahmed:
 - [ ] Approve the 18-week target and opening `feature/1.5`
 - [ ] Which FXTD plates may be used for training
 - [ ] Budget and OK to upload the check shots to the four competitors for the head-to-head
-- [ ] Whether Phase 1 ships early as a 1.5 beta
+- [x] ~~Whether Phase 1 ships early as a 1.5 beta~~ No: Step 9 closed as level on 30 Nov 2026, and the fixed shoulder stays
 - [ ] Still open from November: temporal smoothing above code 250 on the analytic route; the default source curve (Auto once Phase 1 passes?)
 
 ## Every gap, and where 1.5 closes it
@@ -247,7 +247,7 @@ Decisions needed from Ahmed:
 
 ## Checklist, in order
 
-Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.5, Steps 10 and 11 and all of Step 12 included. **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
+Work top to bottom. **For 1.5 (revised 30 Nov 2026):** every step below is in 1.5, Steps 10 and 11 and all of Step 12 included. (Since then Steps 10 and 11 were run and closed without shipping, and Step 12's blind viewing and paper update follow the release: their open items are not part of the 1.5 sequence.) **Part A** needs no training and comes first; **Part B** is the training, last; **Part C** proves and releases 1.5. Items marked (Ahmed) are git, approvals or publishing, which only Ahmed does.
 
 ## Part A: no training (weeks 0 to 8)
 
@@ -335,10 +335,12 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [x] Register the experiment in `configs/experiments/` before training
 - [x] Baselines on the held-out set: analytic BT.1886, the fixed shoulder, Step 5's rule-based shoulder
 - [x] Train the small network: knee, slope, peak and the source curve, one answer per shot
-- [x] Gate: beats Step 5's rule-based shoulder in PU21-PSNR at -3 and +3 EV, flicker under 0.10 EV, nothing changed below the knee (passes by its letter; level on real footage, closed 30 Nov)
+- [x] Gate: beats the fixed shoulder in PU21-PSNR at -3 and +3 EV and nothing changed below the knee: both met; flicker under 0.10 EV was not measured, so the gate is not claimed as passed. Level on real footage: closed 30 Nov
 - [ ] ~~Engine (C++) and app: the learned shoulder replaces the rule in Source: Auto; the rule stays as the fallback~~ Dropped 30 Nov: the fixed shoulder stays
 
 ### Step 10: the time-aware residual model (weeks 10 to 15)
+
+**Closed, not in 1.5:** trained and scored against its frozen tests; it failed its gate (release notes, What is not in 1.5). The open items below were not done and are not part of the 1.5 sequence.
 
 - [x] Register the experiment before training (`configs/experiments/step10_time_aware_residual_1_5.json`, 30 Nov 2026)
 - [ ] Baselines on the held-out set and HDRTV1K: analytic, Step 9's shoulder, today's learned ACES 2.0 route
@@ -351,6 +353,8 @@ Starts only when Step 8's data report passes. Train at night; keep the GPU free 
 - [ ] App and OFX: the new route for everyday SDR; ACES 2.0 route kept for ACES-made SDR; per-region fallback wired in; tried in Resolve and Nuke (Ahmed)
 
 ### Step 11: AI fill v6 (weeks 11 to 16, alongside Step 10)
+
+**Closed, not in 1.5:** the 8-step distillation was trained and was no closer to v5's 20-step result than v5 at 8 steps, so AI fill stays v5 at 20 steps (release notes). The open items below were not done and are not part of the 1.5 sequence.
 
 - [x] Register v6 before training (`configs/experiments/step11_ai_fill_v6_1_5.json`, 30 Nov 2026)
 - [ ] Train v6 in ACEScct, mask-limited, per-region fallback kept; mirrored pre-roll for frame 1; covers saturated regions; replaces v4's region re-render
