@@ -318,7 +318,7 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
         });
         // Painted masks (3.3): strokes while a band is armed, the wheel sizes the brush.
         viewer_->on_paint([this](double x0, double y0, double x1, double y1, bool erase) {
-            if (reflection_drag(x0, y0, x1, y1)) return;   // 1.5: drawing the Reflection window
+            if (reflection_drag(x0, y0, x1, y1, erase)) return;   // 1.5: drawing the Reflection window (10 Dec: or its points)
             paint_stroke(x0, y0, x1, y1, erase);
         });
         viewer_->on_paint_end([this] {

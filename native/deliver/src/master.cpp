@@ -34,6 +34,21 @@
 namespace rudra {
 namespace {
 
+// 10 Dec 2026: a free reflection shape's points as [[x, y], ...] (the window's own frame), and back. A point that is not
+// two numbers is dropped; reflection_window_error then refuses a shape left with fewer than 3.
+nlohmann::json reflection_points_json(const std::vector<std::array<float, 2>>& pts) {
+    nlohmann::json a = nlohmann::json::array();
+    for (const auto& p : pts) a.push_back({p[0], p[1]});
+    return a;
+}
+std::vector<std::array<float, 2>> reflection_points_from_json(const nlohmann::json& holder) {
+    std::vector<std::array<float, 2>> pts;
+    if (!holder.contains("points") || !holder["points"].is_array()) return pts;
+    for (const auto& p : holder["points"])
+        if (p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number()) pts.push_back({p[0].get<float>(), p[1].get<float>()});
+    return pts;
+}
+
 Result<Primaries> primaries_of(const std::string& s) {
     if (s == "rec709") return Primaries::Rec709;
     if (s == "rec2020") return Primaries::Rec2020;
@@ -198,6 +213,12 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
             if (rj.contains("window")) {
                 const auto& w = rj.at("window");
                 rf.window.ellipse = w.value("shape", std::string("ellipse")) != "rectangle";
+                rf.window.free = w.value("shape", std::string("ellipse")) == "free";   // 10 Dec 2026
+                if (rf.window.free) {
+                    rf.window.ellipse = false;
+                    rf.window.smooth = w.value("smooth", true);
+                    rf.window.points = reflection_points_from_json(w);
+                }
                 rf.window.cx = w.value("cx", 0.5f), rf.window.cy = w.value("cy", 0.5f);
                 rf.window.w = w.value("w", 0.4f), rf.window.h = w.value("h", 0.4f);
                 rf.window.angle_deg = w.value("angle", 0.0f), rf.window.feather = w.value("feather", 0.03f);
@@ -214,6 +235,8 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
                     ReflectionKey k;
                     k.frame = kj.value("frame", 0);
                     k.window.ellipse = rf.window.ellipse;
+                    k.window.free = rf.window.free, k.window.smooth = rf.window.smooth;   // 10 Dec 2026
+                    if (k.window.free) k.window.points = kj.contains("points") ? reflection_points_from_json(kj) : rf.window.points;
                     k.window.cx = kj.value("cx", 0.5f), k.window.cy = kj.value("cy", 0.5f);
                     k.window.w = kj.value("w", 0.4f), k.window.h = kj.value("h", 0.4f);
                     k.window.angle_deg = kj.value("angle", 0.0f), k.window.feather = kj.value("feather", 0.03f);
@@ -314,17 +337,24 @@ std::string master_request_json(const MasterRequest& q) {
     if (!q.clean_skies) j["clean_skies"] = false;
     if (q.reflection.enabled) {   // 1.5 (5 Dec 2026)
         const ReflectionRequest& rf = q.reflection;
-        j["reflection"] = {{"window", {{"shape", rf.window.ellipse ? "ellipse" : "rectangle"}, {"cx", rf.window.cx}, {"cy", rf.window.cy},
+        j["reflection"] = {{"window", {{"shape", rf.window.free ? "free" : rf.window.ellipse ? "ellipse" : "rectangle"}, {"cx", rf.window.cx}, {"cy", rf.window.cy},
                                        {"w", rf.window.w}, {"h", rf.window.h}, {"angle", rf.window.angle_deg},
                                        {"feather", rf.window.feather}}},
                            {"amount", rf.amount}, {"glass", rf.glass}, {"glass_falloff", rf.glass_falloff}, {"view", rf.view},
                            {"source_bits", rf.source_bits}};
         if (!rf.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys, so a master without them reads as before
             auto keys = nlohmann::json::array();
-            for (const auto& k : rf.keys)
-                keys.push_back({{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
-                                {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}});
+            for (const auto& k : rf.keys) {
+                nlohmann::json kj = {{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
+                                     {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}};
+                if (rf.window.free) kj["points"] = reflection_points_json(k.window.points);   // 10 Dec 2026
+                keys.push_back(std::move(kj));
+            }
             j["reflection"]["keys"] = std::move(keys);
+        }
+        if (rf.window.free) {   // 10 Dec 2026: a free shape (only then, so a master without one reads as before)
+            j["reflection"]["window"]["smooth"] = rf.window.smooth;
+            j["reflection"]["window"]["points"] = reflection_points_json(rf.window.points);
         }
     }
     if (!q.dead_pixels.empty())

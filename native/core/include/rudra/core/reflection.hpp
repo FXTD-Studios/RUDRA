@@ -133,17 +133,48 @@ ReflectionShotReport separate_reflection_shot(int frames, const std::function<Re
 // frame fractions (cx, w across the width; cy, h down the height), with a soft edge `feather` (a share of the frame
 // height) that fades from 1 inside to 0 at feather beyond the edge. The same window at any frame size gives the same
 // region, so the viewer's preview and the export agree.
+//
+// 10 Dec 2026 (Ahmed: "a free mask we can draw as we want, animate, autokey like Nuke, and soften its edges"): a third
+// shape, free: a closed outline through `points`, a smooth curve (closed Catmull-Rom) or straight edges. The points sit
+// in the window's own frame (x across, y down, -0.5..0.5 of w and h before the rotation), so X, Y, W, H and Angle move,
+// size and turn a free shape as they do the others, and each key can hold its own points (they move point by point).
+// The edge: feather > 0 fades outward (as before), feather < 0 inward (0 at the outline, 1 at |feather| inside), as
+// Nuke's feather does.
 struct ReflectionWindow {
     bool ellipse = true;
     float cx = 0.5f, cy = 0.5f;     // centre, 0..1 of width / height
     float w = 0.4f, h = 0.4f;       // size, 0..1 of width / height
     float angle_deg = 0.0f;         // clockwise
-    float feather = 0.03f;          // soft edge, a share of the frame height (0: hard)
+    float feather = 0.03f;          // soft edge, a share of the frame height (0: hard; < 0: inward)
+    bool free = false;              // a free shape: `points` (then `ellipse` is not used)
+    bool smooth = true;             // free: a smooth curve through the points; false: straight edges
+    std::vector<std::array<float, 2>> points;   // free: 3 or more, in the window's own frame (see above)
     bool operator==(const ReflectionWindow&) const = default;
 };
 
-// Empty when valid: finite values, size in (0, 2], centre in [-0.5, 1.5], feather in [0, 0.5].
+// Empty when valid: finite values, size in (0, 2], centre in [-0.5, 1.5], feather in [-0.5, 0.5]; a free shape has 3
+// or more finite points within [-2, 2].
 std::string reflection_window_error(const ReflectionWindow& win);
+
+// The outline in frame pixels (x right, y down) for a frame `width` x `height`: the ellipse, the rectangle or the free
+// shape's curve, as a closed polygon (the last point is not repeated). What the weights fill, and what the app draws.
+std::vector<std::array<double, 2>> reflection_window_outline(const ReflectionWindow& win, int width, int height);
+
+// A free shape's point `i` in frame pixels, and the inverse: point `i` put at frame pixel (x, y). Out of range: nothing.
+std::array<double, 2> reflection_point_px(const ReflectionWindow& win, std::size_t i, int width, int height);
+void reflection_set_point_px(ReflectionWindow& win, std::size_t i, double x, double y, int width, int height);
+
+// A free window from an outline drawn in frame pixels (3 or more points): centred on its bounding box, upright, the
+// points in its own frame. Feather and smooth are kept from `like`. Fewer than 3 points: `like` unchanged.
+ReflectionWindow reflection_free_window(const std::vector<std::array<double, 2>>& px, int width, int height,
+                                        const ReflectionWindow& like);
+
+// A free shape's points from an ellipse or rectangle of the same window (8 round an ellipse, 4 corners of a rectangle),
+// so switching to Free starts from the shape that was there.
+std::vector<std::array<float, 2>> reflection_points_like(const ReflectionWindow& win);
+
+// Fewer points along a drawn line (Douglas-Peucker, `tolerance` in the line's units), closed: the first point kept.
+std::vector<std::array<double, 2>> reflection_simplify(const std::vector<std::array<double, 2>>& line, double tolerance);
 
 // The window's weights (0..1), width x height, row major.
 std::vector<float> reflection_window_weights(const ReflectionWindow& win, int width, int height);
@@ -152,7 +183,8 @@ std::vector<float> reflection_window_weights(const ReflectionWindow& win, int wi
 // On a moving shot the glass leaves a window drawn once. A key holds the window and Reflection at a frame of the shot
 // (the shot's own frame number, as the grain's seed counts them); between two keys each value moves in a straight line,
 // before the first and after the last the nearest key holds. The window's shape is the shot's, not a key's. No keys:
-// the one window and Reflection for the whole shot, as before.
+// the one window and Reflection for the whole shot, as before. A free shape's points move point by point between two
+// keys with as many points; otherwise (a key without points, or a different count) the earlier key's points hold.
 struct ReflectionKey {
     int frame = 0;
     ReflectionWindow window;

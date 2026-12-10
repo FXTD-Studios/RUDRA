@@ -13509,4 +13509,74 @@ TEST(AppReflection, ADrawIsOneUndoStepAndOnePointerMode) {
     EXPECT_TRUE(w.session().grade.reflection == before);
     QSettings().clear();
 }
+
+// 10 Dec 2026 (Ahmed): a free shape drawn point by point or freehand, its points edited on the picture, and Autokey off
+// moving every key by the same change.
+TEST(AppReflection, AFreeShapeIsDrawnEditedAndKeyed) {
+    QSettings().clear();
+    app::MainWindow w(true);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    w.open_source(QString::fromStdString((std::filesystem::path(RUDRA_GOLDEN_DIR) / "decode").string()));
+    ASSERT_GE(w.frame_count(), 2u);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }));
+    auto* shape = w.findChild<QComboBox*>("reflShape");
+    auto* autokey = w.findChild<QCheckBox*>("reflAutokey");
+    auto* feather = w.findChild<QDoubleSpinBox*>("reflFeather");
+    ASSERT_TRUE(shape && autokey && feather);
+    ReflectionState on;
+    on.enabled = true;
+    w.session().set_reflection(on);
+    shape->setCurrentIndex(2);   // Free: starts from the ellipse that was there
+    ASSERT_TRUE(w.session().grade.reflection.window.free);
+    EXPECT_EQ(w.session().grade.reflection.window.points.size(), 8u);
+    // point by point: three clicks, then the first point again closes it
+    w.set_reflection_drawing(true);
+    const double pts[3][2] = {{10, 10}, {40, 12}, {25, 30}};
+    for (const auto& p : pts) {
+        EXPECT_TRUE(w.reflection_drag(p[0], p[1], p[0], p[1]));
+        EXPECT_TRUE(w.reflection_drag_end());
+    }
+    EXPECT_TRUE(w.reflection_drawing());
+    EXPECT_TRUE(w.reflection_drag(10, 10, 10, 10));
+    EXPECT_TRUE(w.reflection_drag_end());
+    EXPECT_FALSE(w.reflection_drawing());
+    const ReflectionWindow drawn = w.session().grade.reflection.window;
+    ASSERT_TRUE(drawn.free);
+    ASSERT_EQ(drawn.points.size(), 3u);
+    const QSize fs(w.frame_sdr()->width(), w.frame_sdr()->height());
+    const auto p0 = reflection_point_px(drawn, 0, fs.width(), fs.height());
+    EXPECT_NEAR(p0[0], 10.0, 0.01);
+    EXPECT_NEAR(p0[1], 10.0, 0.01);
+    // Edit points: drag point 2 somewhere else (one undo step)
+    w.set_reflection_editing(true);
+    ASSERT_TRUE(w.reflection_editing());
+    const auto before_edit = w.session().grade.reflection;
+    EXPECT_TRUE(w.reflection_drag(40, 12, 40, 12));
+    EXPECT_TRUE(w.reflection_drag(40, 12, 44, 18));
+    EXPECT_TRUE(w.reflection_drag(44, 18, 48, 22));
+    EXPECT_TRUE(w.reflection_drag_end());
+    const auto p1 = reflection_point_px(w.session().grade.reflection.window, 1, fs.width(), fs.height());
+    EXPECT_NEAR(p1[0], 48.0, 0.01);
+    EXPECT_NEAR(p1[1], 22.0, 0.01);
+    w.session().undo();
+    EXPECT_TRUE(w.session().grade.reflection == before_edit);
+    w.set_reflection_editing(false);
+    // the edge softens inward too
+    feather->setValue(-2.0);
+    EXPECT_FLOAT_EQ(w.session().grade.reflection.window.feather, -0.02f);
+    // Autokey off with two keys: a change between them moves both by the same amount
+    ReflectionState r = w.session().grade.reflection;
+    r.keys = {{0, r.window, 1.0}, {1, r.window, 1.0}};
+    r.keys[1].window.cx += 0.1f;
+    w.session().set_reflection(r);
+    autokey->setChecked(false);
+    auto* cx = w.findChild<QDoubleSpinBox*>("reflCx");
+    ASSERT_TRUE(cx);
+    // frame 0 is a key: that key alone
+    cx->setValue(cx->value() + 5.0);
+    EXPECT_NEAR(w.session().grade.reflection.keys[0].window.cx - r.keys[0].window.cx, 0.05f, 1e-4);
+    EXPECT_NEAR(w.session().grade.reflection.keys[1].window.cx, r.keys[1].window.cx, 1e-6);
+    QSettings().clear();
+}
 #endif

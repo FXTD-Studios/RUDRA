@@ -1461,6 +1461,22 @@ private:
     // window and amount there, and an edit of the window or amount there: into the key at this frame when the shot has
     // keys (made if there is none), otherwise into the one window as before.
     QPushButton *refl_key_ = nullptr, *refl_prev_key_ = nullptr, *refl_next_key_ = nullptr, *refl_clear_keys_ = nullptr;
+    // 10 Dec 2026 (Ahmed): a free shape drawn point by point or freehand, its points edited on the viewer, and Autokey
+    // as in Nuke (on: a change keys the frame; off: a change on a key frame edits that key, between keys it moves every
+    // key by the same amount, so the motion is kept).
+    QCheckBox *refl_smooth_ = nullptr, *refl_autokey_ = nullptr;
+    QPushButton* refl_edit_ = nullptr;
+    QWidget* refl_free_row_ = nullptr;
+    bool refl_editing_ = false;
+    std::vector<QPointF> refl_pending_;   // frame pixels: the points clicked so far for a free shape
+    std::vector<QPointF> refl_stroke_;    // frame pixels: a freehand line being drawn
+    int refl_edit_point_ = -1;            // the point being dragged (-1: none)
+    bool refl_edit_shape_ = false;        // the whole shape being dragged
+    QPointF refl_edit_last_;
+    void reflection_commit_free(const std::vector<QPointF>& px);
+    void reflection_points_all(const std::function<void(std::vector<std::array<float, 2>>&)>& change);
+    double reflection_px_per_screen() const;   // frame pixels per screen pixel on the viewer (hit tolerances)
+    bool reflection_autokey() const;
     QLabel* refl_keys_note_ = nullptr;
     int reflection_key_frame() const;
     ReflectionState reflection_here() const;
@@ -1482,7 +1498,10 @@ public:
     // clip-peak picks: arming one turns the others off.
     void set_reflection_drawing(bool on);
     bool reflection_drawing() const { return refl_drawing_; }
-    bool reflection_drag(double x0, double y0, double x1, double y1);   // false: not drawing a window
+    void set_reflection_editing(bool on);   // 10 Dec 2026: Edit points on a free shape
+    bool reflection_editing() const { return refl_editing_; }
+    // false: not drawing or editing a window. alt: Alt held (Edit points: Alt-click takes a point away).
+    bool reflection_drag(double x0, double y0, double x1, double y1, bool alt = false);
     bool reflection_drag_end();
 private:
     // Real-time playback by the clock (4 Nov 2026): the frame shown is the one due now.

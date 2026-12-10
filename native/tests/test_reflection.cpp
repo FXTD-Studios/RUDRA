@@ -737,3 +737,152 @@ TEST(ReflectionKeys, AProjectKeepsTheKeysAndTheSessionSortsAndClampsThem) {
     s.undo();
     EXPECT_TRUE(s.grade.reflection.keys.empty());
 }
+
+// ---- 10 Dec 2026 (Ahmed): a free shape, its points keyed, and a soft edge both ways -------------------------------
+// A free shape drawn in frame pixels fills what it outlines; the same shape at another frame size gives the same region;
+// its points move point by point between keys; feather > 0 softens outward and < 0 inward.
+TEST(ReflectionFree, ATriangleFillsItsAreaAndKeepsItsPointsAtAnySize) {
+    const std::vector<std::array<double, 2>> tri = {{50, 40}, {250, 60}, {120, 160}};
+    ReflectionWindow like;
+    like.feather = 0.0f;
+    ReflectionWindow t = reflection_free_window(tri, 320, 180, like);
+    t.smooth = false;
+    ASSERT_TRUE(t.free);
+    ASSERT_EQ(t.points.size(), 3u);
+    EXPECT_TRUE(reflection_window_error(t).empty());
+    for (std::size_t i = 0; i < 3; ++i) {
+        const auto p = reflection_point_px(t, i, 320, 180);
+        EXPECT_NEAR(p[0], tri[i][0], 1e-3);
+        EXPECT_NEAR(p[1], tri[i][1], 1e-3);
+    }
+    const auto w = reflection_window_weights(t, 320, 180);
+    double area = 0.0;
+    for (float v : w) area += v;
+    EXPECT_NEAR(area, 0.5 * std::abs((250 - 50) * (160 - 40) - (120 - 50) * (60 - 40)), 60.0);
+    // twice the size: the same share of the frame
+    const auto w2 = reflection_window_weights(t, 640, 360);
+    double area2 = 0.0;
+    for (float v : w2) area2 += v;
+    EXPECT_NEAR(area2 / 4.0, area, 80.0);
+    // rotated, a point put back where it is asked
+    ReflectionWindow r = t;
+    r.angle_deg = 30.0f;
+    reflection_set_point_px(r, 0, 60.0, 50.0, 320, 180);
+    const auto q = reflection_point_px(r, 0, 320, 180);
+    EXPECT_NEAR(q[0], 60.0, 1e-3);
+    EXPECT_NEAR(q[1], 50.0, 1e-3);
+}
+
+TEST(ReflectionFree, FromAnEllipseTheSmoothCurveIsCloseToIt) {
+    ReflectionWindow e;
+    e.w = e.h = 0.5f;
+    e.feather = 0.0f;
+    ReflectionWindow f = e;
+    f.free = true;
+    f.points = reflection_points_like(e);
+    ASSERT_EQ(f.points.size(), 8u);
+    const auto a = reflection_window_weights(e, 320, 180), b = reflection_window_weights(f, 320, 180);
+    int differ = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) differ += (a[i] > 0.5f) != (b[i] > 0.5f);
+    EXPECT_LT(differ, int(a.size() / 200));   // under 0.5 % of the frame
+    ReflectionWindow rect = e;
+    rect.ellipse = false;
+    EXPECT_EQ(reflection_points_like(rect).size(), 4u);
+}
+
+TEST(ReflectionFree, FeatherOutwardAndInward) {
+    ReflectionWindow e;
+    e.w = e.h = 0.5f;
+    for (bool free : {false, true}) {
+        ReflectionWindow w = e;
+        if (free) {
+            ReflectionWindow rect = e;
+            rect.ellipse = false;
+            w.free = true, w.smooth = false, w.points = reflection_points_like(rect);
+        }
+        w.feather = 0.0f;
+        const auto hard = reflection_window_weights(w, 320, 180);
+        w.feather = 0.05f;
+        const auto out = reflection_window_weights(w, 320, 180);
+        w.feather = -0.05f;
+        const auto in = reflection_window_weights(w, 320, 180);
+        double sh = 0, so = 0, si = 0;
+        for (std::size_t i = 0; i < hard.size(); ++i) sh += hard[i], so += out[i], si += in[i];
+        EXPECT_GT(so, sh) << free;   // outward: more than the hard shape
+        EXPECT_LT(si, sh) << free;   // inward: less
+        EXPECT_FLOAT_EQ(in[std::size_t(90) * 320 + 160], 1.0f) << free;   // the centre stays whole
+        EXPECT_TRUE(reflection_window_error(w).empty());
+    }
+    ReflectionWindow bad = e;
+    bad.feather = -0.6f;
+    EXPECT_FALSE(reflection_window_error(bad).empty());
+}
+
+TEST(ReflectionFree, KeysMoveThePointsPointByPoint) {
+    ReflectionWindow shot = reflection_free_window({{10, 10}, {100, 10}, {100, 80}, {10, 80}}, 200, 100, ReflectionWindow{});
+    shot.smooth = false;
+    std::vector<ReflectionKey> keys(2);
+    keys[0].frame = 0, keys[0].window = shot;
+    keys[1].frame = 10, keys[1].window = shot;
+    keys[1].window.points[2] = {0.0f, 0.0f};
+    const ReflectionWindow mid = reflection_window_at(keys, 5, shot);
+    ASSERT_TRUE(mid.free);
+    ASSERT_EQ(mid.points.size(), 4u);
+    EXPECT_FLOAT_EQ(mid.points[2][0], shot.points[2][0] * 0.5f);
+    EXPECT_FLOAT_EQ(mid.points[2][1], shot.points[2][1] * 0.5f);
+    EXPECT_FLOAT_EQ(mid.points[0][0], shot.points[0][0]);
+    // a different count: the earlier key's points hold
+    keys[1].window.points.push_back({0.1f, 0.1f});
+    EXPECT_EQ(reflection_window_at(keys, 5, shot).points.size(), 4u);
+}
+
+TEST(ReflectionFree, AFreeShapeRoundTripsThroughTheRequestAndTheProject) {
+    MasterRequest q = analytic_bt1886();
+    q.reflection.enabled = true;
+    q.reflection.window = reflection_free_window({{10, 10}, {100, 20}, {60, 90}}, 200, 100, ReflectionWindow{});
+    q.reflection.window.smooth = false;
+    q.reflection.window.feather = -0.02f;
+    q.reflection.keys = {{0, q.reflection.window, 1.0}, {8, q.reflection.window, 0.5}};
+    q.reflection.keys[1].window.points[1] = {0.25f, -0.25f};
+    auto back = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(back) << back.error().message;
+    EXPECT_TRUE(back->reflection.window.free);
+    EXPECT_FALSE(back->reflection.window.smooth);
+    EXPECT_FLOAT_EQ(back->reflection.window.feather, -0.02f);
+    ASSERT_EQ(back->reflection.window.points.size(), 3u);
+    ASSERT_EQ(back->reflection.keys.size(), 2u);
+    EXPECT_FLOAT_EQ(back->reflection.keys[1].window.points[1][0], 0.25f);
+    // a free shape with too few points is refused
+    MasterRequest bad = q;
+    bad.reflection.window.points.resize(2);
+    bad.reflection.keys.clear();
+    EXPECT_FALSE(master_request_from_json(master_request_json(bad)));
+
+    Project p;
+    p.grade.reflection.enabled = true;
+    p.grade.reflection.window = q.reflection.window;
+    p.grade.reflection.keys = q.reflection.keys;
+    auto pb = parse_project(project_json(p, "/tmp/x.rudra"), "/tmp/x.rudra");
+    ASSERT_TRUE(pb) << pb.error().message;
+    EXPECT_EQ(pb->grade.reflection, p.grade.reflection);
+    // an older shape reads as before: no "points" or "smooth" written
+    Project old;
+    old.grade.reflection.enabled = true;
+    const std::string oj = project_json(old, "/tmp/y.rudra");
+    EXPECT_EQ(oj.find("\"points\""), std::string::npos);
+}
+
+TEST(ReflectionFree, TheSessionKeepsAFreeShapeWhole) {
+    Session s;
+    ReflectionState r;
+    r.enabled = true;
+    r.window.free = true;   // no points: the session gives it some
+    r.window.feather = -0.9f;
+    r.keys = {{3, ReflectionWindow{}, 0.5}};
+    s.set_reflection(r);
+    EXPECT_GE(s.grade.reflection.window.points.size(), 3u);
+    EXPECT_FLOAT_EQ(s.grade.reflection.window.feather, -0.5f);
+    ASSERT_EQ(s.grade.reflection.keys.size(), 1u);
+    EXPECT_TRUE(s.grade.reflection.keys[0].window.free);
+    EXPECT_EQ(s.grade.reflection.keys[0].window.points, s.grade.reflection.window.points);   // a key without points: the shot's
+}

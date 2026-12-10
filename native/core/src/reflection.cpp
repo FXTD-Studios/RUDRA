@@ -1328,19 +1328,251 @@ std::string reflection_window_error(const ReflectionWindow& win) {
         if (!std::isfinite(x)) return "the reflection window's values must be finite";
     if (!(win.w > 0.0f && win.w <= 2.0f && win.h > 0.0f && win.h <= 2.0f)) return "the reflection window's size must be in (0, 2]";
     if (win.cx < -0.5f || win.cx > 1.5f || win.cy < -0.5f || win.cy > 1.5f) return "the reflection window's centre must be in [-0.5, 1.5]";
-    if (win.feather < 0.0f || win.feather > 0.5f) return "the reflection window's feather must be in [0, 0.5]";
+    if (win.feather < -0.5f || win.feather > 0.5f) return "the reflection window's feather must be in [-0.5, 0.5]";
+    if (win.free) {
+        if (win.points.size() < 3) return "a free reflection window needs 3 or more points";
+        for (const auto& p : win.points)
+            if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || std::abs(p[0]) > 2.0f || std::abs(p[1]) > 2.0f)
+                return "a free reflection window's points must be finite and within [-2, 2]";
+    }
     return {};
+}
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+
+// The soft edge at signed distance d (pixels, inside < 0) for a feather of f pixels: f > 0 fades outward (1 at the
+// edge and inside, 0 at f outside), f < 0 inward (0 at the edge, 1 at |f| inside), 0: hard. Smoothstepped.
+float edge_weight(double d, double f) {
+    double t;
+    if (f > 1e-9) t = std::clamp(1.0 - d / f, 0.0, 1.0);
+    else if (f < -1e-9) t = std::clamp(-d / -f, 0.0, 1.0);
+    else return d <= 0.0 ? 1.0f : 0.0f;
+    return float(t * t * (3.0 - 2.0 * t));
+}
+
+// A free point (window frame) to frame pixels.
+std::array<double, 2> to_px(const ReflectionWindow& win, const std::array<float, 2>& p, double W, double H) {
+    const double a = double(win.angle_deg) * kPi / 180.0, ca = std::cos(a), sa = std::sin(a);
+    const double u = double(p[0]) * double(win.w) * W, v = double(p[1]) * double(win.h) * H;
+    return {double(win.cx) * W + ca * u - sa * v, double(win.cy) * H + sa * u + ca * v};
+}
+
+// 1-D squared distance transform (Felzenszwalb and Huttenlocher): d[q] = min_p (q - p)^2 + f[p]. Empty cells hold
+// kFar (finite, so the parabola maths stays finite); a line with no site comes out at kFar or more.
+constexpr double kFar = 1e20;
+void dt1d(const double* f, int n, double* d, int* v, double* z) {
+    int k = 0;
+    v[0] = 0;
+    z[0] = -1e30, z[1] = 1e30;
+    for (int q = 1; q < n; ++q) {
+        double s = ((f[q] + double(q) * q) - (f[v[k]] + double(v[k]) * v[k])) / (2.0 * q - 2.0 * v[k]);
+        while (s <= z[k]) {
+            --k;
+            s = ((f[q] + double(q) * q) - (f[v[k]] + double(v[k]) * v[k])) / (2.0 * q - 2.0 * v[k]);
+        }
+        ++k;
+        v[k] = q;
+        z[k] = s, z[k + 1] = 1e30;
+    }
+    k = 0;
+    for (int q = 0; q < n; ++q) {
+        while (z[k + 1] < q) ++k;
+        d[q] = (double(q) - v[k]) * (double(q) - v[k]) + f[v[k]];
+    }
+}
+
+// Euclidean distance (pixels) from each pixel to the nearest pixel where `site` is true; huge where there is none.
+std::vector<double> edt_distance(const std::vector<std::uint8_t>& site, int W, int H) {
+    std::vector<double> g(std::size_t(W) * H);
+    for (std::size_t i = 0; i < g.size(); ++i) g[i] = site[i] ? 0.0 : kFar;
+    const int n = std::max(W, H);
+    std::vector<double> f(n), d(n), z(n + 1);
+    std::vector<int> v(n);
+    for (int x = 0; x < W; ++x) {
+        for (int y = 0; y < H; ++y) f[y] = g[std::size_t(y) * W + x];
+        dt1d(f.data(), H, d.data(), v.data(), z.data());
+        for (int y = 0; y < H; ++y) g[std::size_t(y) * W + x] = d[y];
+    }
+    for (int y = 0; y < H; ++y) {
+        double* row = g.data() + std::size_t(y) * W;
+        for (int x = 0; x < W; ++x) f[x] = row[x];
+        dt1d(f.data(), W, d.data(), v.data(), z.data());
+        for (int x = 0; x < W; ++x) row[x] = d[x] >= kFar * 0.5 ? 1e300 : std::sqrt(d[x]);
+    }
+    return g;
+}
+
+// Which pixel centres the closed polygon holds (even-odd), row by row.
+std::vector<std::uint8_t> fill_polygon(const std::vector<std::array<double, 2>>& poly, int W, int H) {
+    std::vector<std::uint8_t> in(std::size_t(W) * H, 0);
+    const std::size_t n = poly.size();
+    std::vector<double> xs;
+    for (int y = 0; y < H; ++y) {
+        const double py = y + 0.5;
+        xs.clear();
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto& a = poly[i];
+            const auto& b = poly[(i + 1) % n];
+            if ((a[1] <= py && b[1] > py) || (b[1] <= py && a[1] > py))
+                xs.push_back(a[0] + (py - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+        }
+        std::sort(xs.begin(), xs.end());
+        for (std::size_t k = 0; k + 1 < xs.size(); k += 2) {
+            const int x0 = std::max(0, int(std::ceil(xs[k] - 0.5))), x1 = std::min(W - 1, int(std::floor(xs[k + 1] - 0.5)));
+            for (int x = x0; x <= x1; ++x) in[std::size_t(y) * W + x] = 1;
+        }
+    }
+    return in;
+}
+}  // namespace
+
+std::array<double, 2> reflection_point_px(const ReflectionWindow& win, std::size_t i, int width, int height) {
+    if (i >= win.points.size()) return {0.0, 0.0};
+    return to_px(win, win.points[i], width, height);
+}
+
+void reflection_set_point_px(ReflectionWindow& win, std::size_t i, double x, double y, int width, int height) {
+    if (i >= win.points.size() || width <= 0 || height <= 0) return;
+    const double W = width, H = height;
+    const double a = double(win.angle_deg) * kPi / 180.0, ca = std::cos(a), sa = std::sin(a);
+    const double dx = x - double(win.cx) * W, dy = y - double(win.cy) * H;
+    const double u = ca * dx + sa * dy, v = -sa * dx + ca * dy;
+    win.points[i] = {float(u / (double(win.w) * W)), float(v / (double(win.h) * H))};
+}
+
+std::vector<std::array<double, 2>> reflection_window_outline(const ReflectionWindow& win, int width, int height) {
+    std::vector<std::array<double, 2>> out;
+    if (width <= 0 || height <= 0) return out;
+    const double W = width, H = height;
+    if (win.free) {
+        const std::size_t n = win.points.size();
+        if (n < 3) return out;
+        std::vector<std::array<double, 2>> p(n);
+        for (std::size_t i = 0; i < n; ++i) p[i] = to_px(win, win.points[i], W, H);
+        if (!win.smooth) return p;
+        constexpr int kSteps = 16;   // per span of the closed Catmull-Rom curve
+        out.reserve(n * kSteps);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto& p0 = p[(i + n - 1) % n];
+            const auto& p1 = p[i];
+            const auto& p2 = p[(i + 1) % n];
+            const auto& p3 = p[(i + 2) % n];
+            for (int s = 0; s < kSteps; ++s) {
+                const double t = double(s) / kSteps, t2 = t * t, t3 = t2 * t;
+                std::array<double, 2> q;
+                for (int c = 0; c < 2; ++c)
+                    q[c] = 0.5 * ((2.0 * p1[c]) + (-p0[c] + p2[c]) * t + (2.0 * p0[c] - 5.0 * p1[c] + 4.0 * p2[c] - p3[c]) * t2 +
+                                  (-p0[c] + 3.0 * p1[c] - 3.0 * p2[c] + p3[c]) * t3);
+                out.push_back(q);
+            }
+        }
+        return out;
+    }
+    const double hx = 0.5 * double(win.w) * W, hy = 0.5 * double(win.h) * H;
+    std::vector<std::array<float, 2>> local;
+    if (win.ellipse) {
+        constexpr int kSteps = 96;
+        for (int s = 0; s < kSteps; ++s) {
+            const double a = 2.0 * kPi * s / kSteps;
+            local.push_back({float(0.5 * std::cos(a)), float(0.5 * std::sin(a))});
+        }
+    } else {
+        local = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    }
+    (void)hx, (void)hy;
+    for (const auto& q : local) out.push_back(to_px(win, q, W, H));
+    return out;
+}
+
+ReflectionWindow reflection_free_window(const std::vector<std::array<double, 2>>& px, int width, int height,
+                                        const ReflectionWindow& like) {
+    if (px.size() < 3 || width <= 0 || height <= 0) return like;
+    double x0 = px[0][0], x1 = x0, y0 = px[0][1], y1 = y0;
+    for (const auto& p : px) x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]), y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
+    const double W = width, H = height;
+    ReflectionWindow w = like;
+    w.free = true;
+    w.angle_deg = 0.0f;
+    w.cx = float(std::clamp((x0 + x1) / 2.0 / W, -0.5, 1.5)), w.cy = float(std::clamp((y0 + y1) / 2.0 / H, -0.5, 1.5));
+    w.w = float(std::clamp((x1 - x0) / W, 0.005, 2.0)), w.h = float(std::clamp((y1 - y0) / H, 0.005, 2.0));
+    w.points.clear();
+    for (const auto& p : px)
+        w.points.push_back({float(std::clamp((p[0] - double(w.cx) * W) / (double(w.w) * W), -2.0, 2.0)),
+                            float(std::clamp((p[1] - double(w.cy) * H) / (double(w.h) * H), -2.0, 2.0))});
+    return w;
+}
+
+std::vector<std::array<float, 2>> reflection_points_like(const ReflectionWindow& win) {
+    if (win.free && win.points.size() >= 3) return win.points;
+    if (!win.ellipse) return {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+    std::vector<std::array<float, 2>> p;
+    for (int s = 0; s < 8; ++s) {
+        const double a = 2.0 * kPi * s / 8.0;
+        p.push_back({float(0.5 * std::cos(a)), float(0.5 * std::sin(a))});
+    }
+    return p;
+}
+
+std::vector<std::array<double, 2>> reflection_simplify(const std::vector<std::array<double, 2>>& line, double tolerance) {
+    const std::size_t n = line.size();
+    if (n < 4 || !(tolerance > 0.0)) return line;
+    std::vector<char> keep(n, 0);
+    keep[0] = keep[n - 1] = 1;
+    std::vector<std::pair<std::size_t, std::size_t>> stack{{0, n - 1}};
+    while (!stack.empty()) {
+        const auto [a, b] = stack.back();
+        stack.pop_back();
+        if (b <= a + 1) continue;
+        const double ax = line[a][0], ay = line[a][1], bx = line[b][0], by = line[b][1];
+        const double L = std::hypot(bx - ax, by - ay);
+        double best = -1.0;
+        std::size_t at = a;
+        for (std::size_t i = a + 1; i < b; ++i) {
+            const double d = L > 1e-12 ? std::abs((bx - ax) * (ay - line[i][1]) - (ax - line[i][0]) * (by - ay)) / L
+                                       : std::hypot(line[i][0] - ax, line[i][1] - ay);
+            if (d > best) best = d, at = i;
+        }
+        if (best > tolerance) {
+            keep[at] = 1;
+            stack.push_back({a, at});
+            stack.push_back({at, b});
+        }
+    }
+    std::vector<std::array<double, 2>> out;
+    for (std::size_t i = 0; i < n; ++i)
+        if (keep[i]) out.push_back(line[i]);
+    // closed: the last point drops when it lands on the first
+    if (out.size() > 3 && std::hypot(out.back()[0] - out[0][0], out.back()[1] - out[0][1]) <= tolerance) out.pop_back();
+    return out;
 }
 
 std::vector<float> reflection_window_weights(const ReflectionWindow& win, int width, int height) {
     std::vector<float> out(std::size_t(std::max(width, 0)) * std::size_t(std::max(height, 0)), 0.0f);
     if (width <= 0 || height <= 0 || !reflection_window_error(win).empty()) return out;
-    // In pixels: the window's half sizes, its centre, and the feather; distances are signed (inside < 0).
     const double W = width, H = height;
+    const double f = double(win.feather) * H;
+    if (win.free) {
+        // Signed distance from the filled outline: to the nearest pixel outside (inside) for pixels inside (outside),
+        // less half a pixel, so the edge sits between the two.
+        const auto poly = reflection_window_outline(win, width, height);
+        const std::vector<std::uint8_t> in = fill_polygon(poly, width, height);
+        std::vector<std::uint8_t> out_site(in.size());
+        bool any_in = false, any_out = false;
+        for (std::size_t i = 0; i < in.size(); ++i) out_site[i] = !in[i], any_in |= bool(in[i]), any_out |= !in[i];
+        if (!any_in) return out;
+        const std::vector<double> to_in = edt_distance(in, width, height);
+        const std::vector<double> to_out = any_out ? edt_distance(out_site, width, height) : std::vector<double>(in.size(), 1e300);
+        for (std::size_t i = 0; i < in.size(); ++i) {
+            const double d = in[i] ? -(std::min(to_out[i], 1e6) - 0.5) : to_in[i] - 0.5;
+            out[i] = edge_weight(d, f);
+        }
+        return out;
+    }
+    // In pixels: the window's half sizes, its centre, and the feather; distances are signed (inside < 0).
     const double hx = 0.5 * double(win.w) * W, hy = 0.5 * double(win.h) * H;
     const double cx = double(win.cx) * W, cy = double(win.cy) * H;
-    const double f = double(win.feather) * H;
-    const double a = double(win.angle_deg) * 3.14159265358979323846 / 180.0;
+    const double a = double(win.angle_deg) * kPi / 180.0;
     const double ca = std::cos(a), sa = std::sin(a);
     for (int y = 0; y < height; ++y)
         for (int x = 0; x < width; ++x) {
@@ -1357,14 +1589,7 @@ std::vector<float> reflection_window_weights(const ReflectionWindow& win, int wi
                 const double outside = std::sqrt(std::max(qx, 0.0) * std::max(qx, 0.0) + std::max(qy, 0.0) * std::max(qy, 0.0));
                 d = outside + std::min(std::max(qx, qy), 0.0);
             }
-            float wgt;
-            if (f <= 1e-9) {
-                wgt = d <= 0.0 ? 1.0f : 0.0f;
-            } else {
-                const double t = std::clamp(1.0 - d / f, 0.0, 1.0);   // 1 at the edge and inside, 0 at feather outside
-                wgt = float(t * t * (3.0 - 2.0 * t));
-            }
-            out[std::size_t(y) * std::size_t(width) + std::size_t(x)] = wgt;
+            out[std::size_t(y) * std::size_t(width) + std::size_t(x)] = edge_weight(d, f);
         }
     return out;
 }
@@ -1404,6 +1629,15 @@ ReflectionWindow reflection_window_at(const std::vector<ReflectionKey>& keys, in
     w.w = lerp(a->window.w, b->window.w, t), w.h = lerp(a->window.h, b->window.h, t);
     w.angle_deg = lerp(a->window.angle_deg, b->window.angle_deg, t);
     w.feather = lerp(a->window.feather, b->window.feather, t);
+    // 10 Dec 2026: a free shape's points, point by point between keys with as many points; else the earlier key's
+    w.free = fallback.free, w.smooth = fallback.smooth;
+    if (w.free) {
+        const auto& pa = a->window.points.empty() ? fallback.points : a->window.points;
+        const auto& pb = b->window.points.empty() ? fallback.points : b->window.points;
+        w.points = pa;
+        if (pa.size() == pb.size())
+            for (std::size_t i = 0; i < pa.size(); ++i) w.points[i] = {lerp(pa[i][0], pb[i][0], t), lerp(pa[i][1], pb[i][1], t)};
+    }
     return w;
 }
 

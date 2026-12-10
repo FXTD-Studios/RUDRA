@@ -571,12 +571,18 @@ ReflectionState clamped(ReflectionState r) {
     w.cx = std::clamp(ff(w.cx, 0.5f), -0.5f, 1.5f), w.cy = std::clamp(ff(w.cy, 0.5f), -0.5f, 1.5f);
     w.w = std::clamp(ff(w.w, 0.4f), 0.005f, 2.0f), w.h = std::clamp(ff(w.h, 0.4f), 0.005f, 2.0f);
     w.angle_deg = std::remainder(ff(w.angle_deg, 0.0f), 360.0f);
-    w.feather = std::clamp(ff(w.feather, 0.03f), 0.0f, 0.5f);
+    w.feather = std::clamp(ff(w.feather, 0.03f), -0.5f, 0.5f);   // 10 Dec 2026: < 0 softens inward
+    for (auto& pt : w.points)   // 10 Dec 2026: a free shape's points
+        pt = {std::clamp(ff(pt[0], 0.0f), -2.0f, 2.0f), std::clamp(ff(pt[1], 0.0f), -2.0f, 2.0f)};
+    if (w.free && w.points.size() < 3) w.points = reflection_points_like(ReflectionWindow{});   // never a shape without points
     for (ReflectionKey& k : r.keys) {   // 1.5 (10 Dec 2026): each key as the window and amount are
         ReflectionState one;
         one.window = k.window, one.amount = k.amount;
+        one.window.free = false;        // a key's own points are checked here, the shape is the shot's
         one = clamped(std::move(one));
-        k.window = one.window, k.window.ellipse = w.ellipse, k.amount = one.amount;
+        k.window = one.window, k.window.ellipse = w.ellipse, k.window.free = w.free, k.window.smooth = w.smooth, k.amount = one.amount;
+        if (w.free && k.window.points.size() < 3) k.window.points = w.points;
+        if (!w.free) k.window.points.clear();
         k.frame = std::max(k.frame, 0);
     }
     sort_reflection_keys(r.keys);

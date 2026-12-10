@@ -20,6 +20,21 @@ using json = nlohmann::json;
 
 namespace {
 
+// 10 Dec 2026: a free reflection shape's points as [[x, y], ...] (the window's own frame), and back. A point that is not
+// two numbers is dropped; reflection_window_error then refuses a shape left with fewer than 3.
+nlohmann::json reflection_points_json(const std::vector<std::array<float, 2>>& pts) {
+    nlohmann::json a = nlohmann::json::array();
+    for (const auto& p : pts) a.push_back({p[0], p[1]});
+    return a;
+}
+std::vector<std::array<float, 2>> reflection_points_from_json(const nlohmann::json& holder) {
+    std::vector<std::array<float, 2>> pts;
+    if (!holder.contains("points") || !holder["points"].is_array()) return pts;
+    for (const auto& p : holder["points"])
+        if (p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number()) pts.push_back({p[0].get<float>(), p[1].get<float>()});
+    return pts;
+}
+
 std::string utf8(const fs::path& p) {
     const std::u8string u = p.generic_u8string();
     return std::string(u.begin(), u.end());
@@ -174,16 +189,23 @@ std::string project_json(const Project& p, const fs::path& project_file) {
     if (!p.grade.clean_skies) j["grade"]["clean_skies"] = false;   // 1.5: only when off, so older projects read the same
     if (p.grade.reflection.enabled) {   // 1.5 (5 Dec 2026): only when on, so older projects read the same
         const ReflectionState& r = p.grade.reflection;
-        j["grade"]["reflection"] = {{"window", {{"shape", r.window.ellipse ? "ellipse" : "rectangle"}, {"cx", r.window.cx},
+        j["grade"]["reflection"] = {{"window", {{"shape", r.window.free ? "free" : r.window.ellipse ? "ellipse" : "rectangle"}, {"cx", r.window.cx},
                                                 {"cy", r.window.cy}, {"w", r.window.w}, {"h", r.window.h},
                                                 {"angle", r.window.angle_deg}, {"feather", r.window.feather}}},
                                     {"amount", r.amount}, {"glass", r.glass}, {"glass_falloff", r.glass_falloff}, {"view", r.view}};
         if (!r.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys
             json keys = json::array();
-            for (const ReflectionKey& k : r.keys)
-                keys.push_back({{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
-                                {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}});
+            for (const ReflectionKey& k : r.keys) {
+                json kj = {{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
+                           {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}};
+                if (r.window.free) kj["points"] = reflection_points_json(k.window.points);   // 10 Dec 2026
+                keys.push_back(std::move(kj));
+            }
             j["grade"]["reflection"]["keys"] = std::move(keys);
+        }
+        if (r.window.free) {   // 10 Dec 2026: a free shape (only then, so older projects read the same)
+            j["grade"]["reflection"]["window"]["smooth"] = r.window.smooth;
+            j["grade"]["reflection"]["window"]["points"] = reflection_points_json(r.window.points);
         }
     }
     if (p.grade.region.enabled)   // spec rev 2: only when on, so older projects read the same
@@ -277,6 +299,12 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
             if (rj.contains("window") && rj["window"].is_object()) {
                 const json& w = rj["window"];
                 r.window.ellipse = w.value("shape", std::string("ellipse")) != "rectangle";
+                r.window.free = w.value("shape", std::string("ellipse")) == "free";   // 10 Dec 2026
+                if (r.window.free) {
+                    r.window.ellipse = false;
+                    r.window.smooth = w.value("smooth", true);
+                    r.window.points = reflection_points_from_json(w);
+                }
                 r.window.cx = w.value("cx", 0.5f), r.window.cy = w.value("cy", 0.5f);
                 r.window.w = w.value("w", 0.4f), r.window.h = w.value("h", 0.4f);
                 r.window.angle_deg = w.value("angle", 0.0f), r.window.feather = w.value("feather", 0.03f);
@@ -295,6 +323,8 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
                     ReflectionKey k;
                     k.frame = kj.value("frame", 0);
                     k.window.ellipse = r.window.ellipse;
+                    k.window.free = r.window.free, k.window.smooth = r.window.smooth;   // 10 Dec 2026
+                    if (k.window.free) k.window.points = kj.contains("points") ? reflection_points_from_json(kj) : r.window.points;
                     k.window.cx = kj.value("cx", 0.5f), k.window.cy = kj.value("cy", 0.5f);
                     k.window.w = kj.value("w", 0.4f), k.window.h = kj.value("h", 0.4f);
                     k.window.angle_deg = kj.value("angle", 0.0f), k.window.feather = kj.value("feather", 0.03f);
