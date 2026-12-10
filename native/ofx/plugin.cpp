@@ -225,8 +225,10 @@ public:
             OFX::throwSuiteStatusException(kOfxStatErrImageFormat);
         }
         rudra_ofx::Settings s = settings_at(args.time);
-        s.mask = mask_plane(args.time, src->getBounds());
         s.full_size = std::fabs(args.renderScale.x - 1.0) < 1e-9 && std::fabs(args.renderScale.y - 1.0) < 1e-9;
+        std::string mask_seen;
+        s.mask = mask_plane(args.time, src->getBounds(), mask_seen);
+        if (s.full_size) log_mask_once(mask_seen);   // not the host's small renders: their bounds differ each time
 
         // The whole source frame (the anchor and the grain settling look at neighbours), then the render
         // window out of it. The rows go to RUDRA top first (26 Nov 2026): OFX images run bottom up, and the
@@ -320,10 +322,31 @@ public:
 private:
     // The Mask input as weights over the source's bounds, the top row first (RUDRA's order): its alpha (or its only
     // channel), 0 outside the mask's own bounds, inverted when asked. Empty when nothing is connected.
-    std::vector<float> mask_plane(double time, const OfxRectI& sb) {
-        if (!mask_ || !mask_->isConnected()) return {};
+    // 10 Dec 2026 (row 36): in Resolve the Mask variant changed nothing and nothing said why, so `seen` says what the
+    // second input gave (the Mask variant only: Nuke's optional mask input stays quiet), for the log (log_mask_once).
+    std::vector<float> mask_plane(double time, const OfxRectI& sb, std::string& seen) {
+        const std::string who = "Mask (second input): ";
+        if (!mask_) {
+            if (mask_from_luma_) seen = who + "this instance has no Mask input (it was made in another context).";
+            return {};
+        }
+        if (!mask_->isConnected()) {
+            if (mask_from_luma_) seen = who + "not connected, so RUDRA acts on the whole frame.";
+            return {};
+        }
         std::unique_ptr<OFX::Image> m(mask_->fetchImage(time));
-        if (!m || m->getPixelDepth() != OFX::eBitDepthFloat) return {};
+        if (!m) {
+            if (mask_from_luma_) seen = who + "connected, but the host gave no picture for it, so RUDRA acts on the whole frame.";
+            return {};
+        }
+        if (m->getPixelDepth() != OFX::eBitDepthFloat) {
+            const OFX::BitDepthEnum d = m->getPixelDepth();
+            if (mask_from_luma_)
+                seen = who + "the host gave it as " +
+                       (d == OFX::eBitDepthUByte ? "8-bit" : d == OFX::eBitDepthUShort ? "16-bit" : d == OFX::eBitDepthHalf ? "half float" : "another depth") +
+                       ", not 32-bit float, so it is not used and RUDRA acts on the whole frame.";
+            return {};
+        }
         bool invert = false;
         if (mask_invert_) mask_invert_->getValueAtTime(time, invert);
         const int w = sb.x2 - sb.x1, h = sb.y2 - sb.y1;
@@ -346,7 +369,29 @@ private:
                 out[std::size_t(r) * std::size_t(w) + std::size_t(x)] = invert ? 1.0f - v : v;
             }
         }
+        if (mask_from_luma_ && !out.empty()) {
+            const auto [lo, hi] = std::minmax_element(out.begin(), out.end());
+            double sum = 0.0;
+            for (const float v : out) sum += v;
+            char text[320];
+            std::snprintf(text, sizeof text,
+                          "%d components, its bounds %d,%d to %d,%d over the picture's %d,%d to %d,%d; weights from its %s%s: "
+                          "lowest %.2f, mean %.2f, highest %.2f (1 = RUDRA, 0 = the plain inverse).",
+                          comps, mb.x1, mb.y1, mb.x2, mb.y2, sb.x1, sb.y1, sb.x2, sb.y2, luma ? "luminance" : "alpha",
+                          invert ? ", inverted" : "", double(*lo), sum / double(out.size()), double(*hi));
+            seen = who + text;
+        }
         return out;
+    }
+
+    // What the Mask input gave, once per change (10 Dec 2026, row 36). Its own line apart from the notes, so the two do not
+    // write each other again on every frame.
+    void log_mask_once(const std::string& seen) {
+        if (seen.empty()) return;
+        std::lock_guard<std::mutex> lock(note_mutex_);
+        if (seen == last_mask_) return;
+        last_mask_ = seen;
+        log_failure(seen);
     }
 
     // A warning once per change, not once per frame (renders run on several threads).
@@ -661,6 +706,7 @@ private:
     std::mutex note_mutex_;
     std::string last_note_;
     std::string last_guide_;
+    std::string last_mask_;   // log_mask_once
     std::atomic<std::uint64_t> renders_{0};   // each render's ticket (say)
     std::atomic<int> flat_top_{0};            // the last full-size picture's flat_top_below_white, for Generate
     std::mutex message_mutex_;

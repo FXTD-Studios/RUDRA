@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <list>
 #include <map>
 #include <memory>
@@ -472,7 +473,17 @@ TEST(OfxHost, TheMaskVariantTakesItsMaskFromThePicturesLuminance) {
     const auto src = source_pixels();
     g_mask = 0.5f;          // the picture: grey 0.5 ...
     g_mask_alpha = 1.0f;    // ... with an opaque alpha
+    const std::filesystem::path log = std::filesystem::temp_directory_path() / "rudra_ofx_test_logs" / "rudra_ofx.log";
+    std::error_code ec;
+    const std::uintmax_t before = std::filesystem::exists(log, ec) ? std::filesystem::file_size(log, ec) : 0;
     const auto got = render({}, nullptr, kOfxImageEffectContextGeneral, nullptr, mp);
+    {   // 10 Dec 2026 (row 36): what the second input gave is in the log, for a host where the mask seems to do nothing.
+        std::ifstream f(log, std::ios::binary);
+        f.seekg(std::streamoff(before));
+        const std::string added((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        EXPECT_NE(added.find("Mask (second input): 4 components"), std::string::npos) << added;
+        EXPECT_NE(added.find("weights from its luminance: lowest 0.50, mean 0.50, highest 0.50"), std::string::npos) << added;
+    }
     rudra_ofx::Settings s;
     s.mask.assign(std::size_t(kW) * kH, 0.5f);   // the luminance, not the alpha
     std::vector<float> want(src.size());
