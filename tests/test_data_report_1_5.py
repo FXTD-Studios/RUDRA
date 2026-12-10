@@ -179,10 +179,25 @@ def test_clip_windows_of_one_sequence_are_one_take():
 
 def test_content_is_not_judged_on_a_few_tagged_shots():
     from pipeline import data_report
-    s = {"shots": 500, "tagged_shots": 1, "video_hours": 1.0, "video_shots": 200, "cameras": {}, "largest_scene_share": 0.0,
+    s = {"shots": 500, "tagged_shots": 1, "tag_errors": 0, "video_hours": 1.0, "video_shots": 200, "cameras": {}, "largest_scene_share": 0.0,
          "real_path_share": 1.0, "largest_curve_share": 0.1, "commercial_share": 1.0,
          "content": {"night": {"measured": True, "shot_share": 1.0}}}
     checks = data_report.gate(s, {"min_content_shot_share": {"night": 0.10}})
     assert checks == [("content: night", False, checks[0][2])] and "only 1 of 500 shots tagged" in checks[0][2]
     s["tagged_shots"] = 500
     assert data_report.gate(s, {"min_content_shot_share": {"night": 0.10}})[0][1] is True
+
+
+def test_unreadable_sample_blocks_gate_even_when_all_shots_are_tagged(tmp_path):
+    manifest = _rows(tmp_path)
+    (tmp_path / "s0_0.png").unlink()
+    gate = tmp_path / "gate.json"
+    gate.write_text(json.dumps({"min_content_shot_share": {"night": 0.2}}))
+    report = tmp_path / "report.json"
+    rc = data_report.main([str(manifest), "--gate", str(gate), "--json", str(report),
+                           "--frames-per-shot", "2"])
+    summary = json.loads(report.read_text())["summary"]
+    assert rc == data_report.GATE_NOT_MET
+    assert summary["tagged_shots"] == summary["shots"] == 4
+    assert summary["tag_errors"] == 1
+    assert summary["content"]["night"]["shot_share"] == 0.25

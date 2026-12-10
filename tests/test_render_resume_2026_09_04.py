@@ -137,3 +137,44 @@ def test_the_manifest_ignores_interrupted_writes(tmp_path):
     grouped = _index_frames(d)[0]
     frames = [n for seq in grouped.values() for n in seq]
     assert sorted(frames) == [0, 1, 2], "an interrupted write entered the manifest"
+
+
+def test_retry_after_drop_keeps_stems_and_separates_same_name_sources(tmp_path, monkeypatch):
+    import numpy as np
+    from pipeline import render_hdri_moves as render
+    from training.build_video_manifest import build_manifest
+
+    root, dst, done = (tmp_path / name for name in ("src", "out", "done.txt"))
+    panoramas(root / "a", "room.exr")
+    panoramas(root / "b", "room.exr")
+    monkeypatch.setattr(render, "read_exr", lambda _: np.full((32, 64, 3), 0.5, dtype=np.float32))
+    monkeypatch.setattr(render.sdr_paths, "apply_render",
+                        lambda linear, *args: np.full(linear.shape, 127, dtype=np.uint8))
+    monkeypatch.setattr(sys, "argv", ["render_hdri_moves", "--hdri-dir", str(root),
+                                    "--dst", str(dst), "--done-file", str(done),
+                                    "--sdr-render", "mix2", "--drop-source",
+                                    "--width", "8", "--height", "4", "--frames", "2",
+                                    "--clips-per-hdri", "1"])
+    save = render.save_png_8bit
+
+    def interrupted(image, path):
+        if path.name.startswith("tif_0000001_") and path.stem.endswith("_00001"):
+            raise InterruptedError
+        save(image, path)
+
+    monkeypatch.setattr(render, "save_png_8bit", interrupted)
+    with pytest.raises(InterruptedError):
+        render.main()
+    assert not (root / "a/room.exr").exists()
+    assert done.read_text().splitlines() == ["a/room.exr"]
+    partial = next((dst / "sdr").glob("tif_0000001_*.png"))
+    partial.write_bytes(b"interrupted")
+
+    monkeypatch.setattr(render, "save_png_8bit", save)
+    assert render.main() == 0
+    assert partial.read_bytes().startswith(b"\x89PNG")
+    assert len(list((dst / "sdr").glob("*.png"))) == 4
+    assert done.read_text().splitlines() == ["a/room.exr", "b/room.exr"]
+    result = build_manifest(dst / "hdr", dst / "manifest.jsonl", dst / "sdr", clip_length=2)
+    assert result["clips"] == result["sequences"] == 2
+    assert result["hdr_duplicates_ignored"] == 0

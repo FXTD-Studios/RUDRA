@@ -283,15 +283,17 @@ def gate(s: dict, g: dict) -> list[tuple[str, bool, str]]:
     if g.get("min_commercial_record_share", 0) > 0:
         check("commercial share", s["commercial_share"] >= g["min_commercial_record_share"],
               f"{100 * s['commercial_share']:.1f} %")
-    # PR #109 review: a content share means something only when (nearly) every shot was tagged: with one tagged
-    # night shot out of 500, the night share would be 100 %. Below the coverage, every content check fails.
+    # A partial share is still reported, but cannot pass if coverage is below the required
+    # threshold or any sampled frame was unreadable (even in a shot with other readable frames).
     need_cov = float(g.get("min_tag_shot_coverage", 0.9))
     coverage = s["tagged_shots"] / s["shots"] if s["shots"] else 0.0
     for tag, need in (g.get("min_content_shot_share") or {}).items():
         c = s["content"].get(tag, {})
-        if (g.get("min_content_shot_share") or {}) and coverage < need_cov:
+        if coverage < need_cov:
             check(f"content: {tag}", False, f"only {s['tagged_shots']} of {s['shots']} shots tagged "
                                            f"({100 * coverage:.0f} %, need {100 * need_cov:.0f} %): not judged")
+        elif s["tag_errors"]:
+            check(f"content: {tag}", False, f"{s['tag_errors']} unreadable frame(s): not judged")
         elif not c.get("measured"):
             check(f"content: {tag}", False, "not measured here (no detector in this OpenCV build)" if tag == "faces" else "not measured")
         else:

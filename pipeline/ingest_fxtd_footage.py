@@ -485,11 +485,12 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
 # Corpus
 # ----------------------------------------------------------------------------
 def write_sentinel(out: Path) -> None:
+    tonemap = sdr_paths.RENDER_VERSION if SDR_RENDER == "mix2" else sdr_render.RENDER_VERSION
     payload = {
         "corpus": CORPUS, "created": time.strftime("%Y-%m-%d"),
         "hdr_io_version": HDR_IO_VERSION, "storage": STORAGE.as_dict(),
-        "tonemap": sdr_paths.RENDER_VERSION if SDR_RENDER == "mix2" else sdr_render.RENDER_VERSION,
-        "tonemap_ev": TONEMAP_EV, "sdr_encoding": "srgb",
+        "tonemap": tonemap,
+        "tonemap_ev": TONEMAP_EV, "sdr_encoding": f"per recipe ({tonemap})",
         "ev_jitter": sdr_paths.EV_JITTER if SDR_RENDER == "mix2" else 1.5,
         "codec_probability": 0.6 if SDR_RENDER == "mix2" else 0.5, "render_unit": "shot",
         "sdr_paths": sdr_paths.available_paths(LUTS) if SDR_RENDER == "mix2" else None,
@@ -507,10 +508,12 @@ def write_sentinel(out: Path) -> None:
     if path.exists():
         old = json.loads(path.read_text(encoding="utf-8"))
         for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding", "sdr_paths", "sdr_lut_fingerprint"):
-            if key == "sdr_lut_fingerprint" and key not in old:   # a corpus begun before 30 Nov 2026: not recorded
-                continue
-            if old.get(key) != payload[key]:
-                raise SystemExit(f"{path}: {key} differs ({old.get(key)!r} vs {payload[key]!r}); use a fresh --out")
+            on_disk = old.get(key)
+            # Older sentinels said sRGB even though both versions drew an OETF per shot.
+            if key == "sdr_encoding" and on_disk == "srgb" and old.get("tonemap") == tonemap:
+                on_disk = payload[key]
+            if on_disk != payload[key]:
+                raise SystemExit(f"{path}: {key} differs ({on_disk!r} vs {payload[key]!r}); use a fresh --out")
         return
     out.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

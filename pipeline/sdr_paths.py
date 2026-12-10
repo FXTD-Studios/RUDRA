@@ -331,7 +331,7 @@ SOURCE_CURVE = {"aces1": "aces", "aces2": "aces", "bt2390": "bt1886_shoulder", "
 
 def sdr_encoding_of(recipe: dict | None, default: str = "srgb") -> str:
     """The display encoding the SDR codes actually carry (PR #109 review): a mix:v2 recipe draws its own OETF
-    ("bt1886" for most video paths, "srgb" for most CG curves); mix:v1 and no recipe stay sRGB."""
+    ("bt1886" for most video paths, "srgb" for most CG curves); mix:v1 draws sRGB or Rec.709."""
     return str((recipe or {}).get("oetf") or default)
 
 
