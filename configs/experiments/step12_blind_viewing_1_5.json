@@ -2,7 +2,7 @@
   "name": "step12_blind_viewing_1_5",
   "purpose": "Do people prefer RUDRA 1.5's HDR to the SDR it was made from, on a 1,000-nit display, without knowing which is which? The plan's 'published evidence' row for 1.5 (docs/PLAN_1_5.md, Step 12). The head-to-head against other products was dropped on 2 Dec 2026; this compares RUDRA with the SDR original only.",
   "registered": "2026-12-04, before any clip of part B is chosen, any trial is rendered and any viewer is seen",
-  "status": "registered; runs after the v1.5.0 release, on the released build (Ahmed, 4 Dec 2026)",
+  "status": "registered; amended 10 Dec 2026 (amendment_2026_12_10_rc): runs on a frozen release-candidate build before v1.5.0, so the evidence is ready at release",
   "build": {
     "app": "RUDRA v1.5.0 as released (the tag's installer, not a development build); its version and build commit are written into every render's sidecar and copied into the kit's manifest",
     "settings": "Auto, as a new user gets it: the analytic route with the BT.1886 shoulder, clean skies and the clip fill as Auto sets them; AI fill as Auto decides per shot; Display peak 1,000 nits; nothing tuned per clip. Deliver: HDR10 (PQ, BT.2020, 10-bit), MaxCLL/MaxFALL as the app writes them",
@@ -40,5 +40,17 @@
   },
   "after_pass": "the paper (paper/) gains a viewing section with the numbers, the interval and the limits above; the website and the 1.5 release page link it. After a fail: the same, reported as a fail, with what viewers said (Q2); nothing in the app changes because of this study within 1.5",
   "after_fail_or_pass": "the raw answers (one row per trial: viewer id, group, clip, sides, answers, time) and the kit's manifest are kept in reports/step12_blind_viewing/ and published with the paper",
-  "compute": "renders on Ahmed's PC from the released build (Deliver, HDR10), then tools/step12_blind_kit.py (to be written): build the side-by-side trial files and each viewer's order and answer sheet, and score the answers. The renders and the kit are made and hashed before the first viewer"
+  "compute": "renders on Ahmed's PC from the released build (Deliver, HDR10), then tools/step12_blind_kit.py (to be written): build the side-by-side trial files and each viewer's order and answer sheet, and score the answers. The renders and the kit are made and hashed before the first viewer",
+  "kit_2026_12_10": {
+    "code": "tools/step12_blind_kit.py (check, fill, trials, freeze, sheets, score) and tmp/STEP12_BLIND.ps1, written before any part B clip is chosen or any trial rendered",
+    "tested": "end to end on synthetic clips only (never on a real clip): part B rule refusals (length, a check shot, no licence); side-by-side HDR10 trial files (3840x1080, BT.2020 PQ, SDR white measured at 199 nits against 203, the dimmed catch side at 70 %); freeze hashes; per-viewer orders (every pair twice, both ways, no clip twice in a row, catch trials placed); scoring with the crossed bootstrap and the catch-trial exclusion",
+    "display_note": "FX-PC04's ProArt PA279CRV is a DisplayHDR 400 monitor (400 nits peak): it does not meet the registered 1,000 nits on a 10 % window, so it cannot host the sessions"
+  },
+  "amendment_2026_12_10_rc": {
+    "written": "2026-12-10 19:50 Cairo, on Ahmed's decision, before any part B clip is chosen, any trial rendered or any viewer seen",
+    "change": "the build is a frozen release candidate of v1.5.0 instead of the released installer: its version, commit and installer sha256 go into the kit's manifest at freeze. Everything else (conditions, clips, display, procedure, measures, gate) is unchanged",
+    "if_the_release_differs": "if the released v1.5.0 changes anything in the picture path after the candidate (core, deliver, the analytic route, Auto, clip fill, clean skies, AI fill), part B is rendered again from the release and compared with the candidate's renders frame by frame; if any trial file differs, the study is reported as run on the candidate, and the release page says so",
+    "display": "Ahmed proposes FX-PC04's LG TV; it must hold at least 1,000 nits on a 10 % window (checked against its model's measured figures and in the calibration report) or the registered display rule is not met",
+    "people": "Ahmed collects the 12 part B candidates (candidates.csv) and the 15 or more outside viewers"
+  }
 }
