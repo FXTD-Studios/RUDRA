@@ -1,0 +1,43 @@
+{
+ "name": "step25_compression_model_1_5",
+ "purpose": "RUDRA 1.5 Step 25: make Clean compression excellent with a learned model. The motion clean (docs/COMPRESSION_FULL_CLEAN_2026-12-05.md) moved all 15 web encodes closer to their 10-bit masters, but only by +0.16 dB at +0 and +0.18 dB at +3 on average; every spatial filter moved them further away. What separates an encode from its master is mostly what the codec threw away, which only a trained model can put back. Ahmed asked for Clean compression at 'excellent' (10 Dec 2026) and for the training to start that night on his GPU.",
+ "registered": "2026-12-10, before any training data is built, any model is trained or any score is looked at",
+ "registered_before_training": true,
+ "status": "registered; amended 10 Dec 2026 02:05 (amendment_2026_12_10_grade) before any gate score",
+ "model": {
+  "what": "tools/compression_model/model.py: a U-Net (about 6 M weights) working at half size and below (pixel unshuffle). In: five frames of the 8-bit 4:2:0 decode (the frame and two each side), Y, U and V in 8-bit code units, chroma repeated to full size. Out: a correction added to the centre frame; chroma averaged back to 4:2:0. No separate motion alignment: the network sees the neighbours as they are.",
+  "loss": "Charbonnier against the master's 10-bit codes: luma; 4:2:0 chroma at half weight; the luma error as +3 stops shows it (times 8^(1/2.4) where the master is below display 0.42, metrics.lift's slope) at half weight",
+  "training": "tools/compression_model/train.py: AdamW, learning rate 3e-4 on a cosine over the time budget (500 warm-up steps), batch 16 of 128 x 128 crops aligned to 16 px, random flips and time reversal, bf16 on the GPU; the checkpoint with the largest mean gain (luma at +0 and +3) on the select crops is best.pt",
+  "budget": "one night on the RTX 4080 SUPER (5 hours of training unless Ahmed says otherwise)"
+ },
+ "data": {
+  "source": "FXTD Studios camera footage only (the fxtd_camera records of the 1.5 mix: 110 RED EPIC-X Dragon shots as linear REDWideGamut EXR sequences, 29 ARRI ALEXA shots as ProRes LogC3 movies); 100 % commercially clear. No Netflix footage, no academic-only data (DIV2K and the like), no Tears of Steel, none of the ten check shots in D:\\video.",
+  "pairs": "tools/compression_model/build_data.py: each shot read at 1920 wide, made into display SDR (the camera gamut to Rec.709 from its primaries, exposure from the median to 0.18 plus a drawn -1.5 to +0.5 stops for training, a filmic curve, gamma 2.4), written as a 10-bit 4:2:0 FFV1 master, encoded at 8-bit 4:2:0 with x264 (CRF 18-34) or x265 (CRF 20-36) at a drawn preset, decoded again (amended: a drawn grade on every segment, amendment_2026_12_10_grade)",
+  "roles": {
+   "train": "train-split shots less the select shots: up to 4 segments of 16 frames a shot, 6 crops of 256 x 256 a segment",
+   "select": "8 train-split shots kept out of training (seed 25): the checkpoint is chosen on them, nothing else",
+   "test": "the val-split shots (20, never trained on or chosen on): 32 frames from the middle of each, full frame, with the three web encodes of the compression tests (x264 CRF 20, x264 CRF 28, x265 CRF 30)"
+  }
+ },
+ "measures": "tools/compression_eval/metrics.py's (luma PSNR at +0 and lifted +3 stops, chroma PSNR, crawl, error near strong edges, detail kept in textured areas), on the whole clip against its master; SSIM with OpenCV instead of scikit-image (reported, not gated). Gains are the cleaned copy's over the encode.",
+ "gate": {
+  "G1": "held-out test pairs: mean gain at least +1.0 dB at +0 and at least +1.0 dB at +3",
+  "G2": "every held-out test pair better than its encode at +0 and at +3",
+  "G3": "held-out: mean chroma gain at least +0.5 dB",
+  "G4": "held-out: crawl down at least 25 % on average, and up on no pair",
+  "G5": "held-out: no smoothing (mean detail kept at least the encode's)",
+  "G6": "held-out: the error near strong edges no worse than the encode's (mean)",
+  "G7": "the 15 dev pairs of the motion clean (01V, 02V, 04V, 07V, 09V, fire; made again as tools/compression_eval/prep.py makes them): the model's gain over the encode larger than the motion clean's recorded gain (tools/compression_eval/results/results.json) at +0 and at +3 on every pair. These clips were tuned on for the motion clean, not for this model; none is in its training.",
+  "G8": "at least 5 frames a second at 1080p for the model itself (bf16, the RTX 4080 SUPER)",
+  "grades": "EXCELLENT: G1 to G8 all pass. VERY GOOD: mean gains at least +0.5 dB at +0 and +3 and G2 to G8 pass. Otherwise FAIL.",
+  "scored_by": "tools/compression_model/evaluate.py, once, on best.pt"
+ },
+ "after_pass": "EXCELLENT or VERY GOOD: export to ONNX, run it in Clean compression after (or instead of) the motion clean through the app's ONNX Runtime path (DirectML, Core ML, CPU), with its own app tests; the CPU fallback's speed measured and said. Ships as a 1.5.x update unless Ahmed holds 1.5 for it. The model is published with RUDRA's other models.",
+ "after_fail": "Nothing ships; Clean compression stays the motion clean. The result is recorded here and in the release notes' What is not in 1.5.",
+ "amendment_2026_12_10_grade": {
+  "written": "10 Dec 2026, 02:05 Cairo, after the first run was stopped 4 minutes into training (no checkpoint scored) and before any gate score",
+  "why": "the smoke run (100 steps, a pipeline check) lost 7.6 dB at +0 and 7.3 dB of chroma on the dev pair 01V x264 CRF 28 against 1.5 dB on a held-out clip: the pairs were rendered with a neutral filmic look, so their chroma sits near grey, while graded web video (01V is a saturated teal grade) is far from it. Seen on one dev pair at 100 steps; no other score was looked at",
+  "change": "every segment, test clips included, gets a drawn colourist's look before encoding (build_data.draw_grade): white balance gains of 1 +- 0.15 on red and blue before the curve, saturation 0.8 to 1.9 around luma and contrast 0.85 to 1.2 around mid-grey on the display codes. The data is built again into G:/rudra_training/ccm_1_5b and trained from scratch into runs/step25_v2; the first run's data and weights (ccm_1_5, runs/step25_v1) are not used",
+  "unchanged": "the model, the loss, the training, the roles and splits, the dev pairs, the measures and every gate"
+ }
+}

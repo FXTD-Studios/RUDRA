@@ -1,0 +1,148 @@
+{
+  "name": "step27_flat_skies_1_5",
+  "purpose": "RUDRA 1.5 Step 27: block-edged bands in flat gradients (07V's dusk sky, Ahmed's screenshot at -3 EV, 10 Dec 2026). Step 15's clean skies smooths steps under 1.5 codes and runs only on 8-bit sources in the analytic route. 07V is a 10-bit HEVC source, so the app decodes 16-bit frames and Step 15 does nothing to it in either route; the learned ACES 2.0 route has no band clean at all. This step tests (a) a stronger deband in flat areas only (steps up to about 3 codes), (b) running it on deeper sources too, and (c) running it on the learned ACES 2.0 route, before the model or after it in HDR.",
+  "registered": "2026-12-10, before any Step 27 scoring on train, val, the check shots or Meridian",
+  "registered_before_scoring": true,
+  "status": "closed: FAIL 2026-12-10 (gate parts 1 and 2, analytic and learned route). 1.5 keeps Step 15 as shipped; the learned route stays without a clean. The 10 Dec viewer fix and the 10-bit finding ship regardless",
+  "what_was_seen_before": {
+    "screenshot": "Ahmed's 8-bit screenshot of 07V at -3 EV in the viewer (analytic, Clean skies on): diagonal bands along the gradient with 8x8 / 16x16 block-stepped edges; tail and fuselage edges clean. It motivated the step and the 3-code range; it is not used to choose any setting",
+    "finding_2026_12_10": "9 of the 10 check shots are yuv420p10le (only water.mp4 is 8-bit). The app extracts a 10-bit movie's frames as 16-bit PNG (media/sequence.cpp, ffmpeg's default rgb48be), still.cpp reads bits = 16, and deliver clean_skies_applies needs bits == 8: Step 15 never runs on those 9 shots in the app. Step 15's gate decoded them as rgb24 (tools/step15_study.py movie_frames), so it measured a path the app does not take there. Found by reading code and ffprobe only; no banding was measured",
+    "synthetic_only": "the flat mask and the deband were tried on a synthetic block-stepped gradient with a noise patch and an edge (no real frame): with frac 0.7 the mask is ~1 on the blocks and 0 on noise of sigma 0.7-1.5 codes; tau 3 in the mask lowers 2-code block steps to ~1.3-1.5 where tau 1.5 leaves ~1.8; the noise patch changes no more than with tau 1.5"
+  },
+  "base": "the shipping 1.5 path ('today'): the analytic route with Step 15 as built (deband tau 1.5 r 16@1920 on 8-bit sources, temporal s 0.5 on lossy 8-bit video, TPDF dither in the writers); the learned ACES 2.0 route with no clean. Frames decoded as the app decodes them: 8-bit sources as 8-bit, 10-bit and deeper as 16-bit (rgb48)",
+  "method": {
+    "units": "the SDR in float 8-bit code units u = 255 x, whatever the source depth (a 10-bit source's steps are 0.25 u)",
+    "flat_mask": "per pixel on the luma u (BT.709 weights): z = mean of [|du/dx| < 0.5] and [|du/dy| < 0.5] (forward differences); f = the mean of z over a (2 rm + 1) square, rm = 8 px at 1920 wide scaled with the width (min 2); flat = clip((f - frac) / (1 - frac) * 2, 0, 1); then a Gaussian blur of sigma rm / 2 (reflected borders). A codec-flattened block has z = 1 inside and 0 only on its edges (f ~ 0.875 for 8x8); grain, noise and texture have f well below 0.7",
+    "deband": "Step 15's gradfun filter with a per-pixel threshold: m = mean over a (2r + 1) square (r = 16 at 1920, scaled); x += (m - x) (1 - |m - x| / t)^2 clipped to 0..1, t = tau + (tau_flat - tau) * flat, tau = 1.5 (Step 15's, unchanged), per channel. tau_flat = tau is today's filter bit for bit",
+    "grid": {
+      "tau_flat": [
+        1.5,
+        2.25,
+        3.0
+      ],
+      "frac": [
+        0.7,
+        0.85
+      ],
+      "scope": [
+        "8bit (today)",
+        "every source (8-bit and deeper; temporal stays 8-bit lossy only)"
+      ],
+      "aces_placement": [
+        "none (today)",
+        "before: the same SDR filter on the SDR the model reads",
+        "after: the flat-masked deband on the master's PQ code planes (10-bit units), mask from the SDR, tau_pq_flat in {3, 6} PQ codes, no base deband outside flat areas"
+      ]
+    },
+    "chosen_on": "the training pairs' val split (as Step 15: polyhaven_stills, netflix_open Nocturne without Meridian, fxtd_camera, the camera moves; half carry real x264 / x265 / JPEG damage). tau_flat and frac: the lowest val banding index (primary) among settings whose val PU21 at -3 and +3 EV is no more than 0.05 dB below today's; ties (6 decimals) to the weaker setting (lower tau_flat, then higher frac). scope: 'every source' only if, on the val lossy units re-encoded as 10-bit HEVC (libx265 main10, the unit's own bits per pixel, from its 8-bit SDR) and decoded at 16 bits, the chosen setting lowers banding versus no clean within the same PU21 guard. aces_placement: on the val units through the shipping learned package (rudra-native aces-v2, default lock and settings), the lowest banding within the same PU21 guard against the HDR truth; 'none' if neither passes the guard; ties to 'none', then 'before'"
+  },
+  "measures": {
+    "banding_index": "Step 15's backend on this machine (libvmaf CAMBI if ffmpeg has it, else tools/banding_index.py), on the master as PQ BT.2020 10-bit Y' at 1920 wide WITHOUT dither, in both arms. Why not dithered: in Step 15 dither alone took CAMBI on the check shots from 0.8-5.1 to ~0.001 (its flat mask sees no flat pixels under TPDF noise), while bands of several 10-bit codes stay visible; with no dither in either arm only the clean differs. The dithered index is reported",
+    "flat_block_grid": "core/block_grid's ratio (tools/step15_clean.block_grid) restricted to pixels the flat mask calls flat (> 0.5), on the master's PQ Y' in float x 1023 at the source's own size: the block edges inside bands, which the user saw. Secondary: reported per shot, and part of gate (2)",
+    "detail": "PU21-PSNR at -3 and +3 EV (tools/step9_baselines.score after tools/step10_baselines.fit), 960 wide, as Steps 9-15",
+    "flicker": "tools/step10_flicker.Meter T p95 (stops), 960 wide, every frame"
+  },
+  "data": {
+    "development": "G:/datasets/corpora/rudra_1_5_mix2 val split (all units), train 150 per source reported only",
+    "held_out": "the ten check shots in D:/video (sha256 frozen in step10's registration), decoded as the app decodes them; D:/v02/04.mp4 reported; configs/compare_set_step10.json frozen frames (Meridian) for detail; never used to choose"
+  },
+  "gate": {
+    "rule": "ALL of: (1) banding on the ten check shots, the chosen setting's analytic master minus today's (undithered index), mean per shot, mean over shots, 95 % interval by bootstrap over shots (20,000 draws, seed 20261210), upper end below 0; (2) 07V (the shot that started this) on its own: banding index AND flat block grid both lower than today's, mean over its frames; (3) detail on the frozen frames (Meridian), analytic: PU21 at -3 and +3 EV, chosen minus today, lower ends above -0.1 dB, as the app runs them and with a 10-bit HEVC re-encode forced; if aces_placement is not 'none', the same on the learned route; (4) flicker: on each check shot T p95 no more than 0.01 stop above today's; (5) with tau_flat = tau and scope 8bit and placement none, every master bit-identical to today's; (6) same input, same output, byte for byte. If aces_placement is not 'none', (1) and (2) are also run on the learned route (its master vs its master today) and must pass there",
+    "reported": "the dithered banding index; D:/v02/04; time per frame (the flat mask adds one box blur and one Gaussian); the share of pixels the mask calls flat per shot; how many pixels change and by how much",
+    "fallback": "fail on the analytic route: 1.5 keeps Step 15 as is (and the viewer fix of 10 Dec). A pass on scope 'every source' alone (tau_flat = 1.5) may ship by itself if it passes (1), (3), (4), (5). Fail only on the learned route: the analytic part ships, the ACES route stays without a clean"
+  },
+  "after_pass": "core/clean_skies: the flat mask and per-pixel threshold (the reference is tools/step27_flat_skies.py; tests hold the C++ to it); deliver clean_skies_applies by the chosen scope; the ACES route per aces_placement in cli/aces_v2 (before: the SDR the model reads; after: the PQ planes before the writers); the viewer follows the master (10 Dec viewer fix); the hint words; release notes",
+  "after_fail": "the finding about 10-bit sources goes into the release notes and the user guide either way: Clean skies does nothing on a 10-bit source, and the row says so",
+  "code": "tools/step27_flat_skies.py (mask, deband, PQ deband, flat block grid), tools/step27_study.py (backend, collect, choose, freeze, aces, gate, report), tests/test_step27_1_5.py, tmp/STEP27.ps1",
+  "compute": "CPU (Windows) for the analytic route; the learned route's arm needs the GPU and rudra-native aces-v2 (tmp/STEP27.ps1 -Phase aces)",
+  "review_2026_12_10_before_freeze": {
+    "analytic": "tau_flat 3, frac 0.7, scope all, by the registered rule (val 372 units). 8-bit: CAMBI -0.147, flat block grid -0.024, PU21 +-0.000. 10-bit proxy vs no clean: CAMBI -0.175 (tau 1.5 alone: -0.197), flat block grid -0.091 (tau 1.5: -0.065). Kept as the rule says; gate part (2) checks both measures on 07V, and the registered fallback (tau 1.5, every source) covers a fail there",
+    "learned_route": "after, tau_pq_flat 6, by the registered rule: banding -0.2661 vs before -0.2605 (a 0.006 gap, likely within noise on 60 units), PU21 -3/+3 +0.132/+0.038 (before +0.037/+0.019). Before removes far more block edges (flat block grid -0.230 vs -0.081). The rule ranks on banding only, so after6 stands; noted because block edges are what Ahmed saw, and gate part (2) on the learned route tests them on 07V",
+    "clarifications": [
+      "the learned-route arm ran on the first 60 val units in crc32 order (tmp/STEP27.ps1 -Phase aces --cap 60, written before any scoring); the method's 'the val units' is read as these 60",
+      "the 'after' arm's PQ domain is PQ(ACEScg x 100 nits) (tools/step27_study.py ACES_NITS = 100): tau_pq_flat 6 is defined there, and the native build must apply the deband to the master in exactly that domain (ACEScg -> x100 -> PQ -> deband -> back) before the writers, whatever the output's own PQ scaling"
+    ],
+    "written": "2026-12-10 15:15, after choose and choose-aces, before freeze and before any check-shot or Meridian scoring"
+  },
+  "frozen_choice": {
+    "tau_flat": 3.0,
+    "frac": 0.7,
+    "scope": "all",
+    "backend": "cambi",
+    "aces_placement": "after",
+    "tau_pq_flat": 6.0,
+    "frozen": "2026-12-10",
+    "note": "chosen on val only, before any check-shot or Meridian scoring"
+  },
+  "result_2026_12_10": {
+    "tool": "tools/step27_study.py report",
+    "gate_pass": false,
+    "banding_check_shots": [
+      0.649552935374494,
+      0.4011880678504555,
+      0.8983674688259109
+    ],
+    "shot_07V": {
+      "shot": "07V.mp4",
+      "bits": 16,
+      "qp": 0,
+      "band_today": 0.5764246923076923,
+      "band_clean": 1.4731916153846156,
+      "band_dith_today": 0.00026230769230769233,
+      "band_dith_clean": 0.0024424615384615383,
+      "fbg_today": 1.067696155960706,
+      "fbg_clean": 1.0636970160308898,
+      "flat_share": 0.35676790271842357,
+      "t_today": 0.046,
+      "t_clean": 0.039,
+      "off_identical": true,
+      "aces": {
+        "band_today": 1.0786028,
+        "band_clean": 1.3381063999999998,
+        "fbg_today": 1.0760008762111581,
+        "fbg_clean": 1.058726742703271
+      }
+    },
+    "detail": {
+      "app/pu_-3ev": [
+        -8.321244503094763e-05,
+        -0.0003853681723542181,
+        0.00028035883926584066
+      ],
+      "app/pu_+3ev": [
+        -0.00021869025900637208,
+        -0.0007540688869603286,
+        0.0003060935029158506
+      ],
+      "deep/pu_-3ev": [
+        -0.00011773382078687046,
+        -0.001043171482901603,
+        0.0008838941765106825
+      ],
+      "deep/pu_+3ev": [
+        0.00026890536657678314,
+        -0.0015884580475804986,
+        0.0019674145641831713
+      ],
+      "aces/pu_-3ev": [
+        0.049333054273709494,
+        0.023691458352615755,
+        0.08156739517930749
+      ],
+      "aces/pu_+3ev": [
+        -0.0003196994597303564,
+        -0.0007062413992141091,
+        6.73495778174094e-05
+      ]
+    },
+    "flicker_ok": true,
+    "off_identical": true
+  },
+  "verdict_2026_12_10": {
+    "result": "banding (undithered CAMBI) went UP on all ten check shots: +0.650 [+0.401, +0.898]; 07V 0.576 -> 1.473, flat block grid 1.068 -> 1.064 (no real change). Learned route 'after 6': up on all ten as well (07V 1.079 -> 1.338). Detail, flicker and off-identical passed; flicker slightly lower on 07V (0.046 -> 0.039) and testwindow (0.087 -> 0.078)",
+    "why_most_likely": "not tested, read from the numbers: 9 of the 10 shots are real 10-bit sources whose gradients carry their own fine noise, which works as dither; the deband removes it, and the master quantised to 10-bit PQ WITHOUT dither (the registered measure) then forms flat plateaus that CAMBI counts. The rise follows the flat share (04V flat 0.57: 0.047 -> 1.387; 02V flat 0.11: 0.002 -> 0.025). On val the SDR was 8-bit PNG (and the 10-bit proxy was made from it), so its steps were whole 8-bit codes and smoothing helped there: the development data did not represent real 10-bit sources. The dithered index (what ships) barely moves (07V 0.0003 -> 0.0024; water 0.0528 -> 0.0520)",
+    "also_seen": "07V's master has almost no 8x8 block grid by core/block_grid's measure (1.068 in flat areas); the square edges in the screenshot are not confirmed in the master at this measure",
+    "fallback": "the registered fallback (tau 1.5, every source) was not run: it smooths the same source noise and is expected to fail the same way; running it now would add a second look at the held-out shots for a predictable answer",
+    "not_done": "no setting was changed or re-run on the check shots after this result"
+  }
+}

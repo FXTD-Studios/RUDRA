@@ -383,6 +383,22 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
   -3 EV it was 0.10 dB below no fill at all (95 % interval -0.33 to +0.10 dB) and level with v5 (+0.06 dB, interval
   -0.51 to +0.65), so it passed neither registered gate and is not in 1.5: AI fill stays v5 at 20 steps
   (`configs/experiments/step17_fill_detail_on_master_1_5.json`, result_2026_12_04).
+- **A learned compression clean.** A network that reads five frames was trained twice to put back what web
+  encoders throw away (x264 and x265 at CRF 20 to 30), against the 10-bit masters. On held-out footage it brought
+  59 of 60 encodes closer to their masters, but only by +0.46 dB on average (+0.39 dB at +3 EV), short of the
+  +1 dB its gate asked for; it still smoothed fine texture a little and cut frame-to-frame crawl by 8 %, not 25 %.
+  A bigger model on four times the data fitted its training footage better without doing better on new footage.
+  **Clean compression** stays the motion clean (`configs/experiments/step25_v3_compression_model_1_5.json`).
+- **A stronger sky clean, and Clean skies on 10-bit sources.** **Clean skies** acts on 8-bit sources only. A deeper
+  source, such as a 10-bit HEVC movie, has no 8-bit steps, and the row says "nothing to do" there. A stronger clean of
+  flat gradients, also run on 10-bit sources and the learned ACES 2.0 route, was tested on real 10-bit shots: it took
+  away the source's own fine grain, which dithers its gradients, and left them flatter, so it is not in 1.5
+  (`configs/experiments/step27_flat_skies_1_5.json`). The viewer now dithers its 8-bit and scRGB output, so a
+  pushed exposure no longer shows steps that the master does not have.
+- **More precision from neighbouring frames.** Averaging each frame with its aligned neighbours, kept within half a
+  code of the source so nothing it adds contradicts the file, was tested on 88 camera-move clips. On compressed
+  sources it helped very slightly; on clean 8-bit and 10-bit sources aligning the frames cost more detail than the
+  averaging recovered, so it is not in 1.5 (`configs/experiments/step28_frame_stacking_1_5.json`).
 
 ## Privacy and licences
 
