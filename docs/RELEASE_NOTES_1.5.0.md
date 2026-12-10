@@ -211,6 +211,9 @@ Everything Auto sets can be changed afterwards.
 - **HLG on the analytic route**: a movie made from a movie can now be HLG there too (HEVC 10-bit, MP4, as the Export
   sheet writes it). Before, the Deliver tab turned HLG into PQ without a model. A still or a folder's movie stays PQ.
 - **SDR as graded (100 nits)** in the viewer's side A: the SDR at the level it was graded at, beside RUDRA's HDR.
+- **SDR at 203 nits**, the wipe's side A at every start: the plain SDR (nothing lifted) at HDR's diffuse white, so only
+  what RUDRA adds above SDR white differs. The side that read the SDR through the Source curve is now named **SDR
+  through the curve** (it was *SDR (original)*, and its highlights were already lifted by the curve).
 - **Frames: in to out.** With an in or out point on the timeline, a sequence or movie can render only those frames
   (the Render card's **Frames**). Frame numbers and timecode stay the shot's own. The analytic movie export of a
   movie still renders the whole shot.

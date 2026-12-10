@@ -2275,9 +2275,17 @@ TEST(AppView, AStartOpensOnTheSdrRudraWipeAtAThousandNits) {
     w.open_compare_view();
     ASSERT_TRUE(w.session().wipe.has_value());
     EXPECT_DOUBLE_EQ(*w.session().wipe, 0.5);
-    EXPECT_EQ(w.session().wipe_left, "sdr");
+    EXPECT_EQ(w.session().wipe_left, "sdr_203");
     EXPECT_EQ(w.session().wipe_right, "model");
     EXPECT_NEAR(w.session().display_nits(), 1000.0, 1e-9);
+    // 10 Dec 2026: A and B offer the plain SDR at 203 nits first; the curve's reading says what it is.
+    for (QComboBox* c : w.findChildren<QComboBox*>()) {
+        const int i203 = c->findData("sdr_203"), icurve = c->findData("sdr");
+        if (i203 < 0) continue;
+        EXPECT_EQ(c->itemText(i203), "SDR at 203 nits");
+        EXPECT_EQ(c->itemText(icurve), "SDR through the curve");
+        EXPECT_EQ(c->findText("SDR (original)"), -1);
+    }
     EXPECT_EQ(w.findChild<QLabel*>("peakVal")->text(), "1,000");
     // 1.2.6: whatever the last run chose, the start is on the HDR 1000 monitor, A the SDR, B RUDRA.
     w.set_aces_monitor("scene");
@@ -2285,7 +2293,7 @@ TEST(AppView, AStartOpensOnTheSdrRudraWipeAtAThousandNits) {
     w.open_compare_view();
     EXPECT_EQ(w.aces_monitor(), "hdr1000");
     EXPECT_EQ(QSettings().value("aces/monitor").toString(), "hdr1000");
-    EXPECT_EQ(w.session().wipe_left, "sdr");
+    EXPECT_EQ(w.session().wipe_left, "sdr_203");
     EXPECT_EQ(w.session().wipe_right, "model");
 }
 
@@ -7713,13 +7721,13 @@ TEST(AppSimple, TheViewMenuDoesWhatTheCompareControlsDid) {
         if (a) a->trigger();
     };
     act("viewSdr");
-    EXPECT_EQ(w.session().show, "sdr");   // the SDR as opened, not the baseline (10 Dec 2026)
+    EXPECT_EQ(w.session().show, "sdr_203");   // the SDR as opened, not the baseline (10 Dec 2026)
     EXPECT_TRUE(w.findChild<QPushButton*>("viewMenuBtn")->text().contains("Original SDR"));
     w.session().set_wipe_sources("model", "sdr");   // sides left flipped by an earlier A | B
     w.session().toggle_wipe();
     act("viewWipe");
     EXPECT_TRUE(w.session().wipe.has_value());
-    EXPECT_EQ(w.session().wipe_left, "sdr");   // what the item says: SDR left, HDR right
+    EXPECT_EQ(w.session().wipe_left, "sdr_203");   // what the item says: SDR left, HDR right
     EXPECT_EQ(w.session().wipe_right, "model");
     act("viewFalseColour");
     EXPECT_EQ(w.session().view_layer, 1);
@@ -9227,7 +9235,7 @@ TEST(AppFillView, TheViewerHasAnAiFillToggleThatIsSafeWithoutAFill) {
     w.set_fill_view(true);
     ASSERT_TRUE(w.session().wipe.has_value());
     EXPECT_DOUBLE_EQ(*w.session().wipe, 0.3);
-    EXPECT_EQ(w.session().wipe_left, "sdr");
+    EXPECT_EQ(w.session().wipe_left, "sdr_203");
     EXPECT_EQ(w.session().wipe_right, "model");
     w.set_fill_view(false);
     ASSERT_TRUE(w.session().wipe.has_value());
@@ -12677,7 +12685,7 @@ TEST(AppSecondAudit, TheWindowIsTheReconstructBoard) {
     EXPECT_EQ(w.session().show, "model");
     w.findChild<QPushButton*>("pillWipe")->click();
     EXPECT_TRUE(w.session().wipe.has_value());
-    EXPECT_EQ(w.session().wipe_left, "sdr");
+    EXPECT_EQ(w.session().wipe_left, "sdr_203");
     EXPECT_EQ(w.session().wipe_right, "model");
     EXPECT_TRUE(w.findChild<QPushButton*>("pillWipe")->isChecked());
     w.findChild<QPushButton*>("pillWipe")->click();   // off again: the HDR

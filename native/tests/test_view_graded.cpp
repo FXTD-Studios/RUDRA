@@ -60,3 +60,20 @@ TEST(ViewGraded, TheGradedSideIsDimmerThanTheMatchedOneByTheWhitesRatioAtWhite) 
     const std::vector<float> g = sdr_graded_light_rgba(&sdr), o = sdr_light_rgba(&sdr);
     EXPECT_NEAR(g[0] / o[0], 100.0f / 203.0f, 1e-5f);      // code 1.0: 100 against 203 nits
 }
+
+// 1.5 (10 Dec 2026): "SDR at 203 nits": the same plain reading (BT.1886, nothing lifted) with the white at 203 nits, so
+// its white meets the SDR through the curve's white and RUDRA's diffuse white; above white nothing is added.
+TEST(ViewGraded, AtTwoHundredThreeNitsThePlainSdrMeetsTheMatchedWhite) {
+    const SdrImage sdr = three_pixels();
+    const std::vector<float> g = sdr_graded_light_rgba(&sdr), p203 = sdr_graded_light_rgba(&sdr, kSdrPlacedNits);
+    const std::vector<float> o = sdr_light_rgba(&sdr);
+    ASSERT_EQ(g.size(), p203.size());
+    for (std::size_t i = 0; i < g.size(); i += 4)
+        for (std::size_t k = 0; k < 3; ++k) EXPECT_NEAR(p203[i + k], g[i + k] * 2.03f, 1e-6f) << i;
+    EXPECT_NEAR(p203[0] / o[0], 1.0f, 1e-5f);                // code 1.0: 203 nits, as the matched reading's white
+    for (std::size_t i = 3; i < g.size(); i += 4) EXPECT_EQ(p203[i], g[i]);   // the same clamp flags
+    ViewParams v = view_params(ViewMode::Image, 203.0, ViewSource::Sdr);
+    v.sdr_as_graded = true;
+    v.sdr_graded_nits = kSdrPlacedNits;
+    EXPECT_EQ(view_sdr_light(&sdr, v), p203);
+}

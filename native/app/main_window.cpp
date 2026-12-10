@@ -1082,7 +1082,7 @@ void MainWindow::session_changed(std::uint32_t what) {
                                                 : ViewMode::Image;
             auto source = [](const std::string& s) {
                 return s == "baseline"                    ? ViewSource::Baseline
-                       : (s == "sdr" || s == "sdr_graded") ? ViewSource::Sdr
+                       : (s == "sdr" || s == "sdr_graded" || s == "sdr_203") ? ViewSource::Sdr
                                                             : ViewSource::Model;
             };
             v.show = source(session_.show);
@@ -1092,8 +1092,12 @@ void MainWindow::session_changed(std::uint32_t what) {
             v.wipe_left = source(session_.wipe_left);
             v.wipe_right = source(session_.wipe_right);
             // 1.5 Step 18: one SDR reading at a time; "as graded" on any side shows every SDR side that way.
-            v.sdr_as_graded = session_.show == "sdr_graded" ||
-                              (session_.wipe && (session_.wipe_left == "sdr_graded" || session_.wipe_right == "sdr_graded"));
+            // 10 Dec 2026: "sdr_203" is the same plain reading at 203 nits; it wins when both are asked for.
+            auto shows = [&](const char* src) {
+                return session_.show == src || (session_.wipe && (session_.wipe_left == src || session_.wipe_right == src));
+            };
+            v.sdr_as_graded = shows("sdr_graded") || shows("sdr_203");
+            v.sdr_graded_nits = shows("sdr_203") ? kSdrPlacedNits : kSdrGradedNits;
             v.clamp_zebra = session_.clamp_zebra;
             v.clip_zebra = session_.clip_zebra;
             v.show_changes = session_.show_changes;
@@ -3460,7 +3464,7 @@ void MainWindow::open_compare_view() {
     set_aces_monitor(QStringLiteral("hdr1000"));
     session_.peak_input(std::log2(1000.0 / 203.0));
     session_.show = "model";
-    session_.set_wipe_sources("sdr", "model");   // turns the wipe on, at the middle
+    session_.set_wipe_sources("sdr_203", "model");   // turns the wipe on, at the middle; 10 Dec 2026: the plain SDR at 203 nits
     sync_checks();
     sync_ui();
 }

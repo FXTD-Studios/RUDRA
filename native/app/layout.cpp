@@ -987,14 +987,14 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
             ph->addWidget(b);
             return b;
         };
-        pill_wipe_ = mode("pillWipe", QStringLiteral("Wipe"), QStringLiteral("The original SDR on the left, RUDRA's HDR on the right; drag the line (W)"));
-        pill_sdr_ = mode("pillSdr", QStringLiteral("SDR"), QStringLiteral("The original SDR, as it was opened (hold B for a moment's look)"));
+        pill_wipe_ = mode("pillWipe", QStringLiteral("Wipe"), QStringLiteral("The original SDR on the left (plain, at 203 nits: nothing lifted), RUDRA's HDR on the right; drag the line (W)"));
+        pill_sdr_ = mode("pillSdr", QStringLiteral("SDR"), QStringLiteral("The original SDR, as it was opened, at 203 nits (hold B for a moment's look)"));
         pill_hdr_ = mode("pillHdr", QStringLiteral("HDR only"), QStringLiteral("RUDRA's HDR, the whole frame (1)"));
         connect(pill_wipe_, &QPushButton::clicked, this, [this] {
             if (session_.wipe) session_.set_show("model");
-            else session_.set_wipe_sources("sdr", "model");
+            else session_.set_wipe_sources("sdr_203", "model");   // 10 Dec 2026: the plain SDR at 203 nits
         });
-        connect(pill_sdr_, &QPushButton::clicked, this, [this] { session_.set_show("sdr"); });
+        connect(pill_sdr_, &QPushButton::clicked, this, [this] { session_.set_show("sdr_203"); });
         connect(pill_hdr_, &QPushButton::clicked, this, [this] { session_.set_show("model"); });
         auto* sep = new QWidget(viewer_pill_);
         sep->setProperty("role", "pill-sep");

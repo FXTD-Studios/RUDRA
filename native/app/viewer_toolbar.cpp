@@ -47,9 +47,13 @@ QComboBox* source_box(const QString& id, const QString& tip, QWidget* parent) {
     c->setObjectName(id);
     c->setToolTip(tip);
     c->setFocusPolicy(Qt::NoFocus);
-    c->addItem("SDR (original)", "sdr");
+    // 1.5 (10 Dec 2026): the plain SDR (BT.1886, nothing lifted) at HDR's diffuse white: mid-tones meet RUDRA's, only
+    // what is above SDR white differs. The comparison to show (core/view.hpp kSdrPlacedNits).
+    c->addItem("SDR at 203 nits", "sdr_203");
     // 1.5 Step 18: the SDR as it was graded, BT.1886 on a 100-nit display (core/view.hpp sdr_graded_light_rgba)
     c->addItem("SDR as graded (100 nits)", "sdr_graded");
+    // Was "SDR (original)": the SDR's codes read through the Source curve, highlights already lifted (10 Dec 2026)
+    c->addItem("SDR through the curve", "sdr");
     c->addItem("Baseline", "baseline");
     c->addItem("RUDRA", "model");
     return c;
@@ -492,7 +496,7 @@ void MainWindow::sync_viewer_toolbar() {
     const bool have_sdr = viewer_has_sdr();
     for (QComboBox* c : {vt_a_, vt_b_}) {
         if (auto* m = qobject_cast<QStandardItemModel*>(c->model()))
-            for (int row : {0, 1})   // SDR (original), SDR as graded
+            for (int row : {0, 1, 2})   // SDR at 203 nits, SDR as graded, SDR through the curve
                 if (auto* it = m->item(row)) it->setEnabled(have_sdr);
     }
     vt_clamp_->setEnabled(have_sdr);
@@ -522,7 +526,7 @@ void MainWindow::sync_viewer_pill() {
     if (QWidget* row = viewer_pill_->parentWidget()) row->setVisible(!simple);
     if (auto* hud = findChild<QWidget*>(QStringLiteral("hud"))) hud->setVisible(simple || viewer_all_controls_);
     const bool wipe = session_.wipe.has_value();
-    const bool sdr = !wipe && (session_.show == "sdr" || session_.show == "sdr_graded");
+    const bool sdr = !wipe && (session_.show == "sdr" || session_.show == "sdr_graded" || session_.show == "sdr_203");
     pill_wipe_->setChecked(wipe);
     pill_sdr_->setChecked(sdr);
     pill_hdr_->setChecked(!wipe && !sdr && session_.show == "model");

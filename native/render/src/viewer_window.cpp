@@ -161,6 +161,7 @@ struct ViewerWindow::Impl {
     std::vector<float> light_knots;         // the anchor knots light_t was made with
     std::string light_original;             // ... and the input transform (revision 7; "" the Source picker's reading)
     bool light_graded = false;              // ... and the SDR as graded (1.5 Step 18)
+    float light_graded_nits = 100.0f;       // ... at its white (1.5, 10 Dec 2026: 100 or 203)
     std::shared_ptr<const MaskSet> uploaded_masks;   // what mask_t holds (3.3); null for none
     bool masks_dirty = false;
     std::unique_ptr<QRhiTextureRenderTarget> model_rt, picture_rt;
@@ -859,7 +860,7 @@ struct ViewerWindow::Impl {
                 const bool needs_light = view_needs_sdr_light(ev);
                 const std::string original = ev.original ? ev.original->id : std::string();
                 if (needs_light && (light_dirty || ev.anchor_knots != light_knots || original != light_original ||
-                                    ev.sdr_as_graded != light_graded)) {
+                                    ev.sdr_as_graded != light_graded || ev.sdr_graded_nits != light_graded_nits)) {
                     // Revision 6: made on the host by core's own function, so the
                     // pass reads what render_view reads; only when a view needs it.
                     // Revision 7: through the original's input transform when one is set.
@@ -873,6 +874,7 @@ struct ViewerWindow::Impl {
                     light_knots = ev.anchor_knots;
                     light_original = original;
                     light_graded = ev.sdr_as_graded;
+                    light_graded_nits = ev.sdr_graded_nits;
                     light_dirty = false;
                 }
                 if (ev.region_overlay && ev.overlay_region.enabled &&

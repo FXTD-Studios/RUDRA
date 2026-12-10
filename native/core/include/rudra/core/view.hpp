@@ -141,6 +141,10 @@ struct ViewParams {
     // with the white at kSdrGradedNits, Rec.709, no anchor and no input transform (sdr_graded_light_rgba). Off:
     // the plate as light at the SDR white (203 nits), as before. One SDR reading at a time: every Sdr side shows it.
     bool sdr_as_graded = false;
+    // 1.5 (10 Dec 2026): that reading's white. kSdrGradedNits (100) is the SDR as graded; kSdrPlacedNits (203) is the
+    // same plain SDR placed where HDR puts diffuse white (ITU-R BT.2408), so its mid-tones meet RUDRA's and only
+    // what lies above SDR white differs: the client's comparison.
+    float sdr_graded_nits = 100.0f;
     // The original SDR through an input transform (the Sdr source, everywhere it is
     // read); null: the Source picker's reading (sdr_light_rgba).
     std::shared_ptr<const OcioInputTransform> original;
@@ -208,7 +212,8 @@ std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> ta
 // 1.5 Step 18: the SDR as it was graded, a reference SDR display's reading: BT.1886 (gamma 2.4, black 0) with
 // the white at 100 nits, Rec.709. Laid out as sdr_light_rgba (rgb in network units, a the same flags).
 inline constexpr float kSdrGradedNits = 100.0f;
-std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr);
+inline constexpr float kSdrPlacedNits = 203.0f;   // 1.5 (10 Dec 2026): the plain SDR at HDR's diffuse white (BT.2408)
+std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr, float white_nits = kSdrGradedNits);
 
 // Whether a view reads the SDR light (the Sdr source on any side, the clamp
 // zebra, the Range layer): the CPU pass and the GPU's binding 4 both ask this.

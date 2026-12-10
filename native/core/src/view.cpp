@@ -99,12 +99,12 @@ std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> ta
     return out;
 }
 
-std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr) {
+std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr, float white_nits) {
     if (!sdr) return {};
     const PlanarBuffer& c = sdr->buffer();
     const std::size_t n = c.plane_size();
     std::vector<float> out(n * 4);
-    const float white = kSdrGradedNits / kPeak;   // network units of a 100-nit white
+    const float white = white_nits / kPeak;   // network units of the white (100 nits as graded, 203 placed)
     for (std::size_t i = 0; i < n; ++i) {
         int flags = 0;
         float mx = 0.0f;
@@ -122,7 +122,7 @@ std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr) {
 
 std::vector<float> view_sdr_light(const SdrImage* sdr, const ViewParams& p) {
     if (!sdr) return {};
-    if (p.sdr_as_graded) return sdr_graded_light_rgba(sdr);
+    if (p.sdr_as_graded) return sdr_graded_light_rgba(sdr, p.sdr_graded_nits);
     if (p.original && p.original->cpu) return sdr_light_through(*sdr, *p.original, p.source);
     return sdr_light_rgba(sdr, p.anchor_knots);
 }

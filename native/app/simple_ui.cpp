@@ -60,13 +60,13 @@ void MainWindow::build_simple_parts() {
          }},
         {"viewSdr", "Original SDR", [this] {
              if (session_.wipe) session_.toggle_wipe();
-             session_.set_show("sdr");   // 10 Dec 2026: the SDR as opened, as Full's SDR shows it (was the baseline,
+             session_.set_show("sdr_203");   // 10 Dec 2026: the SDR as opened, as Full's SDR shows it (was the baseline,
                                          // RUDRA's expansion without the model: not the original)
          }},
         {"viewWipe", "Wipe: SDR left, HDR right", [this] {
              // 10 Dec 2026: what the item says, whatever sides were set last (a flip, Full's A | B)
              if (session_.wipe) session_.toggle_wipe();
-             else session_.set_wipe_sources("sdr", "model");
+             else session_.set_wipe_sources("sdr_203", "model");
          }},
         {nullptr, nullptr, {}},
         {"viewChanged", "What changed", [this] { session_.toggle_changes(); }},
@@ -92,7 +92,7 @@ void MainWindow::build_simple_parts() {
         auto check = [menu](const char* id, bool on) {
             if (auto* a = menu->findChild<QAction*>(id)) a->setChecked(on);
         };
-        const bool wipe = session_.wipe.has_value(), sdr = session_.show == "sdr" || session_.show == "sdr_graded";
+        const bool wipe = session_.wipe.has_value(), sdr = session_.show == "sdr" || session_.show == "sdr_graded" || session_.show == "sdr_203";
         check("viewHdr", !wipe && !sdr && session_.view_layer == 0 && !session_.show_changes);
         check("viewSdr", !wipe && sdr);
         check("viewWipe", wipe);
@@ -371,7 +371,7 @@ void MainWindow::sync_simple() {
     view_menu_btn_->setVisible(simple);
     {
         const QString shown = session_.wipe ? QStringLiteral("Wipe")
-                              : (session_.show == "sdr" || session_.show == "sdr_graded") ? QStringLiteral("Original SDR")
+                              : (session_.show == "sdr" || session_.show == "sdr_graded" || session_.show == "sdr_203") ? QStringLiteral("Original SDR")
                               : session_.view_layer == 1 ? QStringLiteral("False colour")
                               : session_.view_layer == 3 ? QStringLiteral("Invented")
                               : session_.show_changes ? QStringLiteral("What changed")

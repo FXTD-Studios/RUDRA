@@ -541,7 +541,14 @@ need to open the master in Nuke to check it:
 - **ACEScg / ACES2065-1 (AP0)**: the working space, as a render to that space
   holds the picture (1.0 = diffuse white, 203 nits). The probe shows the
   values in it, and the view's 10-bit codes.
-- **SDR as graded (100 nits)** (1.5), in side A's menu beside *SDR (original)*:
+- **SDR at 203 nits** (1.5, the start's side A and the one to show a client):
+  the SDR exactly as it is (BT.1886, nothing lifted) placed where HDR puts
+  diffuse white (203 nits, ITU-R BT.2408). Its mid-tones meet RUDRA's, so the
+  only difference left is what RUDRA put above SDR white. **SDR through the
+  curve** (called *SDR (original)* before) is the SDR's codes read through the
+  Source curve: its highlights are already lifted by the curve, so against
+  RUDRA it shows little more than what the model rebuilt in clipped areas.
+- **SDR as graded (100 nits)** (1.5), in side A's menu beside *SDR at 203 nits*:
   the SDR at the level it was graded at, BT.1886 on a 100-nit display, instead
   of stretched to the screen's brightness. Beside RUDRA's HDR it shows what the
   reconstruction adds above SDR white. On an SDR monitor the HDR side cannot go
