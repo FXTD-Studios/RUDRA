@@ -4956,6 +4956,17 @@ for line in sys.stdin:
     // Off: the legacy path shows frames again, nothing more goes to the model.
     w.set_aces_viewer(false);
     EXPECT_FALSE(w.aces_routed());
+    // 10 Dec 2026: switched away, the Model card says the model is loaded and the way back is shown, Reflection or not.
+    auto* card = w.findChild<QLabel*>("ckpt");
+    ASSERT_NE(card, nullptr);
+    EXPECT_TRUE(card->text().contains("loaded; the viewer shows the analytic picture")) << card->text().toStdString();
+    auto* back = w.findChild<QPushButton*>("reflRoute");
+    ASSERT_NE(back, nullptr);
+    EXPECT_FALSE(back->isHidden());
+    EXPECT_EQ(back->text(), "Back to the learned ACES picture");
+    // Use in Model packages shows the model's picture again (it was left on the analytic picture).
+    (void)w.use_aces_package(root / "pkg");
+    EXPECT_TRUE(w.aces_routed());
     QSettings().clear();
 #endif
 }

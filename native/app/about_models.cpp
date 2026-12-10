@@ -90,6 +90,9 @@ bool MainWindow::use_aces_package(const std::filesystem::path& package, QString*
     if (find_aces_packages({package}).empty()) return say(QStringLiteral("not a learned ACES 2.0 package: ") + QString::fromStdU16String(package.u16string()));
     QSettings().setValue("aces/package", QString::fromStdU16String(package.u16string()));
     have_aces_package_.reset();
+    // 10 Dec 2026: Use means "show me this model": the viewer goes to its picture (Reflection's "Show the analytic
+    // picture" is saved and had left it on the analytic picture with the model loaded and nothing saying so).
+    if (!aces_view_) set_aces_viewer(true);
     const auto c = aces_engine_config(model_roots());
     if (!c) return say(QStringLiteral("The ACES engine (rudra-native) is not beside RUDRA: the package is kept for when it is"));
     if (!aces_engine()->start(*c)) return say(AcesEngine::busy_text());

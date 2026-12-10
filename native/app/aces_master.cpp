@@ -1106,6 +1106,9 @@ AcesEngine* MainWindow::aces_engine() {
             const QString text = aces_engine_->status_text();
             log(text);
             if (statusBar()) statusBar()->showMessage(text, st == AcesEngine::State::Loading ? 0 : 10000);
+            if (ckpt_ && st == AcesEngine::State::Ready && !aces_view_)   // 10 Dec 2026: loaded, though not on screen
+                ckpt_->setText(QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture")
+                                   .arg(q(aces_engine_->config().device)));
             if (aces_view_ && ckpt_) {
                 if (st == AcesEngine::State::Ready)
                     ckpt_->setText(QStringLiteral("learned ACES 2.0 (%1)").arg(q(aces_engine_->config().device)));
@@ -1134,7 +1137,12 @@ void MainWindow::set_aces_viewer(bool on) {
     aces_view_ = on;
     QSettings().setValue("aces/viewer", on);
     if (!on) aces_playing_ = false;
+    if (ckpt_ && aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready)   // the Model card says which (10 Dec 2026)
+        ckpt_->setText(on ? QStringLiteral("learned ACES 2.0 (%1)").arg(q(aces_engine_->config().device))
+                          : QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture")
+                                .arg(q(aces_engine_->config().device)));
     if (!frames_.empty()) step_to(current_);
+    sync_reflection_card();   // its "Back to the learned ACES picture" follows (10 Dec 2026)
 }
 
 namespace {

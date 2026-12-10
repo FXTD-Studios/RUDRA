@@ -372,7 +372,8 @@ void MainWindow::sync_reflection_card() {
     if (refl_route_) {
         const bool engine_ready = aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready && !frames_.empty();
         refl_route_->setText(aces_routed() ? QStringLiteral("Show the analytic picture") : QStringLiteral("Back to the learned ACES picture"));
-        refl_route_->setVisible(engine_ready && (aces_routed() || r.enabled));
+        // 10 Dec 2026: also whenever the viewer was switched away from the loaded model, so the way back is never hidden
+        refl_route_->setVisible(engine_ready && (aces_routed() || r.enabled || !aces_view_));
     }
     place_reflection_overlay();
 }
