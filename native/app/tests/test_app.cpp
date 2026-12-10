@@ -12640,8 +12640,9 @@ TEST(AppLayout, OneToolbarAndOneBlueButton) {
     for (auto* b : bar->findChildren<QPushButton*>())
         if (win.shown(b) && b->property("role").toString() == "primary") ++primaries;
     EXPECT_EQ(primaries, 1);
-    for (const char* id : {"probeBtn", "wsSimple", "devicePill", "iScopes", "iExport", "iCheck", "iHelp"})
+    for (const char* id : {"probeBtn", "wsSimple", "devicePill", "iScopes", "iExport", "iHelp"})
         EXPECT_FALSE(win.shown(win.get(id))) << id;
+    EXPECT_TRUE(win.shown(win.get("iCheck")));   // 10 Dec 2026: Check this computer stays on the toolbar, with its dot
     for (const char* id : {"workspace_simple", "workspace_full", "showProbe", "showLog", "fileExport"})
         EXPECT_NE(win.w.findChild<QAction*>(id), nullptr) << id;
     win.w.findChild<QAction*>("workspace_simple")->trigger();

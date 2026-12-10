@@ -477,16 +477,19 @@ QWidget* MainWindow::build_toolbar() {
     // 16 Nov 2026 (1.2.5): Check this computer, with a dot when something wants a look (system_check.hpp).
     auto* i_check = new IconButton("iCheck", IconButton::Glyph::Check, "Check this computer", bar);
     auto* i_help = new IconButton("iHelp", IconButton::Glyph::Help, "Keyboard shortcuts", bar);
-    for (auto* b : {i_scopes_, i_inspector_, i_export, i_check, i_help}) {
+    for (auto* b : {i_scopes_, i_inspector_, i_export, i_help}) {
         b->setFixedSize(32, 28);
         h->addWidget(b);
     }
+    i_check->setFixedSize(32, 28);   // placed beside Panels below (10 Dec 2026)
     connect(i_inspector_, &QToolButton::clicked, this, [this] { run("rail-right"); });
     // 1.5 final (4 Dec 2026, design audit approved by Ahmed): one toolbar, like Final Cut Pro's. The shot on the left,
     // the tabs in the middle, Auto and Render on the right, and one blue button: Render. The machine pill, Simple /
     // Full, Probe, Scopes, Export, Check this computer and the shortcuts are in the menus (View, Window, File, Help);
     // the widgets stay for what reads them, hidden.
-    for (QWidget* x : std::initializer_list<QWidget*>{pill, ws_, probe_btn_, i_scopes_, i_export, i_check, i_help}) x->hide();
+    // 10 Dec 2026 (Ahmed): Check this computer back on the toolbar, beside Panels, so its dot (something wants a look)
+    // is seen; Help > Check this computer… stays.
+    for (QWidget* x : std::initializer_list<QWidget*>{pill, ws_, probe_btn_, i_scopes_, i_export, i_help}) x->hide();
     auto* tb_auto = new QPushButton("Auto", bar);
     tb_auto->setObjectName("tbAuto");
     tb_auto->setToolTip("Set this shot up in one click: the source curve, the route, AI fill and a master, with the reason "
@@ -511,6 +514,8 @@ QWidget* MainWindow::build_toolbar() {
     panels_seg_->clicked = [this](const QString& k) { set_picture_only(k == "picture"); };
     panels_seg_->setFixedHeight(30);
     h->addWidget(panels_seg_, 0, Qt::AlignVCenter);
+    h->addSpacing(4);
+    h->addWidget(i_check, 0, Qt::AlignVCenter);
     {
         auto* tab_key = new QAction(QStringLiteral("Picture only"), this);
         tab_key->setObjectName("act:picture-only");
