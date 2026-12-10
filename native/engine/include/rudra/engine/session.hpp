@@ -53,6 +53,9 @@ struct ReflectionState {
     bool glass = false;             // follows Exposure like glass
     double glass_falloff = 2.0;     // stops of reflection per stop of exposure taken away
     std::string view = "picture";   // picture, base, specular
+    // 1.5 (10 Dec 2026): keys at frames of the shot (core ReflectionKey), sorted; empty: window and amount for the whole
+    // shot. With keys, window and amount above are not used for the picture (the window's shape still is).
+    std::vector<ReflectionKey> keys;
     bool operator==(const ReflectionState&) const = default;
 };
 

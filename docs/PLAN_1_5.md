@@ -534,6 +534,26 @@ picture is the master bit for bit wherever the detector looks, so a wrong detect
 
 ## Part C: proof and release (weeks 16 to 18)
 
+### Step 27: Reflection keys in the desktop app (CPU, no training; registered and approved by Ahmed 10 Dec 2026)
+
+On a moving shot the glass leaves a window drawn once. Keys for the window (X, Y, W, H, Angle, Edge) and Reflection only;
+the shape, Follows Exposure, its falloff and Show stay one per shot (they describe the glass or the view, and keyed they
+would only make flicker). No curve editor: straight lines between keys, the nearest key held outside them.
+
+- [x] Core: `ReflectionKey`, `reflection_window_at`, `reflection_amount_at` (core/reflection.hpp)
+- [x] Deliver: `ReflectionRequest.keys` in the request JSON ("keys", only when there are keys), read at the frame graded
+      (`frame`, set where the grain's seed is: the viewer, MasterJob for stills, sequences and Batch, the movie export)
+- [x] Engine: keys in the session (clamped, sorted, in undo) and the project (only when there are keys)
+- [x] App: Add key / Remove key, previous and next key, Clear; once a shot has keys a change to the window or Reflection
+      (a number, the slider, Draw) on any frame is a key there; the card and the dashed outline show the window on the
+      frame on screen; diamonds on the timeline's ruler. A shot of one frame has no keys.
+- [x] Gate (registered before code): a master at a frame whose key is 100 % is the plain master to the bit and one at a
+      key of 0 % is not (ReflectionKeys.EachMasterOfASequenceTakesTheKeysAtItsFrame); half way between two keys the
+      window is half way (ReflectionKeys.BetweenKeysTheWindowMovesInAStraightLineAndHoldsOutside,
+      AppReflection.KeysMoveTheWindowThroughTheShot); keys survive the project and the request JSON; a shot without
+      keys makes the masters it made before (every earlier Reflection test unchanged). **Met 10 Dec 2026** (Linux, Qt 6.4).
+- The plug-in needs none of this: Resolve and Nuke keyframe every plug-in setting, and the Mask can be a tracked window.
+
 ### Step 12: prove it and release 1.5
 
 - [ ] Auto button, final: for 1.5 the fixed BT.1886 shoulder, today's routes and v5 (Step 7's Auto); Step 9's shoulder, Step 10's route and v6 when they ship

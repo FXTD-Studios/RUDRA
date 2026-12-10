@@ -35,7 +35,10 @@ void MasterJob::start(std::function<void(std::size_t)> on_begin, std::function<v
             q.tiled = frame->tiled;
             if (!frame->source_space.empty() && q.source_space == "rec709") q.source_space = frame->source_space;
             q.alpha = std::move(frame->alpha);
-            if (reflection_seed_from_) q.reflection.seed = *reflection_seed_from_ + std::uint32_t(i);   // review row 55
+            if (reflection_seed_from_) {   // review row 55; 1.5 (10 Dec 2026): the Reflection keys' frame too
+                q.reflection.seed = *reflection_seed_from_ + std::uint32_t(i);
+                q.reflection.frame = int(q.reflection.seed);
+            }
             auto r = publish_master(frame->sdr, frame->source_bits, frame->fields, frame->scalars, model_, q,
                                     targets_[i]);
             if (!r) {

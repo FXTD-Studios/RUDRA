@@ -178,6 +178,13 @@ std::string project_json(const Project& p, const fs::path& project_file) {
                                                 {"cy", r.window.cy}, {"w", r.window.w}, {"h", r.window.h},
                                                 {"angle", r.window.angle_deg}, {"feather", r.window.feather}}},
                                     {"amount", r.amount}, {"glass", r.glass}, {"glass_falloff", r.glass_falloff}, {"view", r.view}};
+        if (!r.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys
+            json keys = json::array();
+            for (const ReflectionKey& k : r.keys)
+                keys.push_back({{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
+                                {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}});
+            j["grade"]["reflection"]["keys"] = std::move(keys);
+        }
     }
     if (p.grade.region.enabled)   // spec rev 2: only when on, so older projects read the same
         j["grade"]["reconstruction_region"] = json::parse(reconstruction_region_json(p.grade.region));
@@ -282,6 +289,23 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
                 !std::isfinite(r.glass_falloff) || r.glass_falloff < 0.0 || r.glass_falloff > 6.0 ||
                 (r.view != "picture" && r.view != "base" && r.view != "specular"))
                 return make_error(ErrorCode::ParseError, "Invalid project reflection");
+            if (rj.contains("keys") && rj["keys"].is_array()) {   // 1.5 (10 Dec 2026)
+                for (const json& kj : rj["keys"]) {
+                    if (!kj.is_object()) return make_error(ErrorCode::ParseError, "Invalid project reflection key");
+                    ReflectionKey k;
+                    k.frame = kj.value("frame", 0);
+                    k.window.ellipse = r.window.ellipse;
+                    k.window.cx = kj.value("cx", 0.5f), k.window.cy = kj.value("cy", 0.5f);
+                    k.window.w = kj.value("w", 0.4f), k.window.h = kj.value("h", 0.4f);
+                    k.window.angle_deg = kj.value("angle", 0.0f), k.window.feather = kj.value("feather", 0.03f);
+                    k.amount = kj.value("amount", 1.0);
+                    if (k.frame < 0 || !reflection_window_error(k.window).empty() || !std::isfinite(k.amount) || k.amount < 0.0 ||
+                        k.amount > 1.0)
+                        return make_error(ErrorCode::ParseError, "Invalid project reflection key");
+                    r.keys.push_back(k);
+                }
+                sort_reflection_keys(r.keys);
+            }
         }
         if (!std::isfinite(p.grade.highlight_detail) || p.grade.highlight_detail < kHighlightDetailMin ||
             p.grade.highlight_detail > kHighlightDetailMax)

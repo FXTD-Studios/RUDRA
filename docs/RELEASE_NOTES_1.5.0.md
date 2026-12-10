@@ -17,7 +17,7 @@ the purple specks that compressed video left near white are gone from the test m
 master is closer to Netflix's own HDR (*Meridian*). Each change was checked against footage it was not tuned on (see [Source](#source)).
 
 **Reflection** (Experimental) dims a reflection on glass, a shop window or a watch face, inside a window you draw on
-the picture.
+the picture; keys move the window and Reflection with glass that moves through the shot.
 
 A learned shoulder was trained and scored for 1.5 and did not beat the fixed one, so it is not in it (see
 [What is not in 1.5](#what-is-not-in-15)). A faster AI fill model (v6) was tried and is not in it either.
@@ -307,7 +307,10 @@ A **Queue** tab renders a list of shots, on either route.
 Reflection splits a reflection on glass from what is behind it, inside a region you give: the plug-in's Mask, or a
 window you draw in the app (Reconstruct › Reflection). At 100 %, the default, the result is the master bit for bit;
 lower it to take the reflection down. **Draw** marks the window with a drag across the glass, and a dashed outline
-shows it on the picture. Reflection works on the analytic picture: while the learned ACES 2.0 model shows the
+shows it on the picture. **Keys** follow glass that moves: Add key keeps the window and Reflection on the frame on
+screen, and once a shot has keys a change on any frame is a key there; between keys the window moves in a straight
+line, and every master and movie reads the keys at its own frame (diamonds on the timeline show where they are). In
+the plug-in, the host's own keyframes and a tracked Mask do the same. Reflection works on the analytic picture: while the learned ACES 2.0 model shows the
 picture, the card's **Show the analytic picture** switches the viewer (Deliver is not changed). It is marked **Experimental** because it missed its registered test
 (`configs/experiments/step24_reflection_detector_1_5.json`, result_2026_12_06_manual_region_gate):
 

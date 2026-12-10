@@ -44,8 +44,15 @@ struct ReflectionRequest {
     std::string view = "picture";   // picture, base (under the glass), specular (the reflection alone)
     int source_bits = 8;            // the source's depth: how fine its codes can carry detail under the reflection
     std::uint32_t seed = 0;         // the grain's seed (the frame number); runtime, not in the JSON
+    // 1.5 (10 Dec 2026): keys (core ReflectionKey): the window and amount move through the shot; empty, the one window
+    // and amount above. In the JSON ("keys"). `frame` is the shot's frame this request grades (runtime, as seed is): set
+    // where seed is set (the viewer, MasterJob, the movie export).
+    std::vector<ReflectionKey> keys;
+    int frame = 0;
     bool operator==(const ReflectionRequest&) const = default;
 };
+// The request at its frame: the keys' window and amount in place of the one window and amount (as is with no keys).
+ReflectionRequest reflection_at_frame(const ReflectionRequest& r);
 // Whether it changes anything at this Exposure (a window drawn and the controls off their neutral values). Glass acts
 // only below 0 EV (1.5 row 59: at 0 EV or above and Reflection at 100 % the split ran and changed nothing).
 bool reflection_acts(const ReflectionRequest& r, double exposure_ev = 0.0) noexcept;

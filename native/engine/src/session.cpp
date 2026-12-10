@@ -571,6 +571,14 @@ ReflectionState clamped(ReflectionState r) {
     w.w = std::clamp(ff(w.w, 0.4f), 0.005f, 2.0f), w.h = std::clamp(ff(w.h, 0.4f), 0.005f, 2.0f);
     w.angle_deg = std::remainder(ff(w.angle_deg, 0.0f), 360.0f);
     w.feather = std::clamp(ff(w.feather, 0.03f), 0.0f, 0.5f);
+    for (ReflectionKey& k : r.keys) {   // 1.5 (10 Dec 2026): each key as the window and amount are
+        ReflectionState one;
+        one.window = k.window, one.amount = k.amount;
+        one = clamped(std::move(one));
+        k.window = one.window, k.window.ellipse = w.ellipse, k.amount = one.amount;
+        k.frame = std::max(k.frame, 0);
+    }
+    sort_reflection_keys(r.keys);
     return r;
 }
 }  // namespace

@@ -598,3 +598,142 @@ TEST(ReflectionState, AProjectKeepsItOnlyWhenOn) {
     ASSERT_TRUE(back) << back.error().message;
     EXPECT_EQ(back->grade.reflection, p.grade.reflection);
 }
+
+// ---- 1.5 (10 Dec 2026, Ahmed): Reflection keys -----------------------------------------------------------------------
+// On a moving shot the glass leaves a window drawn once. Keys hold the window and Reflection at frames of the shot;
+// between two keys each value moves in a straight line, outside them the nearest key holds.
+TEST(ReflectionKeys, BetweenKeysTheWindowMovesInAStraightLineAndHoldsOutside) {
+    ReflectionWindow shot;
+    shot.ellipse = false;
+    std::vector<ReflectionKey> keys(2);
+    keys[0].frame = 30, keys[0].window.cx = 0.8f, keys[0].window.w = 0.2f, keys[0].window.angle_deg = 20.0f, keys[0].amount = 0.0;
+    keys[1].frame = 10, keys[1].window.cx = 0.2f, keys[1].window.w = 0.4f, keys[1].window.angle_deg = 0.0f, keys[1].amount = 1.0;
+    sort_reflection_keys(keys);
+    ASSERT_EQ(keys.front().frame, 10);
+    const ReflectionWindow mid = reflection_window_at(keys, 20, shot);
+    EXPECT_FLOAT_EQ(mid.cx, 0.5f);
+    EXPECT_FLOAT_EQ(mid.w, 0.3f);
+    EXPECT_FLOAT_EQ(mid.angle_deg, 10.0f);
+    EXPECT_FALSE(mid.ellipse);   // the shot's shape, not a key's
+    EXPECT_DOUBLE_EQ(reflection_amount_at(keys, 20, 1.0), 0.5);
+    EXPECT_DOUBLE_EQ(reflection_amount_at(keys, 25, 1.0), 0.25);
+    EXPECT_FLOAT_EQ(reflection_window_at(keys, 0, shot).cx, 0.2f);    // before the first key: the first
+    EXPECT_FLOAT_EQ(reflection_window_at(keys, 99, shot).cx, 0.8f);   // after the last: the last
+    EXPECT_DOUBLE_EQ(reflection_amount_at(keys, 99, 1.0), 0.0);
+    EXPECT_FLOAT_EQ(reflection_window_at({}, 20, shot).cx, shot.cx);   // no keys: the one window
+    EXPECT_DOUBLE_EQ(reflection_amount_at({}, 20, 0.7), 0.7);
+    // one key a frame: the later replaces the earlier
+    std::vector<ReflectionKey> twice(2);
+    twice[0].frame = twice[1].frame = 4;
+    twice[1].amount = 0.25;
+    sort_reflection_keys(twice);
+    ASSERT_EQ(twice.size(), 1u);
+    EXPECT_DOUBLE_EQ(twice[0].amount, 0.25);
+}
+
+TEST(ReflectionKeys, TheRequestActsOnlyWhereItsKeysDimAndTheyRoundTripThroughJson) {
+    MasterRequest q = analytic_bt1886();
+    q.reflection.enabled = true;
+    q.reflection.keys = {{0, ReflectionWindow{}, 1.0}, {10, ReflectionWindow{}, 0.0}};
+    q.reflection.keys[1].window.cx = 0.75f;
+    q.reflection.frame = 0;
+    EXPECT_FALSE(reflection_acts(q.reflection));   // at 100 % on frame 0
+    q.reflection.frame = 5;
+    EXPECT_TRUE(reflection_acts(q.reflection));
+    const ReflectionRequest at5 = reflection_at_frame(q.reflection);
+    EXPECT_DOUBLE_EQ(at5.amount, 0.5);
+    EXPECT_FLOAT_EQ(at5.window.cx, 0.625f);
+    auto back = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(back) << back.error().message;
+    ASSERT_EQ(back->reflection.keys.size(), 2u);
+    EXPECT_EQ(back->reflection.keys[1].frame, 10);
+    EXPECT_FLOAT_EQ(back->reflection.keys[1].window.cx, 0.75f);
+    EXPECT_DOUBLE_EQ(back->reflection.keys[1].amount, 0.0);
+    // without keys the JSON reads as before (no "keys")
+    MasterRequest plain = analytic_bt1886();
+    plain.reflection.enabled = true;
+    EXPECT_EQ(master_request_json(plain).find("\"keys\""), std::string::npos);
+    // a bad key is refused
+    std::string bad = master_request_json(q);
+    const auto at = bad.find("\"amount\":0.0");
+    ASSERT_NE(at, std::string::npos);
+    bad.replace(at, 12, "\"amount\":2.0");
+    EXPECT_FALSE(master_request_from_json(bad));
+}
+
+// The masters of a sequence read the keys at their own frame: frame 0 with Reflection at 100 % is the plain master to
+// the bit, frame 10 with the key at 0 % is not.
+TEST(ReflectionKeys, EachMasterOfASequenceTakesTheKeysAtItsFrame) {
+    namespace fs = std::filesystem;
+    const SdrImage sdr = veiled_dial(96, 64);
+    const Fields f = analytic_fields(sdr.height(), sdr.width());
+    const MasterRequest plain = analytic_bt1886();
+    MasterRequest q = plain;
+    q.reflection.enabled = true;
+    ReflectionWindow win;
+    win.w = 0.5f, win.h = 0.5f;
+    q.reflection.keys = {{0, win, 1.0}, {1, win, 0.0}};
+    const fs::path root = fs::temp_directory_path() / "rudra-reflection-keys";
+    fs::remove_all(root);
+    RenderPlan p;
+    p.render_dir = (root / "out").string();
+    p.render_name = "shot";
+    p.render_count = 2;
+    p.sequence = true;
+    auto targets = master_targets(p);
+    ASSERT_TRUE(targets);
+    MasterJob job(kAnalyticConstants, q, *targets, [&](std::size_t) -> Result<MasterFrame> {
+        MasterFrame m;
+        m.sdr = sdr;
+        m.fields = f;
+        return m;
+    });
+    job.set_reflection_seed_from(0);
+    std::promise<MasterOutcome> done;
+    job.start(nullptr, nullptr, [&](const MasterOutcome& o) { done.set_value(o); });
+    ASSERT_EQ(done.get_future().get().completed, 2u);
+    auto e0 = read_exr((*targets)[0]), e1 = read_exr((*targets)[1]);
+    ASSERT_TRUE(e0 && e1);
+    // the plain master, written the same way
+    const fs::path ref = root / "plain.exr";
+    MasterJob pj(kAnalyticConstants, plain, {ref}, [&](std::size_t) -> Result<MasterFrame> {
+        MasterFrame m;
+        m.sdr = sdr;
+        m.fields = f;
+        return m;
+    });
+    std::promise<MasterOutcome> pd;
+    pj.start(nullptr, nullptr, [&](const MasterOutcome& o) { pd.set_value(o); });
+    ASSERT_EQ(pd.get_future().get().completed, 1u);
+    auto er = read_exr(ref);
+    ASSERT_TRUE(er);
+    const auto s0 = e0->pixels.span(), s1 = e1->pixels.span(), sr = er->pixels.span();
+    EXPECT_TRUE(std::equal(s0.begin(), s0.end(), sr.begin(), sr.end()));    // frame 0: at 100 %, unchanged
+    EXPECT_FALSE(std::equal(s1.begin(), s1.end(), sr.begin(), sr.end()));   // frame 1: the key at 0 % dims it
+    fs::remove_all(root);
+}
+
+TEST(ReflectionKeys, AProjectKeepsTheKeysAndTheSessionSortsAndClampsThem) {
+    Project p;
+    p.grade.reflection.enabled = true;
+    p.grade.reflection.keys = {{12, ReflectionWindow{}, 0.25}, {3, ReflectionWindow{}, 0.5}};
+    p.grade.reflection.keys[0].window.cx = 0.9f;
+    sort_reflection_keys(p.grade.reflection.keys);
+    auto back = parse_project(project_json(p, "/tmp/x.rudra"), "/tmp/x.rudra");
+    ASSERT_TRUE(back) << back.error().message;
+    EXPECT_EQ(back->grade.reflection, p.grade.reflection);
+    Session s;
+    ReflectionState r;
+    r.enabled = true;
+    r.window.ellipse = false;
+    r.keys = {{9, ReflectionWindow{}, 4.0}, {2, ReflectionWindow{}, 0.5}};
+    r.keys[0].window.feather = 9.0f;
+    s.set_reflection(r);
+    ASSERT_EQ(s.grade.reflection.keys.size(), 2u);
+    EXPECT_EQ(s.grade.reflection.keys[0].frame, 2);
+    EXPECT_DOUBLE_EQ(s.grade.reflection.keys[1].amount, 1.0);          // clamped
+    EXPECT_FLOAT_EQ(s.grade.reflection.keys[1].window.feather, 0.5f);   // clamped
+    EXPECT_FALSE(s.grade.reflection.keys[0].window.ellipse);            // the shot's shape
+    s.undo();
+    EXPECT_TRUE(s.grade.reflection.keys.empty());
+}

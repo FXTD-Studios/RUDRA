@@ -13166,6 +13166,84 @@ TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
     }
 }
 
+#ifdef RUDRA_HAVE_STILL_DECODE
+// 1.5 (10 Dec 2026, Ahmed: keyframes for the Reflection window and Reflection): Add key keeps the window here; once the
+// shot has keys a change on another frame is a key there; between keys the card shows the window moving; the timeline
+// shows the keys; the masters carry them; Remove and Clear put the shot back to one window without a jump.
+TEST(AppReflection, KeysMoveTheWindowThroughTheShot) {
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    const auto dir = std::filesystem::temp_directory_path() / "rudra-reflection-keys-app";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    for (int i = 0; i < 5; ++i) {
+        QImage im(64, 36, QImage::Format_RGB888);
+        im.fill(QColor(90 + 10 * i, 100, 110));
+        ASSERT_TRUE(im.save(QString::fromStdString((dir / ("glass_" + std::to_string(1000 + i) + ".png")).string())));
+    }
+    w.open_source(QString::fromStdString(dir.string()), true);
+    ASSERT_TRUE(wait_for([&] { return w.frames().size() == 5 && w.presented_index() == 0; }, 30000));
+    auto go = [&](int f) {
+        w.timeline()->seek(double(f) / 4.0);
+        w.timeline()->released();
+        return wait_for([&] { return w.presented_index() == f && w.frame_sdr() != nullptr; }, 30000);
+    };
+    ReflectionState r;
+    r.enabled = true;
+    r.window.cx = 0.2f;
+    w.session().set_reflection(r);
+    auto* key = w.findChild<QPushButton*>("reflKey");
+    auto* prev = w.findChild<QPushButton*>("reflPrevKey");
+    auto* clear = w.findChild<QPushButton*>("reflClearKeys");
+    auto* cx = w.findChild<QDoubleSpinBox*>("reflCx");
+    auto* note = w.findChild<QLabel*>("reflKeysNote");
+    ASSERT_TRUE(key && prev && clear && cx && note);
+    EXPECT_TRUE(key->isEnabled());
+    EXPECT_EQ(key->text(), "Add key");
+    key->click();   // frame 1 (index 0): the window as it is
+    ASSERT_EQ(w.session().grade.reflection.keys.size(), 1u);
+    EXPECT_EQ(key->text(), "Remove key");
+    ASSERT_TRUE(go(4));
+    EXPECT_EQ(key->text(), "Add key");
+    cx->setValue(80.0);   // a change on another frame: a key there
+    ASSERT_EQ(w.session().grade.reflection.keys.size(), 2u);
+    EXPECT_EQ(w.session().grade.reflection.keys[1].frame, 4);
+    EXPECT_FLOAT_EQ(w.session().grade.reflection.keys[1].window.cx, 0.8f);
+    EXPECT_FLOAT_EQ(w.session().grade.reflection.keys[0].window.cx, 0.2f);   // the first key kept its window
+    EXPECT_EQ(w.timeline()->keys(), (std::vector<int>{0, 4}));
+    ASSERT_TRUE(go(2));   // half way: the card shows the window half way
+    EXPECT_NEAR(cx->value(), 50.0, 0.051);
+    if (qEnvironmentVariableIsSet("RUDRA_GRAB_REFL_KEYS")) {
+        w.resize(1600, 1000), w.show();
+        QTest::qWait(400);
+        const QString to = qEnvironmentVariable("RUDRA_GRAB_REFL_KEYS");
+        w.timeline()->grab().save(to + "_timeline.png");
+        if (auto* c = w.findChild<QWidget*>("recReflectionCard")) c->grab().save(to + "_card.png");
+    }
+    EXPECT_NE(note->text().indexOf("2 keys"), -1) << note->text().toStdString();
+    {
+        const MasterRequest q = w.master_request();   // the masters carry the keys and read them at their frame
+        EXPECT_EQ(q.reflection.keys.size(), 2u);
+        EXPECT_EQ(q.reflection.frame, 2);
+        EXPECT_FLOAT_EQ(reflection_at_frame(q.reflection).window.cx, 0.5f);
+    }
+    prev->click();   // to the key before
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }, 30000));
+    key->click();    // Remove key: the one at frame 4 holds for the whole shot
+    ASSERT_EQ(w.session().grade.reflection.keys.size(), 1u);
+    EXPECT_NEAR(cx->value(), 80.0, 0.051);
+    w.session().undo();   // one undo step: the key is back
+    EXPECT_EQ(w.session().grade.reflection.keys.size(), 2u);
+    clear->click();   // Clear: this frame's window for the whole shot, no keys
+    EXPECT_TRUE(w.session().grade.reflection.keys.empty());
+    EXPECT_FLOAT_EQ(w.session().grade.reflection.window.cx, 0.2f);
+    EXPECT_TRUE(w.timeline()->keys().empty());
+    std::filesystem::remove_all(dir);
+    QSettings().clear();
+}
+#endif
+
 // 1.5 row 59: a click without a drag leaves the window as it was (the press's own dot drew a window of 0.5 %), and a
 // drag draws it upright with the shape and the edge kept.
 TEST(AppReflection, AClickIsNotADraw) {

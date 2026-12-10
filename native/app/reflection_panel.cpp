@@ -193,6 +193,51 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
         grid->addWidget(cells[i].second, i / 2, (i % 2) * 2 + 1);
     }
     into->addLayout(grid);
+    // 1.5 (10 Dec 2026): keys, so the window can follow glass that moves. Key adds one at the frame on screen (or takes
+    // that one away); once the shot has keys, a change to the window or Reflection on any frame is a key there.
+    auto* keys = new QHBoxLayout();
+    refl_key_ = new QPushButton(QStringLiteral("Add key"), parent);
+    refl_key_->setObjectName("reflKey");
+    refl_key_->setToolTip("Keep the window and Reflection as they are on this frame. Between keys the window moves in a "
+                          "straight line; once there is a key, any change you make on another frame adds one there");
+    refl_prev_key_ = new QPushButton(QStringLiteral("\u2039"), parent);
+    refl_prev_key_->setObjectName("reflPrevKey");
+    refl_prev_key_->setToolTip("Go to the key before this frame");
+    refl_next_key_ = new QPushButton(QStringLiteral("\u203A"), parent);
+    refl_next_key_->setObjectName("reflNextKey");
+    refl_next_key_->setToolTip("Go to the key after this frame");
+    for (QPushButton* b : {refl_prev_key_, refl_next_key_}) b->setFixedWidth(30);
+    keys->setSpacing(6);
+    refl_clear_keys_ = new QPushButton(QStringLiteral("Clear"), parent);
+    refl_clear_keys_->setObjectName("reflClearKeys");
+    refl_clear_keys_->setToolTip("Take away every key: the window and Reflection on this frame stay, for the whole shot");
+    keys->addWidget(refl_prev_key_);
+    keys->addWidget(refl_key_, 1);
+    keys->addWidget(refl_next_key_);
+    keys->addWidget(refl_clear_keys_);
+    into->addLayout(keys);
+    refl_keys_note_ = new QLabel(parent);
+    refl_keys_note_->setObjectName("reflKeysNote");
+    refl_keys_note_->setProperty("role", "note");
+    refl_keys_note_->setWordWrap(true);
+    into->addWidget(refl_keys_note_);
+    connect(refl_key_, &QPushButton::clicked, this, [this] { reflection_toggle_key(); });
+    connect(refl_clear_keys_, &QPushButton::clicked, this, [this] { reflection_clear_keys(); });
+    auto go_key = [this](bool forward) {
+        const auto& ks = session_.grade.reflection.keys;
+        const int here = reflection_key_frame();
+        int to = -1;
+        if (forward) {
+            for (const auto& k : ks)
+                if (k.frame > here) { to = k.frame; break; }
+        } else {
+            for (auto it = ks.rbegin(); it != ks.rend(); ++it)
+                if (it->frame < here) { to = it->frame; break; }
+        }
+        if (to >= 0) step_to(to);
+    };
+    connect(refl_prev_key_, &QPushButton::clicked, this, [go_key] { go_key(false); });
+    connect(refl_next_key_, &QPushButton::clicked, this, [go_key] { go_key(true); });
     refl_status_ = new QLabel(parent);
     refl_status_->setObjectName("reflStatus");
     refl_status_->setProperty("role", "note");
@@ -233,23 +278,29 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
         const std::string view = refl_view_->currentData().toString().toStdString();
         commit(true, [view](ReflectionState& r) { r.view = view; });
     });
-    const std::pair<QDoubleSpinBox*, std::function<void(ReflectionState&, double)>> fields[] = {
-        {refl_falloff_, [](ReflectionState& r, double v) { r.glass_falloff = v; }},
-        {refl_cx_, [](ReflectionState& r, double v) { r.window.cx = float(v / 100.0); }},
-        {refl_cy_, [](ReflectionState& r, double v) { r.window.cy = float(v / 100.0); }},
-        {refl_w_, [](ReflectionState& r, double v) { r.window.w = float(v / 100.0); }},
-        {refl_h_, [](ReflectionState& r, double v) { r.window.h = float(v / 100.0); }},
-        {refl_angle_, [](ReflectionState& r, double v) { r.window.angle_deg = float(v); }},
-        {refl_feather_, [](ReflectionState& r, double v) { r.window.feather = float(v / 100.0); }}};
+    connect(refl_falloff_, &QDoubleSpinBox::valueChanged, this, [commit](double v) {
+        commit(true, [v](ReflectionState& r) { r.glass_falloff = v; });
+    });
+    // The window and Reflection: on this frame (its key when the shot has keys; 1.5, 10 Dec 2026).
+    using Edit = std::function<void(ReflectionWindow&, double)>;
+    const std::pair<QDoubleSpinBox*, Edit> fields[] = {
+        {refl_cx_, [](ReflectionWindow& w, double v) { w.cx = float(v / 100.0); }},
+        {refl_cy_, [](ReflectionWindow& w, double v) { w.cy = float(v / 100.0); }},
+        {refl_w_, [](ReflectionWindow& w, double v) { w.w = float(v / 100.0); }},
+        {refl_h_, [](ReflectionWindow& w, double v) { w.h = float(v / 100.0); }},
+        {refl_angle_, [](ReflectionWindow& w, double v) { w.angle_deg = float(v); }},
+        {refl_feather_, [](ReflectionWindow& w, double v) { w.feather = float(v / 100.0); }}};
     for (const auto& [box, field] : fields)
-        connect(box, &QDoubleSpinBox::valueChanged, this, [commit, field](double v) {
-            commit(true, [&field, v](ReflectionState& r) { field(r, v); });
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this, field](double v) {
+            if (refl_syncing_) return;
+            edit_reflection_here(true, [&field, v](ReflectionWindow& w, double&) { field(w, v); });
         });
     connect(refl_amount_, &QSlider::sliderPressed, this, [this] { session_.reflection_press(); });
-    connect(refl_amount_, &QSlider::valueChanged, this, [this, commit](int v) {
+    connect(refl_amount_, &QSlider::valueChanged, this, [this](int v) {
         refl_amount_val_->setText(QStringLiteral("%1 %").arg(v));
-        const Set set = [v](ReflectionState& r) { r.amount = v / 100.0; };
-        commit(!refl_amount_->isSliderDown(), set);   // a key or a click on the track: a step of its own
+        if (refl_syncing_) return;
+        // a key or a click on the track: a step of its own
+        edit_reflection_here(!refl_amount_->isSliderDown(), [v](ReflectionWindow&, double& amount) { amount = v / 100.0; });
     });
     connect(refl_draw_, &QPushButton::toggled, this, [this](bool on) { set_reflection_drawing(on); });
     sync_reflection_card();
@@ -257,7 +308,7 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
 
 void MainWindow::sync_reflection_card() {
     if (!refl_card_) return;
-    const ReflectionState& r = session_.grade.reflection;
+    const ReflectionState r = reflection_here();   // 1.5 (10 Dec 2026): the keys' window and amount on this frame
     refl_syncing_ = true;
     refl_on_->setChecked(r.enabled);
     refl_shape_->setCurrentIndex(r.window.ellipse ? 0 : 1);
@@ -274,6 +325,34 @@ void MainWindow::sync_reflection_card() {
                                                       refl_w_, refl_h_, refl_angle_, refl_feather_})
         w->setEnabled(r.enabled);
     refl_falloff_->setEnabled(r.enabled && r.glass);
+    // Keys (1.5, 10 Dec 2026)
+    const bool usable = r.enabled && reflection_keys_usable();
+    const int here = reflection_key_frame();
+    const bool on_key = std::any_of(r.keys.begin(), r.keys.end(), [here](const ReflectionKey& k) { return k.frame == here; });
+    refl_key_->setText(on_key ? QStringLiteral("Remove key") : QStringLiteral("Add key"));
+    refl_key_->setEnabled(usable);
+    refl_prev_key_->setEnabled(usable && !r.keys.empty() && r.keys.front().frame < here);
+    refl_next_key_->setEnabled(usable && !r.keys.empty() && r.keys.back().frame > here);
+    refl_clear_keys_->setEnabled(r.enabled && !r.keys.empty());
+    if (!reflection_keys_usable()) refl_keys_note_->setText(QStringLiteral("Keys are for a shot of more than one frame."));
+    else if (r.keys.empty())
+        refl_keys_note_->setText(QStringLiteral("No keys: one window for the whole shot. Add key to make the window follow the glass."));
+    else {
+        QStringList at;
+        for (const auto& k : r.keys) at << QString::number(k.frame + 1);
+        refl_keys_note_->setText(QStringLiteral("%1 key%2, at frame%2 %3. %4")
+                                     .arg(int(r.keys.size()))
+                                     .arg(r.keys.size() == 1 ? QString() : QStringLiteral("s"))
+                                     .arg(at.join(QStringLiteral(", ")))
+                                     .arg(on_key ? QStringLiteral("This frame is a key.")
+                                                 : QStringLiteral("A change here adds a key here.")));
+    }
+    if (scrub_) {
+        std::vector<int> frames;
+        if (r.enabled)
+            for (const auto& k : r.keys) frames.push_back(k.frame);
+        scrub_->set_keys(std::move(frames));
+    }
     refl_syncing_ = false;
     QString s;
     // 1.5 row 59: Glass changes nothing at Exposure 0 or above, so at 100 % the picture is unchanged then too
@@ -302,7 +381,7 @@ void MainWindow::sync_reflection_card() {
 // is on and the picture is on screen. A light poll catches zoom and pan, which the viewer does not announce.
 void MainWindow::place_reflection_overlay() {
 #ifdef RUDRA_APP_VIEWER
-    const ReflectionState& r = session_.grade.reflection;
+    const ReflectionState r = reflection_here();   // 1.5 (10 Dec 2026): where the keys put the window on this frame
     QWidget* host = findChild<QWidget*>("viewerHost");
     const QSize fs = reflection_frame_size();
     const bool show = r.enabled && viewer_ && host && !fs.isEmpty() && isVisible() && !isMinimized() && host->isVisible() &&
@@ -405,16 +484,19 @@ bool MainWindow::reflection_drag(double x0, double y0, double x1, double y1) {
     }
     // 1.5 row 59: a click (the press's own dot) drew a window of 0.5 % and replaced the one there; now the window
     // changes once the pointer has moved, and the whole draw, Reflection turned on with it, is one undo step.
-    const auto drawn = reflection_drawn_window(*refl_drag_from_, QPointF(x1, y1), fs, session_.grade.reflection.window);
+    const auto drawn = reflection_drawn_window(*refl_drag_from_, QPointF(x1, y1), fs, reflection_here().window);
     if (!drawn && !refl_drag_moved_) return true;
     if (!refl_drag_moved_) {
         refl_drag_moved_ = true;
         session_.reflection_press();
     }
-    ReflectionState r = session_.grade.reflection;
-    r.enabled = true;
-    if (drawn) r.window = *drawn;   // back within a click of the start: the last window drawn stays
-    session_.reflection_input(r);
+    if (!session_.grade.reflection.enabled) {
+        ReflectionState r = session_.grade.reflection;
+        r.enabled = true;
+        session_.reflection_input(r);
+    }
+    // back within a click of the start: the last window drawn stays. With keys, the drawn window is this frame's key.
+    if (drawn) edit_reflection_here(false, [&drawn](ReflectionWindow& w, double&) { w = *drawn; });
     return true;
 }
 
@@ -446,7 +528,71 @@ MasterRequest MainWindow::with_reflection(MasterRequest q) const {
     q.reflection.view = r.view;
     q.reflection.source_bits = current_frame_ && current_frame_->header.source_bits ? std::clamp(*current_frame_->header.source_bits, 8, 16) : 8;
     q.reflection.seed = current_frame_ ? std::uint32_t(std::max(current_frame_->index, 0)) : 0u;
+    q.reflection.keys = r.keys;   // 1.5 (10 Dec 2026): read at the frame graded (MasterJob and the movie export set it)
+    q.reflection.frame = current_frame_ ? std::max(current_frame_->index, 0) : std::max(current_, 0);
     return q;
+}
+
+// ---- Keys (1.5, 10 Dec 2026, Ahmed) --------------------------------------------------------------------------------
+int MainWindow::reflection_key_frame() const { return current_frame_ ? std::max(current_frame_->index, 0) : std::max(current_, 0); }
+
+bool MainWindow::reflection_keys_usable() const {
+    if (shot_kind_ == "files" && sequence_clip_.isEmpty()) return false;   // stills opened together: a clip each
+    return (scrub_ ? scrub_->count() : int(frames_.size())) > 1;
+}
+
+ReflectionState MainWindow::reflection_here() const {
+    ReflectionState r = session_.grade.reflection;
+    if (r.keys.empty()) return r;
+    const int f = reflection_key_frame();
+    r.window = reflection_window_at(r.keys, f, r.window);
+    r.amount = reflection_amount_at(r.keys, f, r.amount);
+    return r;
+}
+
+void MainWindow::edit_reflection_here(bool undo_step, const std::function<void(ReflectionWindow&, double&)>& edit) {
+    ReflectionState r = session_.grade.reflection;
+    if (r.keys.empty()) {
+        edit(r.window, r.amount);
+    } else {
+        const int f = reflection_key_frame();
+        ReflectionKey k{f, reflection_window_at(r.keys, f, r.window), reflection_amount_at(r.keys, f, r.amount)};
+        edit(k.window, k.amount);
+        k.window.ellipse = r.window.ellipse;
+        auto it = std::find_if(r.keys.begin(), r.keys.end(), [f](const ReflectionKey& x) { return x.frame == f; });
+        if (it != r.keys.end()) *it = k;
+        else r.keys.push_back(k);
+        sort_reflection_keys(r.keys);
+    }
+    if (undo_step) session_.set_reflection(r);
+    else session_.reflection_input(r);
+}
+
+void MainWindow::reflection_toggle_key() {
+    if (!session_.grade.reflection.enabled || !reflection_keys_usable()) return;
+    const ReflectionState here = reflection_here();
+    ReflectionState r = session_.grade.reflection;
+    const int f = reflection_key_frame();
+    auto it = std::find_if(r.keys.begin(), r.keys.end(), [f](const ReflectionKey& x) { return x.frame == f; });
+    if (it != r.keys.end()) {
+        r.keys.erase(it);
+        // the last key taken away: its window and amount stay for the whole shot, so the picture does not jump
+        if (r.keys.empty()) r.window = here.window, r.amount = here.amount;
+        log(QStringLiteral("Reflection: key at frame %1 taken away").arg(f + 1));
+    } else {
+        r.keys.push_back({f, here.window, here.amount});
+        sort_reflection_keys(r.keys);
+        log(QStringLiteral("Reflection: key at frame %1").arg(f + 1));
+    }
+    session_.set_reflection(r);
+}
+
+void MainWindow::reflection_clear_keys() {
+    if (session_.grade.reflection.keys.empty()) return;
+    ReflectionState r = reflection_here();   // this frame's window and amount, for the whole shot
+    r.keys.clear();
+    session_.set_reflection(r);
+    log(QStringLiteral("Reflection: keys cleared; the window on this frame is the shot's"));
 }
 
 // The frame on screen through the same grade_master the masters use, off the UI thread, when Reflection changes

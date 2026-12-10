@@ -63,7 +63,8 @@ public:
     const std::vector<std::filesystem::path>& targets() const { return targets_; }
     // 1.5 (7 Dec 2026, review row 55): Reflection's grain seed of frame i is first + i, the shot's own frame number, as
     // the viewer's preview and the movie export give it. Unset, every frame kept the request's one seed, so an EXR
-    // sequence or a Queue render had the same grain on every frame. Set it before start().
+    // sequence or a Queue render had the same grain on every frame. Set it before start(). 1.5 (10 Dec 2026): it is the
+    // frame the Reflection keys are read at too.
     void set_reflection_seed_from(std::uint32_t first) { reflection_seed_from_ = first; }
 
 private:

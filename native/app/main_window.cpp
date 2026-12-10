@@ -1857,6 +1857,7 @@ void MainWindow::show_own_values() {
     ++refl_gen_;           // for the frame object it replaces
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
+    sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
     run_stats();
 }
 
@@ -2404,6 +2405,7 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     cur->hold_shot = play_hold_.shot();
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
+    sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
     sync_ai_frame_info();   // 1.2.6: the AI fill card's line (and "Where it fills") on this frame
     note_frame_in_strip(current_);
     run_stats();   // adopt(): computeStats at once for a new frame

@@ -209,6 +209,24 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
             rf.source_bits = rj.value("source_bits", 8);
             if (const std::string why = reflection_window_error(rf.window); !why.empty())
                 return make_error(ErrorCode::InvalidArgument, why);
+            if (rj.contains("keys")) {   // 1.5 (10 Dec 2026)
+                for (const auto& kj : rj.at("keys")) {
+                    ReflectionKey k;
+                    k.frame = kj.value("frame", 0);
+                    k.window.ellipse = rf.window.ellipse;
+                    k.window.cx = kj.value("cx", 0.5f), k.window.cy = kj.value("cy", 0.5f);
+                    k.window.w = kj.value("w", 0.4f), k.window.h = kj.value("h", 0.4f);
+                    k.window.angle_deg = kj.value("angle", 0.0f), k.window.feather = kj.value("feather", 0.03f);
+                    k.amount = kj.value("amount", 1.0);
+                    if (k.frame < 0) return make_error(ErrorCode::InvalidArgument, "reflection key frame must be 0 or more", std::to_string(k.frame));
+                    if (const std::string why = reflection_window_error(k.window); !why.empty())
+                        return make_error(ErrorCode::InvalidArgument, "reflection key at frame " + std::to_string(k.frame) + ": " + why);
+                    if (!std::isfinite(k.amount) || k.amount < 0.0 || k.amount > 1.0)
+                        return make_error(ErrorCode::InvalidArgument, "reflection key amount must be within 0 and 1", std::to_string(k.amount));
+                    rf.keys.push_back(k);
+                }
+                sort_reflection_keys(rf.keys);
+            }
             if (!std::isfinite(rf.amount) || rf.amount < 0.0 || rf.amount > 1.0)
                 return make_error(ErrorCode::InvalidArgument, "reflection amount must be within 0 and 1", std::to_string(rf.amount));
             if (!std::isfinite(rf.glass_falloff) || rf.glass_falloff < 0.0 || rf.glass_falloff > 6.0)
@@ -301,6 +319,13 @@ std::string master_request_json(const MasterRequest& q) {
                                        {"feather", rf.window.feather}}},
                            {"amount", rf.amount}, {"glass", rf.glass}, {"glass_falloff", rf.glass_falloff}, {"view", rf.view},
                            {"source_bits", rf.source_bits}};
+        if (!rf.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys, so a master without them reads as before
+            auto keys = nlohmann::json::array();
+            for (const auto& k : rf.keys)
+                keys.push_back({{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
+                                {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}});
+            j["reflection"]["keys"] = std::move(keys);
+        }
     }
     if (!q.dead_pixels.empty())
         j["dead_pixels"] = {{"width", q.dead_pixels_width}, {"height", q.dead_pixels_height},
@@ -351,7 +376,16 @@ std::string clean_skies_text(const MasterRequest& q, int source_bits) {
 }  // namespace
 
 bool reflection_acts(const ReflectionRequest& r, double exposure_ev) noexcept {
-    return r.enabled && (r.amount < 1.0 || (r.glass && exposure_ev < 0.0) || r.view != "picture");
+    const double amount = reflection_amount_at(r.keys, r.frame, r.amount);   // 1.5: at this frame's keys
+    return r.enabled && (amount < 1.0 || (r.glass && exposure_ev < 0.0) || r.view != "picture");
+}
+
+ReflectionRequest reflection_at_frame(const ReflectionRequest& r) {
+    if (r.keys.empty()) return r;
+    ReflectionRequest out = r;
+    out.window = reflection_window_at(r.keys, r.frame, r.window);
+    out.amount = reflection_amount_at(r.keys, r.frame, r.amount);
+    return out;
 }
 
 namespace {
@@ -455,7 +489,8 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     // 1.5 (5 Dec 2026): Reflection inside the drawn window, on the master at 0 EV, before the Region EV and Exposure (as
     // the plug-in does). Glass below 0 EV applies the exposure with the reflection's own fall, then takes it back out,
     // so apply_region_ev applies Exposure once for every pixel.
-    if (reflection_acts(q.reflection, q.exposure_ev)) apply_reflection_request(g.nits, sdr, q.reflection, cp.source, q.own_codes, q.exposure_ev);
+    if (reflection_acts(q.reflection, q.exposure_ev))
+        apply_reflection_request(g.nits, sdr, reflection_at_frame(q.reflection), cp.source, q.own_codes, q.exposure_ev);
     apply_region_ev(g.nits, bands, q.region_softness_stops, double(model.max_hdr) * 10000.0, cp.masks.get(), q.exposure_ev);
     g.params = std::move(cp);
     return g;

@@ -108,8 +108,16 @@ void ScrubBar::set_count(int n) {
     clipped_.assign(std::size_t(count_), std::numeric_limits<float>::quiet_NaN());
     crushed_.assign(std::size_t(count_), std::numeric_limits<float>::quiet_NaN());
     markers_.clear();
+    keys_.clear();
     in_ = out_ = hover_ = selected_marker_ = -1;
     fit();
+}
+
+void ScrubBar::set_keys(std::vector<int> frames) {
+    std::sort(frames.begin(), frames.end());
+    if (frames == keys_) return;
+    keys_ = std::move(frames);
+    update();
 }
 
 void ScrubBar::set_thumb(int frame, const QImage& small) {
@@ -455,6 +463,27 @@ void ScrubBar::paintEvent(QPaintEvent*) {
             p.setBrush(m.colour);
             p.drawPath(flag);
         }
+    }
+
+    // ── Reflection keys (1.5, 10 Dec 2026): a small diamond on the ruler's foot at each key ──
+    if (ruler && !keys_.empty()) {
+        p.save();
+        p.setPen(QPen(QColor(0, 0, 0, 180), 1.0));
+        p.setBrush(QColor(64, 156, 255));
+        const double y = ruler->y + ruler->h - 5.5;
+        for (int f : keys_) {
+            const double x0 = x_of(f);
+            if (x0 < -6 || x0 > W + 6) continue;
+            const double x = std::clamp(x0, 5.0, W - 5.0);   // a key on the first or last frame shows whole
+            QPainterPath d;
+            d.moveTo(x, y - 4.5);
+            d.lineTo(x + 4.5, y);
+            d.lineTo(x, y + 4.5);
+            d.lineTo(x - 4.5, y);
+            d.closeSubpath();
+            p.drawPath(d);
+        }
+        p.restore();
     }
 
     // ── filmstrip ──

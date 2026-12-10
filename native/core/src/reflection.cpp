@@ -3,6 +3,7 @@
 #include "rudra/core/reflection.hpp"
 
 #include <algorithm>
+#include <tuple>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -1366,6 +1367,50 @@ std::vector<float> reflection_window_weights(const ReflectionWindow& win, int wi
             out[std::size_t(y) * std::size_t(width) + std::size_t(x)] = wgt;
         }
     return out;
+}
+
+// ---- Keys (1.5, 10 Dec 2026) ---------------------------------------------------------------------------------------
+void sort_reflection_keys(std::vector<ReflectionKey>& keys) {
+    std::stable_sort(keys.begin(), keys.end(), [](const ReflectionKey& a, const ReflectionKey& b) { return a.frame < b.frame; });
+    std::vector<ReflectionKey> out;
+    out.reserve(keys.size());
+    for (auto& k : keys) {
+        if (!out.empty() && out.back().frame == k.frame) out.back() = std::move(k);   // the later one wins
+        else out.push_back(std::move(k));
+    }
+    keys = std::move(out);
+}
+
+namespace {
+// The two keys around `frame` and how far between them (0: a, 1: b); keys sorted and not empty.
+std::tuple<const ReflectionKey*, const ReflectionKey*, double> keys_around(const std::vector<ReflectionKey>& keys, int frame) noexcept {
+    if (frame <= keys.front().frame) return {&keys.front(), &keys.front(), 0.0};
+    if (frame >= keys.back().frame) return {&keys.back(), &keys.back(), 0.0};
+    std::size_t i = 1;
+    while (i < keys.size() && keys[i].frame < frame) ++i;
+    const ReflectionKey &a = keys[i - 1], &b = keys[i];
+    const double t = b.frame > a.frame ? double(frame - a.frame) / double(b.frame - a.frame) : 0.0;
+    return {&a, &b, t};
+}
+float lerp(float a, float b, double t) { return float(double(a) + (double(b) - double(a)) * t); }
+}  // namespace
+
+ReflectionWindow reflection_window_at(const std::vector<ReflectionKey>& keys, int frame, const ReflectionWindow& fallback) {
+    if (keys.empty()) return fallback;
+    const auto [a, b, t] = keys_around(keys, frame);
+    ReflectionWindow w;
+    w.ellipse = fallback.ellipse;   // the shot's shape
+    w.cx = lerp(a->window.cx, b->window.cx, t), w.cy = lerp(a->window.cy, b->window.cy, t);
+    w.w = lerp(a->window.w, b->window.w, t), w.h = lerp(a->window.h, b->window.h, t);
+    w.angle_deg = lerp(a->window.angle_deg, b->window.angle_deg, t);
+    w.feather = lerp(a->window.feather, b->window.feather, t);
+    return w;
+}
+
+double reflection_amount_at(const std::vector<ReflectionKey>& keys, int frame, double fallback) noexcept {
+    if (keys.empty()) return fallback;
+    const auto [a, b, t] = keys_around(keys, frame);
+    return a->amount + (b->amount - a->amount) * t;
 }
 
 }  // namespace rudra

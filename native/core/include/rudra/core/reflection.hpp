@@ -148,4 +148,21 @@ std::string reflection_window_error(const ReflectionWindow& win);
 // The window's weights (0..1), width x height, row major.
 std::vector<float> reflection_window_weights(const ReflectionWindow& win, int width, int height);
 
+// ---- Keys (1.5, 10 Dec 2026, Ahmed: "keyframe for reflection draw and reflection parameter") --------------------------
+// On a moving shot the glass leaves a window drawn once. A key holds the window and Reflection at a frame of the shot
+// (the shot's own frame number, as the grain's seed counts them); between two keys each value moves in a straight line,
+// before the first and after the last the nearest key holds. The window's shape is the shot's, not a key's. No keys:
+// the one window and Reflection for the whole shot, as before.
+struct ReflectionKey {
+    int frame = 0;
+    ReflectionWindow window;
+    double amount = 1.0;
+    bool operator==(const ReflectionKey&) const = default;
+};
+// Sorted by frame, one key a frame (a later one replaces an earlier one at the same frame).
+void sort_reflection_keys(std::vector<ReflectionKey>& keys);
+// The window (with `shape`'s ellipse) and Reflection at `frame`; keys sorted. With no keys: `fallback` and `amount`.
+ReflectionWindow reflection_window_at(const std::vector<ReflectionKey>& keys, int frame, const ReflectionWindow& fallback);
+double reflection_amount_at(const std::vector<ReflectionKey>& keys, int frame, double fallback) noexcept;
+
 }  // namespace rudra

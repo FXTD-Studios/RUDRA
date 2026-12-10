@@ -430,6 +430,17 @@ changes.
   real glass.
 - **Show**: *Picture*, *Under the glass* or *Reflection only*, to check the
   split.
+- **Keys**, for glass that moves (a pan, a car window, a door): on a shot of
+  more than one frame, **Add key** keeps the window and **Reflection** as they
+  are on the frame on screen. Once the shot has a key, any change to the
+  window or **Reflection** on another frame (a number, the slider, or **Draw**)
+  adds a key there. Between two keys the window moves in a straight line and
+  Reflection changes evenly; before the first key and after the last, the
+  nearest key holds. **‹** and **›** go to the key before or after, **Remove
+  key** takes away the one on this frame, and **Clear** takes them all away,
+  keeping this frame's window for the whole shot. The keys show as small blue
+  diamonds on the timeline's ruler, and every master and movie reads them at
+  its own frame. The shape, Follows Exposure and Show stay one for the shot.
 - It works on the analytic picture. While the learned ACES 2.0 model shows the
   picture, **Show the analytic picture** switches the viewer (Deliver is not
   changed); it is off under Keep super-whites. What the viewer shows goes into

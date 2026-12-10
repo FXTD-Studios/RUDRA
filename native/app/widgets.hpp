@@ -174,6 +174,9 @@ public:
     };
     void set_markers(std::vector<Marker> m);
     const std::vector<Marker>& markers() const { return markers_; }
+    // 1.5 (10 Dec 2026): the Reflection keys' frames, small diamonds at the ruler's foot (not markers: not edited here).
+    void set_keys(std::vector<int> frames);
+    const std::vector<int>& keys() const { return keys_; }
     // The view: frames va..vb across the width (fit: 0..count-1).
     void fit();
     void zoom_by(double factor, double around = -1.0);   // around a frame (-1: the playhead)
@@ -224,6 +227,7 @@ private:
     std::vector<std::uint8_t> flags_;
     std::vector<float> clipped_, crushed_;
     std::vector<Marker> markers_;
+    std::vector<int> keys_;
 };
 
 // 1.5: the shuttle in the timeline's bar: J K L as keys, the one in use lit, and the speed (> 2x).

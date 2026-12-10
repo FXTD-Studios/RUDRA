@@ -1447,6 +1447,20 @@ private:
     void place_reflection_overlay();
     QPushButton* refl_route_ = nullptr;   // 6 Dec: switch the viewer to the analytic picture, where Reflection shows
     QSize reflection_frame_size() const;  // the shot's frame size on any route (the learned ACES route keeps no legacy frame)
+    // 1.5 (10 Dec 2026): Reflection keys. The frame keys are set at (the shot's frame on screen), the state with the keys'
+    // window and amount there, and an edit of the window or amount there: into the key at this frame when the shot has
+    // keys (made if there is none), otherwise into the one window as before.
+    QPushButton *refl_key_ = nullptr, *refl_prev_key_ = nullptr, *refl_next_key_ = nullptr, *refl_clear_keys_ = nullptr;
+    QLabel* refl_keys_note_ = nullptr;
+    int reflection_key_frame() const;
+    ReflectionState reflection_here() const;
+    void edit_reflection_here(bool undo_step, const std::function<void(ReflectionWindow&, double&)>& edit);
+    bool reflection_keys_usable() const;   // a shot of more than one frame
+public:
+    // 1.5 (10 Dec 2026): the Key button (add a key here, or take away the one here), and the keys' frames.
+    void reflection_toggle_key();
+    void reflection_clear_keys();
+private:
 public:
     void set_fill_view(bool on);
     bool fill_view_on() const { return fill_view_on_; }
