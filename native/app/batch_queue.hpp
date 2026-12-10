@@ -62,6 +62,7 @@ struct BatchJob {
     bool analytic = false;
     QString request;
     QString movie_format;          // the Export sheet's own format (hdr10, prores4444_logc4, rgb16mov ...), when added from it
+    bool operator==(const BatchJob&) const = default;
     QJsonObject to_json() const;
     static std::optional<BatchJob> from_json(const QJsonObject& o);
 };

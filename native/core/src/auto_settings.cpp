@@ -68,7 +68,7 @@ std::string lower(std::string s) {
 
 AutoChoice auto_choose(const AutoInput& in) {
     AutoChoice c;
-    const SourceCurveSuggestion sug = suggest_source_curve(in.movie, in.transfer, in.still_tag, in.still_profile);
+    const SourceCurveSuggestion sug = suggest_source_curve(in.movie, in.transfer, in.still_tag, in.still_profile, in.cicp_transfer);
     if (sug.hdr) {
         c.hdr_source = true;
         c.curve = in.current.value_or(sug.curve);

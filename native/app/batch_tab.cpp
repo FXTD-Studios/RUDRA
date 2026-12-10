@@ -471,25 +471,28 @@ void MainWindow::batch_check_async(std::function<void(const BatchPreflight&)> do
         std::vector<BatchPreflightDrive> drives;
         batch_preflight_gather(waiting, &items, &drives);
         const int gpu = waiting.empty() ? -1 : genfill_gpu_load().first;
-        QMetaObject::invokeMethod(qApp, [self, items, drives, gpu, done] {
+        auto sheet = batch_preflight(items, drives, gpu);
+        QMetaObject::invokeMethod(qApp, [self, jobs, sheet = std::move(sheet), done]() mutable {
             if (!self) return;
-            const BatchPreflight p = batch_preflight(items, drives, gpu);
-            self->log("Queue check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
-            done(p);
+            auto checked = jobs->cbegin();
+            bool changed = false;
+            for (const auto& current : self->batch_queue().jobs()) {
+                if (current.status != "pending") continue;
+                if (checked == jobs->cend() || *checked != current) {
+                    changed = true;
+                    break;
+                }
+                ++checked;
+            }
+            if (changed || checked != jobs->cend()) {
+                sheet.ok = false;
+                sheet.issues.insert(sheet.issues.begin(),
+                                    {"changed", true, QStringLiteral("The waiting shots changed during the check. Press Start to check again.")});
+            }
+            self->log("Queue check: " + batch_preflight_text(sheet).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
+            done(sheet);
         }, Qt::QueuedConnection);
     });
-}
-
-BatchPreflight MainWindow::batch_check() {
-    std::vector<const BatchJob*> waiting;
-    for (const auto& j : batch_queue().jobs())
-        if (j.status == "pending") waiting.push_back(&j);
-    std::vector<BatchPreflightItem> items;
-    std::vector<BatchPreflightDrive> drives;
-    batch_preflight_gather(waiting, &items, &drives);
-    const BatchPreflight p = batch_preflight(items, drives, waiting.empty() ? -1 : genfill_gpu_load().first);
-    log("Queue check: " + batch_preflight_text(p).replace(QLatin1Char('\n'), QStringLiteral(" | ")));
-    return p;
 }
 
 }  // namespace rudra::app

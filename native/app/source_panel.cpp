@@ -249,7 +249,7 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
             text += "\nProfile primaries and orientation are inspected; this does not identify the original tone mapper.";
             // 1.5 Step 5 (28 Nov 2026): what the tags point to, and why. Only once the frame's colour has been read
             // (PR #112 review): before that, "no colour tag" would be a guess.
-            const auto sug = suggest_source_curve(false, {}, still->tag, still->profile);
+            const auto sug = suggest_source_curve(false, {}, still->tag, still->profile, still->cicp_transfer);
             if (sug.hdr) {   // a PQ or HLG still (cICP): no SDR curve to suggest, as for a movie (PR #109 review)
                 text += QStringLiteral("\n%1").arg(QString::fromStdString(sug.reason));
             } else {
@@ -348,7 +348,7 @@ void SourcePanel::inspect_source(bool loaded, bool movie, const std::optional<Vi
     } else if (loaded && !movie && still) {
         rows = {{QStringLiteral("Kind"), QStringLiteral("Still / frame sequence")},
                 {QStringLiteral("Colour"), QString::fromStdString(still->note())}};
-        const auto sug = suggest_source_curve(false, {}, still->tag, still->profile);
+        const auto sug = suggest_source_curve(false, {}, still->tag, still->profile, still->cicp_transfer);
         if (sug.hdr) {
             flag = QString::fromStdString(sug.reason);
             bad = true;

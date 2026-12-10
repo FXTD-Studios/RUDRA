@@ -344,9 +344,8 @@ public:
     std::function<void()> batch_run_analytic(BatchJob& job, std::function<void(int, int)> progress,
                                              std::function<void(const QJsonObject&)> done, QString* why);
     bool batch_start(QString* why = nullptr);
-    // 1.5: the sheet before a batch (batch_preflight.hpp) for the waiting shots; logged.
-    BatchPreflight batch_check();
-    // 1.5 (#14): the same on a worker; done is called on the window's thread.
+    // Check a copy of the waiting shots on a worker. The callback runs on the window's thread;
+    // a change to the pending jobs blocks the batch.
     void batch_check_async(std::function<void(const BatchPreflight&)> done);
     // An EDL into the batch (edl.hpp): one shot per matched video event, only its
     // frames plus `handles`, named <event>_<reel>, as a sequence (or the Deliver

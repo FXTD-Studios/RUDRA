@@ -114,6 +114,14 @@ TEST(AppSourceInspection, SuggestsASourceCurveFromTheTags) {
     colour.tag = "srgb";
     panel.inspect_source(true, false, {}, colour);
     EXPECT_TRUE(label->text().contains("Suggested Source: sRGB")) << label->text().toStdString();
+    colour.tag = "cicp";
+    colour.cicp_transfer = 18;
+    panel.inspect_source(true, false, {}, colour);
+    EXPECT_TRUE(label->text().contains("HLG"));
+    EXPECT_FALSE(label->text().contains("Suggested Source"));
+    colour.cicp_transfer = 13;
+    panel.inspect_source(true, false, {}, colour);
+    EXPECT_TRUE(label->text().contains("Suggested Source: sRGB"));
     rudra::StillColour untagged;   // read, and carrying no colour tag: video frames
     panel.inspect_source(true, false, {}, untagged);
     EXPECT_TRUE(label->text().contains("Suggested Source: BT.1886 shoulder")) << label->text().toStdString();
@@ -8266,6 +8274,24 @@ TEST(GenFill, PromptSuggestionsAreReadBack) {
 // amended inference of 11 Nov exactly (its own thresholds and finish), from the shot's source, and
 // v3's controls are not sent.
 // ---- 1.3 (23 Nov 2026): disk, time and a busy GPU before an AI fill (09V ran out of disk at frame 22) ----
+TEST(BatchSheet, AnEditedWaitingShotInvalidatesTheWorkerCheck) {
+    QSettings().clear();
+    const auto root = aces_tmp("batch_check_edit");
+    QSettings().setValue("batch/file", app::from_path(root / "queue.json"));
+    app::MainWindow w(false);
+    auto& queue = w.batch_queue();
+    const auto ids = queue.add({{"shot", "movie", {root / "shot.mov"}}}, {}, app::from_path(root), 1001);
+    ASSERT_EQ(ids.size(), 1u);
+    auto result = std::make_shared<std::optional<app::BatchPreflight>>();
+    w.batch_check_async([result](const app::BatchPreflight& sheet) { *result = sheet; });
+    // The worker's result is queued, so this edit happens before its callback regardless of timing.
+    ASSERT_TRUE(queue.set_range(ids.front(), 10, 11));
+    ASSERT_TRUE(wait_for([&] { return result->has_value(); }));
+    EXPECT_FALSE(result->value().ok);
+    ASSERT_FALSE(result->value().issues.empty());
+    EXPECT_EQ(result->value().issues.front().kind, "changed");
+}
+
 TEST(BatchSheet, ADriveTooSmallRefusesAndTheRestIsSaid) {
     // 1.5 (PLAN_1_4_BATCH step 5): the sheet before a batch.
     constexpr qint64 GiB = 1024LL * 1024 * 1024;

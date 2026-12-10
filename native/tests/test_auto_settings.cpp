@@ -98,6 +98,21 @@ TEST(AutoSettings, ChoosesCurveRouteFillAndOutputWithTheReason) {
     EXPECT_NE(c.reason.find("tagged HDR"), std::string::npos) << c.reason;
 }
 
+TEST(AutoSettings, UsesTheStillTransferIndependentlyOfTheProfileDescription) {
+    AutoInput in;
+    in.still_tag = "cicp";
+    in.still_profile = "cICP colour primaries 9";
+    in.current = SourceCurve::Aces;
+    in.cicp_transfer = 16;
+    EXPECT_TRUE(auto_choose(in).hdr_source);
+    EXPECT_EQ(auto_choose(in).curve, SourceCurve::Aces);
+
+    in.current.reset();
+    in.cicp_transfer = 13;
+    EXPECT_FALSE(auto_choose(in).hdr_source);
+    EXPECT_EQ(auto_choose(in).curve, SourceCurve::Clip);
+}
+
 TEST(AutoSettings, TheShotsHighlightsChooseBetweenTheShoulderAndReinhard) {
     // 1.5 row 72 (9 Dec 2026): where the tags can only say video, how the shot's highlights end chooses.
     AutoInput in;

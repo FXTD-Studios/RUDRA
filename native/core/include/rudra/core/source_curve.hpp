@@ -136,6 +136,6 @@ struct SourceCurveSuggestion {
 // movie: a video file (transfer = its color_transfer tag, "" when not reported); otherwise a still or a frame
 // sequence (still_tag = StillColour::tag: "icc", "cicp", "srgb", "chrm" or ""; still_profile = the ICC description).
 SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer, std::string_view still_tag = {},
-                                           std::string_view still_profile = {});
+                                           std::string_view still_profile = {}, std::optional<int> cicp_transfer = {});
 
 }  // namespace rudra

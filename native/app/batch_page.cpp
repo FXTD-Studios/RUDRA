@@ -372,7 +372,7 @@ QWidget* BatchPage::build_panel() {
     v->setContentsMargins(24, 24, 24, 24);
     v->setSpacing(12);
     {   // 1.5 final (the Batch board): Before it starts. The waiting shots, their frames, EXR sequences and movies, and
-        // the folder; the disk and the time are checked when Render is pressed (batch_check).
+        // the folder; the disk and the time are checked when Render is pressed (batch_check_async).
         v->addWidget(label("Before it starts", "batchBeforeTitle", "batch-panel-title", inner));
         auto* card = new QWidget(inner);
         card->setObjectName("batchBefore");

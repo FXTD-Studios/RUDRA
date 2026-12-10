@@ -432,7 +432,7 @@ std::vector<float> effective_curve_params(std::span<const float> model_params, S
 }
 
 SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer, std::string_view still_tag,
-                                           std::string_view still_profile) {
+                                           std::string_view still_profile, std::optional<int> cicp_transfer) {
     SourceCurveSuggestion s;
     const auto lower = [](std::string_view v) {
         std::string out(v);
@@ -472,8 +472,12 @@ SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer
     const std::string tag = lower(still_tag), profile = lower(still_profile);
     // 1.5 (PR #109 review): a PNG's cICP says its transfer (H.273): 16 PQ and 18 HLG are HDR, 13 is sRGB.
     if (tag == "cicp") {
-        const auto at = profile.find("transfer ");
-        const int tc = at == std::string::npos ? -1 : std::atoi(profile.c_str() + at + 9);
+        // Older callers supplied the code in the description. Prefer the parsed metadata.
+        if (!cicp_transfer) {
+            const auto at = profile.find("transfer ");
+            if (at != std::string::npos) cicp_transfer = std::atoi(profile.c_str() + at + 9);
+        }
+        const int tc = cicp_transfer.value_or(-1);
         if (tc == 16 || tc == 18) {
             s.hdr = true;
             s.reason = tc == 16 ? "The still's cICP says PQ (SMPTE ST 2084): it is already HDR, not an SDR source."
@@ -483,6 +487,10 @@ SourceCurveSuggestion suggest_source_curve(bool movie, std::string_view transfer
         if (tc == 13) {
             s.curve = SourceCurve::Clip;
             s.reason = "The still's cICP says sRGB (IEC 61966-2-1): sRGB, plain clip reads it as sRGB.";
+            return s;
+        }
+        if (tc == 1 || tc == 6 || tc == 7 || tc == 14 || tc == 15) {
+            s.reason = "The still's cICP says SDR video transfer." + video_why;
             return s;
         }
     }

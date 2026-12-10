@@ -8,7 +8,7 @@ fill keeps its level and detail but stops pumping. Only filled pixels change (ru
 
   cache   pass 1: the shot's clipped pixels (source max code >= 245 on any frame) from the PNG stills;
           pass 2: per frame, on those pixels only: the source codes, the fill's and the master's luminance, and
-          rudra.generated, from the uncompressed EXRs (tmp/09V_test/v4_gates/shot_gates.py read_exr). Resumable.
+          rudra.generated, from scanline EXRs (requires OpenEXR). Resumable with the same inputs.
   measure gate T as shot_gates.py measures it (pixels the source clips, max code >= 250, and holds still within 2
           codes: p95 of the frame-to-frame |change| in stops), before and after the settle, for several windows
 
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -26,15 +27,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# The 1.3 shot gates (tmp/09V_test/v4_gates/shot_gates.py) are a working copy outside git (PR #109 review): this
-# study ran on 28 Nov 2026 (reports/settle_fill_04_analytic.md) and needs that copy to run again.
-_GATES = Path(__file__).resolve().parents[1] / "tmp" / "09V_test" / "v4_gates"
-sys.path.insert(0, str(_GATES))
-try:
-    from shot_gates import LUMA, read_exr  # noqa: E402
-except ImportError:
-    sys.exit(f"tools/settle_fill_study.py needs {_GATES / 'shot_gates.py'} (the 1.3 gate tools, not in git); "
-             "rudra/genfill/settle.py and tools/settle_fill.py do not")
+if __package__:
+    from .settle_fill_io import LUMA, read_exr
+else:
+    from settle_fill_io import LUMA, read_exr
 
 
 def codes(p: Path) -> np.ndarray:
@@ -42,52 +38,78 @@ def codes(p: Path) -> np.ndarray:
     return im.astype(np.float32) / (65535.0 if im.dtype == np.uint16 else 255.0)
 
 
+def frame_paths(folder: Path, extension: str) -> dict[int, Path]:
+    paths = {}
+    for path in folder.glob(f"*.{extension}"):
+        digits = re.findall(r"[0-9]+", path.stem)
+        if not digits:
+            sys.exit(f"{path}: no frame index")
+        index = int(digits[-1])
+        if index in paths:
+            sys.exit(f"{path}: duplicate frame index {index} (also {paths[index]})")
+        paths[index] = path
+    return paths
+
+
+def frame_input(path: Path) -> list:
+    stat = path.stat()
+    return [str(path.resolve()), stat.st_size, stat.st_mtime_ns]
+
+
 def cache(a) -> None:
+    source, master, fill = (frame_paths(folder, ext) for folder, ext in
+                            ((a.frames, "png"), (a.master, "exr"), (a.fill, "exr")))
+    indices = sorted(fill)
+    if not indices or source.keys() != fill.keys() or master.keys() != fill.keys():
+        sys.exit("source, master and fill must have the same nonempty set of frame indices")
+    if indices[-1] - indices[0] + 1 != len(indices):
+        sys.exit("source, master and fill are missing frames within their index range")
+
+    inputs = [[index, *(frame_input(paths[index]) for paths in (source, master, fill))] for index in indices]
     out = Path(a.cache)
     out.mkdir(parents=True, exist_ok=True)
-    # Frames paired by number, never by list position; a fill frame without its source or master stops here
-    # (PR #109 review).
-    import re
-    def num(p):
-        d = re.findall(r"\d+", p.stem)
-        return int(d[-1]) if d else None
-    by_png = {num(p): p for p in Path(a.frames).glob("*.png")}
-    by_m = {num(p): p for p in Path(a.master).glob("*.exr")}
-    fs = sorted(Path(a.fill).glob("*.exr"), key=num)
-    missing = [f.name for f in fs if num(f) not in by_png or num(f) not in by_m]
-    if missing or not fs:
-        sys.exit(f"no matching source PNG / master EXR for: {', '.join(missing[:5]) or 'any fill frame'}")
-    pngs, ms = [by_png[num(f)] for f in fs], [by_m[num(f)] for f in fs]
-    n = len(fs)
     t0 = time.monotonic()
     sel_p = out / "pixels.npy"
-    if not (sel_p.exists() and (out / "meta.json").exists()):   # both, or the set is made again
+    meta_p = out / "meta.json"
+    if meta_p.exists():
+        meta = json.loads(meta_p.read_text())
+        if meta.get("inputs") != inputs or not sel_p.exists():
+            sys.exit("cache inputs differ or the pixel selection is missing; use a new cache directory")
+    else:
+        if any(out.iterdir()):
+            sys.exit("cache directory is not empty and has no metadata; use a new cache directory")
         union = None
-        for p in pngs[:n]:
-            top = codes(p).max(-1) >= 245 / 255
+        for index in indices:
+            top = codes(source[index]).max(-1) >= 245 / 255
             union = top if union is None else union | top
         np.save(sel_p, np.flatnonzero(union))
-        (out / "meta.json").write_text(json.dumps({"frames": n, "shape": list(union.shape)}))
+        meta = {"inputs": inputs, "shape": list(union.shape)}
+        meta_p.write_text(json.dumps(meta))
         print(f"pixels: {int(union.sum())} of {union.size}")
+    shape = tuple(meta["shape"])
     sel = np.load(sel_p)
     done = 0
-    for i in range(n):
-        f = out / f"f{i:05d}.npz"
+    for index in indices:
+        f = out / f"f{index:05d}.npz"
         if f.exists():
             continue
         if time.monotonic() - t0 > a.budget:
             break
-        cd = codes(pngs[i]).reshape(-1, 3)[sel]
-        fill, ex = read_exr(fs[i])
-        master, _ = read_exr(ms[i])
+        cd = codes(source[index])
+        filled, ex = read_exr(fill[index])
+        original, _ = read_exr(master[index])
         al = ex.get("rudra.generated")
-        al = np.zeros(fill.shape[:2], np.float32) if al is None else al
-        np.savez_compressed(f, cd=np.rint(cd * 255).astype(np.uint8),
-                            yf=(fill.reshape(-1, 3)[sel] @ LUMA).astype(np.float32),
-                            ym=(master.reshape(-1, 3)[sel] @ LUMA).astype(np.float32),
+        al = np.zeros(shape, np.float32) if al is None else al
+        if any(x.shape != (*shape, 3) for x in (cd, filled, original)) or al.shape != shape:
+            sys.exit(f"frame {index}: source, master and fill must match the cached pixel dimensions")
+        tmp = f.with_suffix(".tmp.npz")
+        np.savez_compressed(tmp, frame_index=index, cd=np.rint(cd.reshape(-1, 3)[sel] * 255).astype(np.uint8),
+                            yf=(filled.reshape(-1, 3)[sel] @ LUMA).astype(np.float32),
+                            ym=(original.reshape(-1, 3)[sel] @ LUMA).astype(np.float32),
                             al=al.reshape(-1)[sel].astype(np.float16))
+        tmp.replace(f)
         done += 1
-    left = sum(1 for i in range(n) if not (out / f"f{i:05d}.npz").exists())
+    left = sum(1 for index in indices if not (out / f"f{index:05d}.npz").exists())
     print(f"cached {done}; left {left}")
 
 
@@ -122,10 +144,20 @@ def settle(cd: np.ndarray, yf: np.ndarray, ym: np.ndarray, al: np.ndarray, k: in
 
 def measure(a) -> None:
     out = Path(a.cache)
-    n = json.loads((out / "meta.json").read_text())["frames"]
-    z = [np.load(out / f"f{i:05d}.npz") for i in range(n)]
-    cd = np.stack([x["cd"] for x in z]); yf = np.stack([x["yf"] for x in z]); ym = np.stack([x["ym"] for x in z])
-    al = np.stack([x["al"].astype(np.float32) for x in z])
+    inputs = json.loads((out / "meta.json").read_text()).get("inputs")
+    if not inputs:
+        sys.exit("cache has no frame index manifest; rebuild it in a new directory")
+    measurements = []
+    for index, *_ in inputs:
+        f = out / f"f{index:05d}.npz"
+        if not f.is_file():
+            sys.exit(f"frame {index} has not been cached; run cache again to finish")
+        with np.load(f) as frame:
+            if "frame_index" not in frame or frame["frame_index"].item() != index:
+                sys.exit(f"{f}: cached frame index does not match {index}")
+            measurements.append(tuple(frame[key] for key in ("cd", "yf", "ym", "al")))
+    cd, yf, ym, al = (np.stack(field) for field in zip(*measurements))
+    al = al.astype(np.float32)
     rows = {"master": gate_t(cd, ym), "fill": gate_t(cd, yf)}
     for k in a.windows:
         ys = settle(cd, yf, ym, al, k)
@@ -145,12 +177,16 @@ def measure(a) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["cache", "measure"])
-    ap.add_argument("--frames"); ap.add_argument("--master"); ap.add_argument("--fill")
+    ap.add_argument("--frames", type=Path)
+    ap.add_argument("--master", type=Path)
+    ap.add_argument("--fill", type=Path)
     ap.add_argument("--cache", required=True)
     ap.add_argument("--budget", type=float, default=150.0)
     ap.add_argument("--windows", type=int, nargs="*", default=[2, 3, 4, 6])
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
+    if a.stage == "cache" and not all((a.frames, a.master, a.fill)):
+        ap.error("cache requires --frames, --master and --fill")
     (cache if a.stage == "cache" else measure)(a)
     return 0
 

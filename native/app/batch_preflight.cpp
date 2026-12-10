@@ -177,7 +177,7 @@ void batch_preflight_gather(const std::vector<const BatchJob*>& jobs, std::vecto
                     const StillColour col = read_still_colour(std::span<const std::uint8_t>(
                         reinterpret_cast<const std::uint8_t*>(bytes.constData()), std::size_t(bytes.size())));
                     if (col.tagged) {
-                        const auto sug = suggest_source_curve(false, {}, col.tag, col.profile);
+                        const auto sug = suggest_source_curve(false, {}, col.tag, col.profile, col.cicp_transfer);
                         if (!sug.hdr && sug.curve == SourceCurve::Clip) it.suggested_display = QStringLiteral("srgb");
                     }
                 }

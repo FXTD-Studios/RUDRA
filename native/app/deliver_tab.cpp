@@ -172,6 +172,7 @@ QString MainWindow::run_auto() {
         if (current_ >= 0 && std::size_t(current_) < source_sizes_->colour.size() && source_sizes_->colour[std::size_t(current_)]) {
             in.still_tag = source_sizes_->colour[std::size_t(current_)]->tag;
             in.still_profile = source_sizes_->colour[std::size_t(current_)]->profile;
+            in.cicp_transfer = source_sizes_->colour[std::size_t(current_)]->cicp_transfer;
         }
     }
     in.current = session_.source_curve();

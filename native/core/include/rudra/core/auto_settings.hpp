@@ -50,6 +50,7 @@ struct AutoInput {
     bool ai_available = false;                         // AI generation on and the fill set up
     std::optional<HighlightEnd> highlights;            // 1.5 row 72: how the shot's highlights end, once read
     bool picture_rule = true;                          // false for EXR frames: linear, no SDR curve to read
+    std::optional<int> cicp_transfer;                  // a still's H.273 transfer code
 };
 
 struct AutoChoice {
