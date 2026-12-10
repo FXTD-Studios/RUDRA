@@ -46,8 +46,9 @@ struct BlitUbo {
     float rect[4];
     float window[4];   // width, height, y-up, SDR white encoded
     float guides[4];   // action, title, centre, aspect
+    float dither[4];   // 10 Dec 2026: x one output code (shaders/blit.frag), 0 off; y 1: scRGB, dither in sRGB codes
 };
-static_assert(sizeof(BlitUbo) == 28 * sizeof(float));
+static_assert(sizeof(BlitUbo) == 32 * sizeof(float));
 
 // The surround: neutral grey #121212, a graphic at the SDR white.
 constexpr float kSurroundCode = 0x12 / 255.0f;
@@ -143,6 +144,10 @@ struct ViewerWindow::Impl {
     std::unique_ptr<QRhiSwapChain> sc;
     std::unique_ptr<QRhiRenderPassDescriptor> sc_rp;
     QRhiSwapChain::Format format = QRhiSwapChain::SDR;
+    // 10 Dec 2026: shaders/blit.frag's display dither. RUDRA_VIEW_DITHER unset: on, but off in grabs (bit-exact
+    // with the reference); 0: off (an A/B look); grab: on in grabs too (to check the dither in a lossless grab).
+    bool display_dither = qEnvironmentVariable("RUDRA_VIEW_DITHER") != QLatin1String("0");
+    bool dither_in_grabs = qEnvironmentVariable("RUDRA_VIEW_DITHER") == QLatin1String("grab");
     bool initialized = false, has_swapchain = false;
 
     QShader vert, composite_frag, display_frag, blit_vert, blit_frag, hold_frag;
@@ -931,6 +936,18 @@ struct ViewerWindow::Impl {
         bu.guides[1] = guides.title_safe ? 1.0f : 0.0f;
         bu.guides[2] = guides.centre ? 1.0f : 0.0f;
         bu.guides[3] = float(guides.aspect);
+        // 10 Dec 2026: the display dither (8-bit SDR, HDR10, and scRGB, which the desktop rounds itself), never
+        // on a frame being grabbed unless RUDRA_VIEW_DITHER=grab (grabs are compared with the reference bit for bit).
+        if (display_dither && (!grab_cb || dither_in_grabs)) {
+            if (format == QRhiSwapChain::SDR) bu.dither[0] = 1.0f / 255.0f;
+            else if (format == QRhiSwapChain::HDR10) bu.dither[0] = 1.0f / 1023.0f;
+            else if (format == QRhiSwapChain::HDRExtendedSrgbLinear && view.target.path == OutputPath::ScRgb) {
+                // 10 Dec 2026: Windows picks scRGB even with HDR off; the desktop then rounds it to 8-bit sRGB
+                // with no dither (07V's sky in steps at -3 EV). One sRGB code, in sRGB (shaders/blit.frag).
+                bu.dither[0] = 1.0f / 255.0f;
+                bu.dither[1] = 1.0f;
+            }
+        }
         u->updateDynamicBuffer(blit_ubo.get(), 0, sizeof(bu), &bu);
 
         cb->beginPass(sc->currentFrameRenderTarget(), surround(), {1.0f, 0}, u);
