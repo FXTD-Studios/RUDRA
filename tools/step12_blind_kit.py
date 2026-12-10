@@ -8,6 +8,11 @@ configs/step12_blind_viewing_clips.json). Everything the session needs except th
     python tools/step12_blind_kit.py freeze --out <kit>                         # hash every trial file: no render redone after this
     python tools/step12_blind_kit.py sheets --out <kit> --viewers 20            # each viewer's order, the operator's sheet, the sealed key
     python tools/step12_blind_kit.py score  --out <kit> --answers <answers.csv> # the gate on part B; parts A and C reported
+    python tools/step12_blind_kit.py display-check --out <kit>                  # the display's check file (PQ steps, 10 % window)
+
+On the MacBook Pro (amendment_2026_12_10_mac_display): copy the whole kit folder to the Mac, set Displays > Preset to
+"HDR Video (P3-ST 2084)", and run `zsh sheets/mac/viewer_NN_play.zsh` in Terminal. Each trial opens in QuickTime Player
+full screen and looping; when the viewer has answered, the operator presses Cmd+W and the next trial opens.
 
 candidates.csv: file,licence,scene   (scene: day_exterior | interior_night | other), one row per candidate, in the order
 Ahmed adds them. The RUDRA renders (from the app, Auto, Display peak 1,000 nits, HDR10) are <renders>/<clip id>.mp4 (or
@@ -439,6 +444,7 @@ def cmd_sheets(a):
                 w.writerow([v, "", i, "", "", ""])
     # the sealed key: which file each viewer's trial was (the operator opens it only after the session)
     (out / "sheets" / "SEALED_key.json").write_text(json.dumps(key, indent=0), encoding="utf-8")
+    write_mac_scripts(out, key)   # the MacBook Pro's player (amendment_2026_12_10_mac_display)
     print(f"{a.viewers} viewers: playlists and answer sheets in {out / 'sheets'}; each sees {len(key[1])} trials. "
           "Keep SEALED_key.json closed until every session is done.")
     return 0
@@ -527,6 +533,83 @@ def cmd_score(a):
     return 0
 
 
+# ================================================================================================ the display
+CHECK_STEPS = (0.1, 0.5, 1, 2, 5, 10, 20, 50, 100, 203, 500, 1000)   # nits, left half, left to right
+
+
+def check_frames():
+    """The display check (amendment_2026_12_10_mac_display): the left and right halves, PQ-coded RGB 0..1.
+    Left: 12 bars on black at CHECK_STEPS nits; every bar must be told from its neighbours (no crushed blacks, no
+    clipping below 1,000 nits). Right: a 16:9 window covering 10 % of the whole 3840 x 1080 frame at 1,000 nits, with a
+    203-nit patch (SDR white) below it, for a probe or the eye."""
+    left = np.zeros((H, HALF_W, 3))
+    bw = HALF_W // len(CHECK_STEPS)
+    for i, nits in enumerate(CHECK_STEPS):
+        left[H // 4: 3 * H // 4, i * bw + 8: (i + 1) * bw - 8, :] = pq_encode(np.array(float(nits)))
+    right = np.zeros((H, HALF_W, 3))
+    area = 0.10 * (2 * HALF_W) * H
+    win_h = int(round((area * 9 / 16) ** 0.5))
+    win_w = int(round(area / win_h))
+    y0, x0 = (H - win_h) // 2 - 60, (HALF_W - win_w) // 2
+    right[y0: y0 + win_h, x0: x0 + win_w, :] = pq_encode(np.array(1000.0))
+    right[y0 + win_h + 30: y0 + win_h + 110, HALF_W // 2 - 80: HALF_W // 2 + 80, :] = pq_encode(np.array(SDR_WHITE))
+    return left, right
+
+
+def cmd_display_check(a):
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    left, right = check_frames()
+    n = 240   # 10 s at 24 fps
+    dst = out / "display_check.mp4"
+    encode_pairs(dst, (left for _ in range(n)), (right for _ in range(n)), n)
+    (out / "display_check.txt").write_text(
+        "display_check.mp4, 10 s, played like a trial (full screen; on the Mac, the HDR Video (P3-ST 2084) preset).\n"
+        "Left half, bars left to right (nits): " + ", ".join(f"{n:g}" for n in CHECK_STEPS) + ".\n"
+        "  Pass by eye: each bar differs from the one beside it; the first bars (0.1, 0.5, 1) are not black; 500 and 1000 differ.\n"
+        "Right half: a window covering 10 % of the frame at 1,000 nits; below it a 203-nit patch (SDR white).\n"
+        "  With a probe: the window reads 950 to 1,050 nits and the patch 193 to 213; keep the readings with the results.\n",
+        encoding="utf-8")
+    print(f"{dst} and display_check.txt written")
+    return 0
+
+
+MAC_PLAY = """on run argv
+    set p to POSIX file (item 1 of argv)
+    tell application "QuickTime Player"
+        activate
+        close every document saving no
+        set d to open p
+        set looping of d to true
+        present d
+        play d
+    end tell
+end run
+"""
+
+
+def write_mac_scripts(out: Path, key: dict) -> None:
+    """sheets/mac/viewer_NN_play.zsh: the viewer's trials in order, each in QuickTime Player full screen and looping;
+    Cmd+W after the answers opens the next one."""
+    mac = out / "sheets" / "mac"
+    mac.mkdir(parents=True, exist_ok=True)
+    (mac / "play_trial.applescript").write_text(MAC_PLAY, encoding="utf-8", newline="\n")
+    for v, seq in key.items():
+        lines = ["#!/bin/zsh",
+                 f"# viewer {v:02d}: {len(seq)} trials in this viewer's order (step12_blind_kit.py sheets).",
+                 "# Displays > Preset: HDR Video (P3-ST 2084). Cmd+W in QuickTime after the answers opens the next trial; Ctrl+C stops.",
+                 'here="${0:A:h}"; trials="$here/../../trials"',
+                 "i=0"]
+        lines.append("for f in " + " ".join(f'"{n}"' for n in seq) + "; do")
+        lines += ['  i=$((i+1)); echo "trial $i of ' + str(len(seq)) + '"',
+                  '  osascript "$here/play_trial.applescript" "$trials/$f" || exit 1',
+                  "  sleep 1",
+                  "  while [[ $(osascript -e 'tell application \"QuickTime Player\" to count documents') -gt 0 ]]; do sleep 0.3; done",
+                  "done",
+                  'echo "viewer done"']
+        (mac / f"viewer_{v:02d}_play.zsh").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -536,9 +619,10 @@ def main(argv=None) -> int:
     f = sub.add_parser("freeze"); f.add_argument("--out", required=True); f.add_argument("--build", default="")
     s = sub.add_parser("sheets"); s.add_argument("--out", required=True); s.add_argument("--viewers", type=int, default=20)
     r = sub.add_parser("score"); r.add_argument("--out", required=True); r.add_argument("--answers", required=True)
+    d = sub.add_parser("display-check"); d.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     return {"check": cmd_check, "fill": cmd_fill, "trials": cmd_trials, "freeze": cmd_freeze, "sheets": cmd_sheets,
-            "score": cmd_score}[a.cmd](a)
+            "score": cmd_score, "display-check": cmd_display_check}[a.cmd](a)
 
 
 if __name__ == "__main__":
