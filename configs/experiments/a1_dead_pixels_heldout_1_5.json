@@ -1,0 +1,86 @@
+{
+  "name": "a1_dead_pixels_heldout_1_5",
+  "purpose": "RUDRA 1.5 A1: measure the dead pixel finder (native/core/src/dead_pixels.cpp, logic of 5 Dec 2026, unchanged by 9869f2a which only added evidence traces) on footage it was never tuned on, and on real small lights it must leave alone. The 5 Dec test (docs/DEAD_PIXELS_ACCURACY_2026-12-05.md) used 01V, 02V, 03V and 07V, the same shots the finder's thresholds were set on, and its false-alarm count was 'nothing found on those shots with nothing planted'.",
+  "registered": "2026-12-10, before any A1 run and before any scoring",
+  "registered_before_scoring": true,
+  "status": "closed: FAIL 2026-12-10 (reports/a1_dead_pixels_heldout.md); outside clips reserved, unseen, for A1b",
+  "finder": "native/core dead_pixels.cpp at HEAD (9869f2a), default DeadPixelOptions, through tools/dead_pixel_eval/dpfind.cpp. No option is changed during or after A1; a change would be a new registration",
+  "held_out_shots": {
+    "moving": [
+      "04V (cockpit: dozens of small indicator lights, dark)",
+      "09V (cargo bay, backlit door)",
+      "Porch (studio car, specular glints)",
+      "fire (campfire, sparks)",
+      "testwindow (bright sky, glass facade)",
+      "water (night water, glints; 8-bit H.264 2560x1440)"
+    ],
+    "locked_off": [
+      "Porch_static",
+      "testwindow_static (one frame repeated with fresh sensor noise, as on 5 Dec)"
+    ],
+    "never_used_for_tuning": "none of these were read by the finder while its thresholds were set (5 Dec used 01V, 02V, 03V, 07V)",
+    "outside_footage": "openly licensed real-camera clips downloaded on 10 Dec (if any) are added as an extra held-out group, reported separately; none is looked at with the finder before this file names it in an addendum"
+  },
+  "method": {
+    "faults": "as tools/dead_pixel_eval/gen.py of 5 Dec (60 faults a shot at seeded random places 8 px or more from the edge: hot full / +0.25 / +0.06 linear, dead, couplet), seed 20261210; sensor noise as gen.py",
+    "sensor_models": [
+      "pixel-sharp",
+      "Bayer RGGB + OpenCV edge-aware debayer"
+    ],
+    "deliveries": [
+      "lossless (FFV1 16-bit)",
+      "ProRes 422 HQ (10-bit)",
+      "camera H.264 CRF 16 (8-bit)",
+      "web H.264 CRF 23 (8-bit)",
+      "web HEVC CRF 26 (10-bit)"
+    ],
+    "frames": "96 frames from the shot's start (testwindow and water: their first 96); each shot at its own size",
+    "what_the_finder_reads": "PRIMARY: the 12 frames the app picks (k (n-1)/11), decoded as the app decodes them: 8-bit deliveries as 8 bits, deeper deliveries at 16 bits. ALSO REPORTED: everything as rgb24, the 5 Dec reading, for comparison with the 5 Dec table",
+    "visible_obvious": "as 5 Dec: max change in the fault's 5x5 neighbourhood, median over the 12 frames read, >= 0.05 code visible, >= 0.15 obvious",
+    "match": "a report within 2 px of a planted fault finds it (5 Dec rule)",
+    "generator_change": "gen.py held all 96 frames as float32 (2.4 GB); A1 uses gen_stream.py, the same arithmetic one frame at a time, at the shot's own size. A test checks it gives gen.py's bytes on a short clip"
+  },
+  "real_lights": {
+    "what": "the finder on the source files themselves, as the app reads them (12 frames spread over the whole shot, 10-bit at 16 bits), with no simulated sensor: every spot it reports is real picture content (indicator lights, sparks, glints, stars) unless the source itself has a stuck pixel",
+    "genuine_check": "a reported spot is called a possible real sensor fault only if, over EVERY frame of the shot, its centre stands from its 5x5 ring in the same direction by >= 0.05 code in >= 95 % of the frames that could show it; otherwise it is scene content",
+    "counted": "scene-content spots reported WITHOUT a doubt (these would be fixed with no tick: the harmful case) and WITH a doubt (shown as 'could be the scene', costs a look); a loupe sheet of every spot is kept"
+  },
+  "gate": {
+    "rule": "PASS (dead pixels rated 8+) when ALL of: (G1) moving held-out shots, lossless + ProRes + camera H.264, both sensors pooled, PRIMARY reading: obvious faults found >= 95 % and the lower end of a bootstrap over shots (20,000 draws, seed 20261210) >= 90 %; (G2) the same, visible faults found >= 85 %, lower end >= 80 %; (G3) no planted-free false alarm without a doubt on any held-out sequence, any delivery, any reading; (G4) real lights: no scene-content spot reported without a doubt on any held-out source",
+    "reported_not_gated": "web H.264 and web HEVC rates (known weak on 5 Dec: 94 % / 72 % obvious), locked-off rates, doubts on true faults, held-out minus 5 Dec rates per delivery (the generalisation gap), rgb24 vs app reading, time per run",
+    "fail_means": "the 'no measured accuracy on new footage' line stays; whichever gate fails names the next fix (registered separately before any change to the finder)"
+  },
+  "code": "tools/dead_pixel_eval/gen_stream.py, tools/dead_pixel_eval/evaluate.py (reading option), tools/dead_pixel_eval/real_lights.py, tools/dead_pixel_eval/a1_report.py, tests/test_a1_dead_pixels.py",
+  "compute": "CPU, the Cowork Linux VM on FX-PC04 (4 cores); intermediate files in tmp/a1 on D:",
+  "addendum_2026_12_10_outside": {
+    "written": "2026-12-10 ~20:30 Cairo, before the finder read any of these clips (only one still of TunnelFlag was looked at, to check the download)",
+    "clips": [
+      "Netflix_TunnelFlag",
+      "Netflix_FoodMarket",
+      "Netflix_SquareAndTimelapse",
+      "Netflix_DinnerScene",
+      "Netflix_BarScene",
+      "Netflix_ToddlerFountain"
+    ],
+    "source": "Xiph derf collection (media.xiph.org/video/derf/, Netflix El Fuente and Chimera), real camera, 4096x2160 59.94 fps 10-bit 4:2:0 BT.709, uncompressed y4m; licence CC BY-NC-ND 4.0 (Netflix): used here for internal measurement only, not for training, not redistributed, no frames in published material",
+    "how_taken": "frames 60, 62, ..., 250 (96 frames, every second one) fetched by HTTP range in the browser on FX-PC04, centre 3840x2160 cropped and 2x2 box-averaged to 1920x1080 10-bit (chroma likewise), written as y4m: D:/video/open/<clip>_1080p_10bit_96f.y4m",
+    "use": "an extra held-out group, reported separately and also pooled with the six FXTD shots for G1-G4; the same faults, sensors and deliveries; reading 'app' only (rgb24 not run, to save time); real_lights on each clip",
+    "why": "real camera footage with real sensor noise and real small lights (tunnel lamps, market lights, candles, bar lights, water glints); the FXTD shots are rendered"
+  },
+  "result_2026_12_10": {
+    "G1_obvious": "79.7 % found (95 % interval over shots 64.6 to 94.3) against >= 95 % / lower >= 90 %: fail",
+    "G2_visible": "74.4 % (59.7 to 88.1) against >= 85 % / >= 80 %: fail",
+    "G3_clean_undoubted": "1 spot on 04V pixel-sharp web H.264 (both readings): fail",
+    "G4_real_lights": "1 spot on 04V at (904,278), the window pillar's thin highlight, 'stuck', stood out 11 of 12 frames read, genuine check 0.918 (scene): fail. 09V, Porch, fire, testwindow, water: nothing reported",
+    "cause_1_fallback": "09V and fire fell into the locked-off fallback on all 10 rows each: their large still areas (a dark cargo bay; a night forest) make most planted faults 'still area' spots, more than kMaxStillSpots = 32, so result() keeps only pixel-sharp spots, all doubted. Couplets and debayered faults are dropped (09V: 10 of 10 couplets missed on lossless pixel-sharp). The trigger counts the true faults themselves as evidence of a still scene",
+    "cause_2_generalisation": "without the fallback shots (04V, Porch, testwindow, water) lossless obvious is 89-99 %, close to 5 Dec's 99 %; weak (+0.06) hot pixels 56 % / 38 % and dead pixels 56 % / 55 % (pixel-sharp / debayered, all deliveries) are the weak kinds",
+    "cause_3_lines": "a thin highlight segment (04V pillar) is up to 5 px and stands out steadily while its surroundings change; max_spot does not catch a short piece of a line",
+    "other": "testwindow debayered web HEVC: 24-25 doubted spots on the clean copy (sky codec artefacts, all doubted, none fixed); app reading vs rgb24: within 0.3 points; finder 1.3 s median for 12 frames; 9 rows had a damaged read of the VM's D: mount caught by FFV1 CRC and redone",
+    "not_done": "no finder option or code was changed. A fix (the fallback's trigger; a line test) is a new registration, developed on the 5 Dec tuning shots and synthetic cases, and confirmed on footage not used here"
+  },
+  "amendment_2026_12_10_outside_reserved": {
+    "written": "2026-12-10, after the FXTD-shot verdict (FAIL on all four gates) and before the finder read any outside clip",
+    "change": "the outside group is NOT run in A1. A1's verdict cannot change by adding shots (all four gates already fail), and running them would spend the only footage the finder has not seen. The six clips are kept unseen as the confirmation set for the next registered finder change (A1b)",
+    "licence": "reports/license_evidence_20261210_elfuente_chimera/README.md; basis docs/LEGAL_QUESTIONS.md item 1 (Ahmed, 30 Nov 2026: CC BY 4.0 as Netflix Open Content offers today)"
+  }
+}
