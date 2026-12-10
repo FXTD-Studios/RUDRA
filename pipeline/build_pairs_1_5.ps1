@@ -128,9 +128,13 @@ try {
                 --tags-cache reports\content_tags_1_5.jsonl --report $report --json ($report -replace "\.md$", ".json") `
                 --sheet ($report -replace "\.md$", "_sheet.png")
             # exit 3 = the gate is not met yet: a result, not a failure of the build; any other non-zero is a crash
-            if ($LASTEXITCODE -eq 3) { Write-Host "report: the gate is not met yet" }
-            elseif ($LASTEXITCODE -ne 0) { $failed += "report (exit $LASTEXITCODE)" }
-            Write-Host "report: $report"
+            $code = $LASTEXITCODE
+            if ($code -ne 0 -and $code -ne 3) { $failed += "report (exit $code)" }
+            elseif (-not (Test-Path $report)) { $failed += "report (exit $code, but $report was not written)" }   # PR #109 review
+            else {
+                if ($code -eq 3) { Write-Host "report: the gate is not met yet" }
+                Write-Host "report: $report"
+            }
         }
     }
 } finally {

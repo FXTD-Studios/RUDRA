@@ -39,3 +39,19 @@ def test_the_shoulder_cache_keeps_only_entries_features_counts_as_done(tmp_path)
     cache.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     assert [e["scene"] for e in ts.load_cache(cache)] == ["a"]
     assert np is not None
+
+
+
+def test_the_content_gate_waits_for_unreadable_frames():
+    """pipeline/data_report.gate: with full coverage but a sampled frame unreadable, a content share is not judged."""
+    from pipeline.data_report import gate
+    s = {"records": 10, "shots": 10, "tagged_shots": 10, "tag_errors": 1,
+         "content": {"night": {"measured": True, "shot_share": 0.5}}}
+    try:
+        checks = gate(s, {"min_content_shot_share": {"night": 0.1}})
+    except KeyError as e:   # the summary keys other checks read
+        raise AssertionError(f"gate read a key the test did not give: {e}")
+    night = [c for c in checks if c[0] == "content: night"]
+    assert night and night[0][1] is False and "unreadable" in night[0][2]
+    s["tag_errors"] = 0
+    assert [c for c in gate(s, {"min_content_shot_share": {"night": 0.1}}) if c[0] == "content: night"][0][1] is True
