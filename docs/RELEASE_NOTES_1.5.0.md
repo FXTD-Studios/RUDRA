@@ -234,6 +234,10 @@ A **Queue** tab renders a list of shots, on either route.
 - Exports queued in RUDRA 1.3 are read and kept.
 - **The Queue folder is kept, and Ctrl+B uses it** (in 1.3.3 Ctrl+B always rendered to the Deliver tab's folder).
   Changing the folder offers to move the shots still waiting; each shot's folder is in its tooltip.
+- **A movie of an image sequence on the analytic route, from the Queue** (10 Dec): a row of a frame sequence now
+  offers HDR10, HLG and ProRes 4444 beside the EXR. The frames are mastered to `<shot>/<shot>_frames`, then encoded
+  to `<shot>/<shot>.mp4` or `.mov`, as the Export sheet's movie of frames; Stop works in both stages, and a stopped or
+  failed render keeps its frames. The Queue used to refuse it ("made on the learned route").
 - **The check before a batch** also lists single stills in a MOV batch (they render as EXR stills) and counts the
   AI fill's unfilled-picture layer in the disk total.
 - **A big queue never freezes the window**: adding a folder of thousands of frames, the check before a run, and the

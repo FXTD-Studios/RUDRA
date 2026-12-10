@@ -38,6 +38,10 @@
 #include "rudra/deliver/master.hpp"
 #include "rudra/engine/master_job.hpp"
 #include "rudra/media/sequence.hpp"
+#include "rudra/deliver/sequence_encode.hpp"
+#include "rudra/video/ffmpeg_check.hpp"
+#include <atomic>
+#include <thread>
 #include "rudra/core/masks.hpp"
 #include "rudra/media/still_metadata.hpp"
 #ifdef RUDRA_HAVE_STILL_DECODE
@@ -283,10 +287,12 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     const QPointer<MainWindow> self(this);
     const QString jid = j.id;
 
-    if (c.output == "movie") {   // a MOV of a movie: the video export, on this job's settings
-        if (j.shot.kind != "movie")
-            return refuse(QStringLiteral("A MOV of an image sequence is made on the learned route; on the analytic route, render "
-                                         "it as an EXR sequence."));
+    // 10 Dec 2026 (A2): a MOV of an image sequence, as the Export sheet makes one (export_frames_to_movie): the frames
+    // are mastered to <shot>/<shot>_frames, then encoded to <shot>/<shot>.<ext> by deliver_linear_frames. Batch refused
+    // it before ("made on the learned route").
+    const bool frames_movie = c.output == "movie" && j.shot.kind == "sequence";
+    if (c.output == "movie" && !frames_movie) {   // a MOV of a movie: the video export, on this job's settings
+        if (j.shot.kind != "movie") return refuse(QStringLiteral("A single still makes no movie: render it as EXR."));
         if (!queues_) return refuse(QStringLiteral("The video export is not available here."));
         // HDR10 is the export's hdr10, as the Export sheet's; a job from the sheet keeps the sheet's own format
         const QString format = j.movie_format.isEmpty() ? batch_analytic_movie_format(c) : j.movie_format;
@@ -328,6 +334,27 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         };
     }
 
+    // A2: the movie of a sequence: its format, its frame rate and what this ffmpeg can write, before anything is written.
+    QString movie_format;
+    fs::path frames_dir, movie_out;
+    if (frames_movie) {
+        movie_format = j.movie_format.isEmpty() ? batch_analytic_movie_format(c) : j.movie_format;
+        const SequenceTarget* target = find_sequence_target(movie_format.toStdString());
+        if (!target) return refuse(QStringLiteral("A movie from frames cannot be %1.").arg(movie_format));
+        if (!(c.fps > 0.0 && c.fps <= 240.0)) return refuse(QStringLiteral("The frame rate must be between 0 and 240 fps."));
+        auto caps = probe_ffmpeg();
+        if (!caps) return refuse(QString::fromStdString(caps.error().message));
+        const bool prores = target->suffix == ".mov" && movie_format != QLatin1String("rgb16mov");
+        if (movie_format != QLatin1String("rgb16mov") &&
+            !(movie_format == QLatin1String("ffv1rgb16") ? caps->ffv1 : prores ? caps->prores_ks : caps->libx265))
+            return refuse(QStringLiteral("This FFmpeg build cannot write %1 (%2).").arg(movie_format, QString::fromStdString(caps->version)));
+        frames_dir = shot_dir / to_path(name + QStringLiteral("_frames"));
+        movie_out = shot_dir / to_path(name + QString::fromStdString(target->suffix));
+        std::error_code ec;
+        fs::create_directories(frames_dir, ec);
+        if (ec) return refuse(QStringLiteral("Could not make %1: %2").arg(from_path(frames_dir), QString::fromStdString(ec.message())));
+    }
+
     // EXR: a still, or the frames of a sequence or a movie (in to out when it has them).
     std::vector<fs::path> frames = j.shot.sources;
     if (j.shot.kind == "movie") {
@@ -344,7 +371,8 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     std::vector<fs::path> sources = sequence ? std::vector<fs::path>(frames.begin() + a, frames.begin() + b + 1)
                                              : std::vector<fs::path>{frames[std::size_t(a)]};
     RenderPlan plan;
-    plan.render_dir = folder.toStdString();
+    const QString frames_folder = frames_movie ? from_path(frames_dir) : folder;   // A2: the movie's frames in their own folder
+    plan.render_dir = frames_folder.toStdString();
     plan.render_name = name.toStdString();
     plan.render_count = int(sources.size());
     plan.frame_start = j.start + (sequence ? a : 0);
@@ -353,8 +381,50 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     if (q.mattes) q.mattes_dir = shot_dir / "mattes";   // a pass, in its own folder
     auto targets = master_targets(plan);
     if (!targets) return refuse(QString::fromStdString(targets.error().message));
-    j.out = folder;
+    j.out = frames_movie ? from_path(movie_out) : folder;
     j.total = int(sources.size());
+    // A2: the second stage of a movie of a sequence, on the main thread once the frames are written: measure and encode
+    // them on a worker (Stop sets the flag); progress runs 0..N over the frames, N..2N measuring, 2N..3N encoding.
+    auto cancel_encode = std::make_shared<std::atomic<bool>>(false);
+    std::function<void()> start_encode;
+    if (frames_movie)
+        start_encode = [self, progress, done, frames_dir, movie_out, movie_format, fps = c.fps, cancel_encode,
+                        n = int(sources.size())] {
+            if (!self) return;
+            auto paths = list_linear_frames(frames_dir);
+            if (!paths) {
+                done(QJsonObject{{"ok", false}, {"cancelled", false}, {"frames", 0}, {"out", from_path(frames_dir)},
+                                 {"error", QStringLiteral("The frames were mastered, but the movie could not start: ") +
+                                               QString::fromStdString(paths.error().message)}});
+                return;
+            }
+            if (self->batch_encode_worker_.joinable()) self->batch_encode_worker_.join();
+            SequenceEncodeOptions o;
+            o.target = movie_format.toStdString();
+            o.fps = fps;
+            o.peak_nits = 1000.0;   // the video export's peak, as the Export sheet's movie of frames
+            o.source = Primaries::Rec2020;
+            self->batch_encode_worker_ = std::thread([self, progress, done, frames_dir, movie_out, o, n, cancel_encode,
+                                                      paths = std::move(*paths)]() mutable {
+                auto step = [self, progress, n](const LinearDeliveryProgress& p) {
+                    const int at = (p.encoding ? 2 * n : n) + (p.total ? int(qint64(p.done) * n / qint64(p.total)) : 0);
+                    QMetaObject::invokeMethod(qApp, [self, progress, at, n] {
+                        if (self) progress(at, 3 * n);
+                    }, Qt::QueuedConnection);
+                };
+                auto r = deliver_linear_frames(paths, movie_out, o, 203.0 /* the linear master: 1.0 = 203 nits */, step,
+                                               cancel_encode.get());
+                const bool stopped = cancel_encode->load();
+                QJsonObject reply{{"ok", bool(r)}, {"cancelled", stopped && !r}, {"frames", r ? r->frames : 0},
+                                  {"out", r ? from_path(r->file) : from_path(frames_dir)}};
+                if (!r)
+                    reply.insert("error", QString::fromStdString(r.error().message) + QStringLiteral(". The mastered frames are in ") +
+                                              from_path(frames_dir));
+                QMetaObject::invokeMethod(qApp, [self, done, reply] {
+                    if (self) done(reply);
+                }, Qt::QueuedConnection);
+            });
+        };
     const ExrInput exr = exr_input_;
     PrepareMasterFrame prepare = [sources, q, exr](std::size_t i) -> Result<MasterFrame> {
         auto file = ensure_frame_file(sources[i]);
@@ -373,25 +443,31 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     const auto written = *targets;
     batch_master_->start(
         [](std::size_t) {},
-        [self, progress](const MasterProgress& p) {
-            QMetaObject::invokeMethod(qApp, [self, progress, d = int(p.done), t = int(p.total)] {
-                if (self) progress(d, t);
+        [self, progress, frames_movie](const MasterProgress& p) {
+            QMetaObject::invokeMethod(qApp, [self, progress, d = int(p.done), t = int(p.total), frames_movie] {
+                if (self) progress(d, frames_movie ? 3 * t : t);
             }, Qt::QueuedConnection);
         },
-        [self, done, folder, written](const MasterOutcome& o) {
-            QMetaObject::invokeMethod(qApp, [self, done, folder, written, o] {
+        [self, done, frames_folder, written, start_encode, total = written.size()](const MasterOutcome& o) {
+            QMetaObject::invokeMethod(qApp, [self, done, frames_folder, written, o, start_encode, total] {
                 if (!self) return;
-                QJsonObject reply{{"ok", !o.error.has_value()}, {"cancelled", o.cancelled}, {"frames", int(o.completed)}, {"out", folder}};
+                QJsonObject reply{{"ok", !o.error.has_value()}, {"cancelled", o.cancelled}, {"frames", int(o.completed)}, {"out", frames_folder}};
                 if (o.error) reply.insert("error", QString::fromStdString(o.error->message));
                 if (o.completed > 0) {   // the QC report of what was written, as the Render button's
                     std::vector<fs::path> got(written.begin(), written.begin() + std::min(o.completed, written.size()));
-                    (void)self->write_render_qc(folder, got, QStringLiteral("Analytic reconstruction"));
+                    (void)self->write_render_qc(frames_folder, got, QStringLiteral("Analytic reconstruction"));
                 }
                 self->batch_master_.reset();
+                // A2: every frame written: the movie next (a stopped or failed render keeps its frames, and no movie)
+                if (start_encode && !o.error && !o.cancelled && o.completed == total) {
+                    start_encode();
+                    return;
+                }
                 done(reply);
             }, Qt::QueuedConnection);
         });
-    return [weak] {
+    return [weak, cancel_encode] {
+        cancel_encode->store(true);   // A2: stops the movie's encode, if it has started
         if (auto m = weak.lock()) m->cancel();
     };
 #else

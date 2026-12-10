@@ -382,6 +382,7 @@ MainWindow::~MainWindow() {
     master_job_.reset();   // cancels and waits: it uses the backend
     encode_cancel_ = true;
     if (encode_worker_.joinable()) encode_worker_.join();   // a movie being encoded from mastered frames
+    if (batch_encode_worker_.joinable()) batch_encode_worker_.join();   // A2: Batch's MOV of an image sequence
     play_.stop();
     engine_.reset();   // joins the worker before the backend goes
 }

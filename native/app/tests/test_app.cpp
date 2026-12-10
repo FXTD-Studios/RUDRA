@@ -58,6 +58,7 @@
 #include "paths.hpp"
 #include "json_lines.hpp"
 #include "rudra/core/hdr10.hpp"
+#include "rudra/video/ffmpeg_check.hpp"   // A2 test: is prores_ks there
 #include "rudra/platform/hash.hpp"
 #include "scope_widgets.hpp"
 #include "genfill_review.hpp"
@@ -12812,7 +12813,7 @@ TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
         EXPECT_EQ(page->findChild<QLabel*>("batchBeforeMovies")->text(), "0");
         auto* pick = page->findChild<QComboBox*>("batchRowOutput");
         ASSERT_NE(pick, nullptr);
-        EXPECT_EQ(pick->count(), 1);   // a sequence of stills on the analytic route: its EXR
+        EXPECT_EQ(pick->count(), 4);   // a sequence of stills on the analytic route: its EXR, and (A2, 10 Dec) the movies
         EXPECT_TRUE(pick->currentText().startsWith("ACES 2065-1 EXR")) << pick->currentText().toStdString();
         // A movie on the analytic route is offered HDR10, HLG and ProRes too, HDR10 as the export's hdr10.
         app::BatchJob movie = job;
@@ -12842,6 +12843,80 @@ TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
     }
     EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate" / "plate.qc.html")) << listing;
     EXPECT_EQ(job.start, 1001);
+    w.batch_queue().remove({job.id});
+    QSettings().clear();
+    std::filesystem::remove_all(root);
+#endif
+}
+
+// 10 Dec 2026 (A2): a MOV of an image sequence through Batch on the analytic route. The frames are mastered to
+// <shot>/<shot>_frames, then encoded to <shot>/<shot>.mov, as the Export sheet's movie of frames. Batch refused it before.
+TEST(AppSecondAudit, BatchMakesAMovieOfAnImageSequenceOnTheAnalyticRoute) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";
+#else
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    auto caps = rudra::probe_ffmpeg();
+    if (!caps || !caps->prores_ks) GTEST_SKIP() << "this ffmpeg has no prores_ks";
+    const auto root = fresh_dir("batch-analytic-mov");
+    const auto shot = root / "shot";
+    std::filesystem::create_directories(shot);
+    for (int i = 0; i < 4; ++i) {
+        QImage img(64, 36, QImage::Format_RGB888);
+        img.fill(QColor(40 + 30 * i, 90, 120));
+        for (int y = 8; y < 20; ++y)
+            for (int x = 20; x < 40; ++x) img.setPixelColor(x, y, QColor(255, 255, 255));
+        ASSERT_TRUE(img.save(QString::fromStdString((shot / ("f_" + std::to_string(i + 1) + ".png")).string())));
+    }
+    app::MainWindow w(false);
+    w.show();
+    ASSERT_TRUE(QTest::qWaitForWindowExposed(&w));
+    w.open_source(QString::fromStdString(shot.string()), true);
+    ASSERT_TRUE(wait_for([&] { return w.frames().size() == 4; }));
+    w.set_deliver("source", "analytic");
+    w.set_deliver("output", "sequence");
+    w.findChild<QLineEdit*>("renderName")->setText("plate");
+    QSettings().setValue("batch/renderDir", QString::fromStdString((root / "renders").string()));
+    for (const auto& j : w.batch_queue().jobs()) w.batch_queue().remove({j.id});
+    QString why;
+    ASSERT_TRUE(w.batch_add_current(&why)) << why.toStdString();
+    const app::BatchJob added = w.batch_queue().jobs().back();
+    ASSERT_TRUE(added.analytic);
+    ASSERT_EQ(added.shot.kind, "sequence");
+    // The row offers the three movies beside the EXR, as it does for a movie.
+    const auto outs = app::batch_row_outputs(added);
+    ASSERT_EQ(outs.size(), 4u);
+    EXPECT_EQ(app::batch_analytic_movie_format(outs[3].choice), "prores4444");
+    w.batch_queue().apply({added.id}, outs[3].choice, QString(), -1, std::nullopt);   // what the row's picker does
+    const app::BatchJob job = *w.batch_queue().find(added.id);
+    EXPECT_EQ(job.choice.output, "movie");
+    auto& r = w.batch_runner();
+    ASSERT_TRUE(r.start(&why)) << why.toStdString();
+    ASSERT_TRUE(wait_for([&] { return !r.running(); }, 120000));
+    const app::BatchJob* done = w.batch_queue().find(job.id);
+    ASSERT_NE(done, nullptr);
+    std::string listing;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root)) listing += e.path().string() + "\n";
+    EXPECT_EQ(done->status, "done") << done->error.toStdString() << "\n" << listing;
+    const auto mov = root / "renders" / "plate" / "plate.mov";
+    ASSERT_TRUE(std::filesystem::exists(mov)) << listing;
+    EXPECT_GT(std::filesystem::file_size(mov), 0u);
+    for (int i = 0; i < 4; ++i) {   // the mastered frames stay beside it, in their own folder
+        char num[16];
+        std::snprintf(num, sizeof num, "%04d", job.start + i);
+        EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate" / "plate_frames" / (std::string("plate.") + num + ".exr")))
+            << listing;
+    }
+    // four frames in the movie, ProRes, tagged PQ
+    QProcess probe;
+    probe.start("ffprobe", {"-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",
+                            "stream=codec_name,nb_read_frames,color_transfer", "-of", "csv=p=0",
+                            QString::fromStdString(mov.string())});
+    ASSERT_TRUE(probe.waitForFinished(30000));
+    const QString info = QString::fromUtf8(probe.readAllStandardOutput()).trimmed();
+    EXPECT_TRUE(info.startsWith("prores")) << info.toStdString();
+    EXPECT_TRUE(info.contains("smpte2084")) << info.toStdString();
+    EXPECT_TRUE(info.endsWith(",4")) << info.toStdString();
     w.batch_queue().remove({job.id});
     QSettings().clear();
     std::filesystem::remove_all(root);

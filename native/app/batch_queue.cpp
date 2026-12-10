@@ -306,7 +306,7 @@ std::vector<BatchRowOutput> batch_row_outputs(const BatchJob& j, const QJsonArra
         exr.gamut = "ap0";
         exr.ai_fill = false;
         v.push_back({QStringLiteral("ACES 2065-1 EXR \u00b7 float") + (frames == QLatin1String("still") ? QStringLiteral(" \u00b7 still") : QString()), exr, false});
-        if (movie_shot) {
+        if (movie_shot || j.shot.kind == "sequence") {   // 10 Dec 2026 (A2): a sequence's movie, from its mastered frames
             auto mov = [&](const char* name, const char* codec, const char* encoding) {
                 DeliverChoice m = j.choice;
                 m.output = "movie";

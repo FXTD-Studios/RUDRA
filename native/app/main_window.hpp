@@ -1217,6 +1217,7 @@ private:
     QWidget* probe_box_ = nullptr;
     std::unique_ptr<MasterJob> master_job_;
     std::shared_ptr<MasterJob> batch_master_;   // 1.5 final: the batch's analytic EXR render in hand
+    std::thread batch_encode_worker_;   // 10 Dec 2026 (A2): a Batch MOV of an image sequence, encoded from its frames
     std::shared_ptr<std::mutex> backend_mutex_ = std::make_shared<std::mutex>();   // the engine and the master share it
     void master_finished(const MasterOutcome& o, const QString& folder);
     // 1.2.6: the QC report (qc_report.hpp) of the render that just finished; its path, or "" (off, or nothing to say).
