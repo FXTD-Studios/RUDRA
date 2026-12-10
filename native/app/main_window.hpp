@@ -1002,6 +1002,10 @@ private:
     std::vector<DeadPixel> dead_found_;
     int dead_frames_read_ = 0, dead_src_w_ = 0, dead_src_h_ = 0;
     bool dead_crowded_ = false;            // 5 Dec 2026: the last read could not tell (too many spots stay put: a still shot)
+    // 10 Dec 2026 (the Dead pixels page, approved design): each found spot in each frame read (aligned with dead_found_)
+    // and, per pixel, in how many frames read it stood out (dead_src_w_ x dead_src_h_), for the page's evidence.
+    std::vector<DeadPixelTrace> dead_traces_;
+    std::vector<std::uint8_t> dead_stood_;
     bool dead_busy_ = false, dead_show_when_done_ = false;
     std::shared_ptr<bool> dead_alive_ = std::make_shared<bool>(true);   // the finder's thread posts back only while true
     QWidget* panels_ = nullptr;          // the inspector's tab page (#ipanels)

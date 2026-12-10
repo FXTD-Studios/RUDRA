@@ -12516,6 +12516,77 @@ TEST(DeadPixelsApp, AClickAddsAPixelTheFinderMissed) {
     EXPECT_EQ(view.pixels().size(), 1u);
 }
 
+// 10 Dec 2026 (approved design, the real-frame page): with the finder's evidence the page shows a magnified bubble for
+// each spot, the "same place, every frame read" strip with its player, the chart, and the Stands out and Lifted views.
+TEST(DeadPixelsApp, TheEvidenceShowsBubblesTheStripAndTheViews) {
+    QSettings().clear();
+    app::DeadPixelView view;
+    view.resize(1400, 900);
+    std::vector<PlanarBuffer> frames;
+    for (int i = 0; i < 4; ++i) {
+        PlanarBuffer b(3, 64, 96);
+        for (int y = 0; y < 64; ++y)
+            for (int x = 0; x < 96; ++x)
+                for (int c = 0; c < 3; ++c) b.at(c, y, x) = 0.2f + 0.3f * float((x + 9 * i) % 96) / 96.f;
+        for (int c = 0; c < 3; ++c) b.at(c, 10, 20) = 1.f, b.at(c, 40, 70) = 1.f;
+        frames.push_back(std::move(b));
+    }
+    const DeadPixel hot{20, 10, DeadPixelKind::Hot, 1.f, 1.f, 1.f, 4};
+    const DeadPixel other{70, 40, DeadPixelKind::Hot, 1.f, 1.f, 1.f, 4};
+    const std::vector<DeadPixel> found{other, hot};   // the finder's order; the page sorts them
+    std::vector<DeadPixelTrace> traces;
+    for (const auto& b : frames) add_dead_pixel_traces(b, found, traces);
+    std::vector<std::uint8_t> stood(std::size_t(96 * 64), 0);
+    stood[std::size_t(10 * 96 + 20)] = 4, stood[std::size_t(40 * 96 + 70)] = 4, stood[std::size_t(30 * 96 + 50)] = 1;
+    QImage frame(96, 64, QImage::Format_RGB888);
+    frame.fill(QColor(90, 90, 90));
+    frame.setPixelColor(20, 10, Qt::white);
+    frame.setPixelColor(70, 40, Qt::white);
+    view.set_evidence(found, traces, stood, 96, 64);
+    view.show_result(frame, 96, 64, found, 4, false, "test");
+    view.show();
+    ASSERT_EQ(view.pixels().size(), 2u);
+    EXPECT_EQ(view.pixels()[0].x, 20) << "sorted top first";
+    ASSERT_NE(view.trace(0), nullptr) << "the trace follows its spot through the sort";
+    EXPECT_EQ(view.trace(0)->code.size(), 4u);
+    EXPECT_EQ(view.trace(0)->patch.size(), 4u);
+    const QRectF pic = view.picture_rect(), strip = view.strip_rect();
+    ASSERT_FALSE(strip.isEmpty());
+    EXPECT_LT(pic.bottom(), strip.top()) << "the strip sits under the picture";
+    for (int i = 0; i < 2; ++i) {
+        const QPointF b = view.bubble_centre(i);
+        EXPECT_TRUE(pic.contains(b)) << i;
+        EXPECT_GT(QLineF(b, view.on_screen(view.pixels()[std::size_t(i)])).length(), 50.0) << i;
+    }
+    EXPECT_GT(QLineF(view.bubble_centre(0), view.bubble_centre(1)).length(), 100.0) << "bubbles do not overlap";
+    // A click on a bubble picks its spot.
+    view.select(1);
+    QTest::mouseClick(&view, Qt::LeftButton, {}, view.bubble_centre(0).toPoint());
+    EXPECT_EQ(view.selected(), 0);
+    // The views.
+    auto* stands = view.findChild<QPushButton*>("deadModeStands");
+    auto* lifted = view.findChild<QPushButton*>("deadModeLifted");
+    ASSERT_NE(stands, nullptr);
+    ASSERT_NE(lifted, nullptr);
+    EXPECT_TRUE(stands->isEnabled());
+    stands->click();
+    EXPECT_EQ(view.mode(), app::DeadPixelView::Mode::StandsOut);
+    lifted->click();
+    EXPECT_EQ(view.mode(), app::DeadPixelView::Mode::Lifted);
+    EXPECT_FALSE(view.grab().toImage().isNull());
+    // The player moves on through the frames read.
+    const int was = view.playing();
+    EXPECT_TRUE(wait_for([&] { return view.playing() != was; }, 3000));
+    EXPECT_TRUE(view.findChild<QWidget*>("deadChart")->isVisible());
+    // Without evidence (an older result, or one added by hand): the rings and the list, no strip, no Stands out.
+    view.set_evidence({}, {}, {}, 0, 0);
+    view.show_result(frame, 96, 64, found, 4, false, "test");
+    EXPECT_TRUE(view.strip_rect().isEmpty());
+    EXPECT_FALSE(stands->isEnabled());
+    EXPECT_EQ(view.trace(0), nullptr);
+    EXPECT_FALSE(view.findChild<QWidget*>("deadChart")->isVisible());
+}
+
 #ifdef RUDRA_HAVE_STILL_DECODE   // decode_dir(): the still decoder's golden files
 TEST(DeadPixelsApp, AStillCannotTell) {
     QSettings().clear();

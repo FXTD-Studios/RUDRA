@@ -608,4 +608,51 @@ std::vector<DeadPixel> dead_pixels_from_json(const std::string& text) {
     return out;
 }
 
+
+std::vector<std::uint8_t> DeadPixelFinder::stood_out_counts() const {
+    const std::size_t n = std::size_t(w_) * std::size_t(h_);
+    std::vector<std::uint8_t> out;
+    if (frames_ == 0 || up_hit_.size() < n * 3) return out;
+    out.assign(n, 0);
+    for (std::size_t i = 0; i < n; ++i) {
+        int best = 0;
+        for (int c = 0; c < 3; ++c) best = std::max(best, int(up_hit_[i * 3 + std::size_t(c)]) + int(dn_hit_[i * 3 + std::size_t(c)]));
+        out[i] = std::uint8_t(std::min(best, 255));
+    }
+    return out;
+}
+
+void add_dead_pixel_traces(const PlanarBuffer& rgb, std::span<const DeadPixel> spots, std::vector<DeadPixelTrace>& traces,
+                           float floor) {
+    traces.resize(spots.size());
+    const int w = rgb.width(), h = rgb.height();
+    if (rgb.channels() < 3 || w < 1 || h < 1) return;
+    constexpr int r = kDeadPixelPatch / 2;
+    for (std::size_t s = 0; s < spots.size(); ++s) {
+        const DeadPixel& d = spots[s];
+        DeadPixelTrace& t = traces[s];
+        if (t.code.empty())   // the channel it is told by: its brightest (hot, stuck), green for a black one
+            t.channel = d.kind == DeadPixelKind::Dead ? 1 : (d.r >= d.g && d.r >= d.b ? 0 : d.g >= d.b ? 1 : 2);
+        std::vector<std::uint8_t> patch(std::size_t(kDeadPixelPatch * kDeadPixelPatch * 3));
+        for (int py = 0; py < kDeadPixelPatch; ++py)
+            for (int px = 0; px < kDeadPixelPatch; ++px) {
+                const int x = std::clamp(d.x + px - r, 0, w - 1), y = std::clamp(d.y + py - r, 0, h - 1);
+                for (int c = 0; c < 3; ++c)
+                    patch[std::size_t((py * kDeadPixelPatch + px) * 3 + c)] =
+                        std::uint8_t(std::clamp(int(std::lround(rgb.at(c, y, x) * 255.f)), 0, 255));
+            }
+        t.patch.push_back(std::move(patch));
+        const int x = std::clamp(d.x, 0, w - 1), y = std::clamp(d.y, 0, h - 1);
+        const float code = rgb.at(t.channel, y, x);
+        float v[kRing];
+        int k = 0;
+        for (int j = 0; j < kRing; ++j) v[k++] = rgb.at(t.channel, std::clamp(y + kRing2Off.dy[j], 0, h - 1), std::clamp(x + kRing2Off.dx[j], 0, w - 1));
+        std::sort(v, v + kRing);
+        const float med = 0.5f * (v[7] + v[8]), spread = v[11] - v[4];
+        t.code.push_back(code);
+        t.ring.push_back(med);
+        t.stood.push_back(std::fabs(code - med) >= std::max(floor, 3.f * spread) ? 1 : 0);
+    }
+}
+
 }  // namespace rudra

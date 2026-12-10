@@ -1272,6 +1272,7 @@ void MainWindow::open_dead_pixels() {
         in_fix = dead_fix_->pixels;
     }
     dead_view_->set_undecided(dead_crowded_ && dead_found_.empty());
+    dead_view_->set_evidence(dead_found_, dead_traces_, dead_stood_, dead_src_w_, dead_src_h_);
     dead_view_->show_result(img, dead_src_w_, dead_src_h_, dead_found_, dead_frames_read_, dead_pixel_fix_on(),
                             QStringLiteral("%1, frame %2").arg(name).arg(current_ + 1), in_fix);
     viewer_stack_->setCurrentWidget(dead_view_);
@@ -1333,6 +1334,19 @@ void MainWindow::find_dead_pixels(bool show) {
         DeadPixelFinder finder;
         int w = 0, h = 0;
         QString problem;
+        // 10 Dec 2026: the frames the finder was given, as 8-bit RGB, so each found spot's evidence (its patch and its
+        // code against its ring in every frame) can be taken once the finder has said where they are.
+        std::vector<QByteArray> kept;
+        const auto keep = [&kept](const PlanarBuffer& b) {
+            QByteArray a(qsizetype(b.width()) * b.height() * 3, Qt::Uninitialized);
+            auto* o = reinterpret_cast<unsigned char*>(a.data());
+            const qsizetype n = qsizetype(b.width()) * b.height();
+            for (int c = 0; c < 3; ++c) {
+                const float* pl = b.plane(c);
+                for (qsizetype i = 0; i < n; ++i) o[i * 3 + c] = static_cast<unsigned char>(std::clamp(int(std::lround(pl[i] * 255.f)), 0, 255));
+            }
+            kept.push_back(std::move(a));
+        };
         if (!movie.isEmpty() && !ffmpeg.isEmpty() && mw > 2 && mh > 2) {
             QProcess p;
             // 5 Dec 2026 (accuracy review): keyframes spread over the whole shot, not its first twelve. A finder needs the
@@ -1356,7 +1370,7 @@ void MainWindow::find_dead_pixels(bool show) {
                         float* pl = b.plane(c);
                         for (qsizetype i = 0, n = qsizetype(mw) * mh; i < n; ++i) pl[i] = px[i * 3 + c] / 255.f;
                     }
-                    finder.add(b);
+                    if (finder.add(b)) kept.push_back(all.mid(at, one));
                 }
                 w = mw, h = mh;
             } else {
@@ -1364,7 +1378,7 @@ void MainWindow::find_dead_pixels(bool show) {
                 p.waitForFinished(2000);
             }
         }
-        if (finder.frames() < 4) finder = DeadPixelFinder{};   // too few keyframes to tell: the picked frames
+        if (finder.frames() < 4) finder = DeadPixelFinder{}, kept.clear();   // too few keyframes to tell: the picked frames
         for (const auto& f : picks) {
             if (finder.frames() >= 4 && !movie.isEmpty()) break;
             auto file = ensure_frame_file(f);
@@ -1378,12 +1392,27 @@ void MainWindow::find_dead_pixels(bool show) {
                 continue;
             }
             w = d->rgb.width(), h = d->rgb.height();
-            finder.add(d->rgb.buffer());
+            if (finder.add(d->rgb.buffer())) keep(d->rgb.buffer());
         }
         auto found = finder.result();
         const int read = finder.frames();
         const bool crowded = finder.crowded();
-        QMetaObject::invokeMethod(qApp, [self, shot, found = std::move(found), read, w, h, problem, crowded]() mutable {
+        auto stood = finder.stood_out_counts();
+        std::vector<DeadPixelTrace> traces;
+        if (!found.empty() && w > 0 && h > 0)
+            for (const QByteArray& a : kept) {
+                if (a.size() != qsizetype(w) * h * 3) continue;
+                PlanarBuffer b(3, h, w);
+                const auto* px = reinterpret_cast<const unsigned char*>(a.constData());
+                for (int c = 0; c < 3; ++c) {
+                    float* pl = b.plane(c);
+                    for (qsizetype i = 0, n = qsizetype(w) * h; i < n; ++i) pl[i] = px[i * 3 + c] / 255.f;
+                }
+                add_dead_pixel_traces(b, found, traces);
+            }
+        kept.clear();
+        QMetaObject::invokeMethod(qApp, [self, shot, found = std::move(found), read, w, h, problem, crowded, stood = std::move(stood),
+                                         traces = std::move(traces)]() mutable {
             if (!self) return;
             self->dead_busy_ = false;
             self->dead_read_shot_ = shot;
@@ -1392,6 +1421,8 @@ void MainWindow::find_dead_pixels(bool show) {
                 self->log(QStringLiteral("Dead pixels: too many small spots stay in the same place over the %1 frames read (the "
                                          "shot barely moves): the finder cannot tell the sensor's from the scene's").arg(read));
             self->dead_found_ = std::move(found);
+            self->dead_traces_ = std::move(traces);
+            self->dead_stood_ = std::move(stood);
             self->dead_frames_read_ = read;
             self->dead_src_w_ = w, self->dead_src_h_ = h;
             if (!problem.isEmpty()) self->log(QStringLiteral("Dead pixels: a frame could not be read: %1").arg(problem));

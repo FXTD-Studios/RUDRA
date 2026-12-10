@@ -4,6 +4,7 @@
 // Before | After over the picture, and on the right the list (hot, stuck, dead, where), the chosen one magnified 9 x 9
 // before and after, "Watch for new ones on every import" and Fix N pixels in every frame. The fix is kept with the shot
 // and carried into every frame the app decodes (the viewer, the masters); the source file is never changed.
+#include <QElapsedTimer>
 #include <QImage>
 #include <QWidget>
 
@@ -13,6 +14,7 @@
 #include "rudra/core/dead_pixels.hpp"
 
 class QLabel;
+class QTimer;
 class QPushButton;
 class QCheckBox;
 class QVBoxLayout;
@@ -20,6 +22,7 @@ class QVBoxLayout;
 namespace rudra::app {
 
 class DeadPixelLoupe;
+class DeadPixelChart;
 
 class DeadPixelView : public QWidget {
 public:
@@ -31,6 +34,19 @@ public:
     // one" under the loupes). With the fix on, the spots in `fixed_list` are the ones in it.
     void show_result(const QImage& frame, int src_w, int src_h, std::vector<DeadPixel> pixels, int frames_read,
                      bool fixed, const QString& title, const std::vector<DeadPixel>& fixed_list = {});
+    // 10 Dec 2026 (approved design, the real-frame page): the evidence for the next show_result: each spot's trace through
+    // the frames read (aligned with `found`, the finder's list as it gave it) and, per pixel of the source (w x h), in how
+    // many frames it stood out. The page then shows magnified bubbles, Stands out, and the "same place, every frame
+    // read" strip; without it, the rings and the list as before.
+    void set_evidence(const std::vector<DeadPixel>& found, std::vector<DeadPixelTrace> traces, std::vector<std::uint8_t> stood,
+                      int w, int h);
+    enum class Mode { Picture, StandsOut, Lifted };
+    void set_mode(Mode m);
+    Mode mode() const { return mode_; }
+    const DeadPixelTrace* trace(int i) const;   // the spot's evidence, or null
+    int playing() const { return play_; }       // the frame read the strip and the bubbles' player show now
+    QRectF strip_rect() const;                  // the evidence strip under the picture (empty without evidence)
+    QPointF bubble_centre(int i) const;         // where spot i's magnified bubble sits (on screen)
     // The spots the fix takes out: every sure one, and the doubted ones the user added.
     std::vector<DeadPixel> chosen() const;
     // The finder could not tell (DeadPixelFinder::crowded: so many small spots stay put that the shot barely moves):
@@ -64,11 +80,20 @@ protected:
     void mousePressEvent(class QMouseEvent* e) override;
     void resizeEvent(class QResizeEvent* e) override;
     void keyPressEvent(class QKeyEvent* e) override;
+    void showEvent(class QShowEvent* e) override;
+    void hideEvent(class QHideEvent* e) override;
 
 private:
     void sync_panel();
     void rebuild_rows();
     QImage fixed_frame() const;
+    void align_traces();
+    QImage lifted(const QImage& from) const;
+    QImage stands_out_image() const;
+    void tick();
+    void paint_marks(class QPainter& g, const QRectF& p, double t);
+    void paint_strip(class QPainter& g, double t);
+    QImage patch_image(int i, int frame, bool after) const;
 
     bool active_ = false, after_ = false, fixed_ = false, busy_ = false, undecided_ = false;
     QImage frame_, frame_fixed_;
@@ -88,7 +113,22 @@ private:
     QCheckBox* include_box_ = nullptr;   // "Fix this one", under the loupes
     QLabel* doubt_ = nullptr;            // why the chosen spot could be the scene
     QLabel* foot_ = nullptr;
+    // 10 Dec 2026: the evidence and the animation
+    std::vector<DeadPixel> ev_found_;
+    std::vector<DeadPixelTrace> ev_traces_, traces_;   // traces_: aligned with pixels_
+    std::vector<std::uint8_t> ev_stood_;
+    int ev_w_ = 0, ev_h_ = 0;
+    Mode mode_ = Mode::Picture;
+    QImage lifted_, lifted_fixed_, stands_;
+    QWidget* modes_ = nullptr;
+    QPushButton *mode_picture_ = nullptr, *mode_stands_ = nullptr, *mode_lifted_ = nullptr;
+    DeadPixelChart* chart_ = nullptr;
+    QTimer* anim_ = nullptr;
+    QElapsedTimer clock_;
+    int play_ = 0;
+    qint64 last_step_ = 0;
     friend class DeadPixelLoupe;
+    friend class DeadPixelChart;
 };
 
 }  // namespace rudra::app

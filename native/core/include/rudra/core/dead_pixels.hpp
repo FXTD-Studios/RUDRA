@@ -101,6 +101,9 @@ public:
     // The last result() found more spots than max_pixels and said none: a still shot (every small light in it stays
     // put) or a noisy one. The app says the finder cannot tell, rather than that there is nothing.
     bool crowded() const noexcept { return crowded_; }
+    // 10 Dec 2026 (the Dead pixels page's Stands out view): for each pixel, in how many of the frames read it stood out
+    // of its ring in some channel (above or below; 0-255), width x height, row-major. Empty before any frame.
+    std::vector<std::uint8_t> stood_out_counts() const;
 
 private:
     DeadPixelOptions o_;
@@ -124,6 +127,20 @@ private:
 // (src_width x src_height); a frame of another size (a preview fitted to 1600, a proxy) takes them scaled, and is fixed
 // only where the scaled pixel still lands on one pixel's worth. Returns how many spots it changed.
 int fix_dead_pixels(PlanarBuffer& rgb, std::span<const DeadPixel> pixels, int src_width = 0, int src_height = 0);
+
+// 10 Dec 2026 (the Dead pixels page, approved design): what each spot looked like in each frame the finder read, so the
+// page can show the evidence: the spot staying put while the picture under it changes.
+constexpr int kDeadPixelPatch = 15;   // the patch: 15 x 15 pixels round the spot
+struct DeadPixelTrace {
+    int channel = 1;                               // the channel the spot is told by (its brightest, or green for black)
+    std::vector<std::vector<std::uint8_t>> patch;  // per frame: 15 x 15 RGB 8-bit codes, row-major, centred on the spot
+    std::vector<float> code, ring;                 // per frame: the spot's code in `channel` and its ring's median (0-1)
+    std::vector<std::uint8_t> stood;               // per frame: 1 where it stood clear of its ring (the finder's floor,
+                                                   // or three times the ring's spread, whichever is larger)
+};
+// One frame (the size the spots are in) added to each spot's trace: `traces` is resized to `spots`.
+void add_dead_pixel_traces(const PlanarBuffer& rgb, std::span<const DeadPixel> spots, std::vector<DeadPixelTrace>& traces,
+                           float floor = 0.05f);
 
 const char* dead_pixel_kind_name(DeadPixelKind k) noexcept;   // "Hot pixel", "Stuck pixel", "Dead pixel"
 // "", "Its surroundings do not move: it could be a small light in the scene", "One of a group: it could be lights in

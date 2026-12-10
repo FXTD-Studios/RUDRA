@@ -311,3 +311,58 @@ TEST(DeadPixels, TheFixTravelsWithTheRendersRequest) {
     apply_dead_pixel_fix(half, *r);
     EXPECT_NEAR(half.at(0, 4, 6), 0.3f, 1e-6f);
 }
+
+// 10 Dec 2026 (the Dead pixels page, approved design): the Stands out view counts, for each pixel, the frames it stood
+// out in; the sensor's faults stood out in all of them, the scene's texture in few.
+TEST(DeadPixels, StoodOutCountsShowTheFaultsInEveryFrame) {
+    DeadPixelFinder f;
+    EXPECT_TRUE(f.stood_out_counts().empty());
+    for (int i = 0; i < 6; ++i) ASSERT_TRUE(f.add(frame(i * 7)));
+    const auto n = f.stood_out_counts();
+    ASSERT_EQ(n.size(), std::size_t(64 * 64));
+    EXPECT_EQ(n[9 * 64 + 12], 6) << "hot";
+    EXPECT_EQ(n[30 * 64 + 40], 6) << "stuck red";
+    EXPECT_EQ(n[50 * 64 + 25], 6) << "dead";
+    int many = 0;
+    for (std::size_t i = 0; i < n.size(); ++i) many += n[i] >= 5;
+    EXPECT_EQ(many, 3) << "only the three faults stood out in (nearly) every frame";
+}
+
+// The trace of a spot: its patch, its code against its ring, and whether it stood out, one entry a frame read.
+TEST(DeadPixels, TracesFollowEachSpotThroughTheFrames) {
+    DeadPixelFinder f;
+    std::vector<PlanarBuffer> frames;
+    for (int i = 0; i < 5; ++i) frames.push_back(frame(i * 7));
+    for (const auto& b : frames) ASSERT_TRUE(f.add(b));
+    auto r = f.result();
+    ASSERT_EQ(r.size(), 3u);
+    std::vector<DeadPixelTrace> t;
+    for (const auto& b : frames) add_dead_pixel_traces(b, r, t);
+    ASSERT_EQ(t.size(), 3u);
+    for (std::size_t s = 0; s < r.size(); ++s) {
+        ASSERT_EQ(t[s].patch.size(), 5u);
+        ASSERT_EQ(t[s].patch[0].size(), std::size_t(kDeadPixelPatch * kDeadPixelPatch * 3));
+        ASSERT_EQ(t[s].code.size(), 5u);
+        for (int i = 0; i < 5; ++i) EXPECT_EQ(t[s].stood[std::size_t(i)], 1) << "spot " << s << ", frame " << i;
+        const auto& p = t[s].patch[2];
+        const std::size_t centre = std::size_t((kDeadPixelPatch / 2) * kDeadPixelPatch + kDeadPixelPatch / 2) * 3;
+        if (r[s].kind == DeadPixelKind::Hot) {
+            EXPECT_EQ(p[centre], 255);
+            EXPECT_GT(t[s].code[2] - t[s].ring[2], 0.4f);
+        }
+        if (r[s].kind == DeadPixelKind::Stuck) {
+            EXPECT_EQ(t[s].channel, 0) << "stuck red is told by red";
+            EXPECT_EQ(p[centre], 255);
+        }
+        if (r[s].kind == DeadPixelKind::Dead) {
+            EXPECT_EQ(p[centre + 1], 0);
+            EXPECT_GT(t[s].ring[2] - t[s].code[2], 0.4f);
+        }
+    }
+    // A pixel of the scene does not stand out: a trace at a plain spot says so.
+    DeadPixel plain;
+    plain.x = 5, plain.y = 30, plain.r = plain.g = plain.b = 0.3f;
+    std::vector<DeadPixelTrace> q;
+    for (const auto& b : frames) add_dead_pixel_traces(b, std::span<const DeadPixel>(&plain, 1), q);
+    for (auto s : q[0].stood) EXPECT_EQ(s, 0);
+}
