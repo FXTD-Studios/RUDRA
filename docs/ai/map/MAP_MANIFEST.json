@@ -1,0 +1,32 @@
+{
+  "mapper": "project-mapper",
+  "operation": "map",
+  "created": "2026-11-28",
+  "repository": "rudra (FXTD-Studios/RUDRA)",
+  "revision": {"branch": "feature/ofx", "commit": "a93c5b2aa2429d1459b7174b8ad4bbb4a0c90fc5", "source": ".git/logs/HEAD", "worktree_checked": false},
+  "method": "static reading of staged files; nothing built, run or tested",
+  "coverage": {
+    "inspected": ["pyproject.toml", "native/CMakeLists.txt", "native/ofx/CMakeLists.txt", "native/ofx/engine_client.hpp", "native/ofx/fill_store.hpp", "native/app/main.cpp", "native/app/genfill_job.hpp", "native/app/ofx_install.hpp", "native/engine/include/rudra/engine/session.hpp", "native/engine/include/rudra/engine/frame_engine.hpp", "native/engine/include/rudra/engine/project.hpp", "native/platform/include/rudra/platform/process.hpp", "native/cli/main.cpp", "rudra/delivery/cli.py", "rudra/genfill/ofx_job.py", ".github/workflows/*.yml", "docs/OFX_PLUGIN.md", "docs/HANDOFF_2026-11-25.md", "AGENTS.md"],
+    "listed_only": ["native/core", "native/deliver", "native/video", "native/media", "native/render", "native/infer", "native/app (other files)", "native/tests", "rudra/", "tests/", "tools/"],
+    "excluded": ["checkpoints/", "build/", "dist/", ".venv/", "archive/", "tmp/", "reports/", "paper*/", "datasets", "media"]
+  },
+  "fingerprints_sha256_prefix16": {
+    "pyproject.toml": "c0743c2450554637",
+    "native/CMakeLists.txt": "4b67820f5e265c75",
+    "native/ofx/CMakeLists.txt": "de00a370c7c1612f",
+    "native/ofx/engine_client.hpp": "54fd051bc5a267bf",
+    "native/ofx/fill_store.hpp": "50b335b2c62997a2",
+    "native/app/genfill_job.hpp": "d4e033526b496310",
+    "native/app/ofx_install.hpp": "04cc64d14e8aaaa4",
+    "native/app/main.cpp": "9b5230377bcf7e02",
+    "native/engine/include/rudra/engine/session.hpp": "f99e681c694910cb",
+    "native/engine/include/rudra/engine/frame_engine.hpp": "7c25c1093262ab84",
+    "native/engine/include/rudra/engine/project.hpp": "049bc1a5921c5bb6",
+    "native/platform/include/rudra/platform/process.hpp": "ec316d13c86c6210",
+    "native/cli/main.cpp": "bd5b0a9092618a6e",
+    "rudra/delivery/cli.py": "c4e67acdc37ca696",
+    "rudra/genfill/ofx_job.py": "d42ffa63f8136401",
+    "docs/OFX_PLUGIN.md": "a0dfe650d6ec9daf"
+  },
+  "files": ["START_HERE.md", "ARCHITECTURE.md", "WORKFLOWS.md", "subsystems/ofx.md", "OPEN_QUESTIONS.md", "diagrams/project-mindmap.mmd", "diagrams/runtime-flow.mmd", "MAP_MANIFEST.json"]
+}

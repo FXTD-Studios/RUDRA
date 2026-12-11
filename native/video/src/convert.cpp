@@ -10,6 +10,8 @@
 #include <mutex>
 #include <map>
 
+#include "rudra/core/clean_skies.hpp"
+#include "rudra/core/clip_fill.hpp"
 #include "rudra/core/hdr10.hpp"
 #include "rudra/core/log_encode.hpp"
 #include "rudra/platform/process.hpp"
@@ -198,7 +200,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     if (encoders->find(profile->encoder) == std::string::npos || filters->find("zscale") == std::string::npos)
         return make_error(ErrorCode::Unsupported, "This FFmpeg build needs " + profile->encoder + " and zscale support");
     if (!(0 <= a.shadow_smoothing && a.shadow_smoothing < 1) || !(0 < a.cut_threshold && a.cut_threshold <= 1) ||
-        !(0 <= a.temporal_smoothing && a.temporal_smoothing <= 10) || (a.static_hold != "on" && a.static_hold != "off"))
+        !(0 <= a.temporal_smoothing && a.temporal_smoothing <= 10) || (a.static_hold != "on" && a.static_hold != "off") ||
+        (a.bright_hold != "on" && a.bright_hold != "off"))
         return refuse("Invalid smoothing/cut threshold");
     if (a.tile_size < 0 || a.tile_overlap < 0 || (a.tile_size && a.tile_overlap >= a.tile_size))
         return refuse("Invalid tile size/overlap");
@@ -228,6 +231,16 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     if (spool_space_low(work_parent, frame_bytes)) return make_error(ErrorCode::IoError, "Insufficient working disk space");
     VideoPredictor predictor(backend, ModelConstants{package.log_scale, package.max_hdr, package.corpus_ev}, a.tile_size,
                              a.tile_overlap);
+    // Step 15 (1.5), clean skies: an analytic export of an 8-bit movie is debanded before the Source curve, a lossy
+    // one (H.264, HEVC...) also denoised over time (reset at every cut, found as the holds find them), and a 10-bit
+    // Y'CbCr master is dithered. The frames the flicker measure and the static hold read stay the decoded ones.
+    const MasterRequest* base_request = a.shots ? &a.shots->base : (a.grade ? &*a.grade : nullptr);
+    const bool clean = base_request && analytic && base_request->clean_skies;
+    const bool clean_sdr = clean && eight_bit_pixel_format(video->stream.pix_fmt);
+    const bool clean_temporal = clean_sdr && is_lossy_video(video->stream.codec_name, video->stream.pix_fmt);
+    const bool clean_dither = clean && profile->pixel_format.rfind("yuv", 0) == 0;
+    TemporalClean temporal_clean;
+    ShadowSmoother clean_cuts(0.0, a.cut_threshold);
     auto predict = [&](const SdrImage& rgb, const std::string& transfer, const std::string& primaries,
                        ShadowSmoother& sm, int index) {
         if (a.shots) return predictor.predict_graded(rgb, transfer, primaries, sm, grade_at(*a.shots, index));
@@ -236,7 +249,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     };
     const double retention =
         a.shadow_smoothing != 0.0 ? a.shadow_smoothing : retention_for(video->clock.fps, a.temporal_smoothing);
-    ShadowSmoother smoother(retention, a.cut_threshold, a.static_hold == "on");
+    ShadowSmoother smoother(retention, a.cut_threshold, a.static_hold == "on", a.bright_hold == "on");
     const auto started = std::chrono::steady_clock::now();
     auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
 
@@ -273,6 +286,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         {"warnings", a.shadow_smoothing != 0.0 ? pyjson::List{"Scalar shadow smoothing is not validated temporal reconstruction"}
                                         : pyjson::List{}},
     };
+    if (a.bright_hold == "on") pyjson::set(report, "bright_hold", a.bright_hold);   // 1.5 row 20; off: the report as before
     if (graded) {
         // What made the picture: the app's settings, the file they came from.
         const MasterRequest& g = a.shots ? a.shots->base : *a.grade;
@@ -281,6 +295,12 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         pyjson::set(report, "residual_strength", g.strength);
         pyjson::set(report, "source_curve", g.source_curve);
         pyjson::set(report, "anchored", g.anchor);
+        pyjson::set(report, "clean_skies",
+                    !clean ? std::string("off")
+                           : std::string(clean_sdr ? (clean_temporal ? "deband and temporal denoise (8-bit lossy source)"
+                                                                     : "deband (8-bit source)")
+                                                   : "nothing to clean (deeper source)") +
+                                 (clean_dither ? ", 10-bit dither" : ""));
     }
     if (a.shots)
         pyjson::set(report, "shots_file", a.shots_file ? pyjson::Value(resolved(*a.shots_file).string()) : pyjson::Value());
@@ -305,18 +325,37 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
             if (hooks.cancel && hooks.cancel->load()) return make_error(ErrorCode::Cancelled, "Cancelled");
             auto frame = (*decoder)->next();
             if (!frame) return frame.error();
-            const SdrImage rgb = rgb_from_frame(*frame);
+            SdrImage rgb = rgb_from_frame(*frame);
+            // 5 Dec 2026: the shot's dead pixel fix, before anything reads the frame (it was the viewer's and the EXR
+            // masters' only, so a movie export brought the pixels back).
+            if (a.shots) apply_dead_pixel_fix(rgb.buffer(), grade_at(*a.shots, index));
+            else if (a.grade) apply_dead_pixel_fix(rgb.buffer(), *a.grade);
             // A shot boundary resets the holds as a detected cut does, and is not scored.
             bool shot_start = false;
             if (a.shots) {
                 const int shot = shot_index(*a.shots, index);
                 if (shot != current_shot) {
                     shot_start = current_shot != -2;
-                    if (shot_start) smoother = ShadowSmoother(retention, a.cut_threshold, a.static_hold == "on");
+                    if (shot_start) smoother = ShadowSmoother(retention, a.cut_threshold, a.static_hold == "on", a.bright_hold == "on");
                     current_shot = shot;
                 }
             }
-            auto pred = predict(rgb, c.transfer, c.primaries, smoother, index);
+            std::optional<SdrImage> cleaned;
+            if (clean_sdr) {
+                if (clean_temporal) {   // a cut, by the holds' own test (ShadowSmoother::update), or a new shot: reset
+                    auto canon = canonicalize_sdr(rgb.buffer(), c.transfer, "full");
+                    if (!canon) return canon.error();
+                    PlanarBuffer x = std::move(*canon);
+                    if (c.primaries != "rec2020") x = srgb_code_to_rec2020(x, Primaries::Rec709);
+                    const auto [w, cut] = clean_cuts.update(area_resize(x, kCutThumbHeight, kCutThumbWidth), 1.0);
+                    (void)w;
+                    if (cut || shot_start) temporal_clean.reset();
+                }
+                PlanarBuffer x = rgb.buffer();
+                clean_skies_sdr(x, clean_temporal ? &temporal_clean : nullptr);
+                cleaned.emplace(std::move(x));
+            }
+            auto pred = predict(cleaned ? *cleaned : rgb, c.transfer, c.primaries, smoother, index);
             if (!pred) return pred.error();
             // The flicker measure: how far the HDR's exposure moved beyond the source's.
             // The static hold (ShadowSmoother::hold_pixels), then the measure.
@@ -353,7 +392,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
             previous_exposure = std::move(exposure);
             auto sf = master_video_frame(pred->hdr, index, a.format, a.peak_nits, a.knee_nits,
                                          alpha ? std::span<const std::uint16_t>(frame->data) : std::span<const std::uint16_t>(),
-                                         dynamic);
+                                         dynamic, clean_dither);
             if (!sf) return sf.error();
             if (sf->stats) stats.push_back(*sf->stats);
             frames.push_back(pyjson::Dict{{"index", index}, {"shadow_weight", pred->shadow_weight},

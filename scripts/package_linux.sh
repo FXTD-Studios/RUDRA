@@ -121,7 +121,7 @@ for e in "${elfs[@]}"; do
     [ "$arrow" = "=>" ] || continue
     if [ "$path" = "not" ]; then missing+="$(basename "$e"): $soname"$'\n'; continue; fi
     [[ "$soname" =~ $SYSTEM_RE ]] && continue
-    [ -f "$OUT/lib/$soname" ] || cp -L "$path" "$OUT/lib/$soname"
+    [ -f "$OUT/lib/$soname" ] || { cp -L "$path" "$OUT/lib/$soname"; printf '%s\t%s\n' "$soname" "$path" >> "$OUT/.libsrc"; }
   done < <(ldd "$e")
 done
 [ -z "$missing" ] || { printf '%s' "$missing"; fail "libraries not found while packaging (install them, or check QT_ROOT / ORT_ROOT / OCIO_ROOT)"; }
@@ -139,6 +139,39 @@ if [ -n "$BUNDLE_MODELS" ]; then
   find "$OUT/models" -name "*.safetensors" -delete -o -name "*.config.json" -delete
 fi
 cp LICENSE NOTICE "$OUT/"
+# 1.5 (8 Dec 2026, checklist row 64): the licence texts the components ask to travel with them (docs/licenses/README.md)
+mkdir -p "$OUT/licenses"
+cp docs/licenses/* "$OUT/licenses/"
+[ -f "$ORT_ROOT/ThirdPartyNotices.txt" ] || fail "no $ORT_ROOT/ThirdPartyNotices.txt for the package's licenses folder"
+cp "$ORT_ROOT/ThirdPartyNotices.txt" "$OUT/licenses/onnxruntime-ThirdPartyNotices.txt"
+# 9 Dec 2026 (row 64): the libraries lib/ takes from the build system (xcb-util, ICU, GnuTLS and the like). Each is
+# named with its distribution package, version and licence in licenses/system-libraries.txt, and that package's
+# licence files go to licenses/system/<package>/. Qt, ONNX Runtime and OpenColorIO are not from a distribution
+# package: NOTICE and this folder cover them.
+{
+  printf 'Libraries in lib/ that come from the build system (AlmaLinux 8), with their package and licence.\n'
+  printf 'Qt, ONNX Runtime and OpenColorIO are in NOTICE.\n\n'
+  if [ -f "$OUT/.libsrc" ]; then
+    sort -u "$OUT/.libsrc" | while IFS=$'\t' read -r soname src; do
+      pkg=""
+      command -v rpm >/dev/null && pkg="$(rpm -qf --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{LICENSE}\n' "$src" 2>/dev/null | head -n 1)" || true
+      case "$pkg" in
+        ""|*"not owned"*) printf '%s\tnot from a distribution package (see NOTICE)\n' "$soname" ;;
+        *)
+          printf '%s\t%s\n' "$soname" "$pkg"
+          name="${pkg%%$'\t'*}"
+          if [ ! -d "$OUT/licenses/system/$name" ]; then
+            while IFS= read -r lf; do
+              [ -f "$lf" ] || continue
+              mkdir -p "$OUT/licenses/system/$name"
+              cp "$lf" "$OUT/licenses/system/$name/"
+            done < <(rpm -qL "$name" 2>/dev/null || true)
+          fi ;;
+      esac
+    done
+  fi
+} > "$OUT/licenses/system-libraries.txt"
+rm -f "$OUT/.libsrc"
 PYDIR=$(cd "$OUT" && pwd)/python
 mkdir -p "$PYDIR"
 for d in rudra config; do

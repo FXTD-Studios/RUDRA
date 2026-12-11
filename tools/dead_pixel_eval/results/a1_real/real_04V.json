@@ -1,0 +1,45 @@
+{
+ "source": "04V.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "pix_fmt": "yuv420p10le",
+ "frames": 97,
+ "read": [
+  0,
+  9,
+  17,
+  26,
+  35,
+  44,
+  52,
+  61,
+  70,
+  79,
+  87,
+  96
+ ],
+ "bits_read": 16,
+ "finder": "frames 12 motion 0.01072 still 0",
+ "spots": [
+  {
+   "x": 904,
+   "y": 278,
+   "kind": "stuck",
+   "frames": 11,
+   "rgb": [
+    0.3,
+    0.429,
+    0.51
+   ],
+   "doubt": "none",
+   "genuine_share": 0.918,
+   "frames_could": 97,
+   "verdict": "scene"
+  }
+ ],
+ "scene_undoubted": 1,
+ "scene_doubted": 0,
+ "possible_real": 0
+}

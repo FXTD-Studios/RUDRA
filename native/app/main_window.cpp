@@ -1,4 +1,8 @@
 #include "main_window.hpp"
+#include "live_scan.hpp"
+#include "pixel_scan.hpp"
+#include "dead_pixels_view.hpp"
+#include "log_panel.hpp"
 #include "batch_queue.hpp"
 #include "rudra/deliver/video_encode.hpp"
 #include "rudra/deliver/exr.hpp"
@@ -19,6 +23,7 @@
 #include "rudra/video/ffmpeg_check.hpp"
 #include "rudra/deliver/sequence_encode.hpp"
 
+#include <QRegularExpression>
 #include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
@@ -39,6 +44,8 @@
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QDirIterator>
+#include <map>
 #include <QPointer>
 #include <QStatusBar>
 #include <QFrame>
@@ -95,6 +102,7 @@
 #include <thread>
 
 #include "rudra/core/baseline.hpp"
+#include "rudra/core/curve_strip.hpp"
 #include "rudra/core/clip_fill.hpp"
 #include "rudra/deliver/master.hpp"
 #include "rudra/core/video_predict.hpp"
@@ -199,7 +207,28 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
         if (aces_monitor_ != "hdr1000") aces_monitor_ = "scene";
     }
     session_.on_change([this](std::uint32_t what) { session_changed(what); });
+    // 9 Dec 2026 (row 71): a queue that cannot even start (its lock, its file, its state) used to end without a word:
+    // run_queue's error reached no one and the queue read "pending" for ever. Now the Log says why. Posted through the
+    // application with a guarded pointer: the export thread may finish after the window is gone.
+    queues_->finished = [self = QPointer<MainWindow>(this)](const std::filesystem::path& q, const Result<int>& r) {
+        if (r) return;
+        const QString m = QStringLiteral("The export queue ") + QString::fromStdWString(q.filename().wstring()) +
+                          QStringLiteral(" stopped: ") + QString::fromStdString(r.error().message);
+        QMetaObject::invokeMethod(qApp, [self, m] { if (self) self->log(m); }, Qt::QueuedConnection);
+    };
     build_ui(with_viewer);
+    {   // 1.5: Qt's own warnings and errors in the Log panel too, from any thread, on the window's
+        QPointer<LogPanel> panel(log_panel_);
+        set_app_log_sink([panel](bool error, const QString& message) {
+            // Messages a platform plugin repeats for nothing (the offscreen grabs, a window moved between screens).
+            if (message.contains(QLatin1String("propagateSizeHints")) || message.contains(QLatin1String("does not support raise")) ||
+                message.contains(QLatin1String("QWindowsWindow::setGeometry")))
+                return;
+            QMetaObject::invokeMethod(qApp, [panel, error, message] {
+                if (panel) panel->add(message, error ? LogPanel::Level::Error : LogPanel::Level::Warning, QStringLiteral("qt"));
+            }, Qt::QueuedConnection);
+        });
+    }
     setAcceptDrops(true);   // a drop anywhere opens (the page's window drop)
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) {
@@ -284,11 +313,18 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
         // Calibrate (3.2): the armed anchor takes the next click on the picture.
         viewer_->on_pick([this](double x, double y) {
             if (clip_pick_armed_) clip_peak_picked(x, y);
+            else if (region_pick_armed_) region_picked(x, y);
             else calibration_picked(x, y);
         });
         // Painted masks (3.3): strokes while a band is armed, the wheel sizes the brush.
-        viewer_->on_paint([this](double x0, double y0, double x1, double y1, bool erase) { paint_stroke(x0, y0, x1, y1, erase); });
-        viewer_->on_paint_end([this] { session_.stroke_end(); });
+        viewer_->on_paint([this](double x0, double y0, double x1, double y1, bool erase) {
+            if (reflection_drag(x0, y0, x1, y1, erase)) return;   // 1.5: drawing the Reflection window (10 Dec: or its points)
+            paint_stroke(x0, y0, x1, y1, erase);
+        });
+        viewer_->on_paint_end([this] {
+            if (reflection_drag_end()) return;
+            session_.stroke_end();
+        });
         viewer_->on_brush_wheel([this](double notches) {
             Brush b = session_.brush();
             b.size_px = std::clamp(b.size_px * std::pow(1.15, notches), 2.0, 600.0);
@@ -313,6 +349,19 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
 }
 
 MainWindow::~MainWindow() {
+    // 1.5 final (6 Dec 2026): the floating widgets follow the viewer's and the body's stacks; those stacks lose their
+    // pages while the window's children are deleted, after this object's members (floats_, rail_btns_) are gone, so
+    // their signals must not reach place_scope_float any more (it crashed every test's teardown on Windows).
+    if (viewer_stack_) disconnect(viewer_stack_, nullptr, this, nullptr);
+    if (body_stack_) disconnect(body_stack_, nullptr, this, nullptr);
+    if (auto* vb = findChild<QWidget*>("viewer")) vb->removeEventFilter(this);
+    removeEventFilter(this);
+    for (auto& [id, f] : floats_) {
+        for (auto& h : f.homes)   // cards still in a widget go home first, so each is deleted once, by its own parent
+            if (h.w && h.parent) h.w->setParent(h.parent);
+        f.homes.clear();
+    }
+    set_app_log_sink({});   // 1.5: the Log panel goes with the window
     headroom_export_cancel_ = true;   // a headroom export publishes nothing once cancelled
     if (headroom_export_worker_.joinable()) headroom_export_worker_.join();
     headroom_.reset();   // cancels its decoder and joins its worker; queued frames become no-ops
@@ -321,16 +370,19 @@ MainWindow::~MainWindow() {
         if (feeder_slot_->feeder) feeder_slot_->feeder->stop();   // releases a loader waiting in take()
         feeder_slot_->feeder.reset();
     }
-    queues_->finished = nullptr;
-    queues_->stop();      // a running export is left interrupted, as Ctrl+C leaves it
+    // queues_->finished stays: it only posts, guarded, so an export thread ending later is harmless (row 71).
+    queues_->stop();      // a running export is left interrupted, as Ctrl+C leaves it; one held for the GPU
+    queues_->gpu_lane_busy = false;   // lane leaves through the cancel path, never starts (PR #109 review)
     queues_.reset();
     if (model_worker_.joinable()) model_worker_.join();   // a package still loading
     if (stats_worker_.joinable()) stats_worker_.join();   // a measurement in flight uses the frame
+    if (refl_worker_.joinable()) refl_worker_.join();     // 1.5: a reflection preview in flight uses the frame
     source_whites_stop_.request_stop();   // ends its ffmpeg
     if (source_whites_worker_.joinable()) source_whites_worker_.join();
     master_job_.reset();   // cancels and waits: it uses the backend
     encode_cancel_ = true;
     if (encode_worker_.joinable()) encode_worker_.join();   // a movie being encoded from mastered frames
+    if (batch_encode_worker_.joinable()) batch_encode_worker_.join();   // A2: Batch's MOV of an image sequence
     play_.stop();
     engine_.reset();   // joins the worker before the backend goes
 }
@@ -390,7 +442,17 @@ void MainWindow::bind_handlers() {
     h["still-compare"] = [this] { set_reference_compare(!ref_compare_); };
     h["batch-add"] = [this] {
         QString why;
-        if (!batch_add_current(&why)) log("Batch: " + why);
+        const bool ok = batch_add_current(&why);
+        if (!ok) {
+            log("Queue: " + why);
+            if (statusBar()) statusBar()->showMessage(QStringLiteral("Not added to Queue: ") + why, 8000);
+        }
+        // 1.5 final (every render starts in Batch): the button says so for a moment, the Batch tab counts it.
+        if (auto* tb = findChild<QPushButton*>("tbRender"); tb && ok) {
+            tb->setText(QStringLiteral("Added \u2713"));
+            QTimer::singleShot(1600, tb, [tb] { tb->setText(QStringLiteral("Add to Queue")); });
+        }
+        sync_batch_count();
     };
     h["first-run"] = [this] { open_first_run(); };
     // Through close(), so unsaved work is asked about and the settings and the autosave are written.
@@ -423,15 +485,27 @@ void MainWindow::bind_handlers() {
         if (!open_project(reopen_path_, false) && isVisible()) QMessageBox::warning(this, "RUDRA", problem_);
     };
     h["getting-started"] = [this] { show_getting_started(); };
-    h["use-model"] = [this] { set_use_model(!use_model_); };
-    h["clip-fill"] = [this] { session_.toggle_clip_fill(); };
+    // 1.5: what Keep super-whites turned off cannot be turned back on under it (the preview and the exports refused
+    // it later, with an engine error); the controls are greyed and say why (sync_checks).
+    h["use-model"] = [this] {
+        if (!use_model_ && refuse_under_super_whites(QStringLiteral("Use the model"))) return;
+        set_use_model(!use_model_);
+    };
+    h["clip-fill"] = [this] {
+        if (!session_.grade.clip_fill && refuse_under_super_whites(QStringLiteral("Fill clipped highlights"))) return;
+        session_.toggle_clip_fill();
+    };
+    h["clean-skies"] = [this] { session_.toggle_clean_skies(); };   // 1.5 Step 15
     h["clip-peak"] = [this] { arm_clip_peak(!clip_pick_armed_); };
     h["clip-peaks-clear"] = [this] { session_.clear_clip_peaks(); };
     h["playback-side-0"] = [this] { set_playback_side(0); };
     h["playback-side-960"] = [this] { set_playback_side(960); };
     h["playback-side-640"] = [this] { set_playback_side(640); };
     h["playback-realtime"] = [this] { set_playback_realtime(!realtime_); };
-    h["steady-shots"] = [this] { set_steady_shots(!steady_); };
+    h["steady-shots"] = [this] {
+        if (!steady_ && refuse_under_super_whites(QStringLiteral("Hold steady within a shot"))) return;
+        set_steady_shots(!steady_);
+    };
     h["keep-super-whites"] = [this] { toggle_super_whites(); };
     h["clean-compression"] = [this] { clean_compression(); };   // 1.3
     h["user-guide"] = [this] {
@@ -570,7 +644,12 @@ void MainWindow::build_menus() {
             }
         }
         const std::string id(spec.id);
-        connect(a, &QAction::triggered, this, [this, id] { run(id); });
+        connect(a, &QAction::triggered, this, [this, id] {
+            // 1.5 final (Ahmed, 5 Dec 2026: every render starts in Batch): in Full, M and Deliver > Master EXR add the
+            // shot to Batch; Simple's Deliver step still renders it here. run("master") itself still renders.
+            if (id == "master" && workspace_ != "simple") return run("batch-add");
+            run(id);
+        });
         actions_[id] = a;
         addAction(a);   // shortcuts work with the menubar hidden too
     }
@@ -603,7 +682,8 @@ void MainWindow::build_menus() {
                 {"act:mode-shadows", "rec"},      {"act:mode-off", "rec"},         {"act:preserve", "rec"},
                 {"act:source-unknown", "rec"},    {"act:source-bt1886", "rec"},   {"act:source-aces", "rec"},
                 {"act:source-bt1886_shadows", "rec"},   {"act:source-bt1886_shoulder", "rec"},
-                {"act:source-hable", "rec"},
+                {"act:source-hable", "rec"},        {"act:source-reinhard", "rec"},
+                {"act:source-aces2_sdr", "rec"},
                 {"act:source-agx", "rec"},        {"act:source-camera_log", "rec"}, {"act:source-clip", "rec"},
                 {"act:exposure-up", "rec"},      {"act:exposure-down", "rec"},  {"act:exposure-reset", "rec"},
                 {"act:strength-up", "rec"},       {"act:strength-down", "rec"},    {"act:reset-recon", "rec"}};
@@ -617,7 +697,12 @@ void MainWindow::refresh_enabled() {
     const bool any = !frames_.empty(), many = frames_.size() > 1;
     for (const auto& spec : action_specs()) {
         QAction* a = action(spec.id);
-        const QString why = pending_reason(spec.id);
+        QString why = pending_reason(spec.id);
+        // 1.5: what Keep super-whites turned off stays off while it is on (the handlers refuse too)
+        if (why.isEmpty() && session_.grade.headroom_policy != HeadroomPolicy::Disabled &&
+            ((spec.id == "use-model" && !use_model_) || (spec.id == "clip-fill" && !session_.grade.clip_fill) ||
+             (spec.id == "steady-shots" && !steady_)))
+            why = QStringLiteral("Off while Keep super-whites is on (Reconstruct > Keep super-whites)");
         bool on = true;
         switch (spec.enable) {
             case EnableRule::Always: break;
@@ -638,6 +723,7 @@ void MainWindow::refresh_enabled() {
 }
 
 void MainWindow::sync_checks() {
+    if (live_scan_ && live_scan_->cleaning() && !cleaning_ && !clean_measuring_) live_scan_->set_cleaning(false);
     auto set = [this](std::string_view id, bool on) {
         if (QAction* a = action(id)) a->setChecked(on);
     };
@@ -649,6 +735,7 @@ void MainWindow::sync_checks() {
     set("preserve", grade.preserve);
     set("use-model", use_model_);
     set("clip-fill", session_.grade.clip_fill);
+    set("clean-skies", session_.grade.clean_skies);
     set("playback-side-0", play_state_->side.load() == 0);
     set("playback-side-960", play_state_->side.load() == 960);
     set("playback-side-640", play_state_->side.load() == 640);
@@ -656,8 +743,40 @@ void MainWindow::sync_checks() {
     set("steady-shots", steady_);
     set("auto-updates", QSettings().value("updates/auto", true).toBool());
     set("keep-super-whites", session_.grade.headroom_policy != HeadroomPolicy::Disabled);
+    {   // 1.5: the controls Keep super-whites turns off are greyed while it is on, and say why
+        const bool sw = session_.grade.headroom_policy != HeadroomPolicy::Disabled;
+        const QString why = sw ? QStringLiteral("Off while Keep super-whites is on (Reconstruct > Keep super-whites)") : QString();
+        // The menu's three (refresh_enabled has the same rule, for when it next runs). Not refresh_enabled itself:
+        // it would undo actions with rules of their own (recent-clear).
+        const std::pair<std::string_view, bool> menu[] = {
+            {"use-model", use_model_}, {"clip-fill", session_.grade.clip_fill}, {"steady-shots", steady_}};
+        for (const auto& [id, on] : menu)
+            if (QAction* a = action(id)) {
+                if (sw && !on) {
+                    a->setEnabled(false);
+                    a->setToolTip(why);
+                    a->setStatusTip(why);
+                    a->setProperty("rudraSuperWhitesOff", true);
+                } else if (a->property("rudraSuperWhitesOff").toBool()) {
+                    a->setProperty("rudraSuperWhitesOff", false);
+                    const QString pending = pending_reason(id);
+                    a->setEnabled(pending.isEmpty());
+                    a->setToolTip(pending);
+                    a->setStatusTip(pending);
+                }
+            }
+        for (CheckRow* r : {anchor_, carry_chroma_})
+            if (r) {
+                if (sw) r->setEnabled(false);
+                else if (r->property("rudraSuperWhitesOff").toBool()) r->setEnabled(true);
+                r->setProperty("rudraSuperWhitesOff", sw);
+                if (sw) r->setToolTip(why);
+            }
+    }
     set("clean-compression", shot_clean_sidecar().has_value());   // 1.3: a cleaned copy is the shot
     sync_compression_status();                                       // and the Source card's line says so
+    sync_dead_pixel_status();                                        // 1.5 final: Picture health's dead pixel line
+    maybe_auto_clean_compression();                                  // 1.5: Clean skies checks a compressed shot once
     for (SourceCurve c : all_source_curves())
         set("source-" + std::string(source_curve_id(c)), grade.source == source_curve_id(c));
     set("container-aces", session_.container == "aces");
@@ -739,6 +858,7 @@ std::vector<std::pair<QString, KeyRows>> keyboard_groups(const KeyRows& rows) {
         {QStringLiteral("Viewer"),
          {QStringLiteral("B (hold)"), QStringLiteral("W"), QStringLiteral("\u2190 \u2192"), QStringLiteral("F")}},
         {QStringLiteral("Playback"), {QStringLiteral(", / ."), QStringLiteral("Home / End"), QStringLiteral("Space")}},
+        {QStringLiteral("Timeline"), {QStringLiteral("J K L"), QStringLiteral("I"), QStringLiteral("O / M"), QStringLiteral("\u2191 \u2193")}},
         {QStringLiteral("Shot"), {QStringLiteral("O"), QStringLiteral("M")}},
         {QStringLiteral("Grade"), {QStringLiteral("[ / ]"), QStringLiteral("1 2 3 4"), QStringLiteral("P")}},
         {QStringLiteral("Edit"), {QStringLiteral("Z / Y"), QStringLiteral("?")}},
@@ -796,6 +916,12 @@ void MainWindow::show_keyboard() {
     KeyRows rows;
     for (const auto& r : shortcut_sheet()) rows.emplace_back(qs(r.keys), qs(r.what));
     rows.emplace_back(QStringLiteral("F"), QStringLiteral("Fit image to window"));   // native (Window > Fit)
+    // 1.5: the timeline's keys (native). O and M stay Open and Master: they mean out and marker once the timeline
+    // has been clicked, as in an editor whose timeline has focus.
+    rows.emplace_back(QStringLiteral("J K L"), QStringLiteral("Shuttle back, stop, forward (again: 2\u00d7, 4\u00d7)"));
+    rows.emplace_back(QStringLiteral("I"), QStringLiteral("Mark in at the playhead"));
+    rows.emplace_back(QStringLiteral("O / M"), QStringLiteral("Timeline clicked: mark out / add a marker (Shift: no note)"));
+    rows.emplace_back(QStringLiteral("\u2191 \u2193"), QStringLiteral("Timeline clicked: previous / next marker"));
     auto* d = new Sheet(this);
     d->setAttribute(Qt::WA_DeleteOnClose);
     d->setObjectName("sheet");
@@ -854,7 +980,7 @@ void MainWindow::show_keyboard() {
             rh->addLayout(caps);
             sec->addWidget(row);
         }
-        const bool left = group == QLatin1String("Viewer") || group == QLatin1String("Playback");
+        const bool left = group == QLatin1String("Viewer") || group == QLatin1String("Playback") || group == QLatin1String("Timeline");
         col[left ? 0 : 1]->addLayout(sec);
     }
     for (auto* c : col) {
@@ -879,6 +1005,11 @@ void MainWindow::show_keyboard() {
 
 void MainWindow::session_changed(std::uint32_t what) {
     if (what & (Session::Grade | Session::Peak | Session::Delivery)) mark_dirty();   // what a project keeps
+    // 10 Dec 2026: Clean skies is in the frames the viewer decodes (start_engine): a change, or its undo, decodes
+    // them again. With the model it does nothing (the master's clean is analytic only).
+    if ((what & Session::Grade) && !frames_.empty() && !headroom_routed() &&
+        engine_clean_skies_ != (session_.grade.clean_skies && !use_model_))
+        start_engine(frames_, current_);
     // The clip fill is in the fields, not the composite: a change (or its
     // undo) composes the frames again. With the model it does nothing.
     if ((what & Session::Grade) && !use_model_ && !frames_.empty() && !headroom_routed()) {
@@ -921,9 +1052,12 @@ void MainWindow::session_changed(std::uint32_t what) {
     }
     if (what & (Session::Peak | Session::Delivery)) update_pipe();
     if (what & (Session::Peak | Session::View)) update_compare();
+    // 6 Dec 2026: the Reflection card follows the grade with or without a viewer (it stayed "Off" after the tick)
+    if (what & Session::Grade) sync_reflection_card();
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) {
         if (what & Session::Grade) viewer_->set_composite(session_.composite_params());
+        if (what & Session::Grade) apply_reflection_view();   // 1.5 (5 Dec 2026): the frame through Reflection
         if (what & (Session::Peak | Session::Wipe | Session::View | Session::Delivery | Session::Grade)) {
             auto v = viewer_->view();
             v.display_nits = session_.display_nits();
@@ -953,7 +1087,9 @@ void MainWindow::session_changed(std::uint32_t what) {
                      : session_.view_layer == 4 ? ViewMode::Range
                                                 : ViewMode::Image;
             auto source = [](const std::string& s) {
-                return s == "baseline" ? ViewSource::Baseline : s == "sdr" ? ViewSource::Sdr : ViewSource::Model;
+                return s == "baseline"                    ? ViewSource::Baseline
+                       : (s == "sdr" || s == "sdr_graded" || s == "sdr_203") ? ViewSource::Sdr
+                                                            : ViewSource::Model;
             };
             v.show = source(session_.show);
             // Revision 6: the viewer's own controls (viewer_toolbar.cpp).
@@ -961,6 +1097,13 @@ void MainWindow::session_changed(std::uint32_t what) {
             v.view_gamma = session_.view_gamma;
             v.wipe_left = source(session_.wipe_left);
             v.wipe_right = source(session_.wipe_right);
+            // 1.5 Step 18: one SDR reading at a time; "as graded" on any side shows every SDR side that way.
+            // 10 Dec 2026: "sdr_203" is the same plain reading at 203 nits; it wins when both are asked for.
+            auto shows = [&](const char* src) {
+                return session_.show == src || (session_.wipe && (session_.wipe_left == src || session_.wipe_right == src));
+            };
+            v.sdr_as_graded = shows("sdr_graded") || shows("sdr_203");
+            v.sdr_graded_nits = shows("sdr_203") ? kSdrPlacedNits : kSdrGradedNits;
             v.clamp_zebra = session_.clamp_zebra;
             v.clip_zebra = session_.clip_zebra;
             v.show_changes = session_.show_changes;
@@ -1067,6 +1210,15 @@ void MainWindow::rescan_models() {
                            "ACES 2.0 model. Help > Check this computer can move them aside.")
                 .arg(retired_.size() == 1 ? "" : "s")
                 .arg(from_path(retired_.front().filename())));
+    }
+    // 1.5 (row 54): AI fill v3, which an older RUDRA downloaded, is not used any more: said once.
+    if (!genfill_v3_logged_) {
+        if (const QString v3 = retired_genfill_v3_folder(default_download_root()); !v3.isEmpty()) {
+            genfill_v3_logged_ = true;
+            log(QStringLiteral("AI fill v3 in %1 is not used any more: it was retired in 1.5, and AI fill v5 is the one AI fill. "
+                               "The folder can be deleted.")
+                    .arg(QDir::toNativeSeparators(v3)));
+        }
     }
     have_aces_package_.reset();
 }
@@ -1308,6 +1460,7 @@ void MainWindow::open_source(const QString& preset, bool folder) {
     } else {
         frames = {to_path(path)};
     }
+    clear_auto_note();   // PR #109 review: a movie or folder opened over a shot replaces it without close_frames
     remember_source(path);
     if (!restoring_) restore_clip_settings(path);   // 1.2.6: a clip with its own settings brings them back
     sequence_clip_.clear();   // a movie or a folder is a clip by its own path
@@ -1326,6 +1479,16 @@ void MainWindow::open_source(const QString& preset, bool folder) {
 #endif
 }
 
+// Auto's one line under its button is about the shot it ran on: hidden and emptied when that shot goes, by any path
+// (closing it, or a movie, folder or sequence opened over it). Auto sets and shows it again for the new shot.
+void MainWindow::clear_auto_note() {
+    if (auto* n = findChild<QLabel*>("deliverAutoNote")) {
+        n->clear();
+        n->setToolTip({});
+        n->hide();
+    }
+}
+
 void MainWindow::close_frames() {
     // The clip being closed keeps what is on screen, while it is still known which one it is (code
     // review, 19 Nov 2026: remember_source ran after this, found no clip open, and the grade was lost).
@@ -1333,6 +1496,7 @@ void MainWindow::close_frames() {
     sequence_clip_.clear();
     halt_playback();
     stop_headroom();
+    clear_auto_note();   // Auto's reason was for that shot (PR #109 review)
     engine_.reset();
     ++engine_gen_;
     frames_.clear();
@@ -1350,6 +1514,8 @@ void MainWindow::close_frames() {
     clear_scopes();
     clip_bar_->hide();
     scrub_->set_count(0);
+    tl_stop_reverse();
+    tl_load();   // 1.5: no shot, no in/out or markers
     refresh_library();
     probe_pixel(std::nullopt);
     update_pipe();
@@ -1377,6 +1543,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
             log(QString::fromStdString("trims of this shot: " + aces_v2::trims_text(*t)));
         }
     }
+    load_dead_pixel_fix();   // 1.5 final: the shot's kept dead pixel fix, applied below as each frame decodes
     auto* backend = use_model_ ? backend_.get() : nullptr;
     const ModelConstants model = frame_constants();
     engine_clip_ = session_clip_options();
@@ -1387,8 +1554,13 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     source_sizes_ = std::make_shared<SourceSizes>();
     source_sizes_->size.assign(files.size(), {0, 0});
     source_sizes_->colour.resize(files.size());
+    source_sizes_->bits.assign(files.size(), 0);
+    // 10 Dec 2026: the viewer shows Clean skies where the master applies it (deliver clean_skies_applies: the analytic
+    // route, the switch on, an 8-bit source), so an artifact the master does not have is not judged on screen.
+    engine_clean_skies_ = session_.grade.clean_skies && !use_model_;
     engine_ = std::make_unique<FrameEngine>(
-        [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_](int i) -> Result<SdrImage> {
+        [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_,
+         dead = dead_fix_, clean = engine_clean_skies_](int i) -> Result<SdrImage> {
 #ifdef RUDRA_HAVE_STILL_DECODE
             // Playing a movie: the decoder that runs in order (MovieFeeder).
             std::shared_ptr<MovieFeeder> feeder;
@@ -1397,16 +1569,39 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
                 feeder = slot->feeder;
             }
             if (feeder && feeder->covers(i))
-                if (auto img = feeder->take(i)) return std::move(*img);
+                if (auto img = feeder->take(i)) {
+                    {
+                        std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, where its pixels land at this size
+                        if (!dead->pixels.empty()) fix_dead_pixels(img->buffer(), dead->pixels, dead->w, dead->h);
+                    }
+                    // 10 Dec 2026: Clean skies on the feeder's frame, at the preview's size while playing (its radius
+                    // scales with the width; the frame decodes again at full size where playback stops).
+                    int bits = 0;
+                    {
+                        std::lock_guard lock(sizes->mu);
+                        bits = sizes->last_bits;
+                    }
+                    if (clean && bits == 8) clean_skies_sdr(img->buffer());
+                    return std::move(*img);
+                }
             auto file = ensure_frame_file(files[std::size_t(i)]);   // a movie's frame is extracted on first use
             if (!file) return file.error();
             auto d = decode_sdr_file(*file, exr);
             if (!d) return d.error();
             {
+                std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, at the frame's own size
+                if (!dead->pixels.empty()) fix_dead_pixels(d->rgb.buffer(), dead->pixels, dead->w, dead->h);
+            }
+            {
                 std::lock_guard lock(sizes->mu);
                 sizes->size[std::size_t(i)] = {d->rgb.width(), d->rgb.height()};
                 sizes->colour[std::size_t(i)] = d->colour;
+                sizes->bits[std::size_t(i)] = d->bits;
+                sizes->last_bits = d->bits;
             }
+            // 10 Dec 2026: Clean skies as the master runs it (deliver clean_skies_frame, no temporal pass on a single
+            // frame): at the frame's own size, before the preview's fit, so the viewer shows the master's SDR.
+            if (clean && d->bits == 8) clean_skies_sdr(d->rgb.buffer());
             // The Studio's preview: 1600 on the long side (ui/server.py _fit);
             // masters decode again at full size.
             return fit_max_side(d->rgb, side);
@@ -1455,6 +1650,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     });
     engine_->set_sequence(int(frames_.size()));
     scrub_->set_count(int(frames_.size()));
+    tl_load();   // 1.5: the shot's in/out and markers, its rate for the ruler
     first_thumb_ = QImage();
     refresh_library();
     refresh_enabled();
@@ -1512,6 +1708,8 @@ void MainWindow::toggle_play() {
         }
         if (frames_.size() < 2) return;
         // Every frame cached with what the screen shows: real time at the shot's rate (28 Oct 2026 review).
+        // 1.5: cached in RAM or on disk (the disk cache streams ahead of the playhead).
+        aces_cache_fresh();
         if (aces_cached_frames() == int(frames_.size())) {
             const double fps = shot_video_ && shot_video_->fps && *shot_video_->fps > 0 ? *shot_video_->fps : deliver_.fps;
             if (!aces_rt_timer_) {
@@ -1527,7 +1725,14 @@ void MainWindow::toggle_play() {
                     const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - aces_rt_t0_).count();
                     const int n = int(frames_.size());
                     const int due = (aces_rt_from_ + int(el * aces_rt_timer_fps_)) % n;
+                    aces_stream_ahead(due);   // 1.5: from disk into RAM, ahead of the playhead
                     if (due == current_) return;
+                    if (!aces_cache_[std::size_t(due)]) {   // still on its way from disk: hold here, the clock from it
+                        ++aces_rt_waits_;
+                        aces_rt_from_ = due;
+                        aces_rt_t0_ = std::chrono::steady_clock::now();
+                        return;
+                    }
                     aces_rt_dropped_ += ((due - current_ + n) % n) - 1;
                     ++aces_rt_shown_;
                     current_ = due;
@@ -1554,7 +1759,8 @@ void MainWindow::toggle_play() {
             aces_rt_timer_->setInterval(std::max(1, int(std::lround(500.0 / aces_rt_timer_fps_))));   // ticks twice a frame
             aces_rt_t0_ = std::chrono::steady_clock::now();
             aces_rt_from_ = current_;
-            aces_rt_shown_ = aces_rt_dropped_ = 0;
+            aces_rt_shown_ = aces_rt_dropped_ = aces_rt_waits_ = 0;
+            aces_stream_ahead(current_);
             fill_view_cache_.clear();   // fills at the playback size while playing
             aces_rt_playing_ = true;
             btn_play_->set_glyph(IconButton::Glyph::Pause);
@@ -1589,6 +1795,14 @@ void MainWindow::toggle_play() {
         return;
     }
     if (frames_.size() < 2 || !engine_) return;
+    tl_stop_reverse();
+    if (shuttle_ <= 0) shuttle_ = tl_play_speed_ >= 4 ? 3 : std::max(1, tl_play_speed_);
+    // 1.5: play starts inside in/out: from the in point when the playhead is outside them or at the out.
+    if (scrub_) {
+        const int n = int(frames_.size());
+        const int lo = std::max(0, scrub_->in_point()), hi = scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1;
+        if ((scrub_->in_point() >= 0 || scrub_->out_point() >= 0) && (current_ < lo || current_ >= hi)) step_to(lo);
+    }
     btn_play_->set_glyph(IconButton::Glyph::Pause);
     play_.setInterval(std::max(1, int(std::lround(1000.0 / play_fps()))));
     play_state_->playing = true;
@@ -1605,6 +1819,7 @@ void MainWindow::toggle_play() {
                     : QStringLiteral("; analytic")));
     play_.start();
     play_status_.start();
+    sync_timeline_bar();
 }
 
 double MainWindow::play_fps() const {
@@ -1617,12 +1832,15 @@ void MainWindow::start_feeder(int at) {
     feeder_slot_->feeder.reset();
 #ifdef RUDRA_HAVE_STILL_DECODE
     if (!shot_video_ || at >= int(frames_.size())) return;
-    auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), preview_max_side_);
+    // 11 Dec 2026: the stream the shot read when it opened, so starting the decoder reads nothing of the movie here (the
+    // UI thread, at every Play and every turn of the loop); an untagged movie plays through it too (playback.cpp).
+    auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), preview_max_side_, 8,
+                                shot_video_->stream);
     if (f) {
         if ((*f)->scaled()) played_scaled_ = true;
         feeder_slot_->feeder = std::move(*f);
     }
-    else log("playback decodes frame by frame: " + qs(f.error().message));
+    else log("playback decodes frame by frame: " + qs(f.error().message).replace(QRegularExpression(QStringLiteral("; specify --input-\\w+")), QStringLiteral(": the movie does not say it")));
 #else
     (void)at;
 #endif
@@ -1651,6 +1869,8 @@ void MainWindow::halt_playback() {
         statusBar()->clearMessage();
         show_own_values();
     }
+    if (shuttle_ > 0) shuttle_ = 0;
+    sync_timeline_bar();
 }
 
 void MainWindow::show_own_values() {
@@ -1665,7 +1885,11 @@ void MainWindow::show_own_values() {
     if (viewer_) viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, cur->model});
 #endif
     apply_fill_view(/*quiet=*/true);
+    refl_shown_ = false;   // 7 Dec 2026 (review row 56): the frame was set again, and a preview being worked out is
+    ++refl_gen_;           // for the frame object it replaces
     current_frame_ = std::move(cur);
+    apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
+    sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
     run_stats();
 }
 
@@ -1705,18 +1929,30 @@ void MainWindow::play_tick() {
     }
     play_tick_missed_ = false;
     const int n = int(frames_.size());
-    int next = current_ + 1;
+    // 1.5: the shuttle's speed (L again: 2x, 4x) and the in/out range.
+    const int speed = std::max(1, tl_shuttle_speed());
+    int next = current_ + speed;
     if (realtime_) {
         // Keep time: the frame the clock has reached, skipping those the model has not.
         const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - play_t0_).count();
-        const int due = play_from_ + int(t * play_fps());
+        const int due = play_from_ + int(t * play_fps() * speed);
         if (due > next) {
             play_skipped_ += due - next;
             next = due;
         }
     }
-    if (next >= n) {   // the loop: from the top, the clock and the decoder again
-        next %= n;
+    const int lo = scrub_ ? std::max(0, scrub_->in_point()) : 0;
+    const int hi = scrub_ && scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1;
+    if (next > hi) {
+        if (!tl_loop()) {   // 1.5: Loop off: it stops at the out point (or the last frame)
+            step_to(hi);
+            stop_playback();
+            shuttle_ = 0;
+            sync_timeline_bar();
+            return;
+        }
+        // the loop: from the in point (the top without one), the clock and the decoder again
+        next = lo;
         play_t0_ = std::chrono::steady_clock::now();
         play_from_ = next;
         start_feeder(next + 1);
@@ -1782,6 +2018,7 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
         pixel = play_hold_.pixel_step();
     }
     present_frame(*f.sdr, f.fields->fields, scalars, model, header, own, pixel);
+    if (!play_.isActive() && !f.from_cache) sync_inspector_card();   // 10 Dec 2026: the frame's depth is known now
     // A tick came while this frame was on its way: the next step now, not a
     // whole tick later (that halved the rate whenever a frame ran a little long).
     if (play_.isActive() && play_tick_missed_) {
@@ -1838,6 +2075,7 @@ static QString timecode(int frame, double fps) {
 void MainWindow::sync_playhead() {
     const int n = int(frames_.size());
     tc_->setText(timecode(n ? current_ : 0, 24.0));
+    tl_sync_position();   // 1.5: / duration · frame N of M
     scrub_->set_position(n > 1 ? double(current_) / double(n - 1) : 0.0);
 }
 
@@ -1849,9 +2087,12 @@ void MainWindow::inspect_source() {
             still = source_sizes_->colour[std::size_t(current_)];
     }
     if (shot_video_ && shot_video_->stream && shot_video_->path != source_whites_for_) start_source_whites_probe();
+    const QString highlights_key = shot_highlights_key();   // 1.5 row 72: how the highlights end, read once a shot
+    if (!highlights_key.isEmpty() && highlights_key != shot_highlights_for_) start_shot_highlights();
     source_panel_->inspect_source(!frames_.empty(), shot_video_.has_value(),
                                   shot_video_ ? shot_video_->stream : std::nullopt, still,
-                                  shot_video_ && shot_video_->path == source_whites_for_ ? source_whites_ : std::nullopt);
+                                  shot_video_ && shot_video_->path == source_whites_for_ ? source_whites_ : std::nullopt,
+                                  highlights_key == shot_highlights_for_ ? shot_highlights_ : std::nullopt);
     // 29 Nov 2026: the EXR colourspace row, with a shot that has EXR frames.
     source_panel_->set_exr_input(shot_has_exr(), exr_input_);
 }
@@ -1925,7 +2166,51 @@ void MainWindow::refresh_view_region() {
 #endif
 }
 
+void MainWindow::sync_inspector_card() {
+    if (!hl_clean_skies_) return;
+    if (!batch_) batch_queue();   // 1.5 final: the queue file, once, so the Batch tab counts what waits
+    if (auto* rule = findChild<QWidget*>(QStringLiteral("healthRule")))   // the line between two rows, only when both are there
+        if (auto* comp = findChild<QWidget*>(QStringLiteral("sourceCompression"))) rule->setVisible(!comp->isHidden());
+    const auto& g = session_.grade;
+    const bool sw = g.headroom_policy != HeadroomPolicy::Disabled;
+    hl_clean_skies_->set_on(g.clean_skies);
+    hl_clean_skies_->set_hint(clean_skies_hint());   // 10 Dec 2026: what it does to this shot, not only the switch
+    hl_super_whites_->set_on(sw);
+    hl_super_whites_->set_hint(sw ? QStringLiteral("on: detail above white kept") : QStringLiteral("off: rebuilt"));
+    hl_ai_fill_->set_on(ai_generation_);
+    const bool nothing = measure_ && measure_->range && measure_->range->clamped_pixels == 0;
+    hl_ai_fill_->set_hint(ai_generation_ ? QStringLiteral("on") : nothing ? QStringLiteral("off \u00b7 nothing to fill") : QStringLiteral("off"));
+    if (insp_render_) {   // 1.5 final: "Add to Queue · HDR10 · 1,000 nits": what the shot will become there
+        const QString p = deliver_preset();
+        QString t = QStringLiteral("Add to Queue");
+        if (p == QLatin1String("hdr10")) t += QStringLiteral(" \u00b7 HDR10 \u00b7 %1 nits").arg(QLocale(QLocale::English).toString(deliver_.pq_peak));
+        else if (p == QLatin1String("hlg")) t += QStringLiteral(" \u00b7 HLG");
+        else if (p == QLatin1String("master")) t += QStringLiteral(" \u00b7 ACES master");
+        insp_render_->setText(t);
+        insp_render_->setEnabled(!frames_.empty());
+        // Deliver has its own Add to Batch in its Render card: one button per page
+        if (QWidget* foot = insp_render_->parentWidget()) foot->setVisible(workspace_ != "simple" && shown_tab() != "deliver");
+    }
+}
+
+QString MainWindow::clean_skies_hint() const {
+    // 10 Dec 2026: "on: banding smoothed" was shown on every shot, also where the master does nothing (a 10-bit
+    // movie decodes to 16-bit frames; the learned routes): the words now say what the master gets.
+    if (!session_.grade.clean_skies) return QStringLiteral("off");
+    if (use_model_ || aces_routed()) return QStringLiteral("on: does nothing in the learned route");
+    int bits = 0;
+    if (source_sizes_) {
+        std::lock_guard lock(source_sizes_->mu);
+        if (current_ >= 0 && std::size_t(current_) < source_sizes_->bits.size()) bits = source_sizes_->bits[std::size_t(current_)];
+        if (!bits) bits = source_sizes_->last_bits;
+    }
+    if (bits > 8) return QStringLiteral("on: nothing to do, the source is deeper than 8 bits");
+    if (bits == 8) return QStringLiteral("on: banding smoothed");
+    return QStringLiteral("on");
+}
+
 void MainWindow::sync_ui() {
+    sync_inspector_card();
     const auto& g = session_.grade;
     mode_seg_->set_on(QString::fromStdString(g.mode));
     // The exposure the frames and masters are composed at (analytic or the package's).
@@ -1987,18 +2272,22 @@ void MainWindow::sync_ui() {
     view_mode_->set_on(session_.wipe ? "#wipeBtn" : QString::fromStdString(session_.show));
     // Which side is which while the wipe is up: the original on the left, RUDRA on the right.
     hold_hint_->setText(session_.wipe ? QStringLiteral("Wipe: SDR left | RUDRA right") : QStringLiteral("Hold B for the original SDR"));
+    if (auto* ab = findChild<QWidget*>("viewerAbRow")) ab->setVisible(session_.wipe.has_value());   // 1.5 final: A and B with the wipe
     view_layer_->set_on(QString::number(session_.view_layer));
     guide_btn_->setChecked(guides_on_);
     changes_btn_->setChecked(session_.show_changes);
     invented_btn_->setChecked(session_.view_layer == 3);
     sync_viewer_toolbar();
     // Window
-    rail_left_->setVisible(session_.rail_left);
-    rail_right_->setVisible(session_.rail_right);
+    rail_left_->setVisible(session_.rail_left && !picture_only_);
+    rail_right_->setVisible(session_.rail_right && !picture_only_);
+    if (panels_seg_) panels_seg_->set_on(picture_only_ ? QStringLiteral("picture") : QStringLiteral("panels"));
     // Simple (29 Oct 2026): the scopes show while Check is on, unless the Scopes button says otherwise.
+    // 1.5 final (approved mockup p18): on Simple's Look, and with Picture only, they float over the picture.
     const QString shown = shown_tab();
-    const bool dock = workspace_ == "simple" ? simple_scopes_.value_or(shown == "check") : session_.scopes_open;
-    scopes_dock_->setVisible(dock);
+    const bool dock = scopes_wanted();
+    scopes_dock_->setVisible(dock && !scopes_float());
+    place_scope_float();
     if (scopes_btn_) scopes_btn_->setChecked(dock);
     i_media_->set_on(session_.rail_left);
     i_inspector_->set_on(session_.rail_right);
@@ -2017,7 +2306,7 @@ void MainWindow::sync_ui() {
         auto* sub = findChild<QLabel*>("shotSub");
         if (n == 0) {
             title->setText("No shot open");
-            sub->setText("Drop frames, or open a folder");
+            sub->setText("Drop or import a video, image or sequence");
         } else {
             title->setText(shot_title());
             QString res;
@@ -2042,7 +2331,12 @@ void MainWindow::sync_ui() {
     btn_master_->setEnabled((ready && pending_reason("master").isEmpty()) || mastering());
     btn_reprocess_->setEnabled(ready);
     btn_reprocess_->setVisible(ready && workspace_ != "simple");   // 1.2.6: offered once there is a frame to reprocess
-    if (viewer_stack_->count() > 1) viewer_stack_->setCurrentIndex(n > 0 ? 1 : 0);
+    if (pixel_scan_ && pixel_scan_->active() && n == 0) close_pixel_scan();   // the shot went: the check with it
+    const bool has_view = viewer_stack_->count() > 1 && viewer_stack_->widget(1) != pixel_scan_;   // no viewer in tests
+    if (dead_view_ && dead_view_->active() && n == 0) close_dead_pixels();
+    if (live_scan_ && live_scan_->active() && n == 0) close_live_scan();
+    if (!(pixel_scan_ && pixel_scan_->active()) && !(dead_view_ && dead_view_->active()) && !(live_scan_ && live_scan_->active()))
+        viewer_stack_->setCurrentIndex(n > 0 && has_view ? 1 : 0);
     sync_deliver();
     sync_aces_trims();
     sync_simple();
@@ -2050,6 +2344,20 @@ void MainWindow::sync_ui() {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent* e) {
+    // 1.5 final (6 Dec 2026): in Picture only, Esc closes the open widgets first (the rail stays).
+    if (picture_only_ && e->key() == Qt::Key_Escape && !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
+        bool any = false;
+        for (auto& [id, f] : floats_)
+            if (f.open) {
+                f.open = false;
+                QSettings().setValue(QStringLiteral("pictureWidgets/%1/open").arg(id), false);
+                any = true;
+            }
+        if (any) {
+            place_picture_widgets();
+            return;
+        }
+    }
     const bool modified = e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     const bool shift = e->modifiers() & Qt::ShiftModifier;
     std::string key;
@@ -2093,12 +2401,14 @@ void MainWindow::show_tab(const QString& tab) {
 void MainWindow::show_scopes(const ScopeData& s, std::optional<double> maxcll,
                              const std::vector<std::uint8_t>& vector_rgba) {
     wave_->set_data(s, maxcll);
+    if (float_wave_) float_wave_->set_data(s, maxcll);
     hist_->set_data(s, maxcll);
     vector_->set_image(vector_rgba);
 }
 
 void MainWindow::clear_scopes() {
     wave_->clear();
+    if (float_wave_) float_wave_->clear();
     hist_->clear();
     vector_->clear();
 }
@@ -2114,7 +2424,8 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     // builds the baseline on its own thread when this one is missing.
     if (!play_.isActive())
         cur->baseline = std::make_shared<const NetworkLinearImage>(corrected_baseline(
-            sdr, model.corpus_ev, baseline_curve_params(scalars, session_.composite_params(), model.corpus_ev)));
+            sdr, model.corpus_ev, baseline_curve_params(scalars, session_.composite_params(), model.corpus_ev),
+            shoulder_hue_keep_of(session_.composite_params())));
     // Into the frame first, then one copy for the viewer (it was copied twice: 4 Nov 2026).
     cur->sdr = std::move(sdr);
     cur->fields = std::move(fields);
@@ -2134,15 +2445,39 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     // 6 Nov 2026: the AI fill stays on the viewer on this route too (a new frame replaced it).
     const bool filled = apply_fill_view(/*quiet=*/true);
     (void)filled;
+    refl_shown_ = false;   // 1.5: a new frame replaced any reflection preview
+    ++refl_gen_;           // 7 Dec 2026 (review row 56): and one still being worked out is for the old frame
     cur->header = std::move(header);
     cur->index = current_;
     frame_ready_ok_ = true;
     cur->own_shadow_weight = own_shadow_weight.value_or(cur->scalars.shadow_weight);
     cur->hold_shot = play_hold_.shot();
     current_frame_ = std::move(cur);
+    apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
+    sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
     sync_ai_frame_info();   // 1.2.6: the AI fill card's line (and "Where it fills") on this frame
     note_frame_in_strip(current_);
     run_stats();   // adopt(): computeStats at once for a new frame
+    maybe_auto_clean_compression();   // 1.5: the shot's size is known now
+    maybe_show_clean_compare();       // 1.5 final: a clean asked from the pixel check shows before and after
+    maybe_find_dead_pixels();         // 1.5 final: the dead pixel finder, once a shot (deadPixels/watch)
+    sync_dead_pixel_status();
+    if (source_panel_ && source_panel_->curve_strip_open() && !play_.isActive())
+        refresh_curve_strip(source_panel_->curve_strip_ev());   // 1.5 row 45: the strip follows the frame
+}
+
+void MainWindow::refresh_curve_strip(double ev) {
+    if (!source_panel_) return;
+    const auto cur = current_frame_;
+    if (!cur || cur->sdr.height() <= 0 || cur->sdr.width() <= 0) {
+        source_panel_->set_curve_strip({});
+        return;
+    }
+    // A thumbnail of the frame (about 192 pixels across) through each curve: a few milliseconds a curve.
+    const std::vector<SourceCurve> curves(all_source_curves().begin(), all_source_curves().end());
+    const SdrImage small = curve_strip_thumbnail(cur->sdr);
+    source_panel_->set_curve_strip(
+        curve_strip(small, cur->scalars, cur->model.corpus_ev, session_.composite_params(), curves, ev));
 }
 
 void MainWindow::schedule_stats() {
@@ -2342,6 +2677,7 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
                           : f.coverage.shadow_pct > 1.0 ? ScrubBar::Lane::Shadows
                                                         : ScrubBar::Lane::None;
         scrub_->set_lane(current_, lane);
+        scrub_->set_measure(current_, f.coverage.clipped_pct, f.coverage.shadow_pct);   // 1.5: the timeline's graph
         int hi = 0, sh = 0;
         for (int i = 0; i < scrub_->count(); ++i) {
             hi += scrub_->lane(i) == ScrubBar::Lane::Highlights;
@@ -2353,16 +2689,18 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
         if (library_)
             if (MediaClip* c = library_->find(current_media_path())) {
                 const bool was_clipped = c->clipped, was_crushed = c->crushed;
-                const QString was_info = c->info;
+                const QString was_info = c->info, was_length = c->length;
                 c->clipped = c->clipped || f.coverage.clipped_pct > 0.01;
                 c->crushed = c->crushed || f.coverage.shadow_pct > 1.0;
                 QString res;
                 if (current_frame_ && current_frame_->header.source_resolution)
                     res = QString::fromStdString(*current_frame_->header.source_resolution).replace('x', QChar(0xd7));
                 const bool many = shot_kind_ != "files" && frames_.size() > 1;
-                c->info = many ? QStringLiteral("%1 f%2").arg(frames_.size()).arg(res.isEmpty() ? QString() : QStringLiteral(" \u00b7 ") + res)
-                               : res;
-                if (c->clipped != was_clipped || c->crushed != was_crushed || c->info != was_info) {
+                // 1.5: the size on the card's line, the length on its picture (a movie's time, from the scan, stays)
+                c->info = res.isEmpty() ? c->info : res;
+                if (many && (c->length.isEmpty() || c->length.endsWith(QLatin1String(" f"))))
+                    c->length = QStringLiteral("%1 f").arg(frames_.size());
+                if (c->clipped != was_clipped || c->crushed != was_crushed || c->info != was_info || c->length != was_length) {
                     save_library();
                     if (media_panel_) media_panel_->refresh();
                 }
@@ -2545,6 +2883,7 @@ MasterRequest MainWindow::master_request() const {
     q.clip_peaks = session_.grade.clip_peaks;
     q.highlight_detail = session_.grade.highlight_detail;
     q.lossy_source = source_is_lossy();   // the same fill the viewer shows (1.2.6)
+    q.clean_skies = session_.grade.clean_skies;   // 1.5 Step 15
     q.preserve_outside = session_.grade.preserve;
     q.recovery_mode = session_.grade.mode;
     q.strength = session_.grade.strength;
@@ -2570,7 +2909,13 @@ MasterRequest MainWindow::master_request() const {
     q.calibration = session_.calibration_points();
     q.reference = session_.grade.reference;
     q.masks = session_.composite_params().masks;
-    return q;
+    {   // 5 Dec 2026: the shot's dead pixel fix travels with the request: the movie export and Batch decode the source
+        // themselves, and brought the fixed pixels back.
+        std::lock_guard lock(dead_fix_->mu);
+        q.dead_pixels = dead_fix_->pixels;
+        q.dead_pixels_width = dead_fix_->w, q.dead_pixels_height = dead_fix_->h;
+    }
+    return with_reflection(std::move(q));   // 1.5 (5 Dec 2026): Reflection in the drawn window
 }
 
 const SdrImage* MainWindow::frame_sdr() const { return current_frame_ ? &current_frame_->sdr : nullptr; }
@@ -2583,9 +2928,11 @@ PrepareMasterFrame MainWindow::master_prepare(std::vector<std::filesystem::path>
         if (!file) return file.error();
         auto d = decode_sdr_file(*file, exr);
         if (!d) return d.error();
+        apply_dead_pixel_fix(d->rgb.buffer(), q);   // 1.5 final: the dead pixel fix goes into the master (5 Dec: the request's)
         if (!backend) {   // the analytic reconstruction: no network, the clip fill unless it is off
-            Fields fields = analytic_fields_for(d->rgb, q);
-            return MasterFrame{std::move(d->rgb), d->bits, std::move(fields), FrameScalars{}, *file, false,
+            SdrImage sdr = clean_skies_frame(d->rgb, q, d->bits);   // Step 15 (1.5): an 8-bit still, debanded
+            Fields fields = analytic_fields_for(sdr, q);
+            return MasterFrame{std::move(sdr), d->bits, std::move(fields), FrameScalars{}, *file, false,
                                primaries_id(d->colour.primaries), std::move(d->alpha)};
         }
         std::lock_guard lock(*mu);
@@ -2608,6 +2955,13 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
         status->setVisible(!t.isEmpty());
     };
     const bool injected = bool(prepare);
+    // 1.5: Keep super-whites writes its own EXR still or frames (export_headroom_frames), not this path's.
+    if (!injected && session_.grade.headroom_policy != HeadroomPolicy::Disabled) {
+        (void)start_headroom_export(findChild<QComboBox*>("renderMode")->currentData().toString() == "sequence"
+                                        ? QStringLiteral("exr")
+                                        : QStringLiteral("exr-still"));
+        return;
+    }
     if (refuse_headroom_export(QStringLiteral("Master EXR"))) return;
     if (!injected && (needs_model() || frames_.empty())) return;   // !state.live || !current()
     if (mastering()) return;                                    // state.busy
@@ -2621,7 +2975,13 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
     }
     const bool sequence = to_movie || findChild<QComboBox*>("renderMode")->currentData().toString() == "sequence";
     std::vector<std::filesystem::path> sources;
-    if (!injected) sources = sequence ? frames_ : std::vector<std::filesystem::path>{frames_[std::size_t(current_)]};
+    // 1.5: a sequence takes in to out when Deliver's Frames says so; the numbers stay the shot's own
+    const auto [range_a, range_b] = deliver_range();
+    const bool ranged = !injected && sequence && deliver_ranged();
+    if (!injected)
+        sources = !sequence ? std::vector<std::filesystem::path>{frames_[std::size_t(current_)]}
+                  : ranged  ? std::vector<std::filesystem::path>(frames_.begin() + range_a, frames_.begin() + range_b + 1)
+                            : frames_;
     const std::size_t n = injected ? (sequence ? count : 1) : sources.size();
     RenderPlan plan;
     plan.render_dir = folder.toStdString();
@@ -2631,7 +2991,7 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
                                    : QString::fromStdString(plan.render_name) +
                                          (sequence ? QStringLiteral(".[0-9][0-9][0-9][0-9][0-9][0-9].exr") : QStringLiteral(".exr"));
     plan.render_count = int(n);
-    plan.frame_start = to_movie ? 0 : findChild<QSpinBox*>("renderStart")->value();
+    plan.frame_start = to_movie ? 0 : findChild<QSpinBox*>("renderStart")->value() + (ranged ? range_a : 0);
     plan.sequence = sequence;
     auto targets = master_targets(plan);
     if (targets) last_master_targets_ = *targets;   // 1.2.6: the QC report reads their sidecars
@@ -2676,6 +3036,8 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
     render_qc_context_ = qc_context_now(QStringLiteral("Analytic reconstruction"),
                                         QJsonDocument::fromJson(QByteArray::fromStdString(master_request_json(q))).object());
     master_job_ = std::make_unique<MasterJob>(model, q, *targets, std::move(prepare));
+    // 7 Dec 2026 (review row 55): each frame's grain seed is its frame number in the shot (a still: the frame on screen)
+    master_job_->set_reflection_seed_from(std::uint32_t(injected ? 0 : !sequence ? std::max(current_, 0) : ranged ? range_a : 0));
     // 1.3.2: the Render card's progress bar (render_progress): what is written, and for a MOV its first step.
     const QString ext = QString::fromStdString(targets->front().extension().string()).mid(1).toUpper();
     const QString stage = to_movie ? QStringLiteral("MOV 1 of 2: its frames")
@@ -2810,6 +3172,15 @@ QString open_file_filter() {
     for (const auto& s : video_suffixes()) movies << "*" + QString::fromStdString(s);
     const QString stills = QStringLiteral("*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.dpx");   // .exr: 1.3.2, .dpx: 1.3.3
     return QStringLiteral("Stills and movies (%1 %2);;Movies (%2);;Stills (%1);;RUDRA projects (*.rudra);;All files (*)")
+        .arg(stills, movies.join(' '));
+}
+
+// 1.5: Media's Import: videos and images, no projects (a project opens with File > Open project).
+QString media_import_filter() {
+    QStringList movies;
+    for (const auto& s : video_suffixes()) movies << "*" + QString::fromStdString(s);
+    const QString stills = QStringLiteral("*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.exr *.dpx");
+    return QStringLiteral("Videos and images (%1 %2);;Videos (%2);;Images and image sequences (%1);;All files (*)")
         .arg(stills, movies.join(' '));
 }
 
@@ -2952,6 +3323,7 @@ void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString&
     // (1.3.3, PR review): its first file stands for it in the Media panel and its settings, whichever frame was
     // dropped, and stepping through it never swaps the grade frame by frame as stills opened together do.
     const QString clip = seq.numbered() ? from_path(seq.files.front()) : picked;
+    clear_auto_note();   // a shot of its own: the last shot's Auto reason goes (PR #109 review)
     remember_source(clip);
     if (!restoring_) restore_clip_settings(clip);
     sequence_clip_ = seq.numbered() ? MediaLibrary::clean(clip) : QString();
@@ -3137,7 +3509,7 @@ void MainWindow::open_compare_view() {
     set_aces_monitor(QStringLiteral("hdr1000"));
     session_.peak_input(std::log2(1000.0 / 203.0));
     session_.show = "model";
-    session_.set_wipe_sources("sdr", "model");   // turns the wipe on, at the middle
+    session_.set_wipe_sources("sdr_203", "model");   // turns the wipe on, at the middle; 10 Dec 2026: the plain SDR at 203 nits
     sync_checks();
     sync_ui();
 }
@@ -3166,13 +3538,12 @@ void MainWindow::restore_settings() {
     if (auto* sb = findChild<QSpinBox*>("renderStart"); sb && st.contains("deliver/renderStart"))
         sb->setValue(st.value("deliver/renderStart").toInt());
     {   // the exports queued before: listed again, their state read from their files
-        std::vector<QueueEntry> entries;
-        for (const QString& line : st.value("queue/entries").toStringList()) {
-            const auto parts = line.split('\t');
-            if (parts.size() == 2 && QFileInfo(parts[0]).isFile())
-                entries.push_back({parts[0].toStdString(), parts[1].toStdString()});
-        }
-        queues_->set_entries(std::move(entries));
+        // 1.5: one whose queue file is gone is said in the log, not dropped silently.
+        QStringList gone;
+        queues_->set_entries(batch_export_entries(st.value("queue/entries").toStringList(), &gone));
+        if (!gone.isEmpty())
+            log(QStringLiteral("Queue: %1 export(s) queued before are no longer on disk and were taken off the list: %2")
+                    .arg(gone.size()).arg(gone.join(QStringLiteral("; "))));
     }
     sync_checks();
     sync_ui();
@@ -3181,7 +3552,7 @@ void MainWindow::restore_settings() {
 QStringList MainWindow::running_work() const {
     QStringList w;
     if (aces_delivering()) w << QStringLiteral("the Deliver render");
-    if (batch_running()) w << QStringLiteral("the batch");
+    if (batch_running()) w << QStringLiteral("the queue");
     if (genfill_running()) w << QStringLiteral("the AI fill");
     if (mastering()) w << QStringLiteral("the master");
     if (queues_ && queues_->running()) w << QStringLiteral("the export");
@@ -3399,14 +3770,98 @@ void MainWindow::update_badges() {
                      QLocale(QLocale::English).toString(qlonglong(std::lround(maxcll))) +
                      (scene ? QStringLiteral(" nits") : clipped ? QStringLiteral(" · clipped on screen") : QString()));
         cll->setToolTip(scene ? QStringLiteral("Scene-linear peak (diffuse white = 203 nits), before the HDR output transform. "
-                                               "The render's HDR10 MaxCLL/MaxFALL is measured on its PQ output (Batch, provenance).")
+                                               "The render's HDR10 MaxCLL/MaxFALL is measured on its PQ output (Queue, provenance).")
                               : QString());
     } else {
         cll->setText(QStringLiteral("MaxCLL —"));
     }
 }
 
+bool MainWindow::scopes_wanted() const {
+    return workspace_ == "simple" ? simple_scopes_.value_or(shown_tab() == "check") : session_.scopes_open;
+}
+
+bool MainWindow::scopes_float() const {
+    return picture_only_ || (workspace_ == "simple" && shown_tab() == "rec");
+}
+
+void MainWindow::set_picture_only(bool on) {
+    if (on == picture_only_) return;
+    picture_only_ = on;
+    dock_picture_widgets(on);   // the panels' cards into the floating widgets, or back home
+    sync_ui();
+}
+
+void MainWindow::place_scope_float() {
+    if (!scope_float_) return;
+    QWidget* vb = findChild<QWidget*>("viewer");
+    QWidget* page = viewer_stack_ ? viewer_stack_->currentWidget() : nullptr;
+    const bool on_picture = page && page != pixel_scan_ && page != dead_view_ && page != live_scan_;
+    const bool show = vb && isVisible() && !isMinimized() && body_stack_ && body_stack_->currentIndex() == 0 && on_picture &&
+                      scopes_wanted() && scopes_float() && vb->isVisible();
+    place_picture_widgets();   // the rail and the widgets follow the same picture
+    place_reflection_overlay();   // and the Reflection window's outline
+    if (!show) {
+        scope_float_->hide();
+        return;
+    }
+    // Inside the picture's area (under the viewer bar), 12 px from its top-right corner unless dragged elsewhere.
+    QWidget* area = viewer_stack_ ? static_cast<QWidget*>(viewer_stack_) : vb;
+    const QSize sz = scope_float_->size();
+    const int max_x = std::max(0, area->width() - sz.width()), max_y = std::max(0, area->height() - sz.height());
+    QPoint at = scope_float_at_.x() < 0 ? QPoint(max_x - 12, 12) : scope_float_at_;
+    at = QPoint(std::clamp(at.x(), 0, max_x), std::clamp(at.y(), 0, max_y));
+    scope_float_->move(area->mapToGlobal(at));
+    if (!scope_float_->isVisible()) scope_float_->show();
+    scope_float_->raise();
+}
+
 bool MainWindow::eventFilter(QObject* o, QEvent* e) {
+    // 1.5 final (6 Dec 2026): a picture widget drags by its head; where it was left is kept.
+    if (const QString fid = o->property("floatDrag").toString(); !fid.isEmpty()) {
+        static QPoint grab;
+        auto* me = static_cast<QMouseEvent*>(e);
+        auto it = floats_.find(fid);
+        if (it != floats_.end() && it->second.win) {
+            QWidget* area = viewer_stack_ ? static_cast<QWidget*>(viewer_stack_) : this;
+            if (e->type() == QEvent::MouseButtonPress && me->button() == Qt::LeftButton) {
+                grab = me->globalPosition().toPoint() - it->second.win->pos();
+                return true;
+            }
+            if (e->type() == QEvent::MouseMove && (me->buttons() & Qt::LeftButton)) {
+                it->second.at = area->mapFromGlobal(me->globalPosition().toPoint() - grab);
+                place_picture_widgets();
+                return true;
+            }
+            if (e->type() == QEvent::MouseButtonRelease) {
+                QSettings().setValue(QStringLiteral("pictureWidgets/%1/at").arg(fid), it->second.at);
+                return true;
+            }
+        }
+    }
+    // 1.5 final: the floating waveform drags by its head and follows the window and the picture.
+    if (scope_float_) {
+        if (o->property("scopeDrag").toBool()) {
+            static QPoint grab;
+            auto* me = static_cast<QMouseEvent*>(e);
+            if (e->type() == QEvent::MouseButtonPress && me->button() == Qt::LeftButton) {
+                grab = me->globalPosition().toPoint() - scope_float_->pos();
+                return true;
+            }
+            if (e->type() == QEvent::MouseMove && (me->buttons() & Qt::LeftButton)) {
+                QWidget* area = viewer_stack_ ? static_cast<QWidget*>(viewer_stack_) : this;
+                scope_float_at_ = area->mapFromGlobal(me->globalPosition().toPoint() - grab);
+                place_scope_float();
+                return true;
+            }
+            if (e->type() == QEvent::MouseButtonRelease) return true;
+        }
+        if ((o == this || o->objectName() == QLatin1String("viewer")) &&
+            (e->type() == QEvent::Move || e->type() == QEvent::Resize || e->type() == QEvent::Show ||
+             e->type() == QEvent::Hide || e->type() == QEvent::WindowStateChange)) {
+            QTimer::singleShot(0, this, [this] { place_scope_float(); });
+        }
+    }
     if (o == exposure_ && e->type() == QEvent::MouseButtonDblClick) {   // the exposure back to 0
         session_.reset_exposure();
         return true;
@@ -3432,7 +3887,7 @@ bool MainWindow::eventFilter(QObject* o, QEvent* e) {
 }
 
 void MainWindow::log(const QString& line) {
-    if (log_) log_->appendPlainText(line);
+    if (log_panel_) log_panel_->add(line);
     app_log_line(line);   // and the log file, when the app installed one (startup.hpp)
 }
 
@@ -3444,7 +3899,12 @@ namespace rudra::app {
 
 void MainWindow::arm_calibration(int slot) {
     const bool on = slot >= 0 && current_frame_;
-    if (on) arm_mask(-1);   // one pointer mode at a time (3.3)
+    if (on) {
+        arm_mask(-1);   // one pointer mode at a time (3.3)
+        if (region_pick_armed_) arm_region_pick(false);
+        if (clip_pick_armed_) arm_clip_peak(false);
+        set_reflection_drawing(false);   // 1.5 row 59: Reflection's Draw too
+    }
     source_panel_->set_armed(on ? slot : -1);
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) viewer_->set_pick_mode(on);
@@ -3506,9 +3966,14 @@ bool MainWindow::load_reference(const std::filesystem::path& path) {
 void MainWindow::arm_mask(int band) {
     const bool on = band >= 0 && current_frame_;
     session_.arm_mask(on ? band : -1);
-    if (on) arm_calibration(-1);   // one pointer mode at a time
+    if (on) {
+        arm_calibration(-1);   // one pointer mode at a time
+        if (region_pick_armed_) arm_region_pick(false);   // PR #109 review: the region picker too
+        if (clip_pick_armed_) arm_clip_peak(false);
+        set_reflection_drawing(false);   // 1.5 row 59: Reflection's Draw too
+    }
 #ifdef RUDRA_APP_VIEWER
-    if (viewer_) viewer_->set_paint_mode(on);
+    if (viewer_) viewer_->set_paint_mode(on || refl_drawing_);   // Draw keeps the drags when the brush is put away
 #endif
 }
 
@@ -3574,6 +4039,8 @@ void MainWindow::arm_clip_peak(bool on) {
     if (on) {
         arm_mask(-1);          // one pointer mode at a time
         arm_calibration(-1);
+        if (region_pick_armed_) arm_region_pick(false);
+        set_reflection_drawing(false);   // 1.5 row 59
         log("click a clipped region (a lamp, the sun, a blown sky) to set its peak");
     }
     clip_pick_armed_ = on;
@@ -3601,6 +4068,54 @@ void MainWindow::clip_peak_picked(double x, double y) {
                                                 2000.0, 0.0, 10000.0, 0, &ok);
     if (!ok) return;
     session_.set_clip_peak((cx + 0.5) / w, (cy + 0.5) / h, nits);
+}
+
+// 1.5 (29 Nov 2026): one click on the picture sets where the reconstruction, and AI fill with it, may act: the
+// highlights from just under the level picked (or a band around it). Analytic and learned routes alike.
+const SdrImage* MainWindow::region_sdr() const {
+    return aces_routed() ? aces_sdr_img_.get() : current_frame_ ? &current_frame_->sdr : nullptr;
+}
+
+std::optional<float> MainWindow::region_luma_at(double x, double y) const {
+    const SdrImage* sdr = region_sdr();
+    if (!sdr || sdr->width() <= 0 || sdr->height() <= 0) return std::nullopt;
+    const int w = sdr->width(), h = sdr->height();
+    const int cx = std::clamp(int(std::floor(x)), 0, w - 1), cy = std::clamp(int(std::floor(y)), 0, h - 1);
+    double sum = 0.0;
+    int n = 0;
+    const auto& b = sdr->buffer();
+    for (int yy = std::max(0, cy - 2); yy <= std::min(h - 1, cy + 2); ++yy)
+        for (int xx = std::max(0, cx - 2); xx <= std::min(w - 1, cx + 2); ++xx) {
+            const std::size_t i = std::size_t(yy) * std::size_t(w) + std::size_t(xx);
+            sum += 0.2126 * b.plane(0)[i] + 0.7152 * b.plane(1)[i] + 0.0722 * b.plane(2)[i];
+            ++n;
+        }
+    return float(std::clamp(sum / std::max(n, 1), 0.0, 1.0));
+}
+
+void MainWindow::arm_region_pick(bool on) {
+    on = on && region_sdr();
+    if (on) {
+        arm_mask(-1);          // one pointer mode at a time
+        arm_calibration(-1);
+        if (clip_pick_armed_) arm_clip_peak(false);
+        set_reflection_drawing(false);   // 1.5 row 59
+        log("click the brightest area to keep (a lamp, a window, a sky): the region starts just under it");
+    }
+    region_pick_armed_ = on;
+    if (auto* b = findChild<QPushButton*>("regionPick")) b->setText(on ? "Click the picture…" : "Pick from the picture");
+#ifdef RUDRA_APP_VIEWER
+    if (viewer_) viewer_->set_pick_mode(on);
+#endif
+}
+
+void MainWindow::region_picked(double x, double y) {
+    arm_region_pick(false);
+    const auto luma = region_luma_at(x, y);   // Rec.709 luma, as the region reads it (PR #109 review)
+    if (!luma) return;
+    session_.region_press();
+    session_.region_input(region_from_pick(session_.grade.region, *luma));
+    log(QStringLiteral("luminance region from the picture: SDR luma %1").arg(double(*luma), 0, 'f', 3));
 }
 
 void MainWindow::calibration_picked(double x, double y) {
@@ -3778,70 +4293,56 @@ void MainWindow::build_media_panel(QVBoxLayout* v, int at) {
         log(QStringLiteral("Media: %1 imported").arg(n));
         scan_media(paths);   // 1.2.6: the smart bins fill as each is looked at
     };
-    media_panel_->imported = import;
-    media_panel_->import_files = [this, import] {
-        const QStringList files = QFileDialog::getOpenFileNames(this, QStringLiteral("Import into Media"), {}, open_file_filter());
-        if (!files.isEmpty()) import(files);
-    };
-    media_panel_->import_folder = [this, import] {
-        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Import a folder of frames"));
-        if (!dir.isEmpty()) import({dir});
-    };
-    // 1.3.2 (user request): Import… from the right-click menu: videos and images, and a box that brings a numbered
-    // image sequence in as one clip (media_import_paths).
-    media_panel_->import_media = [this, import] {
-        QDialog d(this);
-        d.setObjectName(QStringLiteral("mediaImportDialog"));
-        d.setWindowTitle(QStringLiteral("Import into Media"));
-        auto* v = new QVBoxLayout(&d);
-        auto* what = new QLabel(QStringLiteral("Nothing picked yet."), &d);
-        what->setObjectName(QStringLiteral("mediaImportPicked"));
-        what->setWordWrap(true);
-        auto* row = new QHBoxLayout;
-        auto* files_btn = new QPushButton(QStringLiteral("Videos and images\u2026"), &d);
-        auto* folder_btn = new QPushButton(QStringLiteral("Folder of frames\u2026"), &d);
-        row->addWidget(files_btn);
-        row->addWidget(folder_btn);
-        row->addStretch(1);
-        auto* seq = new QCheckBox(QStringLiteral("Image sequence: numbered frames come in as one clip"), &d);
-        seq->setObjectName(QStringLiteral("mediaImportSequence"));
-        seq->setChecked(QSettings().value(QStringLiteral("media/importSequence"), false).toBool());   // off: phone photos are numbered too
-        seq->setToolTip(QStringLiteral("Pick one frame of shot_0001.exr to shot_0240.exr (or all of them) and the sequence is one "
-                                       "clip. Off: every image is a clip of its own"));
-        auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &d);
-        box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Import"));
-        box->button(QDialogButtonBox::Ok)->setEnabled(false);
-        v->addLayout(row);
-        v->addWidget(what);
-        v->addWidget(seq);
-        v->addWidget(box);
-        auto picked = std::make_shared<QStringList>();
-        auto show = [what, box, picked] {
-            QStringList names;
-            for (const QString& p : *picked) names << QFileInfo(p).fileName();
-            what->setText(picked->isEmpty() ? QStringLiteral("Nothing picked yet.")
-                                            : QStringLiteral("%1 picked: %2").arg(picked->size()).arg(names.mid(0, 6).join(QStringLiteral(", ")) +
-                                                                                                     (names.size() > 6 ? QStringLiteral(", \u2026") : QString())));
-            box->button(QDialogButtonBox::Ok)->setEnabled(!picked->isEmpty());
-        };
-        connect(files_btn, &QPushButton::clicked, &d, [&d, picked, show] {
-            const QStringList f = QFileDialog::getOpenFileNames(&d, QStringLiteral("Videos and images"), {}, open_file_filter());
-            for (const QString& p : f) if (!picked->contains(p)) *picked << p;
-            show();
-        });
-        connect(folder_btn, &QPushButton::clicked, &d, [&d, picked, show] {
-            const QString f = QFileDialog::getExistingDirectory(&d, QStringLiteral("A folder of frames"));
-            if (!f.isEmpty() && !picked->contains(f)) *picked << f;
-            show();
-        });
-        connect(box, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-        connect(box, &QDialogButtonBox::rejected, &d, &QDialog::reject);
-        if (d.exec() != QDialog::Accepted || picked->isEmpty()) return;
-        QSettings().setValue(QStringLiteral("media/importSequence"), seq->isChecked());
+    // 1.5 (Ahmed, 3-4 Dec 2026): one Import, straight to the file picker (no dialog in front of it, no "folder of
+    // frames" button): videos and images; with Detect image sequences on (the Media panel's ⋯ menu, on by default),
+    // a numbered frame brings its sequence in as one clip (media_import_paths). Files dropped on the panel too.
+    auto bring_in = [this, import](const QStringList& picked) {
         QStringList notes;
-        import(media_import_paths(*picked, seq->isChecked(), &notes));
+        import(media_import_paths(picked, MediaPanel::detect_sequences(), &notes));
         for (const QString& n : notes) log(QStringLiteral("Media: ") + n);
         if (!notes.isEmpty()) statusBar()->showMessage(notes.back(), 10000);
+    };
+    media_panel_->imported = bring_in;
+    media_panel_->import_media = [this, bring_in] {
+        const QString last = QSettings().value(QStringLiteral("media/importDir")).toString();
+        const QStringList files = QFileDialog::getOpenFileNames(
+            this, QStringLiteral("Import videos, images or image sequences"), last, media_import_filter());
+        if (files.isEmpty()) return;
+        QSettings().setValue(QStringLiteral("media/importDir"), QFileInfo(files.front()).absolutePath());
+        bring_in(files);
+    };
+    media_panel_->import_files = media_panel_->import_media;
+    {   // Ctrl+I, as an NLE's Import
+        auto* a = new QAction(QStringLiteral("Import media"), this);
+        a->setObjectName(QStringLiteral("mediaImportAction"));
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+I")));
+        a->setShortcutContext(Qt::WindowShortcut);
+        connect(a, &QAction::triggered, this, [this] {
+            if (media_panel_ && media_panel_->import_media) media_panel_->import_media();
+        });
+        addAction(a);
+    }
+    // 1.5: relink, as an NLE's: one clip to where its file is now, or every offline clip found under a folder.
+    media_panel_->relink_one = [this](const QString& from) {
+        const MediaClip* c = library_->find(from);
+        if (!c) return;
+        const bool seq = c->kind == "folder";
+        const QString start = QFileInfo(QFileInfo(from).absolutePath()).exists() ? QFileInfo(from).absolutePath()
+                                                                                  : QSettings().value(QStringLiteral("media/importDir")).toString();
+        const QString picked = QFileDialog::getOpenFileName(
+            this, seq ? QStringLiteral("Relink %1: pick one frame of the sequence").arg(c->name())
+                      : QStringLiteral("Relink %1").arg(c->name()),
+            start, media_import_filter());
+        if (picked.isEmpty()) return;
+        const QString to = seq ? QFileInfo(picked).absolutePath() : picked;
+        if (relink_media(from, to)) statusBar()->showMessage(QStringLiteral("Relinked %1").arg(QFileInfo(to).fileName()), 8000);
+    };
+    media_panel_->relink_offline = [this] {
+        const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("Find the offline clips in this folder (and the folders in it)"),
+                                                              QSettings().value(QStringLiteral("media/importDir")).toString());
+        if (dir.isEmpty()) return;
+        const int n = relink_offline_in(dir);
+        statusBar()->showMessage(QStringLiteral("Relinked %1 offline clip%2").arg(n).arg(n == 1 ? "" : "s"), 10000);
     };
     media_panel_->clear_vram = [this] {
         const QString s = clear_vram();
@@ -3900,29 +4401,92 @@ void MainWindow::note_media(const QString& path) {
     scan_media({path});   // 1.2.6: its smart bins, if it was not scanned yet
 }
 
+bool MainWindow::relink_media(const QString& from, const QString& to) {
+    if (!library_) return false;
+    const QString was = MediaLibrary::clean(from);
+    if (!library_->relink(from, to)) {
+        log(QStringLiteral("Media: could not relink %1 to %2 (not there, or already in Media)").arg(QFileInfo(from).fileName(), to));
+        return false;
+    }
+    log(QStringLiteral("Media: relinked %1 to %2").arg(QFileInfo(was).fileName(), QDir::toNativeSeparators(to)));
+    save_library();
+    mark_dirty();
+    if (media_panel_) media_panel_->refresh();
+    scan_media({to});
+    return true;
+}
+
+int MainWindow::relink_offline_in(const QString& folder) {
+    if (!library_) return 0;
+    std::vector<const MediaClip*> offline;
+    for (const MediaClip& c : library_->clips())
+        if (c.offline()) offline.push_back(&c);
+    if (offline.empty()) return 0;
+    // Every file and folder name under it, a bounded walk (a whole drive is not walked forever).
+    std::map<QString, QString> files, dirs;
+    QDirIterator it(folder, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    for (int n = 0; it.hasNext() && n < 200000; ++n) {
+        const QString p = it.next();
+        const QFileInfo fi = it.fileInfo();
+        auto& m = fi.isDir() ? dirs : files;
+        m.try_emplace(fi.fileName().toLower(), p);
+    }
+    QStringList pairs_from, pairs_to;
+    for (const MediaClip* c : offline) {
+        const auto& m = c->kind == "folder" ? dirs : files;
+        if (const auto f = m.find(c->file_name().toLower()); f != m.end()) {
+            pairs_from << c->path;
+            pairs_to << f->second;
+        }
+    }
+    int n = 0;
+    for (qsizetype i = 0; i < pairs_from.size(); ++i) n += relink_media(pairs_from[i], pairs_to[i]) ? 1 : 0;
+    log(QStringLiteral("Media: relinked %1 of %2 offline clips from %3").arg(n).arg(offline.size()).arg(QDir::toNativeSeparators(folder)));
+    return n;
+}
+
 void MainWindow::scan_media(const QStringList& paths) {
     if (!library_) return;
     for (const QString& p : paths) {
         const MediaClip* c = library_->find(p);
-        if (!c || c->scanned() || scan_queue_.contains(c->path) || !QFileInfo::exists(c->path)) continue;
+        // 1.5: a clip from before the bin's columns (no metadata yet) is looked at again too.
+        if (!c || (c->scanned() && !c->meta.isEmpty()) || scan_queue_.contains(c->path) || c->path == scan_current_ ||
+            !QFileInfo::exists(c->path))
+            continue;
         scan_queue_ << c->path;
+        ++scan_total_;
     }
     if (!scan_running_) run_next_scan();
+    show_scan_progress();
+}
+
+void MainWindow::show_scan_progress() {
+    if (!media_panel_) return;
+    QStringList busy = scan_queue_;
+    if (!scan_current_.isEmpty()) busy.prepend(scan_current_);
+    media_panel_->set_busy(busy);
+    media_panel_->set_progress(scan_done_, scan_total_);
+    if (scan_queue_.isEmpty() && scan_current_.isEmpty()) scan_total_ = scan_done_ = 0;
 }
 
 void MainWindow::run_next_scan() {
     if (scan_queue_.isEmpty()) {
         scan_running_ = false;
+        scan_current_.clear();
+        show_scan_progress();
         return;
     }
     scan_running_ = true;
     const QString path = scan_queue_.takeFirst();
+    scan_current_ = path;
+    show_scan_progress();
     const QPointer<MainWindow> self(this);
     // Off the UI thread (a movie is three ffmpeg seeks); the answer comes back on it.
     std::thread([path, self] {
         MediaScan s = scan_media_file(path);
         QMetaObject::invokeMethod(qApp, [self, s = std::move(s)] {
             if (!self) return;
+            ++self->scan_done_;
             self->apply_media_scan(s);
             self->run_next_scan();
         }, Qt::QueuedConnection);
@@ -3941,7 +4505,10 @@ void MainWindow::apply_media_scan(const MediaScan& s) {
         c->clipped = c->clipped || s.clipped_pct >= kScanClippedPct;
         c->crushed = c->crushed || s.crushed_pct >= kScanCrushedPct;
         if (c->info.isEmpty()) c->info = s.info;
+        if (c->length.isEmpty() || (c->kind == "movie" && !s.length.isEmpty())) c->length = s.length;
+        if (!s.meta.isEmpty()) c->meta = s.meta;   // 1.5: the bin's columns and the inspector
         if (media_panel_ && media_panel_->thumb(c->path).isNull() && !s.thumb.isNull()) media_panel_->set_thumb(c->path, s.thumb);
+        if (media_panel_ && !s.strip.empty()) media_panel_->set_strip(c->path, s.strip);   // 1.5: scrubbing on hover
     }
     save_library();
     if (media_panel_) media_panel_->refresh();
@@ -3987,7 +4554,7 @@ void MainWindow::open_media_list(const QStringList& paths) {
     if (there.size() > 1 && media_panel_) {
         media_panel_->select(there);
         const QString s = QStringLiteral("Opened %1. A folder or a movie is a shot of its own: the other %2 stay selected in Media "
-                                         "(right-click \u203a Add to batch queue renders them all)")
+                                         "(right-click \u203a Add to queue renders them all)")
                               .arg(QFileInfo(there.front()).fileName())
                               .arg(there.size() - 1);
         log(s);
@@ -3998,7 +4565,7 @@ void MainWindow::open_media_list(const QStringList& paths) {
 QString MainWindow::clear_vram() {
     QString s;
     if (render_busy() || genfill_running() || batch_running()) {
-        s = QStringLiteral("Clear VRAM: not while a render, the batch or an AI fill runs (it uses that memory); stop it first.");
+        s = QStringLiteral("Clear VRAM: not while a render, the queue or an AI fill runs (it uses that memory); stop it first.");
     } else {
         QStringList freed, kept;
         if (genfill_server_) {
@@ -4084,7 +4651,7 @@ int MainWindow::batch_add_media(const QStringList& paths, QString* why) {
     if (whole.output == "still") whole.output = "sequence";
     add(ranges, whole);
     q.touch();
-    QString s = QStringLiteral("Batch: added %1 clip%2 from Media (%3 in the queue)")
+    QString s = QStringLiteral("Queue: added %1 clip%2 from Media (%3 in the queue)")
                     .arg(added).arg(added == 1 ? "" : "s").arg(q.jobs().size());
     if (!missing.isEmpty()) s += QStringLiteral("; not found: ") + missing.join(QStringLiteral(", "));
     log(s);

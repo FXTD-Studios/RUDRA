@@ -40,6 +40,21 @@ Help > Check for updates... then checks once, only when you choose it.
 GitHub, Hugging Face, PyPI, PyTorch and the host of www.fxtdstudios.com have their own
 privacy policies for the requests they receive.
 
+## 3. On Windows: Microsoft's DirectML
+
+On Windows, RUDRA runs its models on the GPU with ONNX Runtime and Microsoft DirectML
+(onnxruntime.dll and DirectML.dll, beside RUDRA.exe). Neither opens a network connection of its own.
+
+- ONNX Runtime's official builds can write telemetry events (on Windows through Windows' event
+  tracing, on by default). RUDRA turns them off when it starts, on every system (since 1.5.0).
+- DirectML writes diagnostic events through Windows' event tracing too, and RUDRA cannot turn
+  those off. Windows decides whether events like these are sent to Microsoft, under your
+  Windows diagnostic data setting (Settings > Privacy & security > Diagnostics & feedback).
+  They are covered by DirectML's licence (DirectML-LICENSE.txt in the licenses folder, section 2)
+  and by Microsoft's privacy statement, https://aka.ms/privacy. Nothing goes to FXTD Studios.
+
+The macOS and Linux builds do not use DirectML.
+
 ## Questions
 
 Ask at https://github.com/FXTD-Studios/RUDRA/issues. This policy is part of RUDRA's code

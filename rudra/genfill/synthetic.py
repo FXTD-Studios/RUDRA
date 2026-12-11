@@ -23,9 +23,16 @@ def write_master(folder: Path, n=7, h=48, w=64, ap0=False, half=False):
         if ap0:
             img = convert(img, 'ap1', 'ap0')
         dt = np.float16 if half else np.float32
-        ch = {'R': img[..., 0].astype(dt), 'G': img[..., 1].astype(dt), 'B': img[..., 2].astype(dt),
-              'rudra.reconstructed': mask.astype(dt)}
+        ch = {'R': img[..., 0].astype(dt), 'G': img[..., 1].astype(dt), 'B': img[..., 2].astype(dt)}
         hdr = {'compression': OpenEXR.NO_COMPRESSION, 'type': OpenEXR.scanlineimage,
                'chromaticities': AP0 if ap0 else AP1, 'rudra:container': 'test'}
-        OpenEXR.File(hdr, ch).write(str(folder / f'shot.{1001 + i:06d}.exr'))
+        name = f'shot.{1001 + i:06d}.exr'
+        if ap0:   # 1.5: as Deliver writes ACES 2065-1: RGB only, the mask in mask/<frame>.exr (R = G = B)
+            (folder / 'mask').mkdir(exist_ok=True)
+            m = mask.astype(dt)
+            OpenEXR.File({'compression': OpenEXR.ZIP_COMPRESSION, 'type': OpenEXR.scanlineimage},
+                         {'R': m, 'G': m, 'B': m}).write(str(folder / 'mask' / name))
+        else:
+            ch['rudra.reconstructed'] = mask.astype(dt)
+        OpenEXR.File(hdr, ch).write(str(folder / name))
     (folder / 'provenance.json').write_text('{"test": true}')

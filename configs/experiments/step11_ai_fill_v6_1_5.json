@@ -1,0 +1,135 @@
+{
+  "name": "step11_ai_fill_v6_1_5",
+  "purpose": "RUDRA 1.5 Step 11 (docs/PLAN_1_5.md Phase 4): AI fill v6 for regions with nothing left to recover (a blown sky, a lamp core), painted in ACEScct so it draws light levels, distilled from 30 steps to about 8.",
+  "registered": "2026-11-30, before any v6 training",
+  "registered_before_training": true,
+  "status": "closed: v6 not shipped (result_2026_12_02); fallback v5 at 20 steps",
+  "base": "AI fill v5 (the shipped LoRA), its training recipe and provenance; v6 changes only what is listed under model",
+  "data": {
+    "train": "as v5 (CC0 Poly Haven and FXTD's own footage, every evaluation scene excluded), plus the 1.5 mix:v2 camera moves' train split; no Netflix footage in v6's training unless an amendment says so before training",
+    "check_shots": "the ten check shots, 04 included (04 analytic failed gate T at 0.226 stop in 1.3.1)",
+    "held_out_truth": "clipped regions of the frozen test sets of Step 10 whose HDR truth is known (Meridian test, moves test)"
+  },
+  "model": {
+    "space": "ACEScct",
+    "mask": "limited to the mask; the per-region fallback kept; mirrored pre-roll for frame 1 (saturated regions: out of v6, amendment_2026_12_01_data)",
+    "auto_mask": "fill only where Step 10's model has nothing to work with; if Step 10 fails, today's clipped areas (max(R,G,B) at the fill's threshold, code 250 by default)",
+    "speed": "distil 20 steps to 8 (amendment_2026_12_01_distill; the steps amendment moved the teacher from 30 to 20); FP8 not in v6",
+    "replaces": "v4's region re-render"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) 5 minutes or less per shot on Ahmed's GPU for a 100-frame 1080p shot (median of the ten check shots); (2) flicker under 0.10 EV (T-gate p95) on every check shot, 04 included; (3) no pixel changed outside the mask (gate O, bit for bit); (4) closer to the held-out truth than no fill: PU21-PSNR inside the clipped regions above the analytic master's, paired bootstrap interval above zero; (5) the R contract where it applies (r_safe_blend), and the settle (rudra/genfill/settle.py) still passing",
+    "fallback": "if the gate fails, 1.5 ships AI fill v5 at Step 7's speed"
+  },
+  "after_pass": "app, OFX and Radiance use v6; the LoRA on Hugging Face with its card and licence (Ahmed publishes)",
+  "compute": "GPU runs only at night or when Ahmed says the GPU is free",
+  "note_2026_11_30": {
+    "finding": "AI fill already paints in ACEScct: rudra/genfill/encoding.py maps scene-linear ACEScg to the Wan VAE's range through ACEScct (M = 2^14) since v1. 'v6 in ACEScct' is therefore not a change; v6's changes are the rest of model: the mix:v2 camera moves in the clip store, a mirrored pre-roll for frame 1, saturated regions covered, the region re-render (v4) replaced, distillation to about 8 steps.",
+    "trainer": "training/genfill_train.py (Wan2.1-VACE LoRA, rectified flow), --init-lora the v5 LoRA, as v5 was trained from v4.2",
+    "before_training": "(1) the Step 7 steps test and FP8 (tmp/STEPS_TEST_1_5.ps1) fix the step count distillation aims for; (2) the camera moves' training clips added to the v5 store with tools/build_genfill_clips.py; (3) an amendment with the exact arguments, registered before the run"
+  },
+  "amendment_2026_12_01_steps": {
+    "registered_before": "any v6 training",
+    "steps_test": "tmp/STEPS_TEST_1_5.ps1, reports/steps_test_1_5_2026-12-01_1818.txt, fills in G:/rudra_training/steps_1_5: v5 on the analytic route, fallback regions, settle 0.25, on 09V and 04 at 30/20/15/12 steps. Flicker p95 0.030-0.036 (09V) and 0.094-0.095 (04) at every count; stripes on 09V 0.0215 / 0.0261 / 0.0299 / 0.0362 (limit 0.03; 04 has no stripe measurement); 04's L gate fails at every count (a v5 weakness on 04, not the step count).",
+    "decision": "Ahmed, 1 Dec 2026: 20 steps (15 is the lowest that passes but with no margin on stripes). The app's AI fill default goes from 30 to 20 (GenFillOptions.steps). v6's teacher for distillation runs at 20 steps; the distillation target stays about 8.",
+    "speed_finding": "on 04 the total time hardly moves with the step count (18.6 / 19.2 / 18.1 / 15.6 minutes): after the model each frame takes about 10 s to finish and write (09V: about 9.5 s). The 5-minute gate needs that per-frame work cut, not only fewer steps; it is profiled before the v6 run.",
+    "fp8": "not tested; decided separately if tested"
+  },
+  "amendment_2026_12_01_data": {
+    "registered_before": "any v6 clip was built and any v6 training",
+    "moves": "The registration's 'plus the 1.5 mix:v2 camera moves' train split' cannot be taken as written: those clips are 9 frames (the fill trains on 33-frame windows) and they are renders of the same Poly Haven panoramas the v5 clip store already renders its own camera moves from (1,457 scenes, 8,982 clips). v6 therefore trains on the v5 store's renders of the moves' train-split panoramas, which it already holds, and on no mix:v2 file.",
+    "leakage_found": "The v5 store holds 563 clips (94 scenes) rendered from panoramas the mix:v2 moves hold out (test 50 scenes, val 44): the scenes Step 10 and v6's gate part (4) measure on. tools/genfill_v6_weights.py writes sampling_v6.json: v5's weights with those clips at 0 and out of the dev monitor (8,116 train clips drawn).",
+    "gate_4_correction": "v6 starts from the v5 LoRA (--init-lora), which was trained on those 563 clips, so the moves test is not held out from v6 whatever v6's own data. Gate part (4) is therefore decided on Meridian test alone (never in any AI fill training); the moves test is reported, not gated. The other parts are unchanged.",
+    "netflix": "no Netflix footage in v6's training (as registered; no amendment adds it)",
+    "saturated_regions": "taken out of v6 (Ahmed, 1 Dec 2026): saturated highlights stay the master's (composite.neutral_weight, as v5); covering them needs new clips, a gradient-continuing level and its own check on 07V, and becomes its own experiment after 1.5",
+    "preroll": "mirrored pre-roll: an inference change (fill_master preroll / --preroll), no training change; v6 is run and gated with preroll 8 (its value fixed in the arguments amendment)"
+  },
+  "amendment_2026_12_01_distill": {
+    "registered_before": "any v6 distillation run (smoke or full)",
+    "decision": "Ahmed, 1 Dec 2026 (option b): no further LoRA training on the store. v6 is the v5 LoRA distilled from its 20-step sampler (the steps amendment) to an 8-step student. model.speed now reads: distil 20 steps to 8; FP8 is not part of v6. mask, auto_mask and the pre-roll are as registered and amended.",
+    "solver": "the student is sampled with Euler on the app's own shifted flow sigmas (UniPC's table at 8 steps, flow shift 3: 1.0, 0.9546, 0.9001, 0.8336, 0.7504, 0.6435, 0.501, 0.3017, 0). rudra/genfill/model.py FillSettings.solver ('unipc' default, 'euler' for v6), run.py --solver. Every LoRA before v6 keeps 'unipc'. tests/test_genfill_distill.py checks that the trainer's sampler and the app's give the same latents.",
+    "trainer": "training/genfill_distill.py. Teacher: the v5 LoRA (sha256 5c5d4ab4...e6), frozen, 20 UniPC steps from fresh noise per clip, keeping each step's state and velocity. Student: a second copy of the v5 LoRA, the only thing trained. For each of the 8 student steps k, from the teacher's state at sigma_k the student's velocity is trained toward the one that lands on the teacher's state at sigma_(k+1), weighted 1 + 4 inside the fill mask (as v5's flow loss). The teacher's state at a sigma not on its table is its last state above moved on by its own velocity. AdamW, lr 5e-5, warmup 20, one clip per optimiser step, gradient checkpointing, bf16 autocast.",
+    "data": "the v5 clip store with sampling_v6.json (amendment_2026_12_01_data): the 563 held-out-scene clips are never drawn and not in the dev monitor. Base prompt only (as v5's training).",
+    "monitor": "dev gap: on 8 dev clips spread through the dev set, fixed noise, the student's whole 8-step Euler sample against the teacher's whole 20-step sample (weighted mean squared latent difference); step 0 is the v5 LoRA itself at 8 Euler steps. Reported, not used to pick a save: the last save is the result. Tiny-model check (cloud, CPU): the gap fell from 0.0116 to 0.0033 in 150 steps on a held-out dev clip.",
+    "smoke": "tmp/V6_DISTILL.ps1 -Smoke: 30 optimiser steps, saves at 15 and 30, 4 dev clips. It must show (a) the dev gap at 30 below step 0's and (b) the seconds per step, from which the full run's step count is set in the arguments amendment before the full run. If (a) fails, stop: Claude and Ahmed decide (lr, or v5 at 20 steps ships).",
+    "full": "tmp/V6_DISTILL.ps1 -Full: until --steps or 10 hours, saves every 100 steps; resumable with -InitStudent <last save> (the optimiser starts afresh, recorded in the report).",
+    "gate": "unchanged (parts 1 to 5), run on the student at 8 Euler steps with preroll 8 and fast_low on (the arguments amendment fixes these before scoring). No other step count is tried after the gate is seen; if the student fails, the registered fallback holds (1.5 ships v5, now at 20 steps).",
+    "smoke_result": {
+      "run": "G:/rudra_training/v6_distill_smoke_20261201_2307 (30 steps, 4 dev clips)",
+      "dev_gap": {
+        "0": 0.003258,
+        "15": 0.001215,
+        "30": 0.001755
+      },
+      "rule_a": "pass: at 30 the gap is 46 % under step 0's (it was 63 % under at 15; 4 dev clips, one noise each, so the monitor is noisy)",
+      "seconds_per_step": "32 (teacher 11.9, student 20.2 for its 8 segments), plus about 2 minutes per save for the 8-clip dev gap",
+      "lr": "kept at 5e-5 as registered"
+    }
+  },
+  "amendment_2026_12_01_gate4": {
+    "registered_before": "any v6 fill was scored (the v5 reference may be scored first; it decides nothing)",
+    "tool": "tools/genfill_gate4.py (tests/test_genfill_gate4.py), run by tmp/V6_GATE4.ps1",
+    "frames": "the Step 10 frozen frames (configs/compare_set_step10.json) whose clipped region (source max code >= 250 at 960 wide, as Step 10 scored) has at least 200 pixels; chosen from the codes alone and written to selection.json before any fill. Meridian is gated; the moves are reported.",
+    "clip": "Meridian: the frame repeated 9 times (the frozen set holds every 30th frame, no neighbours; Step 10 scored Meridian the same way). Moves: the frame's own 9-frame clip. The scored frame is the middle one.",
+    "master": "the 1.5 analytic route without the fill: BT.1886 with the shoulder above code 165 (step10_baselines.analytic), in ACEScg, white 1.0 = 203 nits",
+    "fill": "fill_master with the app's AI fill v5 arguments on the analytic route (native/app/genfill_job.cpp genfill_arguments with s.v5: condition bt1886, tau-high 240, tau-low -1, feather 8, seed 0, hue source, colour 0.3, level 3.3, smooth 0.8, dip 0.3, independent, calm 0.9, full-last, hold-clipped thin, blend-still 0.95, hold-calm 0.95, settle 0.25, no fallback, window 33, overlap 8, working area 832 x 480) and v6's: 8 Euler steps, preroll 8, fast_low",
+    "measure": "inside the clipped region of the scored frame: luminance PU21-PSNR at -3 EV (gated), 0 and +3 EV (reported), after the master's mid-tone exposure fit (codes 40-110, step10_baselines.fit; the fill leaves the mid-tones alone, so one fit serves both); median level against the truth in stops (reported)",
+    "gate": "Meridian: the fill's PU21-PSNR at -3 EV minus the master's, mean over frames, 95 % interval by bootstrap over shots (20,000 draws, seed 20261201, step10_baselines.cluster_bootstrap); part (4) passes when the interval's lower end is above 0",
+    "reference": "v5 at 20 UniPC steps without preroll or fast_low, scored the same way and reported beside v6 (not gated: 1.5 ships it as the fallback either way)"
+  },
+  "amendment_2026_12_01_arguments": {
+    "registered_before": "any v6 fill (the distillation's step count is added after the smoke run, before the full run)",
+    "inference": "8 Euler steps (FillSettings.solver 'euler'), mirrored preroll 8, fast_low on (Rerender.fast_low), the fill pipelined (fill_master pipeline=True: the same output bit for bit, tests/test_genfill_run.py); everything else as the app sends AI fill v5 on the re-render route (listed in amendment_2026_12_01_gate4), no fallback (the app's re-render route sends none; the steps test's 'regions' was the shot check's option)",
+    "master": "the 1.5 analytic route: BT.1886 shoulder (rudra-native master analytic, source_curve bt1886_shoulder)",
+    "auto_mask": "Step 10 failed, so the fill's mask is today's clipped areas: the fill's own temporal mask at tau-high 240, as the app sends on the re-render route (the 'code 250' in model.auto_mask is GenFillOptions.tau_high, used off the re-render route). No new code.",
+    "check_shots": "the ten in D:\\video (Step 10's frozen list: 01V 02V 03V 04V 07V 09V fire Porch testwindow water) and D:\\v02\\04.mp4 (the '04' the gate names, which failed T in 1.3.1), analytic route, tmp/V6_CHECK_SHOTS.ps1. Part (1) is the median fill time (genfill.json seconds, model loaded, no master or stills) over the ten in D:\\video; parts (2) and (3) on all eleven.",
+    "part_5": "the R contract does not apply: the re-render route blends plainly and does not keep the codes inside the mask (as v4 and v5); the settle runs on every gated fill (0.25) and its tests pass",
+    "full_run_steps": "1000 (32 s a step: about 9 hours, plus about 2 minutes per save every 100 steps); --max-hours 10 stays as the guard. Set from the smoke run, before the full run."
+  },
+  "result_2026_12_02": {
+    "run": "G:/rudra_training/research_genfill_v6_20261202_0034 (496 steps: stopped by the 10-hour limit; about 6 hours ran at a quarter speed, something else on the GPU)",
+    "dev_gap": {
+      "0": 0.01307,
+      "100": 0.03374,
+      "200": 0.03273,
+      "300": 0.01272,
+      "400": 0.05919,
+      "496": 0.01331
+    },
+    "finding": "the student ends level with v5 run at 8 Euler steps (0.0133 vs 0.0131) and swings on the way: the distillation as registered did not bring the 8-step sample closer to the 20-step teacher",
+    "decision": "Ahmed, 2 Dec 2026: v6 is not gated and not shipped; the registered fallback ships (AI fill v5 at 20 steps), with the pipelined fill (same output, faster). No save was chosen by the monitor.",
+    "note_for_later": "v5 itself at 8 Euler steps matched the trained student: a fast v5 mode is worth its own registration and gates after 1.5"
+  },
+  "amendment_2026_12_02_shot_check": {
+    "registered_before": "the shot check's gate C is changed or any fill is scored with the change; registered after the fresh v5 fills (fallback v5 at 20 steps, tmp/V5_FRESH_FILLS_1_5.ps1) were scored with the old C, so this is a change made after seeing results and is disclosed as one",
+    "seen_first": "G:/rudra_training/v5_fresh_1_5/{v02_04,01V,03V}/analytic/gates_15.json: O 0 px and T 0.079 / 0.073 / 0.070 on all three; old C (master against the SDR read as BT.1886) passes on 01V and fails on 04 (bright saturation +40 %, hue median 3.7 deg) and 03V (+75 %, 7.5 deg). The 1.3.1 BT.1886 master of 04 measured bright -0 % / 0.04 deg with the same tool (tmp/shot_check_1_3_0/04_1_3_1_verdict.json), so the failure is the 1.5 default Source (BT.1886 shoulder, per channel), which the master carries before any fill runs",
+    "change": "gate C scores the fill: per SDR code range (colour_gate RANGES, 10-250), inside rudra.generated > 0, the fill's Oklab saturation and hue against the master's (colour_gate.measure_pair), same tolerances (10 %, 3 deg), pixels with master C/L >= 0.05 for hue; fewer than 500 pixels in every range -> C n/a. The master against the SDR is still measured on the same frames and reported as C_master (pass/fail written, not gated)",
+    "verdict_line": "shot_gates.py's own verdict follows run_shot_check's pass rule (O true, T not false, C not false); L and S stay reported only. Before, it also required L, so every shot printed FAIL while the check's rule passed",
+    "tools": "tools/colour_gate.py (measure_pair, tests/test_colour_gate_2026_11_25.py), tmp/09V_test/v4_gates/shot_gates.py (pre-edit copy shot_gates.py.pre15), run_shot_check.py (rule text)",
+    "release_consequence": "the master's colour shift is a property of the Source, not of the fill: reported in the release notes as a known limit of the default Source, with plain BT.1886 as the choice when bright colour matters; the plain-BT.1886 claim is checked on 03V (tmp/BT1886_COLOUR_1_5.ps1) before the notes say it",
+    "result_2026_12_02": {
+      "gates_15c": "G:/rudra_training/v5_fresh_1_5/{v02_04,01V,03V}/analytic/gates_15c.json",
+      "C_fill": "fails on all three, bright range only (no fill pixels below code 230): saturation -10 % / -24 % / -26 % (04 / 01V / 03V), hue median 0.2 / 6.0 / 3.2 deg",
+      "C_master": "01V pass (+6 %, 1.5 deg), 04 fail (+40 %, 3.7 deg), 03V fail (+75 %, 7.5 deg); unchanged from gates_15",
+      "against_the_sdr_inside_the_mask": "the same pixels against the SDR read as BT.1886: master +280 % / +295 % / +285 % saturation, fill +242 % / +200 % / +184 %; hue 24 / 14 / 23 deg master, 23 / 17 / 23 deg fill. The fill moves saturation toward the SDR, not away; these are near-white pixels (codes 230-250, mean mask 0.6-1.0) where the SDR's own C/L is small, so the ratios are large and hue is unsteady",
+      "reading": "with the master as reference, C fails the fill for pulling the shoulder's over-saturation back toward the SDR. The amendment's reference (the master) is the wrong one for these pixels. Not changed again here: a second change after seeing results is Ahmed's call. Candidate (not registered): inside the mask the fill is no further from the SDR than the master, in saturation and in hue, within the same tolerances"
+    },
+    "bt1886_check_2026_12_02": {
+      "run": "tmp/BT1886_COLOUR_1_5.ps1, reports/bt1886_colour_1_5_2026-12-02_2217.txt: analytic masters with Source bt1886 from the fresh fills' stills, tools/colour_gate.py",
+      "bt1886": "03V, 04, 01V: every range pass (saturation 0.0-0.1 %, hue 0.0-0.1 deg)",
+      "bt1886_shoulder": "03V bright +74.9 % / 7.5 deg FAIL, 04 bright +40.3 % / 3.7 deg FAIL, 01V bright +6.4 % / 1.5 deg pass; shadows and mid-tones pass",
+      "consequence": "docs/RELEASE_NOTES_1.5.0.md, Source: known limit of the default, plain BT.1886 named as the choice when bright colour matters"
+    }
+  },
+  "amendment_2026_12_02_shot_check_b": {
+    "registered_before": "gate C is changed again or any fill is scored with it; Ahmed's decision, 2 Dec 2026 21:54. Second change after seeing results (amendment_2026_12_02_shot_check.result_2026_12_02), disclosed as one",
+    "change": "gate C: inside rudra.generated, per SDR code range (10-250), the fill is no further from the SDR (read through --source, BT.1886 by default) than the master: |fill saturation change| <= |master saturation change| + 10 %, and fill hue median <= master hue median + 3 deg, both against the SDR on the same pixels (colour_gate.no_further). Ranges under 500 pixels are n/a; C is n/a when every range is",
+    "replaces": "amendment_2026_12_02_shot_check's 'fill against the master' for gate C; the master against the SDR stays reported as C_master, and the fill against the master stays reported as C_fill_vs_master",
+    "unchanged": "O, T, the pass rule (O true, T not false, C not false), tolerances"
+  },
+  "decision_2026_12_05_fp8": {
+    "decision": "Ahmed, 5 Dec 2026: FP8 is not part of Step 7. Step 7's speed item is closed at 20 steps (decision of 1 Dec) with the pipelined fill (2 Dec: the same output; 04 7.9, 01V 9.1, 03V 6.6 minutes at 20 steps, reports/v5_fresh_fills_1_5_2026-12-02_1922.txt)",
+    "why": "FP8 was never built (no FP8 option in rudra/genfill; tmp/STEPS_TEST_1_5.ps1 tests step counts only) and would speed the model's part only. reports/steps_test_1_5_2026-12-05_0411.txt is a reprint of the 1 Dec fills, not a new run",
+    "later": "docs/PLAN_1_5.md Part M, Step 21 (in 1.5, Ahmed 5 Dec 2026): profile the pipelined fill; fast v5 mode (8 Euler steps) by its own registration; FP8 only if the profile shows the transformer is the largest share"
+  }
+}

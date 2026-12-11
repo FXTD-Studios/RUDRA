@@ -66,6 +66,9 @@ training/input.jpg
 # Documentation that is meant to be read, and the two model cards, one of which
 # a test reads off disk.
 !/docs/*.md
+# The licences folder's README travels in every package (scripts/package_*: docs/licenses/*); 9 Dec 2026, row 64:
+# it had never been committed, so CI's packages went without it.
+!/docs/licenses/README.md
 !/STATUS.md
 # The native build guide, linked from the root README.
 !/native/README.md
@@ -163,3 +166,13 @@ SCRUB_TRAILERS.txt
 /rudra_src.tgz
 /rudra_files.txt
 /ci_failed_*.txt
+
+# FXTD Studios datasets: the real names behind the labels (set A, B, ...) stay on this machine only (6 Dec 2026)
+configs/local/
+
+# 6 Dec 2026: CTest's run cache and training runs (checkpoints, run.json): never committed, as before
+/Testing/
+/runs/
+
+# 8 Dec 2026 (1.5 release, row 66): the AI assistant's output folder, kept out of every clone (it was only in .git/info/exclude)
+Claude outputs/

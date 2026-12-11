@@ -325,7 +325,8 @@ void read_png(Bytes b, StillColour& out) {
             const int cp = data[0];
             out.recognised = cp == 1 || cp == 9 || cp == 12;
             out.primaries = cp == 9 ? Primaries::Rec2020 : cp == 12 ? Primaries::P3D65 : Primaries::Rec709;
-            out.profile = "cICP colour primaries " + std::to_string(cp);
+            out.cicp_transfer = data[1];
+            out.profile = "cICP colour primaries " + std::to_string(cp) + ", transfer " + std::to_string(*out.cicp_transfer);
         } else if (std::memcmp(type, "iCCP", 4) == 0 && !have_cicp) {
             const auto nul = std::find(data.begin(), data.end(), std::uint8_t(0));
             if (nul != data.end() && std::size_t(nul - data.begin()) + 2 <= data.size()) {

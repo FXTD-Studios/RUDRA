@@ -5,6 +5,10 @@
 // the playhead on its own thread, a few frames ahead, at the preview's size;
 // the frame engine's loader takes them from here, and falls back to the
 // per-frame path for anything this decoder is not producing.
+//
+// 11 Dec 2026: starting it reads nothing of the movie when the shot's stream is passed in (start() is called on the UI
+// thread, at every Play and every turn of the loop), and a movie with no colour tags plays through it like any other:
+// ffmpeg converts to RGB here exactly as the per-frame path does, so the frames are the same.
 
 #include <condition_variable>
 #include <filesystem>
@@ -15,6 +19,7 @@
 #include <thread>
 
 #include "rudra/core/image.hpp"
+#include "rudra/media/video_probe.hpp"
 #include "rudra/platform/result.hpp"
 
 namespace rudra::app {
@@ -27,8 +32,11 @@ public:
 
     // Decodes `movie` from frame `start` (of `count`, at `fps`) in order, at
     // most `ahead` frames waiting, each fitted to `max_side` (0: full size).
+    // `stream`: the movie's video stream as the shot read it when it opened (its size is all that is used); without
+    // it the stream's headers are read here (one quick ffprobe; no frame is decoded).
     static Result<std::unique_ptr<MovieFeeder>> start(const std::filesystem::path& movie, double fps, int start,
-                                                      int count, int max_side, int ahead = 8);
+                                                      int count, int max_side, int ahead = 8,
+                                                      const std::optional<VideoStreamInfo>& stream = std::nullopt);
 
     // Frame `index` if this decoder makes it: waits for it (up to `wait_ms`)
     // when it is still to come; nullopt for a frame behind its start, after a

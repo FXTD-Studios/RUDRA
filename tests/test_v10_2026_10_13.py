@@ -65,7 +65,7 @@ def test_which_curve_a_sample_rides_on():
     assert eff(hable, False, False, False, 0.0) == idx("hable")
     assert eff(hable, True, False, False, 0.0) == idx("bt1886")            # degraded: the default
     assert eff(hable, False, True, False, 0.0) == idx("aces")              # the exposure push renders ACES
-    assert eff({"source_curve": "reinhard"}, False, False, False, 0.0) == idx("bt1886")   # not in the picker
+    assert eff({"source_curve": "filmic_s"}, False, False, False, 0.0) == idx("bt1886")   # not in the picker (1.5 added reinhard)
     assert eff({}, False, False, False, 0.0) == idx("bt1886")
 
     class One:

@@ -55,19 +55,45 @@ Feed it the SDR's own code values:
 - **Route:** Analytic, or Learned ACES 2.0. The learned route is made for SDR rendered through ACES 2.0; on other
   SDR it changes the colour (the RUDRA release notes give the numbers).
 - **Source, Recovery, Fill clipped highlights, Anchor:** the analytic route's, as in the app (greyed on the
-  learned route).
+  learned route). Source offers **ACES 2 (SDR 100 nits)** (1.5), the exact inverse of the ACES 2.0 SDR view's
+  neutral axis, as the app does; it is last in the list, so a project saved with an older RUDRA keeps its Source.
 - **Exposure, Strength, Output:** both routes. Output is scene-linear Rec.2020 or ACEScg (1.0 = 203 nits), or PQ
   Rec.2020.
 - **Luminance limit:** the app's Reconstruct › Limit to a luminance region. It limits where RUDRA reconstructs,
   and where AI fill may draw, by the SDR's brightness: Off, Highlights above, Shadows below, both, or a band, each
   edge with its Softness. Outside the limit the picture is RUDRA's plain inverse (of the Source curve on the
   analytic route, of the ACES 2.0 view on the learned route).
-- **Alpha:** the source's alpha, the luminance limit as a matte, or what AI drew (`rudra.generated`), for keying
-  or checking in the host. With a Mask, each is the mask's too.
+- **Alpha:** the source's alpha, the luminance limit as a matte, what AI drew (`rudra.generated`), the
+  reflection's share of each pixel, or what the reflection fill drew, for keying or checking in the host. With a
+  Mask, each is the mask's too.
 - **Mask** (Nuke's mask input): where RUDRA acts, the reconstruction and AI fill alike; outside it the picture is
   the plain inverse, as outside the luminance limit. **Invert mask** (in the Luminance limit group) swaps inside and
-  outside. In Resolve, limit the node with its own Power Window or qualifier instead: Resolve keys an OpenFX node
-  itself.
+  outside. In Resolve, use **RUDRA SDR to HDR (Mask)** (1.5): the same effect with a second input. Right-click the
+  node and choose **Add OFX Input** (or use the OFX node's second input), and connect a matte to it: white where
+  RUDRA acts, black where the plain inverse stays; its brightness is the mask. A Power Window or qualifier on
+  RUDRA's own node does not do this: outside it Resolve passes the node's input, the SDR, not the plain inverse.
+
+## Reflection (1.5, Experimental)
+
+The **Reflection (Experimental)** group dims a reflection on glass (a shop window, a watch face, a screen) inside
+the region the Mask marks. RUDRA does not look for glass itself: fog, fire and sky look like a reflection to it.
+
+- **Mask is for:** *Limits RUDRA* (as above) or *Marks the reflection*: the Mask then marks the glass (a window or
+  a key around it), RUDRA reconstructs the whole frame and splits the reflection off inside the Mask. Without such
+  a Mask the node says there is nothing to act on.
+- **Reflection:** how much of the reflection stays: 1, the default, is the picture as shot; 0 removes it and shows
+  what is under the glass. Where nothing of the picture was left under it, what shows is filled (Alpha › What the
+  reflection fill drew).
+- **Reflection follows Exposure** and **Glass falloff:** below 0 EV the reflection falls faster than the picture,
+  as when a polariser is turned in; Glass falloff is the stops it loses for each stop Exposure takes away, beyond
+  Exposure's own (2 by default).
+- **Show:** *Picture*, *Base (under the glass)* or *Specular (the reflection)*; Base and Specular add up to the
+  picture.
+- **Source bit depth:** 8-bit (most H.264), 10-bit (ProRes, HEVC 10-bit) or 12-bit and up: how much detail the
+  codes can still hold under a bright reflection. When in doubt, 8-bit.
+
+It is **Experimental** because it missed its 1.5 test (the release notes give the numbers): it can remove more than
+the reflection and add flicker. Play the shot through before delivery.
 
 ## AI fill (experimental)
 

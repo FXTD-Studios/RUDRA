@@ -1,0 +1,115 @@
+{
+ "name": "row20_bright_still_hold_1_5",
+ "purpose": "1.5 checklist row 20: the master's own flicker on bright pixels that hold still. Three of the ten check shots are over the 0.10 stop limit as shipped (03V 0.247, Porch 0.141, water 0.150).",
+ "registered": "8 Dec 2026, before any code, render or score of this variant. Approved by Ahmed 8 Dec 2026, 16:00.",
+ "meter": {
+  "name": "gate T on the movies RUDRA exports (the one meter for this row)",
+  "how": "tools/row20_flicker_native.py: the native CLI exports each shot of D:\\video with the default analytic master (source curve bt1886_shoulder), lossless PQ (ffv1rgb16), static hold on; tools/step10_flicker.Meter over pixels whose SDR largest code is 250 or more and whose channels all moved by 2 codes or less since the frame before: the 95th percentile of |dlog2 Y| of the export, in stops, at 960 px wide.",
+  "limit": "under 0.10 stop on every shot",
+  "not_used": "the Python stand-in (tools/row20_flicker_diagnose.py: seven shots over) and row 24b's flicker meter (02V 0.414) are other meters; neither decides this row"
+ },
+ "before": {
+  "run": "8 Dec 2026, 23:17-03:53: tmp/ROW20_FLICKER_NATIVE.ps1 -Fresh, CLI built from 2b01806 (reports/row20/native.json, .md; exports in G:\\rudra_training\\row20_flicker)",
+  "t_p95_hold_on": {
+   "01V": 0.044,
+   "02V": 0.089,
+   "03V": 0.247,
+   "04V": 0.027,
+   "07V": 0.013,
+   "09V": 0.014,
+   "fire": 0.064,
+   "Porch": 0.141,
+   "testwindow": 0.014,
+   "water": 0.15
+  },
+  "t_p95_hold_off": {
+   "01V": 0.069,
+   "02V": 0.096,
+   "03V": 0.246,
+   "04V": 0.035,
+   "07V": 0.022,
+   "09V": 0.034,
+   "fire": 0.094,
+   "Porch": 0.146,
+   "testwindow": 0.036,
+   "water": 0.155
+  }
+ },
+ "why": "The metered pixels sit at the top of the BT.1886 shoulder, whose slope turns a 1 or 2 code wobble of the SDR (compression noise) into 0.07 to 0.15 stop (reports/row20/diagnose.md: through plain BT.1886 the same pixels change 0.02 to 0.03 stop). The static hold (ShadowSmoother::hold_pixels) does not hold them: a pixel at the clip threshold (largest code 0.98) in one frame only is never held, and one clipped in both frames is released by the HDR's own change from 0.05 to 0.25 EV, which is the size of the amplified wobble itself. So the hold changes those three shots by 0.005 stop or less.",
+ "change": {
+  "rule": "native/core/src/video_predict.cpp ShadowSmoother::hold_pixels, one new reach: a pixel bright in either frame (largest code >= kStaticClipped, 0.98) whose largest code moved by at most 2/255 since the frame before (the meter's own 'still') is held as a still pixel: hold = retention x release(t) x release(t_hdr), t as shipped (3x3 mean |dluma|, released from 1.5/255 to 6/255), t_hdr = clamp((3x3 mean |dlog2 Yh| - 0.25) / (0.50 - 0.25), 0, 1), so a real change the source cannot show (over 0.25 EV a frame, fully at 0.50) still goes through. It replaces, for those pixels only, 'clipped in one frame only: never held' and 'clipped in both: the HDR's own change from 0.05 to 0.25 EV'. Every other pixel is held exactly as shipped (bit-identical), the crushed and negative-HDR rules included.",
+  "switch": "a bright_still_hold flag beside static_hold: ShadowSmoother (4th argument), VideoConvertArgs.bright_hold and the CLI (rudra-native video --bright-hold on|off). One constant, kBrightStillHoldDefault (core/video_predict.hpp, false until this gate passes), sets the default of VideoConvertArgs (so the CLI, the queue and the app's movie exports) and of the viewer's playback hold; the queue file gets no option of its own. The export's report says bright_hold only when on.",
+  "viewer": "render/shaders/hold.frag gets the same rule behind the same flag (hold.z), so playback holds as the export does; rudra-gpu-parity's hold check compares it with the C++ on Direct3D 11, Vulkan and OpenGL (Direct3D 12's probe run is row 69)",
+  "not_changed": "the retention (temporal smoothing 0.25 s: exp(-1 / (fps x 0.25)), 0.846 at 24 fps), the still/moved thresholds, the source curve, the clip fill, the composite. The Python reference (rudra/video.py hold_pixels) keeps 11 Oct's rule; the flag's off arm is what it checks."
+ },
+ "fixed_in_advance": {
+  "reach": "max(peak, previous peak) >= 0.98 and |peak - previous peak| <= 2/255",
+  "release": "0.25 to 0.50 EV of the HDR's own change (3x3 mean), smoothstep",
+  "renders": "the same CLI build for both arms; tools/row20_flicker_native.py --fresh with --bright-hold on (static hold on); the before is the 8 Dec run above, re-run only if the build's other code changed the picture (then both arms again)"
+ },
+ "success_criteria": {
+  "gate": "ALL of: (1) flicker: gate T under 0.10 stop on all ten shots, water included; (2) no shot's T p95 up by more than 0.01 stop against the before; a shot over it is measured with row 24's noise check (moving-block bootstrap over frame pairs, blocks of 8, 2,000 draws, seed 20261205) and fails only if that interval's lower end is above +0.01; (3) reach: a unit test shows a pixel outside the reach (moved more than 2 codes, or darker than 0.98 in both frames) held exactly as with the flag off, and the off arm bit-identical to 11 Oct's rule; (4) the GPU hold matches the C++ on Direct3D 11, Vulkan and OpenGL (rudra-gpu-parity's hold check, as now); (5) native tests pass on Windows",
+  "after_pass": "bright_still_hold on by default (CLI, queue, the app's exports and its playback), the release notes say the master's own flicker is under 0.10 stop on the ten check shots, and row 24a's re-gate as the default may start",
+  "fallback": "if it fails: the release notes keep the known limit with the three shots' numbers; a second registration only with Ahmed, as for row 24b"
+ },
+ "compute": "CPU: build, then one export run of the ten shots with the hold on and the switch on (tmp/ROW20_GATE_1_5.ps1, about 2 to 2.5 hours); no GPU. A few seconds of GPU for the parity check.",
+ "status": "closed 8 Dec 2026: FAIL (part 1). bright_still_hold stays off by default (kBrightStillHoldDefault false); the switch stays (--bright-hold on, VideoConvertArgs) for a later registration, only with Ahmed",
+ "built_2026_12_08": {
+  "code": "native/core: ShadowSmoother bright_still_hold, kStaticBrightStill, kStaticBrightHdrStill/Moved, kBrightStillHoldDefault; native/video: VideoConvertArgs.bright_hold; native/cli/video.cpp --bright-hold; native/render: shaders/hold.frag (hold.z), passes.hpp hold_ubo(..., bright_still), GpuCompositor::hold_sequence(..., bright_still), ViewerWindow (kBrightStillHoldDefault); render/probe: the hold case gains a band stepping between 249 and 251 across the clip threshold, and rudra-gpu-parity checks the hold with the switch off and on",
+  "tests": "native/tests/test_video_predict.cpp: VideoPredict.BrightStillPixelsAreHeldWhenAskedFor, VideoPredict.BrightStillHoldLeavesEveryOtherPixelAsShipped (part 3); the earlier hold tests unchanged and passing",
+  "gate_tools": "tools/row20_gate.py (parts 1 and 2 against reports/row20/native.json), tmp/ROW20_GATE_1_5.ps1",
+  "before_stands": "with the switch off the hold is bit-identical to 11 Oct's (by construction, and checked by the second test), so the 8 Dec before is not re-run"
+ },
+ "result_2026_12_08": {
+  "report": "reports/row20/gate.md, gate.json (tools/row20_gate.py, tmp/ROW20_GATE_1_5.ps1; CLI built 8 Dec 16:37; exports 8 Dec 16:44 to 21:17)",
+  "gate_t_p95_before_after": {
+   "01V": [
+    0.044,
+    0.042
+   ],
+   "02V": [
+    0.089,
+    0.086
+   ],
+   "03V": [
+    0.247,
+    0.223
+   ],
+   "04V": [
+    0.027,
+    0.026
+   ],
+   "07V": [
+    0.013,
+    0.013
+   ],
+   "09V": [
+    0.014,
+    0.014
+   ],
+   "fire": [
+    0.064,
+    0.055
+   ],
+   "Porch": [
+    0.141,
+    0.099
+   ],
+   "testwindow": [
+    0.014,
+    0.014
+   ],
+   "water": [
+    0.15,
+    0.127
+   ]
+  },
+  "part1_all_under_0_10": "FAIL: 03V 0.223 and water 0.127",
+  "part2_no_rise_over_0_01": "PASS: no shot rose",
+  "part3_reach_tests": "PASS (VideoPredict tests, 8 Dec)",
+  "part4_gpu_parity": "PASS 8 Dec 19:32 (Direct3D 11, Vulkan, OpenGL; largest relative difference 4.9e-7)",
+  "part5_native_tests": "PASS: 8 Dec 16:35 (app 298, core 651) and 21:30 (app 302 passed, 13 skipped; core 656)",
+  "verdict": "FAIL",
+  "decision": "as registered (fallback): off by default; the release notes keep the known limit with the three shots' numbers as shipped (03V 0.25, water 0.15, Porch 0.14) and say what the hold did. Row 24a's re-gate as the default does not start (it waited for this row to pass)."
+ }
+}

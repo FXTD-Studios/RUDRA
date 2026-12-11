@@ -52,7 +52,9 @@ FrameMeasure measure_frame(const SdrImage& sdr, const Fields& fields, const Fram
     out.width = sdr.width();
     out.height = sdr.height();
     const std::size_t n = std::size_t(out.width) * std::size_t(out.height);
-    out.baseline = baseline ? *baseline : corrected_baseline(sdr, model.corpus_ev, baseline_curve_params(scalars, params, model.corpus_ev));
+    out.baseline = baseline ? *baseline
+                            : corrected_baseline(sdr, model.corpus_ev, baseline_curve_params(scalars, params, model.corpus_ev),
+                                                 shoulder_hue_keep_of(params));
     std::vector<float> grade_gain;
     out.model = composite(sdr, fields, scalars, model, params, &grade_gain);
     out.anchor_knee = anchor_knee;

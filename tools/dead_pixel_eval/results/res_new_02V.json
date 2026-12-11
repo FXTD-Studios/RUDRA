@@ -1,0 +1,221 @@
+[
+ {
+  "model": "pixel",
+  "delivery": "lossless",
+  "faults": 60,
+  "visible": 60,
+  "found_visible": 57,
+  "obvious": 55,
+  "found_obvious": 55,
+  "found_any": 57,
+  "reported": 57,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "10/10",
+   "dead": "7/10",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "prores422",
+  "faults": 60,
+  "visible": 58,
+  "found_visible": 53,
+  "obvious": 51,
+  "found_obvious": 51,
+  "found_any": 53,
+  "reported": 53,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "9/10",
+   "dead": "4/8",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "h264_cam",
+  "faults": 60,
+  "visible": 59,
+  "found_visible": 52,
+  "obvious": 50,
+  "found_obvious": 49,
+  "found_any": 52,
+  "reported": 51,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "8/10",
+   "dead": "4/9",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "h264_web",
+  "faults": 60,
+  "visible": 57,
+  "found_visible": 44,
+  "obvious": 47,
+  "found_obvious": 43,
+  "found_any": 44,
+  "reported": 43,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "6/10",
+   "dead": "1/7",
+   "couplet": "7/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "hevc_web",
+  "faults": 60,
+  "visible": 40,
+  "found_visible": 27,
+  "obvious": 32,
+  "found_obvious": 27,
+  "found_any": 27,
+  "reported": 27,
+  "false_with_faults": 1,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "12/15",
+   "hot_mid": "10/15",
+   "couplet": "4/6",
+   "dead": "1/2",
+   "hot_weak": "0/2"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "lossless",
+  "faults": 60,
+  "visible": 56,
+  "found_visible": 52,
+  "obvious": 52,
+  "found_obvious": 49,
+  "found_any": 52,
+  "reported": 51,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "14/15",
+   "hot_weak": "8/10",
+   "dead": "5/6",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "prores422",
+  "faults": 60,
+  "visible": 54,
+  "found_visible": 47,
+  "obvious": 45,
+  "found_obvious": 43,
+  "found_any": 47,
+  "reported": 46,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "14/15",
+   "hot_weak": "7/10",
+   "dead": "1/4",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "h264_cam",
+  "faults": 60,
+  "visible": 53,
+  "found_visible": 47,
+  "obvious": 47,
+  "found_obvious": 45,
+  "found_any": 47,
+  "reported": 47,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "6/10",
+   "couplet": "10/10",
+   "dead": "1/3"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "h264_web",
+  "faults": 60,
+  "visible": 51,
+  "found_visible": 44,
+  "obvious": 41,
+  "found_obvious": 41,
+  "found_any": 44,
+  "reported": 44,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 1,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "15/15",
+   "hot_mid": "15/15",
+   "hot_weak": "3/9",
+   "couplet": "10/10",
+   "dead": "1/2"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "hevc_web",
+  "faults": 60,
+  "visible": 36,
+  "found_visible": 15,
+  "obvious": 25,
+  "found_obvious": 15,
+  "found_any": 15,
+  "reported": 15,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "true_marked_still": 0,
+  "clean_marked_still": 0,
+  "by_kind": {
+   "hot_full": "7/14",
+   "hot_mid": "1/11",
+   "couplet": "7/10",
+   "dead": "0/1"
+  }
+ }
+]

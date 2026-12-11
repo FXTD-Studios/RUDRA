@@ -33,6 +33,7 @@ Result<MasterResult> render_analytic_master(const std::filesystem::path& image, 
                                             const std::filesystem::path& out) {
     auto decoded = decode_sdr_file(image);
     if (!decoded) return decoded.error();
+    apply_dead_pixel_fix(decoded->rgb.buffer(), q);   // 5 Dec 2026: the shot's dead pixel fix, first
     MasterRequest qa = q;
     qa.analytic = true;
     qa.own_codes = true;   // 24 Nov 2026: a still's own codes (core/source_curve.hpp)
@@ -41,8 +42,8 @@ Result<MasterResult> render_analytic_master(const std::filesystem::path& image, 
     qa.source_file = image;
     qa.source_space = q.source_space == "rec709" ? primaries_id(decoded->colour.primaries) : q.source_space;
     qa.alpha = decoded->alpha;
-    return write_master(decoded->rgb, decoded->bits, analytic_fields_for(decoded->rgb, qa), FrameScalars{}, kAnalyticConstants, qa,
-                        out);
+    const SdrImage sdr = clean_skies_frame(decoded->rgb, qa, decoded->bits);   // Step 15 (1.5)
+    return write_master(sdr, decoded->bits, analytic_fields_for(sdr, qa), FrameScalars{}, kAnalyticConstants, qa, out);
 }
 
 Result<MasterResult> render_master(const ModelManifest& pkg, InferenceBackend& backend,
@@ -51,6 +52,7 @@ Result<MasterResult> render_master(const ModelManifest& pkg, InferenceBackend& b
     // Full resolution, untiled: the Studio's master is one pass over the frame.
     auto decoded = decode_sdr_file(image);
     if (!decoded) return decoded.error();
+    apply_dead_pixel_fix(decoded->rgb.buffer(), q);   // 5 Dec 2026: the shot's dead pixel fix, first
     // Roadmap 1.1: the still's own primaries (ICC / cICP), unless the request names one.
     const std::string space = q.source_space == "rec709" ? primaries_id(decoded->colour.primaries) : q.source_space;
     // The analytic reconstruction (the app's default): no model runs, and the
@@ -63,8 +65,8 @@ Result<MasterResult> render_master(const ModelManifest& pkg, InferenceBackend& b
         qa.source_file = image;
         qa.source_space = space;
         qa.alpha = decoded->alpha;   // an RGBA still keeps its alpha in the master
-        return write_master(decoded->rgb, decoded->bits, analytic_fields_for(decoded->rgb, qa), FrameScalars{}, kAnalyticConstants, qa,
-                            out);
+        const SdrImage sdr = clean_skies_frame(decoded->rgb, qa, decoded->bits);   // Step 15 (1.5)
+        return write_master(sdr, decoded->bits, analytic_fields_for(sdr, qa), FrameScalars{}, kAnalyticConstants, qa, out);
     }
     auto fr = infer_frame(backend, decoded->rgb, TileConfig{0, 0});
     if (!fr) return fr.error();
@@ -89,6 +91,7 @@ Result<CorrectionEntry> log_master_correction(const ModelManifest* pkg, Inferenc
         return make_error(ErrorCode::Unsupported, "Correction logging is off: there is no active consent", log_dir.string());
     auto decoded = decode_sdr_file(image);
     if (!decoded) return decoded.error();
+    apply_dead_pixel_fix(decoded->rgb.buffer(), q);   // 5 Dec 2026: the shot's dead pixel fix, first
     MasterRequest qg = q;
     qg.own_codes = true;   // 24 Nov 2026: a still's own codes (core/source_curve.hpp)
     qg.source_space = q.source_space == "rec709" ? primaries_id(decoded->colour.primaries) : q.source_space;
@@ -97,7 +100,9 @@ Result<CorrectionEntry> log_master_correction(const ModelManifest* pkg, Inferenc
     if (q.analytic) {
         qg.checkpoint.clear();
         qg.checkpoint_sha256.clear();
-        g = grade_master(decoded->rgb, analytic_fields_for(decoded->rgb, qg), FrameScalars{}, kAnalyticConstants, qg);
+        qg.analytic = true;
+        const SdrImage sdr = clean_skies_frame(decoded->rgb, qg, decoded->bits);   // Step 15 (1.5)
+        g = grade_master(sdr, analytic_fields_for(sdr, qg), FrameScalars{}, kAnalyticConstants, qg);
     } else {
         if (!pkg || !backend) return make_error(ErrorCode::InvalidArgument, "These settings run the model: give its package");
         auto fr = infer_frame(*backend, decoded->rgb, TileConfig{0, 0});

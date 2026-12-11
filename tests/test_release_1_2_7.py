@@ -67,4 +67,4 @@ def test_the_run_takes_the_switch():
     from rudra.genfill import run
     src = open(run.__file__, encoding="utf-8").read()
     assert "--rerender-keep-detail" in src
-    assert "detail_keep_weight(codes[i], ms.tau_high)" in src
+    assert "detail_keep_weight(code_i, ms.tau_high)" in src

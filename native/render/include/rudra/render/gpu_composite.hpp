@@ -40,8 +40,11 @@ struct GpuTiming {
 
 class GpuCompositor {
 public:
-    // Auto: D3D12 on Windows, Metal on macOS, Vulkan (then OpenGL) elsewhere.
-    static Result<std::unique_ptr<GpuCompositor>> create(GpuApi api);
+    // Auto: D3D12 on Windows, Metal on macOS, Vulkan (then OpenGL) elsewhere. timestamps false: the device is made
+    // without GPU timestamps, as the app's viewer makes its own (7 Dec 2026, row 53: rudra-gpu-parity --no-timestamps).
+    // debug_layer (9 Dec 2026, row 69): Direct3D's debug layer on D3D12 and D3D11 (needs the Graphics Tools feature
+    // on Windows); ignored elsewhere. For rudra-gpu-parity --debug-layer, never the app.
+    static Result<std::unique_ptr<GpuCompositor>> create(GpuApi api, bool timestamps = true, bool debug_layer = false);
     virtual ~GpuCompositor() = default;
     virtual GpuCompositorInfo info() const = 0;
     virtual bool supports(GpuPrecision p) const = 0;
@@ -69,9 +72,11 @@ public:
     // state, each later one is held with `retention` (one frame apart).
     // `hdr[i]`: frame i's composite, 3 x h x w network units; `sdr[i]` its
     // SDR. Returns the held frames, read back from RGBA32F: the parity path
-    // for core ShadowSmoother::hold_pixels.
+    // for core ShadowSmoother::hold_pixels. `bright_still`: its
+    // bright_still_hold (1.5 row 20).
     virtual Result<std::vector<PlanarBuffer>> hold_sequence(const std::vector<SdrImage>& sdr,
-                                                            const std::vector<PlanarBuffer>& hdr, double retention) = 0;
+                                                            const std::vector<PlanarBuffer>& hdr, double retention,
+                                                            bool bright_still = false) = 0;
     virtual Result<PlanarBuffer> view_values(const NetworkLinearImage& model, const NetworkLinearImage& baseline,
                                              const ViewParams& params, GpuPrecision precision,
                                              const SdrImage* sdr = nullptr) = 0;

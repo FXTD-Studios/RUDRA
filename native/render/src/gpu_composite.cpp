@@ -40,9 +40,9 @@ public:
         rhi_.reset();
     }
 
-    static Result<std::unique_ptr<GpuCompositor>> make(GpuApi api) {
+    static Result<std::unique_ptr<GpuCompositor>> make(GpuApi api, bool timestamps, bool debug_layer) {
         auto self = std::unique_ptr<RhiCompositor>(new RhiCompositor());
-        if (auto r = self->init(api); !r) return r.error();
+        if (auto r = self->init(api, timestamps, debug_layer); !r) return r.error();
         return std::unique_ptr<GpuCompositor>(std::move(self));
     }
 
@@ -387,7 +387,7 @@ public:
     }
 
     Result<std::vector<PlanarBuffer>> hold_sequence(const std::vector<SdrImage>& sdr, const std::vector<PlanarBuffer>& hdr,
-                                                    double retention) override {
+                                                    double retention, bool bright_still) override {
         if (!supports(GpuPrecision::Fp32))
             return make_error(ErrorCode::Unsupported, "This GPU cannot render to RGBA32F.");
         if (!hold_.isValid()) return make_error(ErrorCode::NotFound, "The hold shader is missing from the build.");
@@ -449,7 +449,7 @@ public:
             const PlanarBuffer& s = sdr[i].buffer();
             for (std::size_t p = 0; p < s.plane_size(); ++p)
                 for (int c = 0; c < 3; ++c) a[p * 4 + std::size_t(c)] = s.plane(c)[p];
-            const detail::HoldUbo u = detail::hold_ubo(retention, i == 0);
+            const detail::HoldUbo u = detail::hold_ubo(retention, i == 0, bright_still);
             QRhiCommandBuffer* cb = nullptr;
             if (rhi_->beginOffscreenFrame(&cb) != QRhi::FrameOpSuccess)
                 return make_error(ErrorCode::BackendError, "GPU frame could not start.");
@@ -600,7 +600,10 @@ private:
         // Revision 6: the SDR as light and its clamp flags (binding 4), the
         // same floats core's render_view reads; 1 x 1 and unread without one.
         const bool have_sdr = sdr && sdr->width() == w && sdr->height() == h && view_needs_sdr_light(params);
-        std::vector<float> light = have_sdr ? sdr_light_rgba(sdr, params.anchor_knots) : std::vector<float>(4, 0.0f);
+        // 1.5 Step 18: the SDR as graded when the view asks for it (core/view.hpp sdr_graded_light_rgba).
+        std::vector<float> light = !have_sdr                ? std::vector<float>(4, 0.0f)
+                                   : params.sdr_as_graded ? sdr_graded_light_rgba(sdr, params.sdr_graded_nits)
+                                                          : sdr_light_rgba(sdr, params.anchor_knots);
         const QSize light_size = have_sdr ? QSize(w, h) : QSize(1, 1);
         std::unique_ptr<QRhiTexture> tl(rhi_->newTexture(QRhiTexture::RGBA32F, light_size));
         // RUDRA 1.1: the region overlay's weights (binding 5), core's own bytes; all 0 when off.
@@ -671,7 +674,8 @@ private:
     }
 
 private:
-    Result<void> init(GpuApi api) {
+    Result<void> init(GpuApi api, bool timestamps, bool debug_layer) {
+        const QRhi::Flags flags = timestamps ? QRhi::Flags(QRhi::EnableTimestamps) : QRhi::Flags();
         if (!QGuiApplication::instance())
             return make_error(ErrorCode::Unsupported, "The GPU compositor needs a QGuiApplication.");
         if (api == GpuApi::Auto) {
@@ -687,21 +691,23 @@ private:
             case GpuApi::D3D12: {
 #ifdef Q_OS_WIN
                 QRhiD3D12InitParams p;
-                rhi_.reset(QRhi::create(QRhi::D3D12, &p, QRhi::EnableTimestamps));
+                p.enableDebugLayer = debug_layer;
+                rhi_.reset(QRhi::create(QRhi::D3D12, &p, flags));
 #endif
                 break;
             }
             case GpuApi::D3D11: {
 #ifdef Q_OS_WIN
                 QRhiD3D11InitParams p;
-                rhi_.reset(QRhi::create(QRhi::D3D11, &p, QRhi::EnableTimestamps));
+                p.enableDebugLayer = debug_layer;
+                rhi_.reset(QRhi::create(QRhi::D3D11, &p, flags));
 #endif
                 break;
             }
             case GpuApi::Metal: {
 #if QT_CONFIG(metal)
                 QRhiMetalInitParams p;
-                rhi_.reset(QRhi::create(QRhi::Metal, &p, QRhi::EnableTimestamps));
+                rhi_.reset(QRhi::create(QRhi::Metal, &p, flags));
 #endif
                 break;
             }
@@ -713,7 +719,7 @@ private:
                 if (vk_->create()) {
                     QRhiVulkanInitParams p;
                     p.inst = vk_.get();
-                    rhi_.reset(QRhi::create(QRhi::Vulkan, &p, QRhi::EnableTimestamps));
+                    rhi_.reset(QRhi::create(QRhi::Vulkan, &p, flags));
                 }
 #endif
                 break;
@@ -723,7 +729,7 @@ private:
                 QRhiGles2InitParams p;
                 p.format = rhi_gl_format();
                 p.fallbackSurface = fallback_.get();
-                rhi_.reset(QRhi::create(QRhi::OpenGLES2, &p, QRhi::EnableTimestamps));
+                rhi_.reset(QRhi::create(QRhi::OpenGLES2, &p, flags));
                 break;
             }
             case GpuApi::Auto: break;
@@ -776,6 +782,8 @@ const char* to_string(GpuApi a) noexcept {
     return "?";
 }
 
-Result<std::unique_ptr<GpuCompositor>> GpuCompositor::create(GpuApi api) { return RhiCompositor::make(api); }
+Result<std::unique_ptr<GpuCompositor>> GpuCompositor::create(GpuApi api, bool timestamps, bool debug_layer) {
+    return RhiCompositor::make(api, timestamps, debug_layer);
+}
 
 }  // namespace rudra

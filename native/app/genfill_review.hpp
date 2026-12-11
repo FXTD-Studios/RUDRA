@@ -36,6 +36,9 @@ struct GenFillReview {
     double flag_stops = 0.25;
     double review_stops = -3;
     QString model;
+    // 1.5 row 60: a fill stopped part-way (genfill.json's stats: cancelled, or complete false), and its shot's frames
+    bool stopped = false;
+    int frames_total = 0;
     int flagged() const;
 };
 

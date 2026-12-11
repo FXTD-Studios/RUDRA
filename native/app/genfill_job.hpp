@@ -77,7 +77,7 @@ struct GenFillOptions {
     int tau_high = 250;   // 8-bit code: >= is a clipped highlight to fill (256 = none)
     int tau_low = -1;     // 8-bit code: <= is a crushed shadow to fill (-1 = none; v1.1 default off)
     int seed = 0;
-    int steps = 30;
+    int steps = 20;       // 1.5 (steps test, 1 Dec 2026): 30 before; 15 passed only just, 12 showed stripes
     double brightness = 0.0;  // v3: the artist's offset in stops over the estimated brightness (-3..+3)
     QString prompt_highlight, prompt_shadow;
     // RUDRA 1.1 (5 Nov 2026), priority 2. Each is sent only when not its default, so a fill
@@ -106,6 +106,7 @@ struct GenFillOptions {
     // (a floor grating, a railing, a practical lamp) to the master (--rerender-keep-detail,
     // composite.detail_keep_weight). Off = v4.3 as its checks ran.
     bool rerender_keep_detail = false;
+    bool keep_master_layer = false;  // 1.5: the picture before the fill as master.R/G/B (ACEScg frames)
     bool operator==(const GenFillOptions&) const = default;
 };
 
@@ -157,6 +158,12 @@ GenFillPreflight genfill_preflight(int frames, int width, int height, qint64 fre
                                    int gpu_util_pct, int gpu_mem_mb);
 // nvidia-smi's utilisation (%) and memory used (MiB) of the first GPU, or {-1, -1} (no NVIDIA GPU, no tool).
 std::pair<int, int> genfill_gpu_load();
+// 1.5 (PLAN_1_4_BATCH step 2): MiB other programs hold on the GPU, from nvidia-smi
+// --query-compute-apps=pid,used_memory (csv, noheader, nounits) without the pids in `own`; entries
+// whose memory is "[N/A]" (Windows WDDM) count 0. -1 when nothing could be read.
+int gpu_other_mb_from(const QString& csv, const std::vector<qint64>& own);
+// nvidia-smi's utilisation (%) and gpu_other_mb_from; {-1, -1} without the tool.
+std::pair<int, int> gpu_load_of_others(const std::vector<qint64>& own);
 
 // 1.2.6 (readiness report, checklist item 6): the AI fill's disclosure record, for a studio that
 // must be told where generative AI was used. Built from the genfill.json a finished fill writes
@@ -205,6 +212,10 @@ QString genfill_wan_missing(const std::filesystem::path& base);
 std::optional<GenFillSetup> genfill_setup(QString* why = nullptr);
 // 1.2.7: what the card and a refused fill say when v4.3's model is not installed.
 QString genfill_v4_missing_text();
+// 7 Dec 2026: whether `why` (genfill_setup's) says that only RUDRA's own AI fill model is missing: the scripts, the
+// Python and the base model are there (the setup checks them first). Check this computer, the Setup dialog and the
+// refusal's words go by it; they looked for the words "no LoRA", which the setup stopped saying when v3 was retired.
+bool genfill_only_model_missing(const QString& why);
 // The setup a fill with these options runs with: genfill_setup(), and for the region re-render
 // the v4 LoRA in place of v3's (QSettings genfill/loraV4, <root>/rudra_genfill_v4.safetensors,
 // then the training workstation's run folder; only a file that is v4 by its SHA-256).
@@ -213,6 +224,10 @@ std::filesystem::path genfill_v4_lora();   // empty when none is found
 // 1.3: the v5 LoRA (QSettings genfill/loraV5, <download root>/rudra_genfill_v5, <root>/rudra_genfill_v5.safetensors,
 // the training workstation's run folder; only a file that is v5 by its SHA-256); empty when none is found.
 std::filesystem::path genfill_v5_lora();
+// 7 Dec 2026 (review row 58): the Setup dialog's LoRA field. A file that is the region fill's LoRA by its SHA-256 (v5,
+// or v4.3) is saved where the setup looks for it (genfill/loraV5, genfill/loraV4); an empty field finds it
+// automatically again. Any other file is not saved: the answer says why. Empty answer: saved.
+QString genfill_save_lora(const QString& path);
 // "v5" where the v5 LoRA is installed, else "v4.3": the region fill's name in the card and the frame line.
 QString genfill_region_name();
 // AI fill v4 (region re-render) is parked (13 Nov 2026: it passes 09V and the held-out clips, not a second

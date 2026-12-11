@@ -25,7 +25,8 @@ Frames are named for `build_video_manifest.py`'s own regex, and the HDR halves
 go through `pipeline/hdr_io.encode_hdr_u16` with the same storage block as the
 rest of the corpus, so the output drops into the existing pipeline unchanged.
 The ingest sentinel is written too: a directory prepared at one setting refuses
-to accept frames prepared at another.
+to accept frames prepared at another. Keep _source_indices.sqlite3 with the
+output so a retry can reuse frame names after source files have been dropped.
 
 WHAT THIS IS NOT
 ----------------
@@ -45,10 +46,14 @@ CC0, same URL pattern) for anything you intend to report.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
+import sqlite3
 import sys
 import time
+import zlib
+from contextlib import closing
 from pathlib import Path
 
 import cv2
@@ -58,6 +63,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
+from pipeline import sdr_paths  # noqa: E402
 from pipeline.hdr_io import (  # noqa: E402
     HDR_IO_VERSION, HDRStorage, encode_hdr_u16,
 )
@@ -154,6 +160,43 @@ def move(rng: np.random.Generator, frames: int, hfov: float,
     return path
 
 
+def source_id(path: Path, hdri_dir: Path) -> str:
+    return path.relative_to(hdri_dir).as_posix()
+
+
+def source_paths(hdri_dir: Path) -> list[Path]:
+    return sorted(p for p in hdri_dir.rglob("*")
+                  if p.suffix.lower() in (".exr", ".hdr"))
+
+
+def reserve_source_indices(path: Path, sources: list[str]) -> dict[str, tuple[int, str]]:
+    # Assign before writing any frames. A transaction serializes parallel runs;
+    # retaining even deleted sources keeps every assigned index reserved.
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS sources "
+                   "(source TEXT PRIMARY KEY, idx INTEGER UNIQUE, scene TEXT UNIQUE)")
+        indices = {source: (idx, scene) for source, idx, scene in
+                   db.execute("SELECT source, idx, scene FROM sources")}
+        next_index = max((idx for idx, _ in indices.values()), default=-1) + 1
+        used = {scene for _, scene in indices.values()}
+        for source in sources:
+            if source in indices:
+                continue
+            # The manifest groups on the scene alone and discards the numeric index.
+            scene = Path(source).stem
+            if scene in used:
+                suffix = hashlib.sha256(source.encode()).hexdigest()[:12]
+                scene = f"{scene}_{suffix}"
+                while scene in used:
+                    scene += "_"
+            db.execute("INSERT INTO sources VALUES (?, ?, ?)", (source, next_index, scene))
+            indices[source] = (next_index, scene)
+            used.add(scene)
+            next_index += 1
+    return indices
+
+
 def select_sources(hdri_dir: Path,
                    done_file: Path | None,
                    scene_list: Path | None = None) -> tuple[list[Path], set[str]]:
@@ -174,8 +217,7 @@ def select_sources(hdri_dir: Path,
     batched driver re-renders every earlier batch on every pass -- 993
     panoramas in 20 batches becomes 10,500 renders.
     """
-    hdris = sorted(p for p in hdri_dir.rglob("*")
-                   if p.suffix.lower() in (".exr", ".hdr"))
+    hdris = source_paths(hdri_dir)
     if not hdris:
         raise SystemExit(f"error: no .exr/.hdr under {hdri_dir}")
 
@@ -188,22 +230,32 @@ def select_sources(hdri_dir: Path,
         wanted = [line.strip() for line in
                   scene_list.read_text(encoding="utf-8").splitlines()
                   if line.strip()]
-        by_stem = {p.stem: p for p in hdris}
+        by_stem = {}
+        ambiguous = set()
+        for p in hdris:
+            if p.stem in by_stem:
+                ambiguous.add(p.stem)
+            by_stem[p.stem] = p
+        for name in wanted:
+            if name in ambiguous:
+                raise SystemExit(f"error: ambiguous scene {name!r}; use its path relative to {hdri_dir}")
+        by_stem.update((source_id(p, hdri_dir), p) for p in hdris)
         missing = [name for name in wanted if name not in by_stem]
         if missing:
             raise SystemExit(
                 f"error: {len(missing)} scene(s) in {scene_list} are not in "
                 f"{hdri_dir}: {', '.join(missing[:5])}"
                 + (" ..." if len(missing) > 5 else ""))
+        total = len(hdris)
         hdris = [by_stem[name] for name in wanted]
-        print(f"   scene list : {len(hdris)} of {len(by_stem)} panorama(s)")
+        print(f"   scene list : {len(hdris)} of {total} panorama(s)")
 
     already: set[str] = set()
     if done_file and done_file.is_file():
         already = {line.strip() for line in
                    done_file.read_text(encoding="utf-8").splitlines() if line.strip()}
         before = len(hdris)
-        hdris = [p for p in hdris if p.name not in already]
+        hdris = [p for p in hdris if source_id(p, hdri_dir) not in already]
         if before != len(hdris):
             print(f"   resuming: {before - len(hdris)} panorama(s) already rendered")
     if not hdris:
@@ -242,14 +294,14 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=20260903)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--scene-list", type=Path, default=None,
-                        help="text file of panorama stems, one per line. "
+                        help="text file of panorama stems or relative paths, one per line. "
                              "Renders only those, in that order, and fails "
                              "loudly if any is absent -- so a seed sweep can "
                              "be pinned to exactly the scenes an earlier run "
                              "used. docs/gate_v02_2026-09-05/"
                              "_gate50_scenes.txt is one.")
     parser.add_argument("--done-file", type=Path, default=None,
-                        help="append each panorama's name here once its clips "
+                        help="append each panorama's relative path here once its clips "
                              "are written. Pass the same path to "
                              "fetch_polyhaven.py --exclude-file so a "
                              "fetch/render/drop loop does not re-fetch what it "
@@ -263,6 +315,11 @@ def main() -> int:
                              "pairs plus one file. Never deletes a source it "
                              "skipped, and never in --dry-run.")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--sdr-render", choices=("aces", "mix2"), default="aces",
+                        help="aces: the Narkowicz fit at the corpus exposure (as before). mix2 (1.5 Step 8): one "
+                             "pipeline/sdr_paths.py recipe per clip (a real SDR path, a grade, the damage stage), "
+                             "at exposure 0 plus the pose's; the recipe goes into each frame's meta.")
+    parser.add_argument("--lut-config", default=None, help="mix2: the vendor LUT config (default configs/sdr_luts.json)")
     args = parser.parse_args()
 
     hdris, already = select_sources(args.hdri_dir, args.done_file,
@@ -277,8 +334,8 @@ def main() -> int:
         "hdr_io_version": HDR_IO_VERSION,
         "storage": storage.as_dict(),
         "target_size": [args.width, args.height],
-        "tonemap": "aces_approx_narkowicz2015",
-        "sdr_encoding": "srgb",
+        "tonemap": "aces_approx_narkowicz2015" if args.sdr_render == "aces" else sdr_paths.RENDER_VERSION,
+        "sdr_encoding": "srgb" if args.sdr_render == "aces" else "per recipe (mix:v2)",
         "source": "equirectangular HDRI virtual camera moves",
         "hfov_deg": args.hfov,
         "frames_per_clip": args.frames,
@@ -289,6 +346,9 @@ def main() -> int:
         "note": ("Rendered by pipeline/render_hdri_moves.py. No parallax: pans, "
                  "tilts, rolls and zooms only, and nothing in the scene moves."),
     }
+    luts = sdr_paths.load_lut_config(args.lut_config) if args.sdr_render == "mix2" else {}
+    if args.sdr_render == "mix2":
+        sentinel["sdr_paths"] = sdr_paths.available_paths(luts)
     sdr_dir, hdr_dir, meta_dir = (args.dst / d for d in ("sdr", "hdr", "meta"))
 
     def open_destination() -> None:
@@ -311,7 +371,7 @@ def main() -> int:
                     "exposure_jitter_stops": 0.0}
         for key in ("hdr_io_version", "storage", "target_size", "tonemap",
                     "exposure_drift_stops_per_frame", "exposure_jitter_stops",
-                    "sdr_encoding"):
+                    "sdr_encoding", "sdr_paths"):
             on_disk = existing.get(key, defaults.get(key))
             if on_disk != sentinel.get(key):
                 raise SystemExit(
@@ -335,7 +395,11 @@ def main() -> int:
     written, skipped, clips_written = 0, [], 0
     started = time.time()
 
-    for index, src in enumerate(hdris):
+    stable = args.sdr_render == "mix2"
+    index_path = args.dst / "_source_indices.sqlite3"
+    full_index = {}
+    for run_index, src in enumerate(hdris):
+        identity = source_id(src, args.hdri_dir)
         try:
             pano = read_exr(src) if src.suffix.lower() == ".exr" else None
             if pano is None:
@@ -354,9 +418,15 @@ def main() -> int:
 
         scene = src.stem
         for clip in range(args.clips_per_hdri):
-            rng = np.random.default_rng(abs(hash((args.seed, scene, clip))) % (2**32))
+            rng = (np.random.default_rng([args.seed, zlib.crc32(f"pose:{scene}:{clip}".encode())]) if stable
+                   else np.random.default_rng(abs(hash((args.seed, scene, clip))) % (2**32)))
             path = move(rng, args.frames, args.hfov,
                         args.exposure_drift, args.exposure_jitter)
+            # 1.5: one SDR recipe per clip (a clip is graded and delivered once), from a stable seed
+            # (zlib.crc32, not hash(): Python salts str hashes per process).
+            recipe = (sdr_paths.draw_render(np.random.default_rng(
+                [args.seed, zlib.crc32(f"{scene}:{clip}".encode())]), luts=luts)
+                if args.sdr_render == "mix2" else None)
             for frame, pose in enumerate(path):
                 grid = (dirs if abs(pose["hfov"] - args.hfov) < 1e-9
                         else ray_grid(args.width, args.height, pose["hfov"]))
@@ -371,11 +441,20 @@ def main() -> int:
                 # and a scene-held-out split could then put two views of the
                 # same panorama on both sides of it -- the leakage the image
                 # path is careful to avoid.
-                stem = f"tif_{index:07d}_{scene}_{clip * CLIP_NUMBER_STRIDE + frame:05d}"
                 if not args.dry_run:
                     if not opened:
                         open_destination()
+                        ordered = sorted(set(hdris + source_paths(args.hdri_dir)))
+                        duplicate_stems = len({p.stem for p in ordered}) < len(ordered)
+                        if stable or args.drop_source or duplicate_stems or index_path.exists():
+                            # Keep the initial mix2 directory order (or legacy ACES run order).
+                            if not stable:
+                                ordered = hdris + ordered
+                            full_index = reserve_source_indices(
+                                index_path, [source_id(p, args.hdri_dir) for p in ordered])
                         opened = True
+                    index, output_scene = full_index[identity] if full_index else (run_index, scene)
+                    stem = f"tif_{index:07d}_{output_scene}_{clip * CLIP_NUMBER_STRIDE + frame:05d}"
                     code, stats = encode_hdr_u16(linear, storage)
                     # The SDR is what the camera recorded, exposure and all;
                     # the HDR beside it is the light that was there. Scaling
@@ -383,18 +462,21 @@ def main() -> int:
                     # the task trivial.
                     shown = linear if not pose.get("ev") \
                         else linear * np.float32(2.0 ** pose["ev"])
-                    save_png_8bit(make_sdr(shown), sdr_dir / f"{stem}.png")
+                    sdr8 = (make_sdr(shown) if recipe is None
+                            else sdr_paths.apply_render(shown, recipe, 0.0))
+                    save_png_8bit(sdr8, sdr_dir / f"{stem}.png")
                     save_png_16bit(code, hdr_dir / f"{stem}.png")
                     (meta_dir / f"{stem}.json").write_text(json.dumps({
                         "stem": stem, "source": str(src.resolve()), "clip": clip,
                         "frame": frame, "pose": pose, **stats,
+                        **({"sdr_render": recipe, "source_curve": sdr_paths.source_curve_of(recipe)} if recipe else {}),
                     }, indent=2), encoding="utf-8")
                 written += 1
             clips_written += 1
-        if args.done_file and not args.dry_run and src.name not in already:
-            already.add(src.name)
+        if args.done_file and not args.dry_run and identity not in already:
+            already.add(identity)
             with open(args.done_file, "a", encoding="utf-8") as done:
-                done.write(src.name + "\n")
+                done.write(identity + "\n")
 
         if args.drop_source and not args.dry_run:
             # Only reached when every clip for this panorama was written: the
@@ -406,9 +488,9 @@ def main() -> int:
             except OSError as exc:                                # noqa: BLE001
                 print(f"   could not drop {src.name}: {exc}")
 
-        if (index + 1) % 10 == 0 or index + 1 == len(hdris):
-            rate = (index + 1) / max(time.time() - started, 1e-9)
-            print(f"   {index + 1:>5}/{len(hdris)} panoramas  {rate:5.2f}/s  "
+        if (run_index + 1) % 10 == 0 or run_index + 1 == len(hdris):
+            rate = (run_index + 1) / max(time.time() - started, 1e-9)
+            print(f"   {run_index + 1:>5}/{len(hdris)} panoramas  {rate:5.2f}/s  "
                   f"{written} frames")
 
     print("=" * 72)

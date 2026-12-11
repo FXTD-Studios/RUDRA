@@ -47,6 +47,9 @@ ZIP = (f'https://github.com/FXTD-Studios/RUDRA/releases/download/{ARGS.tag}/RUDR
        if ARGS.tag else REL)
 DMG = (f'https://github.com/FXTD-Studios/RUDRA/releases/download/{ARGS.tag}/RUDRA-{ARGS.version}-macos-arm64.dmg'
        if ARGS.tag else REL)
+# 1.5: the Linux package (scripts/package_linux.sh), released from 1.5
+TGZ = (f'https://github.com/FXTD-Studios/RUDRA/releases/download/{ARGS.tag}/RUDRA-{ARGS.version}-linux-x86_64.tar.gz'
+       if ARGS.tag else REL)
 
 head = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Learn to install RUDRA {VER}, turn SDR shots into HDR with the Look, Check, Deliver workflow, download models, and deliver ACES masters, HDR10 and HLG."><link rel="canonical" href="https://www.fxtdstudios.com/rudra-docs/"><title>RUDRA | User guide | FXTD Studios</title><link rel="stylesheet" href="style.css"><script src="guide.js" defer></script></head><body>
 <header><a class="logo" href="https://www.fxtdstudios.com" aria-label="FXTD Studios">FXTD<sup>®</sup></a><div class="headlinks"><a href="https://www.fxtdstudios.com">FXTDSTUDIOS.COM</a><a href="https://www.fxtdstudios.com/research-lab">TOOLS</a><a href="https://www.fxtdstudios.com/rudra">RUDRA</a><a class="button" href="{REL}">Download {VER} ↗</a></div></header>
@@ -65,7 +68,7 @@ head = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 <a href="#help" data-keywords="faq troubleshooting licence license support about"><span>09</span>Help &amp; answers</a>
 <a href="#privacy" data-keywords="privacy telemetry network update check code signing certificate signpath smartscreen security"><span>10</span>Privacy &amp; signing</a>
 </nav><p id="empty" hidden>No matching topic.</p>
-<div class="sidebar-foot"><span class="dot"></span>Desktop {VER}<br>Windows x64 · macOS<br><br>Apache 2.0 licence<br>Updated {UPDATED}<br><br><a class="textlink" href="https://www.fxtdstudios.com">www.fxtdstudios.com</a></div></aside>
+<div class="sidebar-foot"><span class="dot"></span>Desktop {VER}<br>Windows x64 · macOS · Linux<br><br>Apache 2.0 licence<br>Updated {UPDATED}<br><br><a class="textlink" href="https://www.fxtdstudios.com">www.fxtdstudios.com</a></div></aside>
 <main><div class="breadcrumb">FXTD TOOLS &nbsp;/&nbsp; RUDRA &nbsp;/&nbsp; <b id="crumb">INTRODUCTION</b></div>
 '''
 
@@ -91,21 +94,21 @@ intro = f'''<section class="page active" id="introduction" data-title="Introduct
 
 install = f'''<section class="page" id="installation" data-title="Installation">
 <div class="eyebrow">02 / Set up your workspace</div><h1>Install. Open.<br>Start creating.</h1>
-<p class="lede">Install the app, then download a model from inside it if you want one. Still images need nothing else; movies need FFmpeg, which both packages include.</p>
-<div class="actions"><a class="button" href="{SETUP}">Windows installer ↓</a><a class="button outline" href="{DMG}">macOS (Apple silicon) ↓</a></div>
+<p class="lede">Install the app, then download a model from inside it if you want one. Still images need nothing else; movies need FFmpeg, which the Windows package includes (on macOS and Linux, install it and put it on the PATH).</p>
+<div class="actions"><a class="button" href="{SETUP}">Windows installer ↓</a><a class="button outline" href="{DMG}">macOS (Apple silicon) ↓</a><a class="button outline" href="{TGZ}">Linux (x86-64) ↓</a></div>
 <p class="section-label">Windows 10 / 11 · x64</p>
 <div class="steps">
 <div class="step"><div><h3>Download the installer</h3><p>Get the {VER} setup file from the official release. A SHA-256 file sits beside each download.</p><a class="button" href="{SETUP}">Windows installer ↓</a></div></div>
-<div class="step"><div><h3>Install, then open RUDRA</h3><p>Follow the installer and launch RUDRA from the Start menu. The Windows builds are not signed yet, so SmartScreen may appear once: choose <strong>More info → Run anyway</strong>. Code signing through SignPath Foundation is being set up (see <a class="textlink" href="#privacy">Privacy &amp; signing</a>) and starts with the next release once it is approved. The installer shows what RUDRA sends over the network and asks whether to check for updates automatically. The welcome looks at your display and GPU, then <strong>Check this computer</strong> says whether RUDRA runs here and installs the learned model in one click.</p></div></div>
+<div class="step"><div><h3>Install, then open RUDRA</h3><p>Follow the installer and launch RUDRA from the Start menu. RUDRA {VER} is not code-signed, so SmartScreen may appear once: choose <strong>More info → Run anyway</strong>. RUDRA has applied for SignPath Foundation’s free code signing (see <a class="textlink" href="#privacy">Privacy &amp; signing</a>); {VER} is released unsigned while the approval is awaited. The installer shows what RUDRA sends over the network and asks whether to check for updates automatically. The welcome looks at your display and GPU, then <strong>Check this computer</strong> says whether RUDRA runs here and installs the learned model in one click.</p></div></div>
 <div class="step"><div><h3>Add the learned model (optional)</h3><p>RUDRA works without it. For more of the clipped highlights, choose <strong>Download the model…</strong> on the Look tab, or <strong>File → Model packages… → Download</strong>. See <a class="textlink" href="#models">Models</a>.</p></div></div>
 <div class="step"><div><h3>Follow the tips</h3><p>A welcome card explains the three steps; the first time you open a shot, four short tips point at each part. <strong>Help → Show tips</strong> brings them back.</p></div></div>
 </div>
 <h2>What your computer needs</h2>
 <table><thead><tr><th>Part</th><th>For</th><th>Notes</th></tr></thead><tbody>
 <tr><td>Any DirectX 12 GPU (DirectML) on Windows; Apple silicon on a Mac</td><td>The learned ACES 2.0 model</td><td>On Windows it runs on the GPU, else the CPU. On a Mac it runs on the CPU, or on the GPU / Neural Engine through Core ML. The GPU also draws the HDR viewer.</td></tr>
-<tr><td>16 GB GPU, or a Mac with 16 GB of memory or more</td><td>AI fill (experimental)</td><td>Only for the optional generative pass; everything else runs without it. On a Mac it runs on the GPU through Metal.</td></tr>
+<tr><td>16 GB NVIDIA GPU (Windows, Linux), or a Mac with 16 GB of memory or more</td><td>AI fill (experimental)</td><td>Only for the optional generative pass; everything else runs without it. On a Mac it runs on the GPU through Metal.</td></tr>
 <tr><td>HDR display (optional)</td><td>Seeing HDR 1000 as it is</td><td>On an SDR screen, choose the <strong>SDR 100</strong> monitor; the master is unchanged.</td></tr>
-<tr><td>FFmpeg / FFprobe</td><td>Movies in and out</td><td>Included in both packages; or install it and put it on the PATH.</td></tr>
+<tr><td>FFmpeg / FFprobe</td><td>Movies in and out</td><td>Included in the Windows package. On macOS and Linux, install one with libx265, prores_ks and zscale and put it on the PATH.</td></tr>
 </tbody></table>
 {RC_NOTE}
 <p class="section-label">macOS · Apple silicon</p>
@@ -113,7 +116,12 @@ install = f'''<section class="page" id="installation" data-title="Installation">
 <div class="step"><div><h3>Download the DMG</h3><p>Get the {VER} DMG from the release, open it and drag <strong>RUDRA</strong> to Applications.</p><a class="button" href="{DMG}">macOS DMG ↓</a></div></div>
 <div class="step"><div><h3>Open it the first time</h3><p>The build is not notarised yet. If macOS blocks it, open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.</p></div></div>
 </div>
-<p class="small">On a Mac the learned ACES 2.0 model runs as on Windows: download it in the app. For AI fill, run <strong>scripts/genfill_setup.sh</strong> from the RUDRA source once (Python, the packages and the Wan2.1 base model).</p>
+<p class="small">On a Mac the learned ACES 2.0 model runs as on Windows: download it in the app. For AI fill, tick it in <strong>Check this computer</strong>: RUDRA sets up its own Python and the Wan2.1 base model.</p>
+<p class="section-label">Linux · x86-64</p>
+<div class="steps">
+<div class="step"><div><h3>Download the archive</h3><p>Get the {VER} <strong>.tar.gz</strong> from the release. It runs on glibc 2.28 and later: Rocky, Alma or RHEL 8 and newer.</p><a class="button" href="{TGZ}">Linux archive ↓</a></div></div>
+<div class="step"><div><h3>Unpack and run</h3><p>Unpack it anywhere and run <strong>RUDRA</strong> inside the folder. <strong>install-desktop-entry.sh</strong> beside it adds RUDRA to your desktop’s menu. The learned model runs on the CPU; AI fill needs a 16 GB NVIDIA GPU.</p></div></div>
+</div>
 <p>Prefer a portable app? Download the <a class="textlink" href="{ZIP}">Windows ZIP</a>, extract the whole folder, and open <strong>RUDRA.exe</strong>.</p>
 <a class="button" href="#models">Next: models →</a>
 </section>
@@ -130,8 +138,7 @@ models = '''<section class="page" id="models" data-title="Models">
 <table><thead><tr><th>Model</th><th>What it does</th><th>Use it for</th></tr></thead><tbody>
 <tr><td>Learned ACES 2.0</td><td>Inverts the ACES 2.0 SDR view exactly and rebuilds clipped highlights; the master renders back to your SDR to the code</td><td>SDR that was made through ACES 2.0 (set the Source curve to ACES). On a grade made another way, bright areas parked just under white (an open door, a window, a sky) come back far brighter and more saturated than they were; the app says so and points at Analytic. About 2 MB, Apache 2.0.</td></tr>
 <tr><td>Analytic (built in)</td><td>The inverse of the curve that made the SDR, with the clipped highlights filled</td><td>Every shot, out of the box, and the route for grades not made through ACES 2.0. The default until a learned model is installed.</td></tr>
-<tr><td>AI fill v3 (experimental)</td><td>A generative pass for large blown regions: the RUDRA LoRA on Wan2.1-VACE-1.3B draws the shape, a small estimator sets the brightness</td><td>Hero shots, reviewed frame by frame. Needs the Wan2.1-VACE-1.3B base (from Wan-AI) and a 16 GB GPU. Apache 2.0.</td></tr>
-<tr><td>AI fill v4, region re-render (experimental)</td><td>Draws a whole bright region again (a window, an open door, a sky parked just under white) from the text you type in <strong>Prompt</strong>; outside the region every pixel is the master’s</td><td>Hero shots on the analytic route, reviewed frame by frame. Needs RUDRA 1.2.4, the same Wan2.1-VACE-1.3B base and GPU as v3. On fast-moving water it can flicker slightly; in a smooth glare it sets the brightness and draws no texture. Apache 2.0.</td></tr>
+<tr><td>AI fill v5, the region fill (experimental)</td><td>The one AI fill from 1.5: the RUDRA LoRA on Wan2.1-VACE-1.3B draws a whole bright region again (a window, an open door, a lamp, a sky parked just under white), its colour and level led by the source; outside the region every pixel is the master’s. Highlights only</td><td>Hero shots on the analytic route, reviewed frame by frame. Needs the Wan2.1-VACE-1.3B base (from Wan-AI, Apache 2.0, downloaded by the setup) and a 16 GB GPU. 20 steps by default. On fast-moving water it can flicker slightly; in a smooth glare it sets the brightness and draws no texture. Apache 2.0. AI fill v3 and v4 are retired: RUDRA 1.5 no longer offers them.</td></tr>
 </tbody></table>
 <details><summary>Where are the models kept?</summary><p>In your user folder (on Windows, <strong>%LOCALAPPDATA%\\FXTD Studios\\RUDRA\\models</strong>). <strong>Show in folder</strong> opens it. To move them, choose another folder in Model packages; RUDRA searches every folder listed there.</p></details>
 <details><summary>Can I use a model I trained?</summary><p>Yes. Export it as a package (a folder with <strong>manifest.json</strong>) and choose <strong>Add folder…</strong> in Model packages. See <a class="textlink" href="#training">Train your model</a>.</p></details>
@@ -162,7 +169,7 @@ workspace = '''<section class="page" id="workspace" data-title="The workspace">
 <table><thead><tr><th>Key</th><th>Does</th></tr></thead><tbody>
 <tr><td>Space</td><td>Play / pause</td></tr><tr><td>, &nbsp; .</td><td>Previous / next frame</td></tr>
 <tr><td>B (hold)</td><td>Original SDR</td></tr><tr><td>W</td><td>Wipe</td></tr><tr><td>F</td><td>Fit</td></tr>
-<tr><td>Ctrl+B</td><td>Add the shot to the batch queue</td></tr><tr><td>?</td><td>Every shortcut</td></tr>
+<tr><td>Ctrl+B</td><td>Add the shot to the Queue</td></tr><tr><td>Tab</td><td>Picture only</td></tr><tr><td>?</td><td>Every shortcut</td></tr>
 </tbody></table>
 </section>
 '''
@@ -201,18 +208,34 @@ export = '''<section class="page" id="export" data-title="Deliver & colour">
 </tbody></table>
 <div class="steps">
 <div class="step"><div><h3>Name the file</h3><p>One path, as Nuke’s Write takes it: folder, name, <strong>####</strong> for the frame number, extension — for example <strong>D:\\Renders\\SH010\\SH010_hdr.####.exr</strong>. <strong>Browse…</strong> picks it; <strong>Create directories</strong> makes a missing folder.</p></div></div>
-<div class="step"><div><h3>Render, or queue</h3><p><strong>Render</strong> writes this shot now. <strong>Add to batch queue</strong> (Ctrl+B) keeps the shot with its look and settings, to render many shots in one go from <strong>Deliver → Batch queue…</strong>.</p></div></div>
+<div class="step"><div><h3>Render, or queue</h3><p><strong>Render</strong> writes this shot now. <strong>Add to Queue</strong> (Ctrl+B) keeps the shot with its look and settings, to render many shots in one go from the <strong>Queue</strong> tab (<strong>Deliver → Queue…</strong>).</p></div></div>
 <div class="step"><div><h3>Open it where it goes next</h3><p>Every render writes its provenance beside it: the model, the trims, the source, the timecode. Read the EXR as ACES 2065-1 in the receiving app.</p></div></div>
 </div>
 <details><summary>Start frame, timecode and reel</summary><p>In Full, the Render card sets the first frame number, the start timecode and the reel name. A movie keeps its own timecode and reel unless you type others. They are written into the EXR header, the DPX header and the MOV.</p></details>
 <details><summary>AI fill (optional)</summary><p>In Custom…, an EXR still or sequence can get a second, generative pass for large blown regions. It writes a copy beside the master and a review folder; <strong>Review fill…</strong> pages through master, fill and mask, and flags frames that flicker. Review every frame before it reaches a client.</p></details>
-<details><summary>Conforming from an EDL</summary><p><strong>Import EDL…</strong> in <strong>Deliver → Batch queue…</strong> takes the edit’s ranges and record timecode into the batch queue, with handles. Retimes (M2) are honoured; short handles are warned about.</p></details>
+<details><summary>Conforming from an EDL</summary><p><strong>Import EDL…</strong> in the Queue (<strong>Deliver → Queue…</strong>) takes the edit’s ranges and record timecode into the Queue, with handles. Retimes (M2) are honoured; short handles are warned about.</p></details>
 <div class="callout"><strong>For moving shots</strong>Play the whole result, not a few frames. Watch for flicker, unstable grain and changes around bright edges.</div>
 </section>
 '''
 
 news = f'''<section class="page" id="whats-new" data-title="What’s new">
 <div class="eyebrow">08 / Release notes</div><h1>What’s new<br>in {VER}.</h1>
+<h2>In 1.5</h2>
+<p>RUDRA 1.5 is the final free release.</p>
+<ul>
+<li><strong>Auto</strong> (Deliver): the source curve, the route, AI fill and an ACES master for the shot in one click, with the reason in one line.</li>
+<li><strong>Queue</strong> (the Batch tab, renamed): seven presets and your own, a check of time and disk before it starts, and the GPU shared politely with other programs.</li>
+<li><strong>Deliver › For</strong>: one choice for an HDR TV (HDR10), a phone or YouTube (HLG), or a colourist (ACES 2065-1 EXR). The viewer can show the SDR <strong>as graded at 100 nits</strong> beside the HDR.</li>
+<li><strong>The window</strong>: a Log panel, a Media panel with a column table, hover scrubbing and relinking, a timeline with in and out points, markers and J K L, a playback cache on disk, and <strong>Picture only</strong> (Tab) with floating widgets.</li>
+<li><strong>Source</strong>: a Source card with the suggested curve, <strong>Curve details</strong> and <strong>File report</strong>; <strong>ACES 2 (SDR 100 nits)</strong> and <strong>Reinhard</strong> in the menu; bright colours keep their hue on the default BT.1886 shoulder.</li>
+<li><strong>Video restoration</strong>: Clean skies takes bands out of 8-bit skies, Clean compression cleans in time and in the shadows with a pixel check to see what it finds, and Dead pixels finds hot, stuck and dead pixels across the shot.</li>
+<li><strong>AI fill v5</strong> is the one AI fill: v3 is retired. 20 steps by default, steadier on slow pumping highlights, and a stripe check in the QC report.</li>
+<li><strong>Keep super-whites</strong> is no longer experimental and reads 4:2:0 and 4:2:2 movies.</li>
+<li><strong>Reflection</strong> (Experimental): dims a reflection on glass inside a window you draw, or inside the plug-in’s Mask.</li>
+<li><strong>Resolve</strong>: a second effect, <strong>RUDRA SDR to HDR (Mask)</strong>, takes its mask from a second input.</li>
+<li><strong>Linux</strong>: a released package for x86-64 (glibc 2.28 and later).</li>
+</ul>
+<p>1.2.6 to 1.3.3: see their notes on the <a class="textlink" href="{REL}">release page</a>.</p>
 <h2>In 1.2.5</h2>
 <ul>
 <li><strong>Check this computer</strong>: after the welcome, after each update, and from the shield button in the toolbar. It says whether this computer can run RUDRA, and installs what is missing in one place: the learned ACES 2.0 model is ticked, and AI fill is offered where the GPU can run it (16 GB).</li>
@@ -327,9 +350,9 @@ hlp = re.sub(r'(?:\s*&nbsp;\s*/\s*&nbsp;\s*)?<a[^>]*paper/main\.pdf[^>]*>[^<]*</
 hlp = hlp.replace(' The desktop app’s Core ML inference is a separate capability.', '')
 hlp = hlp.replace('<a class="button outline" href="https://github.com/FXTD-Studios/RUDRA/releases">Release notes ↗</a>', f'<a class="button outline" href="{REL}">Release notes ↗</a>')
 hlp = re.sub(r'<p[^>]*>The paper predates[^<]*</p>', '<p class="small">This guide does not claim independent HDR-display or clean-machine certification.</p>', hlp)
-hlp = re.sub(r'(<summary>Can I use RUDRA on a Mac\?</summary><p>)Yes: the 1\.0\.1 DMG runs[^<]*(</p>)', r'\1Yes: the DMG runs on Apple silicon with every Look, Check and Deliver tool, the learned ACES 2.0 model (on the CPU or Core ML) and, set up with scripts/genfill_setup.sh, AI fill on the GPU.\2', hlp)
+hlp = re.sub(r'(<summary>Can I use RUDRA on a Mac\?</summary><p>)Yes: the 1\.0\.1 DMG runs[^<]*(</p>)', r'\1Yes: the DMG runs on Apple silicon with every Look, Check and Deliver tool, the learned ACES 2.0 model (on the CPU or Core ML) and AI fill on the GPU, set up from Check this computer.\2', hlp)
 if 'Can I use RUDRA on a Mac?' not in hlp:
-    hlp = hlp.replace('<details><summary>Can I train on a Mac?', '<details><summary>Can I use RUDRA on a Mac?</summary><p>Yes: the DMG runs on Apple silicon with every Look, Check and Deliver tool, the learned ACES 2.0 model (on the CPU or Core ML) and, set up with scripts/genfill_setup.sh, AI fill on the GPU.</p></details><details><summary>Can I train on a Mac?', 1)
+    hlp = hlp.replace('<details><summary>Can I train on a Mac?', '<details><summary>Can I use RUDRA on a Mac?</summary><p>Yes: the DMG runs on Apple silicon with every Look, Check and Deliver tool, the learned ACES 2.0 model (on the CPU or Core ML) and AI fill on the GPU, set up from Check this computer.</p></details><details><summary>Can I train on a Mac?', 1)
 # 1.2.5: Privacy & code signing, written from docs/CODE_SIGNING_POLICY.md and docs/PRIVACY.md, so the
 # website says what the repository says (SignPath asks for the policy on the project's home page).
 _REPO = pathlib.Path(__file__).resolve().parent.parent

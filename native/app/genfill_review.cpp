@@ -179,8 +179,13 @@ std::optional<GenFillReview> read_genfill_review(const QString& fill_dir, QStrin
     r.review_stops = rv.value("exposure_stops").toDouble(-3);
     r.model = o.value("model").toVariant().toString();
     const QDir pics(QDir(fill_dir).filePath(rv.value("folder").toString("review")));
+    const QJsonObject st = o.value("stats").toObject();
+    r.stopped = st.value("cancelled").toBool() || (st.contains("complete") && !st.value("complete").toBool(true));
+    r.frames_total = st.value("frames").toInt(0);
     const QJsonArray frames = o.value("frames").toArray();
-    if (frames.isEmpty()) return no(QStringLiteral("This fill has no review (made before 28 Oct 2026): run it again."));
+    if (frames.isEmpty())
+        return no(r.stopped ? QStringLiteral("This fill was stopped before its first frame: there is nothing to review.")
+                            : QStringLiteral("This fill has no review (made before 28 Oct 2026): run it again."));
     for (const auto& v : frames) {
         const QJsonObject fo = v.toObject();
         GenFillReview::Frame fr;
@@ -225,11 +230,17 @@ GenFillReviewDialog::GenFillReviewDialog(GenFillReview review, QWidget* parent) 
         if (it) show_frame(list_->indexOfTopLevelItem(it), which_);
     });
     auto* left = new QVBoxLayout;
-    auto* summary = new QLabel(QStringLiteral("%1 frames · %2 flagged for flicker · pictures %3 stops down so invented "
-                                              "highlights show. The master is untouched; the fill is a copy.")
-                                   .arg(r_.frames.size())
-                                   .arg(r_.flagged())
-                                   .arg(r_.review_stops, 0, 'f', 0),
+    // 1.5 row 60: a fill stopped part-way says how far it got
+    const QString stopped = r_.stopped ? (r_.frames_total > 0 ? QStringLiteral("Stopped part-way: %1 of %2 frames filled. ")
+                                                                    .arg(r_.frames.size())
+                                                                    .arg(r_.frames_total)
+                                                              : QStringLiteral("Stopped part-way. "))
+                                       : QString();
+    auto* summary = new QLabel(stopped + QStringLiteral("%1 frames · %2 flagged for flicker · pictures %3 stops down so invented "
+                                                        "highlights show. The master is untouched; the fill is a copy.")
+                                             .arg(r_.frames.size())
+                                             .arg(r_.flagged())
+                                             .arg(r_.review_stops, 0, 'f', 0),
                                this);
     summary->setObjectName("fillReviewSummary");
     summary->setWordWrap(true);
@@ -345,7 +356,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
         {"python", "Python (torch, diffusers, OpenEXR)", false, st.value("genfill/python").toString()},
         {"repo", "RUDRA repository (rudra/genfill)", true, st.value("genfill/repo").toString()},
         {"base", "Wan2.1-VACE-1.3B-diffusers folder", true, st.value("genfill/base").toString()},
-        {"lora", "RUDRA LoRA (rudra_genfill.safetensors)", false, st.value("genfill/lora").toString()},
+        {"lora", "AI fill v5 LoRA (rudra_genfill.safetensors)", false, st.value("genfill/lora").toString()},
         // 1.2.6 (checklist item 7): Suggest a prompt's Florence-2, from a folder (optional).
         {"florence", "Florence-2 folder (Suggest a prompt, optional)", true, st.value("genfill/florence").toString()},
     };
@@ -689,7 +700,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
             status->setText(ok ? genfill_ready_text(*ok)
                                : QStringLiteral("Packages and base model are set up. ") + w);
             // The last part, the LoRA, is a model package (7 Nov 2026): one click to it.
-            if (auto* lora = findChild<QPushButton*>("genfillGetLora")) lora->setVisible(!ok && w.contains("no LoRA"));
+            if (auto* lora = findChild<QPushButton*>("genfillGetLora")) lora->setVisible(!ok && genfill_only_model_missing(w));
             refresh_found();
         });
         connect(proc, &QProcess::errorOccurred, this, [proc, run, status, busy, automatic, copy_log](QProcess::ProcessError e) {
@@ -728,12 +739,12 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
         });
     }
     from->setMenu(from_menu);
-    // 7 Nov 2026: the LoRA is File > Model packages > AI fill v3; this opens it (the dialog closes first,
-    // it is modal) when it is the only part missing.
-    auto* get_lora = box->addButton("Download AI fill v3…", QDialogButtonBox::ActionRole);
+    // 7 Nov 2026: the LoRA is a model package (File > Model packages); this opens it (the dialog closes first,
+    // it is modal) when it is the only part missing. 7 Dec 2026: AI fill v5 (v3 is retired).
+    auto* get_lora = box->addButton("Download AI fill v5…", QDialogButtonBox::ActionRole);
     get_lora->setObjectName("genfillGetLora");
-    get_lora->setToolTip("File > Model packages: AI fill v3 (the RUDRA LoRA, Apache 2.0), checked by its SHA-256");
-    get_lora->setVisible(!found && why.contains("no LoRA"));
+    get_lora->setToolTip("File > Model packages: AI fill v5 (the RUDRA LoRA, Apache 2.0), checked by its SHA-256");
+    get_lora->setVisible(!found && genfill_only_model_missing(why));
     connect(get_lora, &QPushButton::clicked, this, [this] {
         auto* mw = dynamic_cast<MainWindow*>(parentWidget());
         accept();
@@ -742,16 +753,20 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
     auto* check = box->addButton("Save and check", QDialogButtonBox::ApplyRole);
     connect(check, &QPushButton::clicked, this, [this, status] {
         QSettings s;
-        for (const char* k : {"python", "repo", "base", "lora", "florence"}) {
+        for (const char* k : {"python", "repo", "base", "florence"}) {
             const QString t = findChild<QLineEdit*>(QStringLiteral("genfillSetup_") + k)->text().trimmed();
             if (t.isEmpty()) s.remove(QStringLiteral("genfill/") + k);
             else s.setValue(QStringLiteral("genfill/") + k, t);
         }
+        // 7 Dec 2026 (review row 58): the LoRA is saved only if it is the region fill's by its SHA-256 (the setup has
+        // read only genfill/loraV5 and genfill/loraV4 since v3 was retired, so the field did nothing).
+        const QString refused = genfill_save_lora(findChild<QLineEdit*>(QStringLiteral("genfillSetup_lora"))->text());
         QString w;
         const auto ok = genfill_setup(&w);
-        status->setText(ok ? genfill_ready_text(*ok) : w);
+        const QString now = ok ? genfill_ready_text(*ok) : w;
+        status->setText(refused.isEmpty() ? now : refused + QStringLiteral("\n") + now);
         if (auto* u = findChild<QPushButton*>(QStringLiteral("genfillUseV3"))) u->setVisible(ok && !ok->lora_is_v3 && !ok->v3_found.empty());
-        if (auto* l = findChild<QPushButton*>(QStringLiteral("genfillGetLora"))) l->setVisible(!ok && w.contains("no LoRA"));
+        if (auto* l = findChild<QPushButton*>(QStringLiteral("genfillGetLora"))) l->setVisible(!ok && genfill_only_model_missing(w));
         refresh_found();
     });
     connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -778,7 +793,10 @@ void GenFillSetupDialog::refresh_found() {
         auto* mark = findChild<QLabel*>(QStringLiteral("genfillSetupMark_") + key);
         if (!le || !mark) continue;
         const bool typed = !le->text().trimmed().isEmpty();
-        const bool ok = typed ? QFileInfo::exists(le->text().trimmed()) : !auto_path.isEmpty();
+        bool ok = typed ? QFileInfo::exists(le->text().trimmed()) : !auto_path.isEmpty();
+        // 7 Dec 2026 (review row 58): the LoRA's tick is the setup's: ticked only when the file typed is the one in use.
+        if (k == "lora")
+            ok = found && (!typed || QFileInfo(le->text().trimmed()).canonicalFilePath() == QFileInfo(auto_path).canonicalFilePath());
         le->setPlaceholderText(auto_path.isEmpty() ? QStringLiteral("not found: Browse…, or Set up automatically")
                                                    : QStringLiteral("found automatically: ") + QDir::toNativeSeparators(auto_path));
         le->setToolTip(auto_path.isEmpty() ? QStringLiteral("Not found on this computer")

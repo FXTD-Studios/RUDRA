@@ -34,6 +34,21 @@
 namespace rudra {
 namespace {
 
+// 10 Dec 2026: a free reflection shape's points as [[x, y], ...] (the window's own frame), and back. A point that is not
+// two numbers is dropped; reflection_window_error then refuses a shape left with fewer than 3.
+nlohmann::json reflection_points_json(const std::vector<std::array<float, 2>>& pts) {
+    nlohmann::json a = nlohmann::json::array();
+    for (const auto& p : pts) a.push_back({p[0], p[1]});
+    return a;
+}
+std::vector<std::array<float, 2>> reflection_points_from_json(const nlohmann::json& holder) {
+    std::vector<std::array<float, 2>> pts;
+    if (!holder.contains("points") || !holder["points"].is_array()) return pts;
+    for (const auto& p : holder["points"])
+        if (p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number()) pts.push_back({p[0].get<float>(), p[1].get<float>()});
+    return pts;
+}
+
 Result<Primaries> primaries_of(const std::string& s) {
     if (s == "rec709") return Primaries::Rec709;
     if (s == "rec2020") return Primaries::Rec2020;
@@ -155,6 +170,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         }
         r.source_curve = j.value("source_curve", std::string("unknown"));
         r.own_codes = j.value("own_codes", false);   // 24 Nov 2026
+        r.shoulder_hue_keep = j.value("shoulder_hue_keep", true);   // 7 Dec 2026: row 21b, on
         if (j.contains("calibration"))
             for (const auto& c : j.at("calibration"))
                 r.calibration.push_back({c.at("code").get<int>(), c.at("nits").get<double>()});
@@ -186,6 +202,69 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.clip_fill = j.value("clip_fill", true);
         r.highlight_detail = j.value("highlight_detail", 1.0);
         r.lossy_source = j.value("lossy_source", false);
+        r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
+        r.clip_fill_partial_lift_shared = j.value("clip_fill_partial_lift_shared", true);   // 7 Dec 2026: on (row 24b)
+        r.clip_fill_partial_lift_soft_stops = j.value("clip_fill_partial_lift_soft_stops", 0.05);
+        r.clean_skies = j.value("clean_skies", true);
+        if (j.contains("reflection")) {   // 1.5 (5 Dec 2026)
+            const auto& rj = j.at("reflection");
+            ReflectionRequest& rf = r.reflection;
+            rf.enabled = true;
+            if (rj.contains("window")) {
+                const auto& w = rj.at("window");
+                rf.window.ellipse = w.value("shape", std::string("ellipse")) != "rectangle";
+                rf.window.free = w.value("shape", std::string("ellipse")) == "free";   // 10 Dec 2026
+                if (rf.window.free) {
+                    rf.window.ellipse = false;
+                    rf.window.smooth = w.value("smooth", true);
+                    rf.window.points = reflection_points_from_json(w);
+                }
+                rf.window.cx = w.value("cx", 0.5f), rf.window.cy = w.value("cy", 0.5f);
+                rf.window.w = w.value("w", 0.4f), rf.window.h = w.value("h", 0.4f);
+                rf.window.angle_deg = w.value("angle", 0.0f), rf.window.feather = w.value("feather", 0.03f);
+            }
+            rf.amount = rj.value("amount", 1.0);
+            rf.glass = rj.value("glass", false);
+            rf.glass_falloff = rj.value("glass_falloff", 2.0);
+            rf.view = rj.value("view", std::string("picture"));
+            rf.source_bits = rj.value("source_bits", 8);
+            if (const std::string why = reflection_window_error(rf.window); !why.empty())
+                return make_error(ErrorCode::InvalidArgument, why);
+            if (rj.contains("keys")) {   // 1.5 (10 Dec 2026)
+                for (const auto& kj : rj.at("keys")) {
+                    ReflectionKey k;
+                    k.frame = kj.value("frame", 0);
+                    k.window.ellipse = rf.window.ellipse;
+                    k.window.free = rf.window.free, k.window.smooth = rf.window.smooth;   // 10 Dec 2026
+                    if (k.window.free) k.window.points = kj.contains("points") ? reflection_points_from_json(kj) : rf.window.points;
+                    k.window.cx = kj.value("cx", 0.5f), k.window.cy = kj.value("cy", 0.5f);
+                    k.window.w = kj.value("w", 0.4f), k.window.h = kj.value("h", 0.4f);
+                    k.window.angle_deg = kj.value("angle", 0.0f), k.window.feather = kj.value("feather", 0.03f);
+                    k.amount = kj.value("amount", 1.0);
+                    if (k.frame < 0) return make_error(ErrorCode::InvalidArgument, "reflection key frame must be 0 or more", std::to_string(k.frame));
+                    if (const std::string why = reflection_window_error(k.window); !why.empty())
+                        return make_error(ErrorCode::InvalidArgument, "reflection key at frame " + std::to_string(k.frame) + ": " + why);
+                    if (!std::isfinite(k.amount) || k.amount < 0.0 || k.amount > 1.0)
+                        return make_error(ErrorCode::InvalidArgument, "reflection key amount must be within 0 and 1", std::to_string(k.amount));
+                    rf.keys.push_back(k);
+                }
+                sort_reflection_keys(rf.keys);
+            }
+            if (!std::isfinite(rf.amount) || rf.amount < 0.0 || rf.amount > 1.0)
+                return make_error(ErrorCode::InvalidArgument, "reflection amount must be within 0 and 1", std::to_string(rf.amount));
+            if (!std::isfinite(rf.glass_falloff) || rf.glass_falloff < 0.0 || rf.glass_falloff > 6.0)
+                return make_error(ErrorCode::InvalidArgument, "reflection glass_falloff must be within 0 and 6", std::to_string(rf.glass_falloff));
+            if (rf.view != "picture" && rf.view != "base" && rf.view != "specular")
+                return make_error(ErrorCode::InvalidArgument, "reflection view must be picture, base or specular", rf.view);
+            if (rf.source_bits < 8 || rf.source_bits > 16)
+                return make_error(ErrorCode::InvalidArgument, "reflection source_bits must be within 8 and 16", std::to_string(rf.source_bits));
+        }
+        if (j.contains("dead_pixels")) {
+            const auto& d = j.at("dead_pixels");
+            r.dead_pixels = dead_pixels_from_json(d.value("spots", nlohmann::json::array()).dump());
+            r.dead_pixels_width = d.value("width", 0);
+            r.dead_pixels_height = d.value("height", 0);
+        }
         if (!std::isfinite(r.highlight_detail) || r.highlight_detail < 0.0 || r.highlight_detail > 4.0)
             return make_error(ErrorCode::InvalidArgument, "highlight_detail must be within 0 and 4", std::to_string(r.highlight_detail));
         r.exposure_ev = j.value("exposure_ev", 0.0);
@@ -230,6 +309,7 @@ std::string master_request_json(const MasterRequest& q) {
     j["regions"] = regions;
     if (q.source_curve != "unknown") j["source_curve"] = q.source_curve;
     if (q.own_codes) j["own_codes"] = true;   // 24 Nov 2026
+    if (!q.shoulder_hue_keep) j["shoulder_hue_keep"] = false;   // row 21b: on unless asked off
     if (!q.exr_half) j["exr_half"] = false;
     if (q.exr_zip) j["exr_zip"] = true;
     if (q.exr_zip && q.exr_zip_lines == 1) j["exr_zip_lines"] = 1;   // 1.3: ZIPS
@@ -251,6 +331,35 @@ std::string master_request_json(const MasterRequest& q) {
     if (!q.clip_fill) j["clip_fill"] = false;
     if (q.highlight_detail != 1.0) j["highlight_detail"] = q.highlight_detail;
     if (q.lossy_source) j["lossy_source"] = true;
+    if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
+    if (!q.clip_fill_partial_lift_shared) j["clip_fill_partial_lift_shared"] = false;
+    if (q.clip_fill_partial_lift_soft_stops != 0.05) j["clip_fill_partial_lift_soft_stops"] = q.clip_fill_partial_lift_soft_stops;
+    if (!q.clean_skies) j["clean_skies"] = false;
+    if (q.reflection.enabled) {   // 1.5 (5 Dec 2026)
+        const ReflectionRequest& rf = q.reflection;
+        j["reflection"] = {{"window", {{"shape", rf.window.free ? "free" : rf.window.ellipse ? "ellipse" : "rectangle"}, {"cx", rf.window.cx}, {"cy", rf.window.cy},
+                                       {"w", rf.window.w}, {"h", rf.window.h}, {"angle", rf.window.angle_deg},
+                                       {"feather", rf.window.feather}}},
+                           {"amount", rf.amount}, {"glass", rf.glass}, {"glass_falloff", rf.glass_falloff}, {"view", rf.view},
+                           {"source_bits", rf.source_bits}};
+        if (!rf.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys, so a master without them reads as before
+            auto keys = nlohmann::json::array();
+            for (const auto& k : rf.keys) {
+                nlohmann::json kj = {{"frame", k.frame}, {"cx", k.window.cx}, {"cy", k.window.cy}, {"w", k.window.w}, {"h", k.window.h},
+                                     {"angle", k.window.angle_deg}, {"feather", k.window.feather}, {"amount", k.amount}};
+                if (rf.window.free) kj["points"] = reflection_points_json(k.window.points);   // 10 Dec 2026
+                keys.push_back(std::move(kj));
+            }
+            j["reflection"]["keys"] = std::move(keys);
+        }
+        if (rf.window.free) {   // 10 Dec 2026: a free shape (only then, so a master without one reads as before)
+            j["reflection"]["window"]["smooth"] = rf.window.smooth;
+            j["reflection"]["window"]["points"] = reflection_points_json(rf.window.points);
+        }
+    }
+    if (!q.dead_pixels.empty())
+        j["dead_pixels"] = {{"width", q.dead_pixels_width}, {"height", q.dead_pixels_height},
+                            {"spots", nlohmann::json::parse(dead_pixels_json(q.dead_pixels))}};
     if (!q.clip_peaks.empty()) {
         auto peaks = nlohmann::json::array();
         for (const auto& c : q.clip_peaks) peaks.push_back({{"x", c.x}, {"y", c.y}, {"nits", c.nits}});
@@ -264,6 +373,9 @@ ClipFillOptions clip_fill_options(const MasterRequest& q) {
     o.enabled = q.clip_fill;
     o.overrides = q.clip_peaks;
     o.detail_gain = q.highlight_detail;
+    o.legacy_residual = q.clip_fill_legacy_residual;
+    o.partial_lift_shared = q.clip_fill_partial_lift_shared;
+    o.partial_lift_soft_stops = q.clip_fill_partial_lift_soft_stops;
     return q.lossy_source ? lossy_source_clip_options(std::move(o)) : o;
 }
 
@@ -271,6 +383,92 @@ Fields analytic_fields_for(const SdrImage& sdr, const MasterRequest& q, ClipFill
     if (!q.clip_fill) return analytic_fields(sdr.height(), sdr.width());
     return clip_fill_fields(sdr, kAnalyticConstants, clip_fill_options(q), detail);
 }
+
+void apply_dead_pixel_fix(PlanarBuffer& rgb, const MasterRequest& q) {
+    if (!q.dead_pixels.empty()) fix_dead_pixels(rgb, q.dead_pixels, q.dead_pixels_width, q.dead_pixels_height);
+}
+
+bool clean_skies_applies(const MasterRequest& q, int source_bits) { return q.analytic && q.clean_skies && source_bits == 8; }
+
+SdrImage clean_skies_frame(const SdrImage& sdr, const MasterRequest& q, int source_bits, TemporalClean* temporal) {
+    if (!clean_skies_applies(q, source_bits)) return sdr;
+    PlanarBuffer x = sdr.buffer();
+    clean_skies_sdr(x, temporal);
+    return SdrImage(std::move(x));
+}
+
+namespace {
+// The sidecar's and the EXR's words for it (analytic masters only).
+std::string clean_skies_text(const MasterRequest& q, int source_bits) {
+    if (!q.clean_skies) return "off";
+    return source_bits == 8 ? "on: 8-bit source debanded before the Source curve" : "on: nothing to do on a deeper source";
+}
+}  // namespace
+
+bool reflection_acts(const ReflectionRequest& r, double exposure_ev) noexcept {
+    const double amount = reflection_amount_at(r.keys, r.frame, r.amount);   // 1.5: at this frame's keys
+    return r.enabled && (amount < 1.0 || (r.glass && exposure_ev < 0.0) || r.view != "picture");
+}
+
+ReflectionRequest reflection_at_frame(const ReflectionRequest& r) {
+    if (r.keys.empty()) return r;
+    ReflectionRequest out = r;
+    out.window = reflection_window_at(r.keys, r.frame, r.window);
+    out.amount = reflection_amount_at(r.keys, r.frame, r.amount);
+    return out;
+}
+
+namespace {
+
+// The master's nits (its own primaries; the split works per channel) through the Reflection controls, in place.
+// Written back only inside the window (everywhere for the specular view), so every other pixel keeps its value.
+void apply_reflection_request(NitsFrame& nits, const SdrImage& sdr, const ReflectionRequest& rf, SourceCurve curve, bool own_codes,
+                              double exposure_ev) {
+    const int w = nits.width(), h = nits.height();
+    if (w <= 0 || h <= 0 || sdr.width() != w || sdr.height() != h) return;
+    const std::size_t n = std::size_t(w) * std::size_t(h);
+    constexpr double kWhite = 203.0;   // diffuse white, nits: the split works with white at 1.0
+    SceneImage709 img(h, w);
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < n; ++i) img.buffer().plane(c)[i] = float(nits.plane(c)[i] / kWhite);
+    std::vector<float> top(n);
+    for (std::size_t i = 0; i < n; ++i)
+        top[i] = std::max({sdr.buffer().plane(0)[i], sdr.buffer().plane(1)[i], sdr.buffer().plane(2)[i]});
+    ReflectionSource src;
+    src.top = top.data();
+    src.bits = std::clamp(rf.source_bits, 8, 16);
+    src.curve = curve;
+    src.own_codes = own_codes;
+    ReflectionSettings rs;
+    rs.glass_falloff = float(std::clamp(rf.glass_falloff, 0.0, 6.0));
+    const std::vector<float> region = reflection_window_weights(rf.window, w, h);
+    const ReflectionLayers L = separate_reflection(img, src, region, rs, rf.seed);
+    if (L.empty()) return;
+    const float k = float(std::clamp(rf.amount, 0.0, 1.0));
+    const bool specular = rf.view == "specular";
+    double unexpose = 1.0;
+    SceneImage709 out;
+    if (rf.view == "base") {
+        out = SceneImage709(L.base);
+    } else if (specular) {
+        out = img;
+        for (int c = 0; c < 3; ++c)
+            for (std::size_t i = 0; i < n; ++i) out.buffer().plane(c)[i] = std::max(img.buffer().plane(c)[i] - L.base.plane(c)[i], 0.0f);
+    } else if (rf.glass && exposure_ev < 0.0) {
+        out = apply_glass(img, L, float(exposure_ev), rs, k);
+        unexpose = std::exp2(-exposure_ev);
+    } else {
+        out = apply_reflection(img, L, k);
+    }
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < n; ++i)
+            if (specular || L.region[i] > 0.0f) {
+                const double v = double(out.buffer().plane(c)[i]) * unexpose * kWhite;
+                if (std::isfinite(v)) nits.plane(c)[i] = v;   // 1.5 row 59: a value that is not finite keeps the master's
+            }
+}
+
+}  // namespace
 
 Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, const FrameScalars& scalars,
                                   const ModelConstants& model, const MasterRequest& q, const HoldSettle& settle_hold) {
@@ -288,6 +486,7 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     cp.region = q.region;
     cp.source = *source;
     cp.own_codes = q.own_codes;   // 24 Nov 2026: own codes as video codes under BT.1886
+    cp.shoulder_hue_keep = q.shoulder_hue_keep;   // 7 Dec 2026: row 21b
     for (const auto& c : q.calibration)
         if (c.nits > 0.0 && c.code >= 0 && c.code <= 255) cp.calibration.push_back(c);
     if (!cp.calibration.empty() && !calibration_is_monotone(cp.calibration, cp.source, model.corpus_ev))
@@ -317,6 +516,11 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     if (q.anchor) anchor_to_sdr(g.nits, sdr, q.anchor_knee, kAnchorSoftness, settle_hold, target_knots);
     if (q.carry_chroma) carry_source_chroma(g.nits, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma, target_knots);
     if (q.settle_grain) settle_highlight_grain(g.nits, sdr, q.anchor_knee);
+    // 1.5 (5 Dec 2026): Reflection inside the drawn window, on the master at 0 EV, before the Region EV and Exposure (as
+    // the plug-in does). Glass below 0 EV applies the exposure with the reflection's own fall, then takes it back out,
+    // so apply_region_ev applies Exposure once for every pixel.
+    if (reflection_acts(q.reflection, q.exposure_ev))
+        apply_reflection_request(g.nits, sdr, reflection_at_frame(q.reflection), cp.source, q.own_codes, q.exposure_ev);
     apply_region_ev(g.nits, bands, q.region_softness_stops, double(model.max_hdr) * 10000.0, cp.masks.get(), q.exposure_ev);
     g.params = std::move(cp);
     return g;
@@ -399,6 +603,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     if (q.region.enabled) provenance.emplace_back("rudra:reconstructionRegion", region_to_json(q.region).dump());
     if (!q.exr_half) provenance.emplace_back("rudra:sampleType", "float32");
     if (q.analytic) provenance.emplace_back("rudra:clipFill", clip_fill_text(q));
+    if (q.analytic) provenance.emplace_back("rudra:cleanSkies", clean_skies_text(q, source_bits));
     if (!cp.reference.empty()) provenance.emplace_back("rudra:reference", cp.reference.file);
     if (cp.masks) provenance.emplace_back("rudra:masks", masks_path.filename().string());
     std::filesystem::path mattes_path, regions_path;
@@ -501,7 +706,10 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     // Roadmap 3.5: where this reconstruction departs from what the SDR
     // supports, measured on the composite against its corrected baseline
     // (before the grade, which is the artist's, not the network's).
-    const NetworkLinearImage baseline = corrected_baseline(sdr, model.corpus_ev, baseline_curve_params(scalars, cp, model.corpus_ev));
+    // 7 Dec 2026: the composite's own baseline, the shoulder's hue kept (row 21b). Built without it, a bright saturated
+    // colour read as changed (rudra.changed, the classes, reinterpreted %) where nothing had been reconstructed.
+    const NetworkLinearImage baseline = corrected_baseline(sdr, model.corpus_ev, baseline_curve_params(scalars, cp, model.corpus_ev),
+                                                           shoulder_hue_keep_of(cp));
     const SupportStats support = support_stats(network, baseline, sdr);
     pyjson::List matte_names;
     if (q.mattes) {   // RUDRA 1.1 priority 3: the reconstruction's mattes, before the grade
@@ -656,6 +864,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     sidecar_dict.emplace_back("light_p99_98_nits", py_round1(stats.percentiles_nits.back()));
     if (q.analytic) sidecar_dict.emplace_back("reconstruction", "analytic (no model)");
     if (q.analytic) sidecar_dict.emplace_back("clip_fill", clip_fill_text(q));
+    if (q.analytic) sidecar_dict.emplace_back("clean_skies", clean_skies_text(q, source_bits));
     if (!cp.calibration.empty()) {
         pyjson::List cal;
         for (const auto& c : cp.calibration)
@@ -760,7 +969,13 @@ Result<std::vector<std::filesystem::path>> master_targets(const RenderPlan& plan
     if (!plan.sequence && count != 1) return make_error(ErrorCode::InvalidArgument, "Image render requires one frame");
     std::vector<fs::path> targets;
     for (long long i = 0; i < count; ++i)
-        targets.push_back(folder / (plan.sequence ? name + "." + six(int(start + i)) + ".exr" : name + ".exr"));
+        targets.push_back(folder / (!plan.sequence ? name + ".exr"
+                                    : plan.padding == 6 ? name + "." + six(int(start + i)) + ".exr"
+                                                        : [&] {
+                                                              char num[24];
+                                                              std::snprintf(num, sizeof num, "%0*lld", std::clamp(plan.padding, 1, 10), start + i);
+                                                              return name + "." + num + ".exr";
+                                                          }()));
     for (const auto& out : targets) {
         fs::path side = out;
         side.replace_extension(".json");

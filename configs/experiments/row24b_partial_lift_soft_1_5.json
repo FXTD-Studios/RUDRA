@@ -1,0 +1,35 @@
+{
+ "name": "row24b_partial_lift_soft_1_5",
+ "purpose": "1.5 checklist row 24, second registration: the 09V purple specks (119 left on the default Source) without the flicker that sank the first rule.",
+ "registered": "6 Dec 2026, before any render or score of this variant (Ahmed: 1.5 is the last free release, so failed tasks get a fix in 1.5)",
+ "why": "configs/experiments/row24_partial_lift_shared_1_5.json cleared every speck (119 -> 0, 54 -> 0), left Meridian and colour unchanged, but raised water's flicker by 0.013 stop (95 % +0.011 to +0.015) against a limit of 0.01. Its share was all or nothing: a near-white whose codec noise only just reorders its channels switched between per-channel and shared lifts from frame to frame.",
+ "change": "native/core/src/clip_fill.cpp: with partial_lift_shared, the shared lift comes in by share_w = smoothstep(margin / 0.05), margin = how many stops the per-channel lift would put the pixel's old lowest channel above its new lowest; gain = (1 - share_w) per-channel + share_w shared (+ the darkening as shipped). 0.05 stop is fixed in advance, under the 0.044 stop the speck test calls purple (green / min(red, blue) < 0.97); a speck is 0.6 stop. clip_fill_partial_lift_soft_stops 0 gives 5 Dec's rule. No other parameter.",
+ "fixed_in_advance": {
+  "partial_lift_soft_stops": 0.05,
+  "renders": "the same commands and shots as row 24 (tools/clipfill_gate.py --experiment row24b; tools/bisect_09v_specks.py)"
+ },
+ "success_criteria": {
+  "gate": "ALL of, same build, before = clip_fill_partial_lift_shared false, after = true with soft 0.05: (1) 09V specks (tools/bisect_09v_specks.py, fresh renders) on the BT.1886 shoulder no more than 12 (10 % of 119) and on plain BT.1886 no more than 54; (2) truth: tools/clipfill_gate.py part 2, Meridian, BT.1886 shoulder, lossy source on: PU21 at -3 EV after minus before, lower end above -0.10 dB; (3) flicker: no check shot's T p95 up more than 0.01 stop; a shot over it is measured with row 24's noise check (moving-block bootstrap over frame pairs, blocks of 8, 2,000 draws, seed 20261205) and fails only if that interval's lower end is above +0.01; (4) colour (tools/clipfill_gate.py colour, 04 / 01V / 03V): bright saturation change and hue median within 2 points / 0.5 degree of before, or better; (5) native tests pass, ClipFillLossy.ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple (now also checking the soft share stays between per-channel and shared) and the flame test included",
+  "after_pass": "partial_lift_shared on by default (lossy_source_clip_options), the release notes' specks line updated, and Picture health can say the specks were cleared",
+  "fallback": "if it fails: offered as an opt-in 'Fix purple specks' in Picture health when specks are counted (a separate decision for Ahmed), and the release notes keep the known limit"
+ },
+ "pre_checks_2026_12_06": "Linux build (cloud workspace): every ClipFill and Master test passes (80 of 81, 1 skipped: a Windows-only sequence), the new soft check included. No render, no score.",
+ "compute": "CPU, about 1-2 h: tmp/ROW24B_GATE_1_5.cmd",
+ "status": "closed 7 Dec 2026: PASS; on by default (after_pass applied)",
+ "result_2026_12_06_parts": {
+  "run": "tmp/ROW24B_GATE_1_5.cmd, 6 Dec 22:20-22:53 UTC (reports/row24b_gate/report.md, reports/specks_09v_row24b_*.md; native tests reports/native_tests_2026-12-07_0002.txt)",
+  "part1_specks": "PASS: BT.1886 shoulder 119 -> 0 (limit 12), plain BT.1886 54 -> 0 (limit 54)",
+  "part2_truth": "PASS: Meridian, shoulder, lossy on: -0.002 dB [-0.014, +0.012], 97 frames / 64 shots",
+  "part3_flicker": "PASS: 9 shots within +0.01 (01V, 03V, Porch lower; fire +0.002); water 0.140 -> 0.151 (+0.011) went to the registered noise check (tmp/ROW24B_NOISE_1_5.cmd, reports/row24b_gate/flicker_noise_water.json): 123 frame pairs, 95 % interval +0.010 to +0.014. The p95 is read on the flicker histogram's 0.001-stop bins, so the lower end sits exactly on the limit (stored as 0.00999...); the rule fails it only if the lower end is ABOVE +0.01, so it passes, with no margin. Row 24 (5 Dec, all or nothing) was +0.011 to +0.015 on the same check and failed",
+  "part4_colour": "PASS: 04, 01V, 03V unchanged to the reported digits",
+  "part5_tests": "PASS: 641 core + 291 app tests (Windows, 7 Dec 00:02)",
+  "verdict": "PASS (7 Dec 2026), at the edge on water's flicker"
+ },
+ "applied_2026_12_07": {
+  "default": "native/core/include/rudra/core/clip_fill.hpp partial_lift_shared = true (acts only on lossy sources: smooth_px > 0); native/deliver master JSON clip_fill_partial_lift_shared default true, written only when false",
+  "tests": "native/tests/test_clip_fill.cpp: the old fill asked for with partial_lift_shared = false; the default checked on (soft 0.05). Cloud Linux build: all ClipFill and Master tests pass (95); the 9 other failures there are the cloud's EXR/queue/live-video environment, not clip fill. Windows run: scripts\\BUILD_TEST_RUN_1_5.cmd, before the commit",
+  "release_notes": "docs/RELEASE_NOTES_1.5.0.md: the specks line says both counts reach 0; the known limit 'The last purple specks' removed",
+  "picture_health": "nothing to change: Picture health has no purple-speck counter",
+  "gate_tools": "tools/clipfill_gate.py and tools/bisect_09v_specks.py already set the key explicitly in both arms"
+ }
+}

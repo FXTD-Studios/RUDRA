@@ -11,12 +11,21 @@
 // Every control the Studio page names keeps that page's id as its object
 // name, so every action, handler and read-out behaves as before.
 
+#include <QAction>
+#include <QIcon>
+#include <QPainterPath>
+#include <QSignalBlocker>
+#include <QApplication>
 #include <QCheckBox>
+#include <QListWidget>
+#include <QMenu>
+#include <QPainter>
 #include <QSettings>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <initializer_list>
 #include <tuple>
+#include <cmath>
 #include <QGridLayout>
 #include <QTextDocumentFragment>
 #include <QDesktopServices>
@@ -35,10 +44,18 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QStackedWidget>
+#include <QSplitter>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include "main_window.hpp"
+#include "theme.hpp"
+#include "media_library.hpp"
+#include "live_scan.hpp"
+#include "pixel_scan.hpp"
+#include "dead_pixels_view.hpp"
+#include "log_panel.hpp"
+#include "startup.hpp"
 #include "genfill_review.hpp"
 #include "region_editor.hpp"
 #include "scope_widgets.hpp"
@@ -164,6 +181,23 @@ private:
     bool open_ = true;
 };
 
+// 1.5: the timeline's bar fits a narrow centre: the zoom slider goes first, then the position, the length between in
+// and out, and the shuttle (the keys still work). Simple hides them all itself.
+class TimelineBarFit final : public QObject {
+public:
+    TimelineBarFit(QWidget* bar, std::vector<std::pair<QWidget*, int>> drops) : QObject(bar), bar_(bar), drops_(std::move(drops)) {}
+    bool eventFilter(QObject* o, QEvent* e) override {
+        if (o == bar_ && (e->type() == QEvent::Resize || e->type() == QEvent::Show) && !bar_->property("simple").toBool() &&
+            !bar_->property("strip").toBool())
+            for (const auto& [w, at_least] : drops_) w->setVisible(bar_->width() >= at_least);
+        return false;
+    }
+
+private:
+    QWidget* bar_;
+    std::vector<std::pair<QWidget*, int>> drops_;
+};
+
 class StripFit final : public QObject {
 public:
     StripFit(QWidget* strip, QGridLayout* grid, QWidget* left, QWidget* middle, QWidget* right)
@@ -286,12 +320,83 @@ void MainWindow::build_ui(bool with_viewer) {
         dv->addWidget(scroll, 1);
         h->addWidget(scopes_dock_);
     }
+    // 1.5 final (6 Dec 2026, approved mockup p18): the waveform floats over the picture, in nits, and drags by its
+    // handle. A frameless tool window, because the native viewer covers any widget placed over it.
+    {
+        scope_float_ = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint);
+        scope_float_->setObjectName("scopeFloat");
+        scope_float_->setAttribute(Qt::WA_StyledBackground, true);
+        scope_float_->setAttribute(Qt::WA_ShowWithoutActivating, true);
+        scope_float_->setAttribute(Qt::WA_TranslucentBackground, true);   // see-through, as the picture widgets
+        scope_float_->setFixedSize(310, 178);
+        auto* fv = column(scope_float_, 12, 6);
+        fv->setContentsMargins(14, 10, 12, 12);
+        auto* head = new QWidget(scope_float_);
+        auto* fh = new QHBoxLayout(head);
+        fh->setContentsMargins(0, 0, 0, 0);
+        fh->addWidget(label(QStringLiteral("WAVEFORM \u00b7 NITS"), "scopeFloatTitle", "section", head));
+        fh->addStretch(1);
+        auto* grip = label(QStringLiteral("\u2807"), "scopeFloatGrip", "grip", head);
+        grip->setToolTip(QStringLiteral("Drag to move the waveform"));
+        grip->setCursor(Qt::SizeAllCursor);
+        fh->addWidget(grip);
+        fv->addWidget(head);
+        float_wave_ = new ScopePlot(QStringLiteral("floatWave"), ScopePlot::Kind::Waveform, 128, scope_float_);
+        float_wave_->set_text_shown(true);
+        fv->addWidget(float_wave_);
+        head->setCursor(Qt::SizeAllCursor);
+        head->installEventFilter(this);
+        grip->installEventFilter(this);
+        head->setProperty("scopeDrag", true);
+        grip->setProperty("scopeDrag", true);
+        scope_float_->hide();
+        if (auto* vb = findChild<QWidget*>("viewer")) vb->installEventFilter(this);   // follows the picture
+        installEventFilter(this);                                                     // and the window
+        connect(viewer_stack_, &QStackedWidget::currentChanged, this, [this] { place_scope_float(); });
+    }
+    build_picture_widgets();
     h->addWidget(rail_right_);
     // 1.3: the Batch tab takes the whole body (its own list and panel); the toolbar stays.
     body_stack_ = new QStackedWidget(app);
     body_stack_->setObjectName("bodyStack");
     body_stack_->addWidget(body);
-    v->addWidget(body_stack_, 1);
+    connect(body_stack_, &QStackedWidget::currentChanged, this, [this] { place_scope_float(); });
+    // 1.5 (4 Dec 2026, Ahmed: "a log panel down to add any logs there"): the Log along the bottom of the window,
+    // under the viewer, the rails and the Batch page, as Resolve's and Nuke's consoles are. Its top edge drags.
+    auto* split = new QSplitter(Qt::Vertical, app);
+    split->setObjectName("bodySplit");
+    split->setChildrenCollapsible(false);
+    split->setHandleWidth(3);
+    split->addWidget(body_stack_);
+    log_panel_ = new LogPanel(split);
+    log_panel_->set_log_file(app_log_path());
+    split->addWidget(log_panel_);
+    split->setStretchFactor(0, 1);
+    split->setStretchFactor(1, 0);
+    auto fit = [this, split](bool open) {
+        split->handle(1)->setEnabled(open);
+        split->handle(1)->setCursor(open ? Qt::SplitVCursor : Qt::ArrowCursor);
+        const int total = std::max(split->height(), 400);
+        const int h = open ? std::min(log_panel_->open_height(), total - 240) : LogPanel::kBarHeight;
+        split->setSizes({total - h, h});
+    };
+    // 1.5 final (design audit): the log hides until it is needed. Folded with nothing to say, the panel is not there at
+    // all; open it with View > Log (Ctrl+L), and a warning or an error brings its bar back by itself.
+    auto fit_shown = [this, split, fit](bool open) {
+        const bool problems = log_panel_->count(LogPanel::Level::Warning) + log_panel_->count(LogPanel::Level::Error) > 0;
+        log_panel_->setVisible(open || problems || !QSettings().value("ui/logHidesWhenFolded", true).toBool());
+        fit(open);
+        (void)split;
+    };
+    log_panel_->opened = fit_shown;
+    log_panel_->logged = [this, fit_shown](LogPanel::Level l) {
+        if (l != LogPanel::Level::Info && log_panel_->isHidden()) fit_shown(log_panel_->is_open());
+    };
+    connect(split, &QSplitter::splitterMoved, this, [this, split] {
+        if (log_panel_->is_open()) log_panel_->set_open_height(split->sizes().value(1));
+    });
+    QTimer::singleShot(0, this, [fit_shown, this] { fit_shown(log_panel_->is_open()); });
+    v->addWidget(split, 1);
     setCentralWidget(app);
     menuBar()->setFixedHeight(28);
 }
@@ -310,13 +415,13 @@ QWidget* MainWindow::build_toolbar() {
     auto* tv = column(title, 0, 0);
     tv->addStretch(1);
     tv->addWidget(label("No shot open", "shotTitle", {}, title));
-    tv->addWidget(label("Drop frames, or open a folder", "shotSub", {}, title));
+    tv->addWidget(label("Drop or import a video, image or sequence", "shotSub", {}, title));
     tv->addStretch(1);
     title->setMinimumWidth(200);
     h->addWidget(title);
     h->addStretch(1);
     // Check is Simple's (29 Oct 2026): Look, Check, Deliver; Full keeps Reconstruct, Grade, Deliver.
-    tabs_ = new Seg("itabs", {{"rec", "Reconstruct"}, {"grade", "Grade"}, {"check", "Check"}, {"deliver", "Deliver"}, {"batch", "Batch"}}, bar);
+    tabs_ = new Seg("itabs", {{"rec", "Reconstruct"}, {"grade", "Grade"}, {"check", "Check"}, {"deliver", "Deliver"}, {"batch", "Queue"}}, bar);
     tabs_->button("rec")->setObjectName("tabRec");
     tabs_->button("grade")->setObjectName("tabGrade");
     tabs_->button("check")->setObjectName("tabCheck");
@@ -325,6 +430,7 @@ QWidget* MainWindow::build_toolbar() {
     tabs_->button("batch")->setObjectName("tabBatch");   // 1.3: both queues in one tab (batch_page.hpp)
     tabs_->button("batch")->setToolTip("Shots waiting to render, and the video exports");
     tabs_->clicked = [this](const QString& k) {
+        if (picture_only_) set_picture_only(false);    // a tab brings its panels back
         if (!session_.rail_right) run("rail-right");   // a tab brings its inspector back
         show_tab(k);
     };
@@ -371,11 +477,65 @@ QWidget* MainWindow::build_toolbar() {
     // 16 Nov 2026 (1.2.5): Check this computer, with a dot when something wants a look (system_check.hpp).
     auto* i_check = new IconButton("iCheck", IconButton::Glyph::Check, "Check this computer", bar);
     auto* i_help = new IconButton("iHelp", IconButton::Glyph::Help, "Keyboard shortcuts", bar);
-    for (auto* b : {i_scopes_, i_inspector_, i_export, i_check, i_help}) {
+    for (auto* b : {i_scopes_, i_inspector_, i_export, i_help}) {
         b->setFixedSize(32, 28);
         h->addWidget(b);
     }
+    i_check->setFixedSize(32, 28);   // placed beside Panels below (10 Dec 2026)
     connect(i_inspector_, &QToolButton::clicked, this, [this] { run("rail-right"); });
+    // 1.5 final (4 Dec 2026, design audit approved by Ahmed): one toolbar, like Final Cut Pro's. The shot on the left,
+    // the tabs in the middle, Auto and Render on the right, and one blue button: Render. The machine pill, Simple /
+    // Full, Probe, Scopes, Export, Check this computer and the shortcuts are in the menus (View, Window, File, Help);
+    // the widgets stay for what reads them, hidden.
+    // 10 Dec 2026 (Ahmed): Check this computer back on the toolbar, beside Panels, so its dot (something wants a look)
+    // is seen; Help > Check this computer… stays.
+    for (QWidget* x : std::initializer_list<QWidget*>{pill, ws_, probe_btn_, i_scopes_, i_export, i_help}) x->hide();
+    auto* tb_auto = new QPushButton("Auto", bar);
+    tb_auto->setObjectName("tbAuto");
+    tb_auto->setToolTip("Set this shot up in one click: the source curve, the route, AI fill and a master, with the reason "
+                        "(Deliver > Auto)");
+    tb_auto->setFixedHeight(30);
+    connect(tb_auto, &QPushButton::clicked, this, [this] { run_auto(); });
+    // 1.5 final (Ahmed, 5 Dec 2026: every render starts in Batch): the blue button adds the shot, with the Deliver tab's
+    // settings, to Batch; Batch renders (analytic or learned), one shot after another.
+    auto* tb_render = new QPushButton("Add to Queue", bar);
+    tb_render->setObjectName("tbRender");
+    tb_render->setProperty("role", "primary");
+    tb_render->setToolTip("Add this shot to Queue with the Deliver tab's settings (Ctrl+B); Queue renders it");
+    tb_render->setFixedHeight(30);
+    connect(tb_render, &QPushButton::clicked, this, [this] { run("batch-add"); });
+    // 1.5 final (6 Dec 2026, approved mockup p18): Panels | Picture only. Picture only hides the panels beside the
+    // picture (the sidebar, the inspector, the scopes column); Tab does the same from anywhere but a text field.
+    panels_seg_ = new Seg("panelsSeg", {{"panels", "Panels"}, {"picture", QStringLiteral("Picture only \u21e5")}}, bar);
+    panels_seg_->button("panels")->setObjectName("panelsBtn");
+    panels_seg_->button("picture")->setObjectName("pictureOnlyBtn");
+    panels_seg_->button("panels")->setToolTip("The sidebar and the inspector beside the picture (Tab)");
+    panels_seg_->button("picture")->setToolTip("Only the picture, the viewer bar and the timeline (Tab)");
+    panels_seg_->clicked = [this](const QString& k) { set_picture_only(k == "picture"); };
+    panels_seg_->setFixedHeight(30);
+    h->addWidget(panels_seg_, 0, Qt::AlignVCenter);
+    h->addSpacing(4);
+    h->addWidget(i_check, 0, Qt::AlignVCenter);
+    {
+        auto* tab_key = new QAction(QStringLiteral("Picture only"), this);
+        tab_key->setObjectName("act:picture-only");
+        tab_key->setShortcut(QKeySequence(Qt::Key_Tab));
+        tab_key->setShortcutContext(Qt::WindowShortcut);
+        connect(tab_key, &QAction::triggered, this, [this] {
+            // a text field keeps Tab for moving on to the next field
+            QWidget* f = QApplication::focusWidget();
+            if (f && (f->inherits("QLineEdit") || f->inherits("QAbstractSpinBox") || f->inherits("QPlainTextEdit") ||
+                      f->inherits("QTextEdit") || f->inherits("QComboBox"))) {
+                f->nextInFocusChain()->setFocus(Qt::TabFocusReason);
+                return;
+            }
+            set_picture_only(!picture_only_);
+        });
+        addAction(tab_key);
+    }
+    h->addSpacing(6);
+    h->addWidget(tb_auto, 0, Qt::AlignVCenter);
+    h->addWidget(tb_render, 0, Qt::AlignVCenter);
     connect(i_scopes_, &QToolButton::clicked, this, [this] { run("scopes"); });
     connect(i_export, &QToolButton::clicked, this, [this] { open_export_sheet(); });
     connect(i_check, &QToolButton::clicked, this, [this] { run("system-check"); });
@@ -385,7 +545,7 @@ QWidget* MainWindow::build_toolbar() {
 
 QWidget* MainWindow::build_left_rail() {
     auto* rail = styled("railLeft", "rail-left");
-    rail->setFixedWidth(240);
+    rail->setFixedWidth(264);   // 1.5: the Media panel's header (Import, view, more) and kind filter need the room
     auto* v = column(rail, 0, 4);
     v->setContentsMargins(10, 12, 10, 12);
 
@@ -481,6 +641,8 @@ QWidget* MainWindow::build_left_rail() {
         }
         v->addWidget(legacy);
         build_media_panel(v, v->indexOf(legacy));
+        // 1.5 final (second design audit): the sidebar as Photos has it, unless the artist chose the full panel.
+        if (media_panel_) media_panel_->set_sidebar(QSettings().value(QStringLiteral("media/sidebar"), true).toBool());
     }
 
     // The probe, as a card.
@@ -520,14 +682,21 @@ QWidget* MainWindow::build_left_rail() {
     pv->addWidget(body);
     v->addWidget(probe);
 
-    // The model card.
-    auto* model = styled("modelCard");
-    auto* mv = column(model, 0, 2);
+    // The model card. 1.5 final (design audit): status, not a card: one quiet line at the foot of the sidebar.
+    // 1.5 final (second audit): a quiet card at the foot of the sidebar: "Model", and what renders the shot.
+    auto* model = styled("modelCard", "model-card");
+    auto* mv = new QVBoxLayout(model);
     mv->setContentsMargins(12, 10, 12, 10);
-    mv->addWidget(label("Model", "modelCardHead", {}, model));
-    ckpt_ = label("no model", "ckpt", "pill", model);
+    mv->setSpacing(2);
+    auto* mhead = label("Model", "modelCardHead", "model-card-head", model);
+    mv->addWidget(mhead);
+    ckpt_ = label("no model", "ckpt", "note", model);
+    ckpt_->setToolTip("The learned model: File > Model packages\u2026 Without one, RUDRA rebuilds the highlights analytically.");
+    ckpt_->setWordWrap(true);
     mv->addWidget(ckpt_);
-    mv->addWidget(label("File > Model packages\u2026", "modelCardState", {}, model));
+    auto* mstate = label("File > Model packages\u2026", "modelCardState", {}, model);
+    mstate->hide();
+    mv->addWidget(mstate);
     v->addWidget(model);
     return rail;
 }
@@ -631,7 +800,7 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
     scopes_btn_->setToolTip("Show or hide the scopes beside the viewer: waveform, histogram, vectorscope, RGB parade");
     connect(scopes_btn_, &QPushButton::clicked, this, [this] {
         if (workspace_ == "simple") {   // Simple: shown on Check, hidden elsewhere, unless the button says otherwise
-            simple_scopes_ = !scopes_dock_->isVisible();
+            simple_scopes_ = !scopes_wanted();
             sync_ui();
         } else {
             run("scopes");
@@ -710,14 +879,14 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
     auto* efv = column(empty_full, 0, 6);
     efv->addWidget(label("Drop an SDR frame or movie", {}, "empty-b"), 0, Qt::AlignHCenter);
     // 16 Nov 2026 (1.2.5): movies open too (open_paths), as Simple's empty viewer already said.
-    efv->addWidget(label("A still, a folder of frames, or a movie (MP4, MOV, MKV\u2026)", {}, "empty-t"), 0, Qt::AlignHCenter);
+    efv->addWidget(label("A video (MP4, MOV, MKV\u2026), an image or an image sequence", {}, "empty-t"), 0, Qt::AlignHCenter);
     ev->addWidget(empty_full, 0, Qt::AlignHCenter);
     {   // Simple's empty viewer (29 Oct 2026): one target, a button, the recent shots.
         auto* es = styled("emptySimple", "empty-target");
         es->setFixedWidth(440);
         auto* esv = column(es, 28, 10);
         esv->addWidget(label("Open a shot", "emptyTitle", "empty-title", es), 0, Qt::AlignHCenter);
-        auto* sub = label("Drop a frame, a folder of frames or a movie here", "emptySub", "empty-t", es);
+        auto* sub = label("Drop a video, an image or an image sequence here", "emptySub", "empty-t", es);
         sub->setAlignment(Qt::AlignHCenter);
         sub->setWordWrap(true);
         esv->addWidget(sub);
@@ -751,33 +920,187 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
 #else
     (void)with_viewer;
 #endif
+    // 1.5 (4 Dec 2026): the pixel check, a page of its own (a native viewer window would cover any widget over it).
+    pixel_scan_ = new PixelScanView(viewer_stack_);
+    viewer_stack_->addWidget(pixel_scan_);
+    pixel_scan_->closed = [this] { close_pixel_scan(); };
+    pixel_scan_->clean_requested = [this] {
+        // 1.5 final: the check comes back after the clean, Before | After on this frame (maybe_show_clean_compare)
+        clean_before_frame_ = pixel_scan_->frame();
+        clean_before_index_ = current_;
+        clean_compare_pending_ = !shot_clean_sidecar().has_value();
+        clean_compression();
+    };
+    pixel_scan_->stop_requested = [this] { stop_clean_compression(); };   // 5 Dec 2026: Stop cleaning on the card
+    pixel_scan_->strength_changed = [this](const QString& id) {   // the Source card's Shadows picker is the same setting
+        if (auto* c = findChild<QComboBox*>("sourceShadowClean")) c->setCurrentIndex(std::max(0, c->findData(id)));
+    };
+    // 1.5 final: the dead pixel fixer, a page of its own beside it.
+    dead_view_ = new DeadPixelView(viewer_stack_);
+    viewer_stack_->addWidget(dead_view_);
+    dead_view_->closed = [this] { close_dead_pixels(); };
+    dead_view_->fix_changed = [this](bool on) { set_dead_pixel_fix(on); };
+    dead_view_->pixels_changed = [this](const std::vector<DeadPixel>& px) {   // 5 Dec 2026: a spot added by hand
+        dead_found_ = px;
+        dead_read_shot_ = dead_pixel_shot();
+        dead_crowded_ = false;
+        if (dead_src_w_ <= 0 || dead_src_h_ <= 0) dead_src_w_ = dead_view_->source_width(), dead_src_h_ = dead_view_->source_height();
+        sync_dead_pixel_status();
+    };
+    // 1.5 final (board A, approved 4 Dec 2026): the live compression check, a page of its own after the others.
+    live_scan_ = new LiveScanView(viewer_stack_);
+    viewer_stack_->addWidget(live_scan_);
+    live_scan_->closed = [this] { close_live_scan(); };
+    live_scan_->clean_requested = [this] {
+        live_compare_pending_ = !shot_clean_sidecar().has_value();
+        clean_compression();
+        live_scan_->set_cleaning(cleaning_ || clean_measuring_);
+    };
+    live_scan_->stop_requested = [this] { stop_clean_compression(); };
+    live_scan_->strength_changed = [this](const QString& id) {   // the Source card's Shadows picker is the same setting
+        if (auto* c = findChild<QComboBox*>("sourceShadowClean")) c->setCurrentIndex(std::max(0, c->findData(id)));
+    };
+    live_scan_->inspect_requested = [this] {   // the frame on screen in the single-frame check (block inspector)
+        const QImage img = live_scan_->current_codes();
+        if (img.isNull() || !pixel_scan_) return;
+        pixel_scan_back_ = viewer_stack_->indexOf(live_scan_);
+        pixel_scan_->start(img, QStringLiteral("%1, frame %2").arg(live_scan_->title()).arg(live_scan_->current_frame() + 1), 0.0);
+        viewer_stack_->setCurrentWidget(pixel_scan_);
+    };
     vbox->addWidget(viewer_stack_, 1);
+    {   // 1.5 final (second design audit): the viewer's pill, centred under the picture (a widget cannot float over
+        // the viewer's own swapchain window on every platform, so it sits on the surround, just below).
+        auto* pill_row = new QWidget(viewer_box);
+        pill_row->setObjectName("viewerPillRow");
+        auto* pr = new QHBoxLayout(pill_row);
+        pr->setContentsMargins(0, 8, 0, 10);
+        pr->addStretch(1);
+        viewer_pill_ = new QWidget(pill_row);
+        viewer_pill_->setObjectName("viewerPill");
+        viewer_pill_->setAttribute(Qt::WA_StyledBackground, true);
+        auto* ph = new QHBoxLayout(viewer_pill_);
+        ph->setContentsMargins(5, 5, 5, 5);
+        ph->setSpacing(4);
+        auto mode = [this, ph](const char* id, const QString& text, const QString& tip) {
+            auto* b = new QPushButton(text, viewer_pill_);
+            b->setObjectName(QString::fromLatin1(id));
+            b->setProperty("role", "pill-mode");
+            b->setCheckable(true);
+            b->setToolTip(tip);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setFixedHeight(28);
+            ph->addWidget(b);
+            return b;
+        };
+        pill_wipe_ = mode("pillWipe", QStringLiteral("Wipe"), QStringLiteral("The original SDR on the left (plain, at 203 nits: nothing lifted), RUDRA's HDR on the right; drag the line (W)"));
+        pill_sdr_ = mode("pillSdr", QStringLiteral("SDR"), QStringLiteral("The original SDR, as it was opened, at 203 nits (hold B for a moment's look)"));
+        pill_hdr_ = mode("pillHdr", QStringLiteral("HDR only"), QStringLiteral("RUDRA's HDR, the whole frame (1)"));
+        connect(pill_wipe_, &QPushButton::clicked, this, [this] {
+            if (session_.wipe) session_.set_show("model");
+            else session_.set_wipe_sources("sdr_203", "model");   // 10 Dec 2026: the plain SDR at 203 nits
+        });
+        connect(pill_sdr_, &QPushButton::clicked, this, [this] { session_.set_show("sdr_203"); });
+        connect(pill_hdr_, &QPushButton::clicked, this, [this] { session_.set_show("model"); });
+        auto* sep = new QWidget(viewer_pill_);
+        sep->setProperty("role", "pill-sep");
+        sep->setFixedSize(1, 18);
+        ph->addSpacing(4);
+        ph->addWidget(sep);
+        ph->addSpacing(4);
+        auto* ev_word = new QLabel(QStringLiteral("Exposure"), viewer_pill_);
+        ev_word->setProperty("role", "pill-word");
+        ph->addWidget(ev_word);
+        pill_ev_ = new QSlider(Qt::Horizontal, viewer_pill_);
+        pill_ev_->setObjectName("pillEv");
+        pill_ev_->setRange(-60, 60);   // tenths of a stop
+        pill_ev_->setFixedWidth(120);
+        pill_ev_->setFocusPolicy(Qt::NoFocus);
+        pill_ev_->setToolTip(QStringLiteral("View exposure, only what you see: never in the master (Alt+[ and Alt+], Alt+0 resets). "
+                                            "Double-click the value for 0"));
+        connect(pill_ev_, &QSlider::valueChanged, this, [this](int n) { session_.set_view_ev(n / 10.0); });
+        ph->addWidget(pill_ev_);
+        pill_ev_val_ = new QLabel(QStringLiteral("0.0 EV"), viewer_pill_);
+        pill_ev_val_->setObjectName("pillEvValue");
+        pill_ev_val_->setProperty("role", "pill-value");
+        pill_ev_val_->setFixedWidth(52);
+        ph->addWidget(pill_ev_val_);
+        // 1.5 final (Ahmed, 5 Dec 2026): Exposure back to 0 in one click, shown while it is not 0 (Alt+0 too)
+        pill_reset_ = new QPushButton(QStringLiteral("\u21ba"), viewer_pill_);
+        pill_reset_->setObjectName("pillEvReset");
+        pill_reset_->setProperty("role", "pill-mode");
+        pill_reset_->setFixedSize(28, 28);
+        pill_reset_->setFocusPolicy(Qt::NoFocus);
+        pill_reset_->setToolTip(QStringLiteral("Exposure back to 0.0 EV (Alt+0)"));
+        connect(pill_reset_, &QPushButton::clicked, this, [this] { session_.set_view_ev(0.0); });
+        ph->addWidget(pill_reset_);
+        auto* sep2 = new QWidget(viewer_pill_);
+        sep2->setProperty("role", "pill-sep");
+        sep2->setFixedSize(1, 18);
+        ph->addSpacing(2);
+        ph->addWidget(sep2);
+        ph->addSpacing(2);
+        // and the scopes, in sight (Window > Scopes, S)
+        pill_scopes_ = new QPushButton(QStringLiteral("Scopes"), viewer_pill_);
+        pill_scopes_->setObjectName("pillScopes");
+        pill_scopes_->setProperty("role", "pill-mode");
+        pill_scopes_->setCheckable(true);
+        pill_scopes_->setFixedHeight(28);
+        pill_scopes_->setFocusPolicy(Qt::NoFocus);
+        pill_scopes_->setToolTip(QStringLiteral("Waveform, histogram, vectorscope and RGB parade beside the viewer (S)"));
+        connect(pill_scopes_, &QPushButton::clicked, this, [this] { run("scopes"); });
+        ph->addWidget(pill_scopes_);
+        pill_more_ = new QPushButton(QStringLiteral("\u22ef"), viewer_pill_);
+        pill_more_->setObjectName("pillMore");
+        pill_more_->setProperty("role", "pill-mode");
+        pill_more_->setCheckable(true);
+        pill_more_->setFixedSize(30, 28);
+        pill_more_->setFocusPolicy(Qt::NoFocus);
+        pill_more_->setToolTip(QStringLiteral("Every viewer control: RUDRA or Baseline, the overlays, the A | B sources, gamma, "
+                                              "the colour view, Fit and 1:1, Scopes (View > All viewer controls)"));
+        connect(pill_more_, &QPushButton::clicked, this, [this](bool on) { set_viewer_all_controls(on); });
+        ph->addWidget(pill_more_);
+        pr->addWidget(viewer_pill_);
+        pr->addStretch(1);
+        vbox->addWidget(pill_row);
+        viewer_all_controls_ = QSettings().value(QStringLiteral("viewer/allControls"), false).toBool();
+    }
     v->addWidget(viewer_box, 1);
     v->addWidget(build_pipe());
 
-    // ── the timeline ──
+    // ── the timeline ── (1.5, 4 Dec 2026: the compact viewer timeline, direction A of the mockups)
     auto* transport = styled("transport", "transport");
-    transport->setFixedHeight(128);
+    transport->setFixedHeight(kTimelineFull);
     auto* tv = column(transport, 0, 8);
     tv->setContentsMargins(16, 10, 16, 10);
     auto* top = new QWidget(transport);
+    top->setObjectName("timelineBar");
     auto* trh = new QHBoxLayout(top);
     trh->setContentsMargins(0, 0, 0, 0);
-    trh->setSpacing(14);
-    tc_ = label("01:00:00:00", "tc", "tc", top);
-    trh->addWidget(tc_);
+    trh->setSpacing(12);
     auto* seg = new QWidget(top);
     auto* sgh = new QHBoxLayout(seg);
-    sgh->setContentsMargins(8, 0, 0, 0);
-    sgh->setSpacing(6);
-    btn_prev_ = new IconButton("btnPrev", IconButton::Glyph::Prev, "Previous frame", seg);
-    btn_play_ = new IconButton("btnPlay", IconButton::Glyph::Play, "Play", seg);
-    btn_next_ = new IconButton("btnNext", IconButton::Glyph::Next, "Next frame", seg);
+    sgh->setContentsMargins(0, 0, 0, 0);
+    sgh->setSpacing(4);
+    auto round_button = [seg, sgh](const char* id, const QString& glyph, const QString& tip) {
+        auto* b = new QPushButton(glyph, seg);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setProperty("role", "tl-round");
+        b->setFixedSize(30, 30);
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::NoFocus);
+        sgh->addWidget(b);
+        return b;
+    };
+    auto* go_in = round_button("timelineGoIn", QStringLiteral("⏮"), QStringLiteral("Go to the in point (Home)"));
+    btn_prev_ = new IconButton("btnPrev", IconButton::Glyph::Prev, "Previous frame (Left)", seg);
+    btn_play_ = new IconButton("btnPlay", IconButton::Glyph::Play, "Play (Space, or L)", seg);
+    btn_next_ = new IconButton("btnNext", IconButton::Glyph::Next, "Next frame (Right)", seg);
     for (auto* b : {btn_prev_, btn_play_, btn_next_}) {
         b->setFixedSize(30, 30);
         b->setProperty("role", "tbtn");
         sgh->addWidget(b);
     }
+    auto* go_out = round_button("timelineGoOut", QStringLiteral("⏭"), QStringLiteral("Go to the out point (End)"));
     connect(btn_prev_, &QToolButton::clicked, this, [this] {
         play_.stop();
         run("prev");
@@ -787,12 +1110,145 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         run("next");
     });
     connect(btn_play_, &QToolButton::clicked, this, [this] { run("play"); });
+    auto go_to = [this](bool to_in) {
+        if (frames_.empty()) return;
+        halt_playback();
+        tl_stop_reverse();
+        const int n = int(frames_.size());
+        step_to(to_in ? std::max(0, scrub_->in_point()) : (scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1));
+    };
+    connect(go_in, &QPushButton::clicked, this, [go_to] { go_to(true); });
+    connect(go_out, &QPushButton::clicked, this, [go_to] { go_to(false); });
     trh->addWidget(seg);
-    trh->addStretch(1);
-    src_info_ = label("\u2014", "srcInfo", "srcinfo", top);
+    tc_ = label("01:00:00:00", "tc", "tc", top);
+    trh->addWidget(tc_);
+    tl_pos_ = label(QString(), "timelinePosition", "tl-pos", top);
+    trh->addWidget(tl_pos_);
+    tl_count_ = label(QString(), "timelineCount", "tl-count", top);   // 1.5 final: Full's strip, after the filmstrip
+    tl_count_->setToolTip(QStringLiteral("The frame on screen, of the shot's frames"));
+    tl_count_->hide();
+    trh->addWidget(tl_count_);
+    tl_shuttle_ = new ShuttleMeter(top);
+    trh->addWidget(tl_shuttle_);
+    src_info_ = label("—", "srcInfo", "srcinfo", top);   // Simple: the shot's name and frame
     trh->addWidget(src_info_);
+    trh->addStretch(1);
+    // 1.5 final (approved mockup p18): Simple's strip says its keys on the right.
+    tl_hints_ = label(QStringLiteral("Space play \u00b7 Tab picture only \u00b7 S scopes \u00b7 \u2190 \u2192 a frame"),
+                      "timelineHints", "tl-hints", top);
+    tl_hints_->setToolTip(QStringLiteral("Help > Keyboard shortcuts lists them all"));
+    trh->addWidget(tl_hints_);
+    auto tl_button = [top, trh](const char* id, const QString& text, const QString& tip, const char* role = "tl-btn") {
+        auto* b = new QPushButton(text, top);
+        b->setObjectName(QString::fromLatin1(id));
+        b->setProperty("role", role);
+        b->setToolTip(tip);
+        b->setFocusPolicy(Qt::NoFocus);
+        trh->addWidget(b);
+        return b;
+    };
+    tl_in_btn_ = tl_button("timelineMarkIn", QStringLiteral("I  —"), QStringLiteral("Mark in at the playhead (I)"), "tl-chip");
+    tl_out_btn_ = tl_button("timelineMarkOut", QStringLiteral("O  —"), QStringLiteral("Mark out at the playhead (O, with the timeline focused)"), "tl-chip");
+    tl_inout_ = label(QString(), "timelineInOut", "tl-inout", top);
+    trh->addWidget(tl_inout_);
+    tl_loop_ = tl_button("timelineLoop", QStringLiteral("↻  Loop"), QStringLiteral("Play loops between in and out (the whole shot without them)"));
+    tl_loop_->setCheckable(true);
+    tl_loop_->setChecked(QSettings().value(QStringLiteral("timeline/loop"), true).toBool());
+    connect(tl_in_btn_, &QPushButton::clicked, this, [this] { tl_mark_in(current_); });
+    connect(tl_out_btn_, &QPushButton::clicked, this, [this] { tl_mark_out(current_); });
+    connect(tl_loop_, &QPushButton::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("timeline/loop"), on); });
+    auto* zoom_word = label(QStringLiteral("Zoom"), "timelineZoomLabel", "note", top);
+    trh->addWidget(zoom_word);
+    tl_zoom_ = new QSlider(Qt::Horizontal, top);
+    tl_zoom_->setObjectName("timelineZoom");
+    tl_zoom_->setRange(0, 100);
+    tl_zoom_->setFixedWidth(90);
+    tl_zoom_->setFocusPolicy(Qt::NoFocus);
+    tl_zoom_->setToolTip(QStringLiteral("Zoom: the whole shot on the left, a few frames on the right (Ctrl+wheel on the timeline)"));
+    trh->addWidget(tl_zoom_);
+    auto* zfit = tl_button("timelineFit", QStringLiteral("Fit"), QStringLiteral("The whole shot (Shift+Z)"), "tl-fit");
+    seg->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    tc_->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    top->installEventFilter(new TimelineBarFit(top, {{tl_pos_, 1040}, {tl_inout_, 900}, {tl_shuttle_, 760}}));   // 1.5 final: zoom is Ctrl+wheel and Fit
     tv->addWidget(top);
     scrub_ = new ScrubBar(transport);
+    tv->addWidget(scrub_, 1);
+    // the key: each lane's switch, and the markers' count
+    {
+        auto* key = new QWidget(transport);
+        key->setObjectName("timelineKey");
+        auto* kh = new QHBoxLayout(key);
+        kh->setContentsMargins(0, 0, 0, 0);
+        kh->setSpacing(10);
+        const int shown = QSettings().value(QStringLiteral("timeline/lanes"), 15).toInt();
+        struct K {
+            ScrubBar::Flag f;
+            const char* id;
+            const char* text;
+            const char* colour;
+        };
+        for (const K& k : {K{ScrubBar::Highlights, "timelineKeyClipped", "Clipped highlights", "gold"},   // theme tokens
+                           K{ScrubBar::Shadows, "timelineKeyCrushed", "Crushed shadows", "accent"},
+                           K{ScrubBar::AiFill, "timelineKeyFill", "AI fill", "violet"},
+                           K{ScrubBar::Cached, "timelineKeyCache", "Cached (RAM \u00b7 disk)", "ok"}}) {
+            scrub_->set_lane_visible(k.f, (shown & k.f) != 0);
+            QPixmap sw(10, 4);
+            sw.fill(Qt::transparent);
+            {
+                QPainter sp(&sw);
+                sp.setRenderHint(QPainter::Antialiasing);
+                sp.setPen(Qt::NoPen);
+                sp.setBrush(theme_colour(QLatin1String(k.colour)));
+                sp.drawRoundedRect(QRectF(0, 0, 10, 4), 2, 2);
+            }
+            auto* b = new QPushButton(QIcon(sw), QString::fromUtf8(k.text), key);
+            b->setIconSize(QSize(10, 4));
+            b->setObjectName(QString::fromLatin1(k.id));
+            b->setProperty("role", "tl-key");
+            b->setCheckable(true);
+            b->setChecked((shown & k.f) != 0);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setToolTip(QStringLiteral("Show or hide the %1 lane").arg(QString::fromUtf8(k.text).toLower()));
+            const ScrubBar::Flag f = k.f;
+            connect(b, &QPushButton::toggled, this, [this, f](bool on) {
+                scrub_->set_lane_visible(f, on);
+                int m = 0;
+                for (auto g : {ScrubBar::Highlights, ScrubBar::Shadows, ScrubBar::AiFill, ScrubBar::Cached})
+                    if (scrub_->lane_visible(g)) m |= g;
+                QSettings().setValue(QStringLiteral("timeline/lanes"), m);
+            });
+            kh->addWidget(b);
+        }
+        kh->addStretch(1);
+        // 1.5: the playback cache, RAM and disk; a click for its settings
+        tl_cache_ = new QPushButton(key);
+        tl_cache_->setObjectName("timelineCache");
+        tl_cache_->setProperty("role", "tl-cache");
+        tl_cache_->setFocusPolicy(Qt::NoFocus);
+        tl_cache_->setToolTip(QStringLiteral("The playback cache: frames in RAM (solid green) and on disk (dim green). Click for its settings"));
+        connect(tl_cache_, &QPushButton::clicked, this, [this] { open_cache_settings(); });
+        kh->addWidget(tl_cache_);
+        kh->addSpacing(12);
+        tl_marker_count_ = label(QString(), "timelineMarkerCount", "note", key);
+        kh->addWidget(tl_marker_count_);
+        tv->addWidget(key);
+    }
+    // The zoom: the slider is log-scaled frames shown, the whole shot at 0.
+    connect(tl_zoom_, &QSlider::valueChanged, this, [this](int v) {
+        if (tl_zoom_syncing_ || scrub_->count() < 2) return;
+        const double n = scrub_->count() - 1, least = std::min(n, 8.0);
+        scrub_->set_zoom(n * std::pow(least / n, v / 100.0));
+    });
+    connect(zfit, &QPushButton::clicked, this, [this] { scrub_->fit(); });
+    scrub_->view_changed = [this] {
+        if (scrub_->count() < 2) return;
+        const double n = scrub_->count() - 1, least = std::min(n, 8.0);
+        const double t = least < n ? std::log(scrub_->frames_shown() / n) / std::log(least / n) : 0.0;
+        tl_zoom_syncing_ = true;
+        tl_zoom_->setValue(int(std::lround(std::clamp(t, 0.0, 1.0) * 100)));
+        tl_zoom_syncing_ = false;
+    };
+
     // 1.3.2 (user feedback: "move and see the frame we selected instead of waiting for the whole timeline to play"):
     // a click or drag stops every kind of playback (it stopped only the plain one, so the learned route's and the
     // headroom playback went on over the frame asked for), and while dragging only the playhead and the timecode
@@ -800,6 +1256,7 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
     scrub_->seek = [this](double f) {
         if (frames_.size() < 2) return;
         halt_playback();
+        tl_stop_reverse();
         scrubbing_ = true;
         step_to(int(std::lround(f * double(frames_.size() - 1))));
     };
@@ -808,7 +1265,16 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         scrubbing_ = false;
         sync_ui();
     };
-    tv->addWidget(scrub_, 1);
+    scrub_->mark_in = [this](int f) { tl_mark_in(f); };
+    scrub_->mark_out = [this](int f) { tl_mark_out(f); };
+    scrub_->clear_in_out = [this] { tl_set_in_out(-1, -1); };
+    scrub_->in_out_dragged = [this](int a, int b) { tl_set_in_out(a, b); };
+    scrub_->add_marker = [this](int f) { tl_add_marker(f, true); };
+    scrub_->edit_marker = [this](int i) { tl_edit_marker(i); };
+    scrub_->remove_marker = [this](int i) { tl_remove_marker(i); };
+    scrub_->recolour_marker = [this](int i, QColor c) { tl_recolour_marker(i, c); };
+    scrub_->key_pressed = [this](QKeyEvent* e) { return tl_key(e); };
+    sync_timeline_bar();
     v->addWidget(transport);
     return centre;
 }
@@ -829,6 +1295,10 @@ QWidget* MainWindow::build_right_rail() {
         auto* c = styled({}, "card");
         c->setParent(parent);
         auto* cv = column(c, pad, spacing);
+        // 1.5 final (6 Dec 2026, Ahmed: rows drawn over each other on Windows, in Calibrate and under the Source graph):
+        // a card is never laid out shorter than what it holds. The pinned column's wrapped labels report their height
+        // short, and the column then handed a card less than its rows need; with this the card's minimum is its rows'.
+        if (!qEnvironmentVariableIsSet("RUDRA_NO_CARD_MIN")) cv->setSizeConstraint(QLayout::SetMinimumSize);
         return std::pair{c, cv};
     };
 
@@ -933,6 +1403,9 @@ QWidget* MainWindow::build_right_rail() {
             s->setObjectName(id);
             s->setRange(lo, hi);
             s->setToolTip(QString::fromUtf8(tip));
+            s->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);   // 1.5 final: the card's whole width
+            s->setMinimumWidth(120);
+            w->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             sv->addWidget(s);
             tcv->addWidget(w);
             return s;
@@ -964,7 +1437,7 @@ QWidget* MainWindow::build_right_rail() {
             rh->setSpacing(6);
             auto* copy = new QPushButton("Copy trims", row);
             copy->setObjectName("acesTrimsCopy");
-            copy->setToolTip("Keep this shot's trims to paste onto another shot (Batch: Apply puts them on the selected jobs)");
+            copy->setToolTip("Keep this shot's trims to paste onto another shot (Queue: Apply puts them on the selected jobs)");
             connect(copy, &QPushButton::clicked, this, [this] { copy_aces_trims(); });
             auto* paste = new QPushButton("Paste", row);
             paste->setObjectName("acesTrimsPaste");
@@ -976,7 +1449,7 @@ QWidget* MainWindow::build_right_rail() {
             rh->addStretch(1);
             tcv->addWidget(row);
         }
-        auto* note = label("Applied after the model, the same in the viewer, Deliver and the batch; written into each "
+        auto* note = label("Applied after the model, the same in the viewer, Deliver and the queue; written into each "
                            "render's provenance. Remembered per shot: a shot opened again gets its own back.",
                            "acesTrimsNote", "small", tc);
         note->setWordWrap(true);
@@ -1016,6 +1489,7 @@ QWidget* MainWindow::build_right_rail() {
         auto scard = card(rec, 12, 12);
         source_panel_ = new SourcePanel(scard.first);
         source_panel_->picked = [this](SourceCurve c) { session_.set_source(source_curve_id(c)); };
+        source_panel_->try_curves = [this](double ev) { refresh_curve_strip(ev); };   // 1.5 row 45
         source_panel_->arm = [this](int slot) { arm_calibration(slot); };
         source_panel_->anchor_changed = [this](int slot, int code, double nits) {
             session_.set_calibration(slot, code, nits);
@@ -1023,7 +1497,16 @@ QWidget* MainWindow::build_right_rail() {
         source_panel_->cleared = [this] { session_.clear_calibration(); };
         source_panel_->load_reference = [this] { load_reference({}); };
         source_panel_->reference_cleared = [this] { session_.clear_reference(); };
-        source_panel_->check_compression = [this] { clean_compression(); };   // 1.3 (24 Nov 2026)
+        source_panel_->check_compression = [this] { check_compression_visual(); };   // 1.3 (24 Nov 2026)
+        source_panel_->stop_compression = [this] { stop_clean_compression(); };       // 5 Dec 2026
+        source_panel_->shadow_clean_changed = [this] {   // 1.5: says how to apply it
+            const QString pick = QSettings().value(QStringLiteral("clean/shadows"), QStringLiteral("auto")).toString();
+            const bool cleaned = shot_clean_sidecar().has_value();
+            compression_status(cleaned ? QStringLiteral("Shadow clean set to %1: Use the original, then Check compression, to clean "
+                                                        "again with it").arg(pick)
+                                       : QStringLiteral("Shadow clean set to %1: Check compression cleans with it").arg(pick),
+                               QStringLiteral("warn"));
+        };
         source_panel_->exr_input_picked = [this](ExrInput e) { set_exr_input(e); };   // 29 Nov 2026
         scard.second->addWidget(source_panel_);
         scard.first->setObjectName("recSourceCard");
@@ -1034,6 +1517,75 @@ QWidget* MainWindow::build_right_rail() {
         n0->setWordWrap(true);
         notes_.push_back(n0);
         anv->addWidget(n0);
+    }
+    // 1.5 final (4 Dec 2026, design audit approved by Ahmed): Picture health, what is wrong with the file itself, each
+    // with its one action: the codec's blocks in the shadows (the Source card's Check compression line, moved here) and
+    // the camera sensor's stuck pixels (the dead pixel fixer).
+    anv->addWidget(label("Picture health", "recHealthTitle", "title", rec));
+    {
+        auto hcard = card(rec, 12, 10);
+        hcard.first->setObjectName("recHealthCard");
+        if (auto* comp = source_panel_->findChild<QWidget*>("sourceCompression")) {
+            comp->setParent(hcard.first);
+            hcard.second->addWidget(comp);
+        }
+        auto* dead = new QWidget(hcard.first);
+        dead->setObjectName("healthDeadRow");
+        auto* dh = new QHBoxLayout(dead);
+        dh->setContentsMargins(0, 4, 0, 0);
+        dh->setSpacing(10);
+        auto* dtext = new QWidget(dead);
+        auto* dv = column(dtext, 0, 2);
+        dv->addWidget(label("Dead pixels", "healthDeadTitle", "key", dtext));
+        auto* line = label("Stuck sensor pixels", "healthDeadLine", "note", dtext);
+        line->setWordWrap(true);
+        dv->addWidget(line);
+        dh->insertWidget(0, health_icon(QStringLiteral("dead"), dead), 0, Qt::AlignVCenter);   // 1.5 final, second audit
+        dh->addWidget(dtext, 1);
+        auto* go = new QPushButton("Find", dead);
+        go->setProperty("role", "row-link");
+        go->setCursor(Qt::PointingHandCursor);
+        go->setObjectName("healthDead");
+        go->setToolTip("Find the camera sensor's hot, stuck and dead pixels (the same place in every frame) and fix them "
+                       "from their neighbours, in every frame and every render; the source file is not changed");
+        connect(go, &QPushButton::clicked, this, [this] { open_dead_pixels(); });
+        dh->addWidget(go, 0, Qt::AlignVCenter);
+        auto* rule = new QFrame(hcard.first);   // the rows apart, as Settings has them
+        rule->setObjectName("healthRule");
+        rule->setFixedHeight(1);
+        hcard.second->addWidget(rule);
+        hcard.second->addWidget(dead);
+        anv->addWidget(hcard.first);
+    }
+    // 1.5 final (second design audit, 5 Dec 2026): Highlights, the three switches that decide what happens above white,
+    // in one card: Clean skies (Step 15), Keep super-whites (limited-range video's detail over white), and the AI fill.
+    anv->addWidget(label("Highlights", "recHighlightsTitle", "title", rec));
+    {
+        auto hl = card(rec, 12, 10);
+        hl.first->setObjectName("recHighlightsCard");
+        hl_clean_skies_ = new CheckRow("hlCleanSkies", "Clean skies", "hlCleanSkiesHint", "off", hl.first);
+        hl_clean_skies_->setToolTip("Smooths the banding an 8-bit sky shows once its range is opened up; edges and texture stay");
+        hl_clean_skies_->clicked = [this] { run("clean-skies"); };
+        hl.second->addWidget(hl_clean_skies_);
+        hl_super_whites_ = new CheckRow("hlSuperWhites", "Keep super-whites", "hlSuperWhitesHint", "off", hl.first);
+        hl_super_whites_->setToolTip("Limited-range video can carry detail above white: keep it as it is, instead of rebuilding "
+                                     "it (the controls that rebuild it are off while this is on)");
+        hl_super_whites_->clicked = [this] { run("keep-super-whites"); };
+        hl.second->addWidget(hl_super_whites_);
+        hl_ai_fill_ = new CheckRow("hlAiFill", "AI fill", "hlAiFillHint", "off", hl.first);
+        hl_ai_fill_->setToolTip("Draws what the SDR clipped away (a sky, a lamp, a window) with the AI model; Reconstruct's "
+                                "AI generation card has its settings and the preview");
+        hl_ai_fill_->clicked = [this] { set_deliver("ai_generation", ai_generation_ ? "0" : "1"); };
+        hl.second->addWidget(hl_ai_fill_);
+        anv->addWidget(hl.first);
+    }
+    // 1.5 (5 Dec 2026): Reflection on glass, in a window drawn on the picture (app/reflection_panel.cpp).
+    anv->addWidget(label("Reflection (Experimental)", "recReflectionTitle", "title", rec));   // 6 Dec: missed its gate (Step 24)
+    {
+        auto rc = card(rec, 12, 8);
+        rc.first->setObjectName("recReflectionCard");
+        build_reflection_card(rc.first, rc.second);
+        anv->addWidget(rc.first);
     }
     anv->addWidget(label("Reconstruction", "recReconTitle", "title", rec));
     // Not a structured binding: the lambdas below use both, and Apple clang 15
@@ -1063,7 +1615,12 @@ QWidget* MainWindow::build_right_rail() {
         out = new QSlider(Qt::Horizontal, w);
         out->setObjectName(id);
         out->setRange(lo, hi);
-        sv2->addWidget(out);
+        // 1.5 final (4 Dec 2026, Ahmed: "the reconstruction sliders are half, not full" on Windows): the track always
+        // takes the card's whole width, whatever the style's own idea of a slider's size.
+        out->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        out->setMinimumWidth(120);
+        w->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        sv2->addWidget(out, 0);
         rcv->addWidget(w);
     };
     // The page's range inputs, in their own steps: strength 0 to 2 by 0.05,
@@ -1125,6 +1682,14 @@ QWidget* MainWindow::build_right_rail() {
         session_.region_input(r);
     };
     rbv->addWidget(region_kind_);
+    {   // 1.5 (29 Nov 2026): set the region with one click on the picture (MainWindow::arm_region_pick)
+        auto* pick = new QPushButton(QStringLiteral("Pick from the picture"), region_box_);
+        pick->setObjectName("regionPick");
+        pick->setToolTip(QStringLiteral("Click the brightest area to keep (a lamp, a window, a sky): the highlights start just "
+                                        "under its level (in Band, a band around it). AI fill follows the region too"));
+        connect(pick, &QPushButton::clicked, this, [this] { arm_region_pick(!region_pick_armed_); });
+        rbv->addWidget(pick);
+    }
     // RUDRA 1.1: where the region acts, on the frame on screen: a histogram and the viewer tint.
     region_hist_ = new RegionHistogramView(region_box_);
     rbv->addWidget(region_hist_);
@@ -1214,6 +1779,39 @@ QWidget* MainWindow::build_right_rail() {
     n1->setWordWrap(true);
     notes_.push_back(n1);
     anv->addWidget(n1);
+    // 1.5 final (6 Dec 2026, Ahmed: organise the full panel): the inspector in the order the work goes. What the file
+    // is (Source), what is wrong with it (Picture health), the reconstruction itself, then what happens above white
+    // (Highlights) and on glass (Reflection); the settings few shots need fold at the end: Calibration (the anchors and
+    // the graded reference, out of Source's Details, where they had nothing to do with the curve) and Region exposure.
+    {
+        QWidget* after = n1;
+        for (const char* id : {"recHighlightsTitle", "recHighlightsCard", "recReflectionTitle", "recReflectionCard"}) {
+            auto* w = analytic->findChild<QWidget*>(QLatin1String(id), Qt::FindDirectChildrenOnly);
+            if (!w) w = findChild<QWidget*>(QLatin1String(id));
+            if (!w || anv->indexOf(w) < 0) continue;
+            anv->removeWidget(w);
+            anv->insertWidget(anv->indexOf(after) + 1, w);
+            after = w;
+        }
+        auto ccard = card(rec, 12, 12);
+        ccard.first->setObjectName("recCalibrationCard");
+        for (const char* id : {"calibrate", "reference"}) {
+            auto* w = source_panel_->findChild<QWidget*>(QLatin1String(id));
+            if (!w) continue;
+            if (QWidget* old = w->parentWidget(); old && old->layout()) old->layout()->removeWidget(w);
+            w->setParent(ccard.first);
+            ccard.second->addWidget(w);
+            if (auto* l = w->layout(); l && QLatin1String(id) == QLatin1String("calibrate")) {
+                QMargins m = l->contentsMargins();
+                m.setTop(0);   // the card's own padding is the top
+                l->setContentsMargins(m);
+            }
+            w->show();
+        }
+        anv->addWidget(ccard.first);
+        add_fold(anv, analytic, QStringLiteral("recCalibration"), QStringLiteral("Calibration"), {ccard.first},
+                 QStringLiteral("ui/recCalibrationOpen"), true);
+    }
     recv->addWidget(analytic);
     // AI generation (21 Nov 2026, user feedback): the AI fill's own place. Its switch turns it on for the
     // shot; then the area it regenerates (v3 clipped pixels or the v4.3 region, the thresholds, "Where it
@@ -1249,6 +1847,9 @@ QWidget* MainWindow::build_right_rail() {
                                "on the learned route it is untested. v3 = clipped pixels only, as released");
                 rr->clicked = [this](const QString& k) { set_deliver("ai_rerender", k == "v4" ? "1" : "0"); };
                 bv->addWidget(rr);
+                // 1.5 final (7 Dec 2026, Ahmed): AI fill v3 is retired; the region fill (v5) is the one AI fill, so the
+                // switch is no longer shown (kept, hidden, for projects and scripts that still name it).
+                rr->hide();
                 // 1.2.7 (multi-role review of 1.2.6): v4.3 redrew a floor grating and a practical lamp in 09V
                 auto* kd = new CheckRow("deliverAiKeepDetail", "Keep small and thin bright parts", "deliverAiKeepDetailHint",
                                         "region: gratings, railings, lamps stay the master", box);
@@ -1257,6 +1858,11 @@ QWidget* MainWindow::build_right_rail() {
                                "being redrawn. Off is the region fill as its checks ran. \"Where it fills\" follows it.");
                 kd->clicked = [this] { set_deliver("ai_keep_detail", deliver_.ai.rerender_keep_detail ? "0" : "1"); };
                 bv->addWidget(kd);
+                // 1.5: one file with the fill, the picture before it and the masks (ACEScg; off by default)
+                auto* km = new CheckRow("deliverAiKeepMaster", "Keep the unfilled picture as a layer", "deliverAiKeepMasterHint",
+                                        "master.R/G/B in each filled EXR", box);
+                km->clicked = [this] { set_deliver("ai_keep_master", deliver_.ai.keep_master_layer ? "0" : "1"); };
+                bv->addWidget(km);
             }
             {   // 6 Nov 2026: the suggested prompts first, one click each (Suggest fills them in)
                 auto* chips = new QWidget(box);
@@ -1281,10 +1887,11 @@ QWidget* MainWindow::build_right_rail() {
                 bv->addWidget(r);
             };
             auto line = [&](const char* id, const QString& key, const QString& head, const QString& placeholder) {
-                auto* le = new QLineEdit(box);
+                auto* le = new PromptEdit(box, 4);   // 1.5 final: the whole prompt in sight, four lines, wrapped
                 le->setObjectName(id);
                 le->setPlaceholderText(placeholder);
-                connect(le, &QLineEdit::editingFinished, this, [this, le, key] { set_deliver(key, le->text()); });
+                le->setToolTip(QStringLiteral("Ctrl+Enter or a click elsewhere keeps it"));
+                le->finished = [this, le, key] { set_deliver(key, le->text()); };
                 bv->addWidget(label(head, QString::fromLatin1(id) + QStringLiteral("Label"), "note", box));
                 bv->addWidget(le);
             };
@@ -1310,7 +1917,9 @@ QWidget* MainWindow::build_right_rail() {
                 fold->setObjectName("deliverAiAdvanced");
                 fold->setCheckable(true);
                 fold->setFixedHeight(26);
-                fold->setToolTip("Thresholds, seed, steps, brightness, strengths, detail and the flicker fallback");
+                // 1.5 row 60: what the fold holds for the region fill (v5); v3's thresholds, brightness, strengths, detail
+                // and flicker fallback are hidden since v3 was retired.
+                fold->setToolTip("Seed and steps. The region fill sets the rest itself");
                 auto* adv = new QWidget(box);
                 adv->setObjectName("deliverAiAdvancedBox");
                 auto* av = column(adv, 0, 2);
@@ -1334,7 +1943,7 @@ QWidget* MainWindow::build_right_rail() {
             spin("deliverAiTauLow", "ai_tau_low", -1, 64, "off",
                  "Shadow threshold (8-bit code)|Codes at or below it are filled; off fills no shadows");
             spin("deliverAiSeed", "ai_seed", 0, 999999, {}, "Seed|Another seed gives another plausible fill");
-            spin("deliverAiSteps", "ai_steps", 1, 100, {}, "Steps|Denoising steps: more is slower, often cleaner (30)");
+            spin("deliverAiSteps", "ai_steps", 1, 100, {}, "Steps|Denoising steps: more is slower, often cleaner (20)");
             {   // v3 (30 Oct 2026): the AI draws the shape; how bright it is comes from RUDRA's estimate plus this
                 auto* r = new QWidget(box);
                 auto* rcol = column(r, 0, 2);
@@ -1380,8 +1989,8 @@ QWidget* MainWindow::build_right_rail() {
                                "clipped areas (one per group of areas, the same for every frame), each drawn at up "
                                "to that size: a lamp or a window in a 4K frame at full resolution, a sky in a door "
                                "at about twice the detail. Each box is one more model run, so it takes longer. "
-                               "Small specks far from the main areas keep the master. Off = AI fill v3 as tested "
-                               "(the whole frame)");
+                               "Small specks far from the main areas keep the master. Off = the whole frame at the "
+                               "model's size");
                 fo->clicked = [this] { set_deliver("ai_focus", deliver_.ai.focus_region ? "0" : "1"); };
                 bv->addWidget(fo);
             }
@@ -1628,6 +2237,40 @@ QWidget* MainWindow::build_right_rail() {
             fv->addWidget(control);
             kcv->addWidget(w);
         };
+        {   // 1.5 Step 7: one button for the curve, the route, the AI fill and the output, with the reason
+            auto* row = new QWidget(kc);
+            auto* rh = new QHBoxLayout(row);
+            rh->setContentsMargins(0, 2, 0, 2);
+            auto* autob = new QPushButton("Auto", row);
+            autob->setObjectName("deliverAuto");
+            autob->setProperty("role", "primary");
+            autob->setToolTip("Choose the source curve, the route, whether the AI fill is needed and a grading-master output "
+                              "for this shot, from its tags and its clipped areas; the reason is shown below");
+            rh->addWidget(autob);
+            rh->addStretch(1);
+            kcv->addWidget(row);
+            // 1.5 final (Ahmed, 5 Dec: the line was cut off): a NoteLabel, as tall as its text; the short reason, the whole
+            // one on hover (run_auto)
+            auto* note = new NoteLabel({}, "deliverAutoNote", "note", kc);
+            note->setProperty("class", "small");
+            note->setWordWrap(true);
+            note->hide();
+            kcv->addWidget(note);
+            connect(autob, &QPushButton::clicked, this, [this] { run_auto(); });
+        }
+        {   // 1.5 Step 18 (2 Dec 2026): presets per screen (deliver_choice.hpp deliver_presets)
+            auto* pr = new QComboBox;
+            pr->setObjectName("deliverFor");   // not "deliverPreset": Simple's Deliver segment has that name
+            pr->addItem("Custom", "custom");
+            for (const DeliverPreset& p : deliver_presets()) {
+                pr->addItem(p.label, p.id);
+                pr->setItemData(pr->count() - 1, p.tip, Qt::ToolTipRole);
+            }
+            connect(pr, &QComboBox::activated, this, [this, pr](int i) { apply_deliver_for(pr->itemData(i).toString()); });
+            field("For", pr, "deliverForRow",
+                  "Every choice below set for where the file is going: an HDR TV, a phone or YouTube, or a colourist's "
+                  "grading suite. Custom once a choice is changed by hand");
+        }
         auto* src = new Seg("deliverSource", {{"aces", "Learned ACES 2.0"}, {"analytic", "Analytic"}});
         src->clicked = [this](const QString& k) { set_deliver("source", k); };
         field("Source", src, "deliverSourceRow",
@@ -1743,7 +2386,8 @@ QWidget* MainWindow::build_right_rail() {
         }
         auto* keep = new CheckRow("deliverKeepExr", "Keep the EXR masters", "deliverKeepExrHint", "beside the movie", kc);
         keep->setToolTip("Also write the EXR master of every frame: ACEScg float32 with the mask channel, or ACES 2065-1 "
-                         "half (ST 2065-4) with the mask in mask/");
+                         "half (ST 2065-4) with the mask in mask/. With the AI fill the movie is made from EXR frames: "
+                         "on, the filled frames stay; off, they are removed once the movie is made (1.5)");
         keep->clicked = [this] { set_deliver("keep_exr", deliver_.keep_exr ? "0" : "1"); };
         kcv->addWidget(keep);
         {   // what it writes, in one line, under the choices that decide it
@@ -1802,12 +2446,14 @@ QWidget* MainWindow::build_right_rail() {
     ocv->addWidget(label("Analytic master", {}, "card-head", ocard));
     anchor_ = new CheckRow("anchor", "Anchor to source exposure", "anchorHint", "conform", ocard);
     anchor_->clicked = [this] {
+        if (!session_.anchor && refuse_under_super_whites(QStringLiteral("Anchor to source exposure"))) return;
         session_.toggle_anchor();
         log(session_.anchor ? "master will anchor to the source exposure"
                             : "master will keep the inverse tone map's own level");
     };
     carry_chroma_ = new CheckRow("carryChroma", "Carry source chroma", "chromaHint", "below the clip", ocard);
     carry_chroma_->clicked = [this] {
+        if (!session_.carry_chroma && refuse_under_super_whites(QStringLiteral("Carry source chroma"))) return;
         session_.toggle_carry_chroma();
         log(session_.carry_chroma ? "master will take hue from the source below the clip"
                                   : "master will keep the per-channel expansion's own hue");
@@ -1859,7 +2505,7 @@ QWidget* MainWindow::build_right_rail() {
     auto* start = new QSpinBox(rendc);
     start->setObjectName("renderStart");
     start->setRange(0, 9999999);
-    start->setValue(1);
+    start->setValue(1001);   // 1.5 final: the VFX start frame (was 1)
     // The timecode and reel a render carries (28 Oct 2026): a movie's own by
     // default; for stills and sequences, a start timecode typed here.
     auto* tcode = new QLineEdit(rendc);
@@ -1875,6 +2521,7 @@ QWidget* MainWindow::build_right_rail() {
     // number as ####, a Browse… beside it, and Create directories. The folder and
     // name fields stay (hidden) as what Master EXR, the settings and projects read.
     auto* file_row = new QWidget(rendc);
+    file_row->setObjectName("renderFileRow");
     auto* frh = new QHBoxLayout(file_row);
     frh->setContentsMargins(0, 0, 0, 0);
     frh->setSpacing(6);
@@ -1907,7 +2554,40 @@ QWidget* MainWindow::build_right_rail() {
             field->hide();
         }
         if (field == file_row) {
+            // 1.5 final (Ahmed, 5 Dec: "one place to render"): in Full the shot renders from Batch, into Batch's folder,
+            // as <folder>/<shot>/<shot>.####.exr; this line says where, and the path above is Simple's own.
+            auto* where = new QWidget(rendc);
+            where->setObjectName("renderWhere");
+            auto* wh = new QHBoxLayout(where);
+            wh->setContentsMargins(0, 0, 0, 0);
+            wh->setSpacing(8);
+            auto* wtext = new ElideLabel({}, "renderWhereText", "note", Qt::ElideMiddle, where);
+            wh->addWidget(wtext, 1);
+            auto* wgo = new QPushButton(QStringLiteral("Queue \u203a"), where);
+            wgo->setObjectName("renderWhereBatch");
+            wgo->setToolTip(QStringLiteral("The render folder is set on the Queue tab, for every shot"));
+            connect(wgo, &QPushButton::clicked, this, [this] { open_batch(); });
+            wh->addWidget(wgo);
+            where->hide();
+            form->addWidget(where);
             form->addWidget(mkdirs);
+            // 1.5: the frames a sequence or movie render takes: the whole shot, or the timeline's in to out
+            auto* rlab = label(QStringLiteral("Frames"), {}, "note", rendc);
+            rlab->setObjectName("renderRangeLabel");
+            auto* range = new QComboBox(rendc);
+            range->setObjectName("renderRange");
+            range->addItem(QStringLiteral("Whole shot"), QStringLiteral("all"));
+            range->addItem(QStringLiteral("In to out (the timeline's)"), QStringLiteral("inout"));
+            range->setCurrentIndex(QSettings().value("deliver/range", "all").toString() == "inout" ? 1 : 0);
+            range->setToolTip(QStringLiteral("Render the whole shot, or only the frames between the timeline's in and out "
+                                             "points (I and O). The frame numbers stay the shot's own: in at frame 24 "
+                                             "writes from Start frame + 24"));
+            connect(range, &QComboBox::currentIndexChanged, this, [this, range](int) {
+                QSettings().setValue("deliver/range", range->currentData().toString());
+                sync_deliver();
+            });
+            form->addWidget(rlab);
+            form->addWidget(range);
             // 1.2.6: the QC report beside every render (qc_report.hpp), on unless turned off
             auto* qc = new QCheckBox("Write a QC report (HTML)", rendc);
             qc->setObjectName("renderQcReport");
@@ -2022,10 +2702,14 @@ QWidget* MainWindow::build_right_rail() {
     ah->addWidget(btn_reprocess_, 1);
     ah->addWidget(btn_master_, 1);
     form->addWidget(acts);
-    auto* batch_add = new QPushButton("Add to batch queue", rendc);
+    // 1.5 final (every render starts in Batch): in Full, Master EXR and Reprocess leave the tab (the M key still renders
+    // the shot on screen at once); Add to Batch is its one button, and Batch renders. Simple's Deliver step keeps its
+    // one Render (sync_simple).
+    acts->setObjectName("deliverActs");
+    auto* batch_add = new QPushButton("Add to Queue", rendc);
     batch_add->setObjectName("btnBatchAdd");
-    batch_add->setToolTip("Queue this shot with these settings, to render with others through the learned ACES 2.0 "
-                          "model (Ctrl+B; the Batch tab shows the queue)");
+    batch_add->setProperty("role", "primary");
+    batch_add->setToolTip("Add this shot to Queue with these settings (Ctrl+B); Queue renders it, analytic or learned");
     connect(batch_add, &QPushButton::clicked, this, [this] { run("batch-add"); });
     form->addWidget(batch_add);
     dv->addWidget(rendc);
@@ -2035,7 +2719,7 @@ QWidget* MainWindow::build_right_rail() {
     n3->setTextFormat(Qt::RichText);
     n3->setWordWrap(true);
     n3->setToolTip(n3->text());   // 1.2.6: one line; the whole note on hover
-    n3->setText(QStringLiteral("HDR10 and HLG movies: Export on the toolbar."));
+    n3->setText(QStringLiteral("HDR10 and HLG movies: File \u203a Export\u2026"));
     notes_.push_back(n3);
     dv->addWidget(n3);
     n3->setProperty("keep", true);   // one short line: it stays
@@ -2198,35 +2882,28 @@ QWidget* MainWindow::build_right_rail() {
     }
     // (the scopes go in their own column beside the viewer: build_ui)
 
-    // ── log ──
-    auto [lcard, lcv] = card(col, 12, 6);
-    lcard->setObjectName("logCard");
-    auto* log_head = new QWidget(lcard);
-    {
-        auto* lh = new QHBoxLayout(log_head);
-        lh->setContentsMargins(0, 0, 0, 0);
-        lh->setSpacing(6);
-        lh->addWidget(label("Log", {}, "card-head", log_head));
-        lh->addStretch(1);
-        log_head->setToolTip(QStringLiteral("What RUDRA did and any problem it met; click to show or hide"));
-    }
-    lcv->addWidget(log_head);
-    log_ = new QPlainTextEdit(lcard);
-    log_->setObjectName("log");
-    log_->setReadOnly(true);
-    log_->setMaximumBlockCount(400);
-    log_->setFixedHeight(88);
-    lcv->addWidget(log_);
-    v->addWidget(lcard);
-    {   // 1.2.6: the log is for when something goes wrong: folded until opened (remembered)
-        auto* glyph = label({}, "logFold", "note", log_head);
-        static_cast<QHBoxLayout*>(log_head->layout())->insertWidget(1, glyph);
-        new FoldOnClick(log_head, glyph, {log_}, {}, QStringLiteral("ui/logOpen"), false);
-    }
+    // (1.5: the Log is its own panel along the bottom of the window: build_ui, log_panel.hpp)
     v->addStretch(1);
     scroll->setWidget(col);
     pin_column(scroll, col);
     rv->addWidget(scroll, 1);
+    // 1.5 final (second design audit): the shot's render at the foot of the inspector, named by what it makes
+    // ("Render HDR10 · 1,000 nits"); the Deliver tab says how.
+    {
+        auto* foot = new QWidget(rail);
+        foot->setObjectName("inspectorFoot");
+        auto* fh = new QHBoxLayout(foot);
+        fh->setContentsMargins(14, 8, 14, 14);
+        insp_render_ = new QPushButton(QStringLiteral("Add to Queue"), foot);
+        insp_render_->setObjectName("inspectorRender");
+        insp_render_->setProperty("role", "primary-big");
+        insp_render_->setFixedHeight(44);
+        insp_render_->setCursor(Qt::PointingHandCursor);
+        insp_render_->setToolTip(QStringLiteral("Add this shot to Queue with the Deliver tab's settings (Ctrl+B); Queue renders it"));
+        connect(insp_render_, &QPushButton::clicked, this, [this] { run("batch-add"); });
+        fh->addWidget(insp_render_);
+        rv->addWidget(foot);
+    }
     return rail;
 }
 
@@ -2267,6 +2944,313 @@ QWidget* MainWindow::build_pipe() {
     h->addWidget(warn);
     side("statusTime", Qt::AlignRight);
     return pipe;
+}
+
+// ── 1.5 final (6 Dec 2026, approved canvas "Picture only with floating widgets") ──
+// In Picture only a glass rail of icons sits on the picture's left edge; each icon opens a panel as a floating,
+// see-through widget. The widgets hold the panels' own cards (moved in while Picture only is on, back when it ends),
+// so a change in one is a change in the other; the AI fill prompt is a one-line mirror of Reconstruct's prompt.
+// Frameless tool windows: the native viewer covers any widget placed over it.
+namespace {
+QIcon rail_icon(const QString& kind) {
+    QPixmap pm(QSize(40, 40));
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.scale(40.0 / 24.0, 40.0 / 24.0);
+    QPen pen(QColor(0xe5, 0xe5, 0xea), 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    p.setPen(pen);
+    p.setBrush(Qt::NoBrush);
+    if (kind == "look") {   // sliders
+        p.drawLine(QPointF(4, 6), QPointF(14, 6)); p.drawLine(QPointF(18, 6), QPointF(20, 6));
+        p.drawLine(QPointF(4, 12), QPointF(8, 12)); p.drawLine(QPointF(12, 12), QPointF(20, 12));
+        p.drawLine(QPointF(4, 18), QPointF(16, 18));
+        p.drawEllipse(QPointF(16, 6), 2, 2); p.drawEllipse(QPointF(10, 12), 2, 2); p.drawEllipse(QPointF(18, 18), 2, 2);
+    } else if (kind == "health") {   // a pulse
+        QPainterPath path(QPointF(3, 12));
+        path.lineTo(7, 12); path.lineTo(9, 7); path.lineTo(13, 17); path.lineTo(15, 12); path.lineTo(21, 12);
+        p.drawPath(path);
+    } else if (kind == "highlights") {   // a sun
+        p.drawEllipse(QPointF(12, 12), 4, 4);
+        for (int i = 0; i < 8; ++i) {
+            const double a = i * 3.14159265358979323846 / 4.0;
+            p.drawLine(QPointF(12 + 7 * std::cos(a), 12 + 7 * std::sin(a)), QPointF(12 + 9.5 * std::cos(a), 12 + 9.5 * std::sin(a)));
+        }
+    } else if (kind == "scope") {   // bars
+        const double xs[5] = {5, 9, 13, 17, 21}, tops[5] = {12, 7, 10, 5, 13};
+        for (int i = 0; i < 5; ++i) p.drawLine(QPointF(xs[i], 20), QPointF(xs[i], tops[i]));
+    } else if (kind == "ai") {   // a sparkle
+        QPainterPath path(QPointF(12, 3));
+        path.lineTo(13.8, 8.2); path.lineTo(19, 10); path.lineTo(13.8, 11.8); path.lineTo(12, 17);
+        path.lineTo(10.2, 11.8); path.lineTo(5, 10); path.lineTo(10.2, 8.2); path.closeSubpath();
+        p.drawPath(path);
+        p.drawLine(QPointF(19, 16), QPointF(19, 22)); p.drawLine(QPointF(16, 19), QPointF(22, 19));
+    } else {   // the panels
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 2, 2);
+        p.drawLine(QPointF(8, 4), QPointF(8, 20)); p.drawLine(QPointF(16, 4), QPointF(16, 20));
+    }
+    return QIcon(pm);
+}
+}  // namespace
+
+void MainWindow::build_picture_widgets() {
+    if (qEnvironmentVariableIsSet("RUDRA_NO_PICTURE_WIDGETS")) return;   // 6 Dec 2026: to tell a crash apart
+    QSettings st;
+    auto make = [this, &st](const QString& id, const QString& title, int key, int width) -> FloatPanel& {
+        FloatPanel& f = floats_[id];
+        f.win = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint);
+        f.win->setObjectName(QStringLiteral("float_") + id);
+        f.win->setAttribute(Qt::WA_TranslucentBackground, true);
+        f.win->setAttribute(Qt::WA_ShowWithoutActivating, true);
+        auto* outer = new QVBoxLayout(f.win);
+        outer->setContentsMargins(0, 0, 0, 0);
+        outer->setSizeConstraint(QLayout::SetFixedSize);   // the window is its card's size
+        auto* card = new QWidget(f.win);
+        card->setObjectName("floatCard");
+        card->setAttribute(Qt::WA_StyledBackground, true);
+        card->setFixedWidth(width);
+        outer->addWidget(card);
+        auto* cv = new QVBoxLayout(card);
+        cv->setContentsMargins(14, 10, 12, 14);
+        cv->setSpacing(10);
+        auto* head = new QWidget(card);
+        head->setObjectName("floatHead");
+        auto* hh = new QHBoxLayout(head);
+        hh->setContentsMargins(0, 0, 0, 0);
+        hh->setSpacing(8);
+        auto* t = new QLabel(title, head);
+        t->setObjectName("floatTitle");
+        hh->addWidget(t);
+        auto* k = new QLabel(QStringLiteral("Ctrl+%1").arg(key), head);
+        k->setObjectName("floatKey");
+        hh->addWidget(k);
+        hh->addStretch(1);
+        auto* grip = new QLabel(QStringLiteral("\u2807"), head);
+        grip->setObjectName("floatGrip");
+        hh->addWidget(grip);
+        auto* close = new QPushButton(QStringLiteral("\u00d7"), head);
+        close->setObjectName("floatClose");
+        close->setToolTip(QStringLiteral("Close (Esc closes them all)"));
+        close->setCursor(Qt::PointingHandCursor);
+        close->setFocusPolicy(Qt::NoFocus);
+        connect(close, &QPushButton::clicked, this, [this, id] { toggle_picture_widget(id); });
+        hh->addWidget(close);
+        head->setCursor(Qt::SizeAllCursor);
+        head->setProperty("floatDrag", id);
+        head->installEventFilter(this);
+        cv->addWidget(head);
+        f.body = new QVBoxLayout;
+        f.body->setContentsMargins(0, 0, 0, 0);
+        f.body->setSpacing(10);
+        cv->addLayout(f.body);
+        f.open = st.value(QStringLiteral("pictureWidgets/%1/open").arg(id), id == "look" || id == "ai").toBool();
+        f.at = st.value(QStringLiteral("pictureWidgets/%1/at").arg(id), QPoint(-1, -1)).toPoint();
+        f.win->hide();
+        return f;
+    };
+    make(QStringLiteral("look"), QStringLiteral("LOOK"), 1, 300);
+    make(QStringLiteral("health"), QStringLiteral("PICTURE HEALTH"), 2, 300);
+    make(QStringLiteral("highlights"), QStringLiteral("HIGHLIGHTS"), 3, 280);
+    {
+        FloatPanel& ai = make(QStringLiteral("ai"), QStringLiteral("AI FILL PROMPT"), 5, 620);
+        auto* row = new QWidget(ai.win);
+        auto* rh = new QHBoxLayout(row);
+        rh->setContentsMargins(0, 0, 0, 0);
+        rh->setSpacing(8);
+        float_prompt_ = new QLineEdit(row);
+        float_prompt_->setObjectName("floatPrompt");
+        float_prompt_->setPlaceholderText(QStringLiteral("Describe what the clipped area should become\u2026"));
+        float_prompt_->setToolTip(QStringLiteral("Reconstruct \u203a AI generation's prompt, here on one line; Enter keeps it"));
+        connect(float_prompt_, &QLineEdit::editingFinished, this, [this] {
+            const QString t = float_prompt_->text();
+            if (auto* pe = findChild<QPlainTextEdit*>("deliverAiPromptHighlight"); pe && pe->toPlainText() != t) {
+                const QSignalBlocker b(pe);
+                pe->setPlainText(t);
+            }
+            set_deliver("ai_prompt_highlight", t);
+        });
+        rh->addWidget(float_prompt_, 1);
+        auto* pv = new QPushButton(QStringLiteral("Preview"), row);
+        pv->setObjectName("floatPromptPreview");
+        pv->setToolTip(QStringLiteral("Fill the frame at the playhead with this prompt and show it (Reconstruct \u203a AI generation has every setting)"));
+        connect(pv, &QPushButton::clicked, this, [this] {
+            emit float_prompt_->editingFinished();
+            preview_genfill();
+        });
+        rh->addWidget(pv);
+        ai.body->addWidget(row);
+    }
+
+    // the rail
+    widget_rail_ = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint);
+    widget_rail_->setObjectName("widgetRail");
+    widget_rail_->setAttribute(Qt::WA_TranslucentBackground, true);
+    widget_rail_->setAttribute(Qt::WA_ShowWithoutActivating, true);
+    auto* ro = new QVBoxLayout(widget_rail_);
+    ro->setContentsMargins(0, 0, 0, 0);
+    ro->setSizeConstraint(QLayout::SetFixedSize);
+    auto* rc = new QWidget(widget_rail_);
+    rc->setObjectName("railCard");
+    rc->setAttribute(Qt::WA_StyledBackground, true);
+    ro->addWidget(rc);
+    auto* rv = new QVBoxLayout(rc);
+    rv->setContentsMargins(6, 6, 6, 6);
+    rv->setSpacing(4);
+    const struct { const char* id; const char* tip; } items[] = {
+        {"look", "Look (Ctrl+1)"}, {"health", "Picture health (Ctrl+2)"}, {"highlights", "Highlights (Ctrl+3)"},
+        {"scope", "Waveform (Ctrl+4, or S)"}, {"ai", "AI fill prompt (Ctrl+5)"}};
+    int key = 1;
+    for (const auto& it : items) {
+        const QString id = QString::fromLatin1(it.id);
+        auto* b = new QPushButton(rc);
+        b->setObjectName(QStringLiteral("rail_") + id);
+        b->setCheckable(true);
+        b->setFixedSize(40, 40);
+        b->setIcon(rail_icon(id));
+        b->setIconSize(QSize(20, 20));
+        b->setToolTip(QString::fromLatin1(it.tip));
+        b->setFocusPolicy(Qt::NoFocus);
+        connect(b, &QPushButton::clicked, this, [this, id] { toggle_picture_widget(id); });
+        rv->addWidget(b);
+        rail_btns_[id] = b;
+        auto* a = new QAction(QString::fromLatin1(it.tip).section(' ', 0, -2), this);
+        a->setObjectName(QStringLiteral("act:widget-") + id);
+        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(key++)));
+        a->setShortcutContext(Qt::ApplicationShortcut);   // the widgets are windows of their own
+        connect(a, &QAction::triggered, this, [this, id] {
+            if (!picture_only_) {   // from the panels: into Picture only, with that widget open
+                set_picture_only(true);
+                if (!picture_widget_open(id)) toggle_picture_widget(id);
+                return;
+            }
+            toggle_picture_widget(id);
+        });
+        addAction(a);
+    }
+    auto* rule = new QFrame(rc);
+    rule->setObjectName("railRule");
+    rule->setFixedHeight(1);
+    rv->addWidget(rule);
+    auto* back = new QPushButton(rc);
+    back->setObjectName("rail_panels");
+    back->setFixedSize(40, 40);
+    back->setIcon(rail_icon(QStringLiteral("panels")));
+    back->setIconSize(QSize(20, 20));
+    back->setToolTip(QStringLiteral("Panels (Tab)"));
+    back->setFocusPolicy(Qt::NoFocus);
+    connect(back, &QPushButton::clicked, this, [this] { set_picture_only(false); });
+    rv->addWidget(back);
+    widget_rail_->hide();
+}
+
+bool MainWindow::picture_widget_open(const QString& id) const {
+    if (id == QLatin1String("scope")) return scopes_wanted();
+    const auto it = floats_.find(id);
+    return it != floats_.end() && it->second.open;
+}
+
+void MainWindow::toggle_picture_widget(const QString& id) {
+    if (id == QLatin1String("scope")) {   // the floating waveform: the Scopes button's choice
+        if (workspace_ == "simple") {
+            simple_scopes_ = !scopes_wanted();
+            sync_ui();
+        } else {
+            run("scopes");
+        }
+        return;
+    }
+    auto it = floats_.find(id);
+    if (it == floats_.end()) return;
+    it->second.open = !it->second.open;
+    QSettings().setValue(QStringLiteral("pictureWidgets/%1/open").arg(id), it->second.open);
+    if (id == QLatin1String("ai") && it->second.open && float_prompt_) {   // the prompt as Reconstruct has it
+        if (auto* pe = findChild<QPlainTextEdit*>("deliverAiPromptHighlight")) float_prompt_->setText(pe->toPlainText());
+    }
+    place_picture_widgets();
+}
+
+void MainWindow::dock_picture_widgets(bool into_floats) {
+    static const std::vector<std::pair<const char*, std::vector<const char*>>> kCards = {
+        {"look", {"sourceCurveRow", "recReconCard"}}, {"health", {"recHealthCard"}}, {"highlights", {"recHighlightsCard"}}};
+    for (const auto& [fid, names] : kCards) {
+        FloatPanel& f = floats_[QString::fromLatin1(fid)];
+        if (!f.win || !f.body) continue;
+        if (into_floats) {
+            if (!f.homes.empty()) continue;
+            for (const char* n : names) {
+                QWidget* w = findChild<QWidget*>(QLatin1String(n));
+                if (!w || !w->parentWidget()) continue;
+                auto* lay = qobject_cast<QBoxLayout*>(w->parentWidget()->layout());
+                if (!lay) continue;
+                FloatPanel::Home h;
+                h.w = w;
+                h.parent = w->parentWidget();
+                h.index = lay->indexOf(w);
+                h.hidden = w->isHidden();
+                lay->removeWidget(w);
+                w->setParent(f.body->parentWidget());
+                w->setProperty("floating", true);
+                f.body->addWidget(w);
+                w->show();
+                f.homes.push_back(h);
+            }
+        } else {
+            for (auto h = f.homes.rbegin(); h != f.homes.rend(); ++h) {
+                if (!h->w || !h->parent) continue;
+                f.body->removeWidget(h->w);
+                h->w->setParent(h->parent);
+                h->w->setProperty("floating", false);
+                if (auto* lay = qobject_cast<QBoxLayout*>(h->parent->layout())) lay->insertWidget(std::max(0, h->index), h->w);
+                h->w->setVisible(!h->hidden);
+            }
+            f.homes.clear();
+        }
+    }
+}
+
+void MainWindow::place_picture_widgets() {
+    if (!widget_rail_) return;
+    QWidget* vb = findChild<QWidget*>("viewer");
+    QWidget* page = viewer_stack_ ? viewer_stack_->currentWidget() : nullptr;
+    const bool on_picture = page && page != pixel_scan_ && page != dead_view_ && page != live_scan_;
+    const bool base = picture_only_ && vb && isVisible() && !isMinimized() && body_stack_ && body_stack_->currentIndex() == 0 &&
+                      on_picture && vb->isVisible();
+    for (auto& [id, b] : rail_btns_) {
+        const QSignalBlocker blk(b);
+        b->setChecked(picture_widget_open(id));
+    }
+    QWidget* area = viewer_stack_ ? static_cast<QWidget*>(viewer_stack_) : this;
+    if (!base) {
+        widget_rail_->hide();
+        for (auto& [id, f] : floats_) if (f.win) f.win->hide();
+        return;
+    }
+    widget_rail_->adjustSize();
+    const QSize rs = widget_rail_->size();
+    widget_rail_->move(area->mapToGlobal(QPoint(14, std::max(0, (area->height() - rs.height()) / 2))));
+    if (!widget_rail_->isVisible()) widget_rail_->show();
+    widget_rail_->raise();
+    for (auto& [id, f] : floats_) {
+        if (!f.win) continue;
+        if (!f.open) {
+            f.win->hide();
+            continue;
+        }
+        f.win->adjustSize();
+        const QSize sz = f.win->size();
+        const int max_x = std::max(0, area->width() - sz.width()), max_y = std::max(0, area->height() - sz.height());
+        QPoint at = f.at;
+        if (at.x() < 0) {
+            if (id == "look") at = QPoint(76, 16);
+            else if (id == "health") at = QPoint(76, 330);
+            else if (id == "highlights") at = QPoint(392, 16);
+            else at = QPoint((area->width() - sz.width()) / 2, area->height() - sz.height() - 16);   // the prompt
+        }
+        at = QPoint(std::clamp(at.x(), 0, max_x), std::clamp(at.y(), 0, max_y));
+        f.win->move(area->mapToGlobal(at));
+        if (!f.win->isVisible()) f.win->show();
+        f.win->raise();
+    }
 }
 
 }  // namespace rudra::app

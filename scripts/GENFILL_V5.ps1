@@ -88,4 +88,4 @@ Say "Registered checks: 09V gates and lamp, testwindow, Porch, water, held-out H
 $rc = Py @("tmp\09V_test\v4_gates\run_v5_gates.py", "--lora", $Lora) ""
 if ($rc -ne 0) { Fail "checks (see tmp\09V_test\v4_gates\run_v5.log)" }
 Get-Content "tmp\09V_test\v4_gates\v5_verdict.json" | Out-Host
-Write-Host "`nDone. Tell Claude: it reads v5_verdict.json and makes the 09V crops against v4.2." -ForegroundColor Green
+Write-Host "`nDone. Next: read v5_verdict.json and make the 09V crops against v4.2." -ForegroundColor Green

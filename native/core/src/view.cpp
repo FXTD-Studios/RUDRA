@@ -99,8 +99,30 @@ std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> ta
     return out;
 }
 
+std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr, float white_nits) {
+    if (!sdr) return {};
+    const PlanarBuffer& c = sdr->buffer();
+    const std::size_t n = c.plane_size();
+    std::vector<float> out(n * 4);
+    const float white = white_nits / kPeak;   // network units of the white (100 nits as graded, 203 placed)
+    for (std::size_t i = 0; i < n; ++i) {
+        int flags = 0;
+        float mx = 0.0f;
+        for (int k = 0; k < 3; ++k) {
+            const float v = c.plane(k)[i];
+            out[i * 4 + std::size_t(k)] = std::pow(std::clamp(v, 0.0f, 1.0f), 2.4f) * white;
+            if (v >= kSdrClipCode) flags |= (1 << k);
+            mx = std::max(mx, v);
+        }
+        if (mx <= kSdrCrushCode) flags |= kFlagCrush;
+        out[i * 4 + 3] = float(flags);
+    }
+    return out;
+}
+
 std::vector<float> view_sdr_light(const SdrImage* sdr, const ViewParams& p) {
     if (!sdr) return {};
+    if (p.sdr_as_graded) return sdr_graded_light_rgba(sdr, p.sdr_graded_nits);
     if (p.original && p.original->cpu) return sdr_light_through(*sdr, *p.original, p.source);
     return sdr_light_rgba(sdr, p.anchor_knots);
 }

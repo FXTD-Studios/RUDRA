@@ -44,6 +44,10 @@ std::vector<float> baseline_curve_params(const FrameScalars& scalars, const Comp
     return merged;
 }
 
+ShoulderHueKeep shoulder_hue_keep_of(const CompositeParams& params) noexcept {
+    return {params.shoulder_hue_keep && params.source == SourceCurve::Bt1886Shoulder, params.own_codes};
+}
+
 std::vector<float> anchor_target_knots(const CompositeParams& params) {
     const bool plain = (params.source == SourceCurve::Unknown || params.source == SourceCurve::Aces) &&
                        params.calibration.empty() && params.reference.empty();
@@ -79,6 +83,18 @@ float anchor_target_log2(float code, std::span<const float> knots) noexcept {
 }
 
 double exposure_gain(double ev) noexcept { return std::isfinite(ev) ? std::exp2(ev) : 1.0; }
+
+ReconstructionRegion region_from_pick(ReconstructionRegion r, float level) noexcept {
+    const float v = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
+    r.enabled = true;
+    if (r.band) {
+        r.band_low = std::clamp(v - kRegionPickBand, 0.0f, 0.98f);
+        r.band_high = std::clamp(v + kRegionPickBand, r.band_low + 0.02f, 1.0f);
+    } else {
+        r.highlight_from = std::clamp(v - kRegionPickBelow, 0.05f, 0.98f);
+    }
+    return r;
+}
 
 std::string reconstruction_region_error(const ReconstructionRegion& r) {
     const float v[] = {r.highlight_from, r.highlight_softness, r.highlight_strength, r.shadow_below,
@@ -276,7 +292,8 @@ NetworkLinearImage composite(const SdrImage& sdr, const Fields& fields, const Fr
     PlanarBuffer clamped = sdr.buffer();
     for (float& v : clamped.span()) v = std::clamp(v, 0.0f, 1.0f);
     const SdrImage sdr_c(std::move(clamped));
-    const NetworkLinearImage base = corrected_baseline(sdr_c, model.corpus_ev, baseline_curve_params(scalars, params, model.corpus_ev));
+    const NetworkLinearImage base = corrected_baseline(sdr_c, model.corpus_ev, baseline_curve_params(scalars, params, model.corpus_ev),
+                                                       shoulder_hue_keep_of(params));
 
     const float log_scale = model.log_scale;
     const float log_ceiling = std::log1p(model.max_hdr * log_scale);
@@ -291,6 +308,8 @@ NetworkLinearImage composite(const SdrImage& sdr, const Fields& fields, const Fr
     const PlanarBuffer& s = sdr_c.buffer();
     const PlanarBuffer& b = base.buffer();
     const PlanarBuffer& r = fields.residual;
+    const bool has_gain = !fields.gain.empty();   // 1.5: the clip fill's gain, applied on this baseline
+    assert(!has_gain || (fields.gain.channels() == 3 && fields.gain.height() == h && fields.gain.width() == w));
     const float* hl = fields.highlight.plane(0);
     const float* sh = fields.shadow.plane(0);
     PlanarBuffer& o = out.buffer();
@@ -311,6 +330,10 @@ NetworkLinearImage composite(const SdrImage& sdr, const Fields& fields, const Fr
             }
             const float pred_log = std::clamp(std::log1p(base_c * log_scale) + r.plane(c)[i] * gate, 0.0f, log_ceiling);
             float pred = std::expm1(pred_log) / log_scale;
+            if (has_gain) {
+                const float g = fields.gain.plane(c)[i];
+                if (g != 0.0f) pred = std::clamp(pred * std::exp2(g * gate), 0.0f, float(model.max_hdr));
+            }
             if (params.preserve_outside) pred = base_c + recovery * (pred - base_c);
             px[c] = pred;
         }

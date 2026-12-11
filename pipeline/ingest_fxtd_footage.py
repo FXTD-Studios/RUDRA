@@ -60,6 +60,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from pipeline import sdr_render  # noqa: E402
+from pipeline import sdr_paths  # noqa: E402
 from pipeline.hdr_io import HDR_IO_VERSION, HDRStorage, encode_hdr_u16, selftest  # noqa: E402
 from pipeline.licences import annotate  # noqa: E402
 from rudra.delivery.colorspace import npm  # noqa: E402
@@ -148,6 +149,37 @@ SOURCES: dict[str, dict] = {
     },
 }
 # The sources a plain run ingests: the original four. The new ones are named explicitly.
+# 1.5 (3 Dec 2026, configs/experiments/shoulder_hue_kept_1_5.json amendment_2026_12_03_skin): HOLDOUT ONLY, into
+# its own folder. SetA camera plates never used by any corpus, study or gate (the SetA1 shots, which fxtd_camera
+# holds, and the display-referred R6_Shot_R6 plates excluded). Same RED Linear / REDWideGamutRGB plates as seta1.
+_SetA_PLATES = {"kind": "exr", "shot_from": "grandparent", "encoding": "linear", "gamut": "rwg",
+                "camera": "RED EPIC-X Dragon 6K S35, anamorphic; Baselight RED Linear EXR"}
+SOURCES["seta_hold_0914"] = {"project": "SetA plates 2023-09-14 (holdout)", "path": r"<FXTD archive>\SetA\2023\2023_09_14",
+                             "glob": "*/4096x1716/*.exr", **_SetA_PLATES}
+SOURCES["seta_hold_sam"] = {"project": "SetA plates SAM (holdout)", "path": r"<FXTD archive>\SetA\2023\SAM",
+                            "glob": "RL05_*/4096x1716/*.exr", **_SetA_PLATES}
+SOURCES["seta_hold_in"] = {"project": "SetA plates 2023-11-21 (holdout)", "path": r"<FXTD archive>\SetA\21-11-2023\in",
+                           "glob": "RL05_*/4096x1716/*.exr", **_SetA_PLATES}
+
+# FXTD Studios datasets are named by labels in the repository; the real folders come from configs/local (rudra/fxtd_names.py).
+from rudra.fxtd_names import local_path as _local_path  # noqa: E402
+for _k, _v in SOURCES.items():
+    _v["path"] = _local_path(_k, _v["path"])
+
+# 6 Dec 2026 (Ahmed: Tears of Steel is used in 1.5): Blender Foundation's open film, Sony F65 raw decoded by Sony's
+# software to linear ACES EXR and served by Xiph as linear OpenEXR in Rec.709 gamut (mango.blender.org, 21 Jun 2012:
+# "Linear OpenEXR files in Rec709 gamut ... converted from the Linear OpenEXR ACES gamut files"); the HD copies,
+# every 12th frame, fetched by pipeline/fetch_tears_of_steel_1_5.py. One take = one shot. CC BY 3.0; the actors
+# keep their personality rights, so frames are for training only and never published. Not in the default run.
+SOURCES["tears_of_steel"] = {
+    "project": "Tears of Steel (Blender Foundation, CC BY 3.0)",
+    "path": r"G:\datasets\sources\tears_of_steel",
+    "kind": "exr", "glob": "*/*.exr", "shot_regex": r"^(\d{2}_\d+[a-z]+)_",
+    "encoding": "linear", "gamut": "rec709",
+    "camera": "Sony F65 (raw decoded to linear EXR, Rec.709 gamut; Xiph HD copies)",
+    "licence_source": "tears_of_steel",
+}
+
 DEFAULT_SOURCES = ["seta1", "lab", "setc", "setd"]
 
 # Camera primaries (x, y for R, G, B; white). All three use D65.
@@ -155,6 +187,7 @@ CAMERA_PRIMARIES = {
     "rwg":  ((0.780308, 0.304253), (0.121595, 1.493994), (0.095612, -0.084589)),
     "awg3": ((0.6840, 0.3130), (0.2210, 0.8480), (0.0861, -0.1020)),
     "awg4": ((0.7347, 0.2653), (0.1424, 0.8576), (0.0991, -0.0308)),
+    "rec709": ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060)),   # 6 Dec 2026: Tears of Steel's linear EXR
 }
 D65 = (0.3127, 0.3290)
 
@@ -344,9 +377,23 @@ def shot_ceiling_nits(top: np.ndarray, clipped: np.ndarray, matrix: np.ndarray) 
     return float(CEILING_MARGIN * white[clipped].min() * DIFFUSE_WHITE)
 
 
+# 1.5 Step 8: "mix" (mix:v1, the default) or "mix2" (pipeline/sdr_paths.py: the real SDR paths, a grade and
+# the damage stage); set by --sdr-render. LUTS: the vendor LUTs found (--lut-config).
+SDR_RENDER = "mix"
+LUTS: dict = {}
+
+
 def shot_recipe(scene_id: str, seed: int = SEED) -> dict:
     rng = np.random.default_rng([seed, int(hashlib.sha256(scene_id.encode()).hexdigest()[:8], 16)])
+    if SDR_RENDER == "mix2":
+        return sdr_paths.draw_render(rng, luts=LUTS)
     return sdr_render.draw_render(rng)
+
+
+def render_sdr(lin2020: np.ndarray, recipe: dict) -> np.ndarray:
+    if recipe.get("render_version") == sdr_paths.RENDER_VERSION:
+        return sdr_paths.apply_render(lin2020, recipe, TONEMAP_EV, primaries="rec2020")
+    return sdr_render.apply_render(lin2020, recipe, TONEMAP_EV)
 
 
 def _write_png(path: Path, rgb: np.ndarray) -> None:
@@ -398,7 +445,7 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
             continue
         lin = np.maximum(small @ matrix.T, 0.0).astype(np.float32)
         hdr, stats = encode_hdr_u16(lin, STORAGE)
-        sdr = sdr_render.apply_render(lin, recipe, TONEMAP_EV)
+        sdr = render_sdr(lin, recipe)
         lum = lin @ np.array([0.2627, 0.6780, 0.0593], dtype=np.float32) * DIFFUSE_WHITE
         sdr_mean = float(sdr.mean() / 255.0)
         dark = stats["peak_nits"] < MIN_HDR_PEAK_NITS or sdr_mean < MIN_SDR_MEAN
@@ -411,10 +458,10 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
             "source_width": int(src_w), "source_height": int(src_h),
             "source_path": str(PureWindowsPath(src["path"]) / Path(it["path"]).relative_to(src["_root"])),
             "camera": src["camera"], "source_encoding": src["encoding"], "source_gamut": src["gamut"],
-            "sdr_kind": "rendered", "sdr_encoding": "srgb", "hdr_encoding": STORAGE.mode,
+            "sdr_kind": "rendered", "sdr_encoding": sdr_paths.sdr_encoding_of(recipe), "hdr_encoding": STORAGE.mode,
             "tonemap_ev": TONEMAP_EV, "sdr_render": recipe,
-            "sdr_curve": recipe["curve"], "source_curve": recipe["curve"],
-            "render_ev": recipe["render_ev"], "sdr_codec": recipe["codec"],
+            "sdr_curve": recipe.get("curve") or recipe.get("path"), "source_curve": sdr_paths.source_curve_of(recipe),
+            "render_ev": recipe["render_ev"], "sdr_codec": sdr_paths.codec_of(recipe),
             "sensor_clip_camera": [round(float(v), 5) for v in top],
             "sensor_clipped_channels": [bool(c) for c in clipped],
             "ceiling_nits": ceiling,
@@ -438,11 +485,16 @@ def process_shot(sid: str, src: dict, shot: str, items: list[dict], split: str, 
 # Corpus
 # ----------------------------------------------------------------------------
 def write_sentinel(out: Path) -> None:
+    tonemap = sdr_paths.RENDER_VERSION if SDR_RENDER == "mix2" else sdr_render.RENDER_VERSION
     payload = {
         "corpus": CORPUS, "created": time.strftime("%Y-%m-%d"),
         "hdr_io_version": HDR_IO_VERSION, "storage": STORAGE.as_dict(),
-        "tonemap": sdr_render.RENDER_VERSION, "tonemap_ev": TONEMAP_EV, "sdr_encoding": "srgb",
-        "ev_jitter": 1.5, "codec_probability": 0.5, "render_unit": "shot",
+        "tonemap": tonemap,
+        "tonemap_ev": TONEMAP_EV, "sdr_encoding": f"per recipe ({tonemap})",
+        "ev_jitter": sdr_paths.EV_JITTER if SDR_RENDER == "mix2" else 1.5,
+        "codec_probability": 0.6 if SDR_RENDER == "mix2" else 0.5, "render_unit": "shot",
+        "sdr_paths": sdr_paths.available_paths(LUTS) if SDR_RENDER == "mix2" else None,
+        "sdr_lut_fingerprint": sdr_paths.lut_fingerprint(LUTS) if SDR_RENDER == "mix2" else None,
         "target_size": f"full frame, longest side {LONG_SIDE}, area-downsampled in linear light",
         "hdr_convention": "camera original -> scene-linear camera primaries -> BT.2020 (D65) -> "
                           "1.0 = 203 nits -> log2_extended",
@@ -455,9 +507,13 @@ def write_sentinel(out: Path) -> None:
     path = out / "_ingest_config.json"
     if path.exists():
         old = json.loads(path.read_text(encoding="utf-8"))
-        for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding"):
-            if old.get(key) != payload[key]:
-                raise SystemExit(f"{path}: {key} differs ({old.get(key)!r} vs {payload[key]!r}); use a fresh --out")
+        for key in ("hdr_io_version", "storage", "tonemap", "tonemap_ev", "sdr_encoding", "sdr_paths", "sdr_lut_fingerprint"):
+            on_disk = old.get(key)
+            # Older sentinels said sRGB even though both versions drew an OETF per shot.
+            if key == "sdr_encoding" and on_disk == "srgb" and old.get("tonemap") == tonemap:
+                on_disk = payload[key]
+            if on_disk != payload[key]:
+                raise SystemExit(f"{path}: {key} differs ({on_disk!r} vs {payload[key]!r}); use a fresh --out")
         return
     out.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -493,14 +549,18 @@ def finalize(out: Path, root: str | None = None) -> dict:
     kept = [r for r in load_records(out).values() if not r["excluded"]]
     kept.sort(key=lambda r: (r["split"], r["asset_id"]))
     for r in kept:
+        # Records written before 30 Nov 2026 said "srgb" for every mix:v2 frame; the recipe says what was used.
+        r["sdr_encoding"] = sdr_paths.sdr_encoding_of(r.get("sdr_render"), r.get("sdr_encoding") or "srgb")
         for k in ("sdr_path", "hdr_path"):
             if not (out / r[k]).exists():
                 raise SystemExit(f"{r['asset_id']}: {r[k]} missing on disk")
             r[k] = _absolute(root, r[k])
     annotate(kept)
-    bad = [r["asset_id"] for r in kept if r.get("licence_source") != "fxtd"]
+    # each row's licence as its source says (FXTD's own footage unless the source names another, 6 Dec 2026)
+    want = lambda r: SOURCES.get(r.get("source_id"), {}).get("licence_source", "fxtd")  # noqa: E731
+    bad = [r["asset_id"] for r in kept if r.get("licence_source") != want(r)]
     if bad:
-        raise SystemExit(f"licence classifier did not tag {len(bad)} rows as fxtd, e.g. {bad[:3]}")
+        raise SystemExit(f"licence classifier did not tag {len(bad)} rows as their source's licence, e.g. {bad[:3]}")
     manifest = out / "sdr_hdr_manifest.jsonl"
     with open(manifest, "w", encoding="utf-8", newline="\n") as f:
         for r in kept:
@@ -540,7 +600,14 @@ def main(argv: list[str] | None = None) -> int:
                     help="stop cleanly after this many seconds; re-run to resume")
     ap.add_argument("--finalize", action="store_true")
     ap.add_argument("--path-root", default=None, help="absolute root written into the manifest")
+    ap.add_argument("--sdr-render", choices=("mix", "mix2"), default="mix",
+                    help="mix: mix:v1's curves (as before); mix2 (1.5): pipeline/sdr_paths.py's real SDR paths, a grade "
+                         "and the damage stage. A corpus never mixes the two (the sentinel says which).")
+    ap.add_argument("--lut-config", default=None, help="mix2: the vendor LUT config (default configs/sdr_luts.json)")
     args = ap.parse_args(argv)
+    global SDR_RENDER, LUTS
+    SDR_RENDER = args.sdr_render
+    LUTS = sdr_paths.load_lut_config(args.lut_config) if SDR_RENDER == "mix2" else {}
 
     if args.finalize:
         print(json.dumps(finalize(args.out, args.path_root), indent=2))

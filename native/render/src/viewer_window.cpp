@@ -33,6 +33,7 @@
 #include "passes.hpp"
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/hdr10.hpp"
+#include "rudra/core/video_predict.hpp"   // kBrightStillHoldDefault (1.5 row 20)
 
 namespace rudra {
 namespace {
@@ -45,8 +46,9 @@ struct BlitUbo {
     float rect[4];
     float window[4];   // width, height, y-up, SDR white encoded
     float guides[4];   // action, title, centre, aspect
+    float dither[4];   // 10 Dec 2026: x one output code (shaders/blit.frag), 0 off; y 1: scRGB, dither in sRGB codes
 };
-static_assert(sizeof(BlitUbo) == 28 * sizeof(float));
+static_assert(sizeof(BlitUbo) == 32 * sizeof(float));
 
 // The surround: neutral grey #121212, a graphic at the SDR white.
 constexpr float kSurroundCode = 0x12 / 255.0f;
@@ -142,6 +144,10 @@ struct ViewerWindow::Impl {
     std::unique_ptr<QRhiSwapChain> sc;
     std::unique_ptr<QRhiRenderPassDescriptor> sc_rp;
     QRhiSwapChain::Format format = QRhiSwapChain::SDR;
+    // 10 Dec 2026: shaders/blit.frag's display dither. RUDRA_VIEW_DITHER unset: on, but off in grabs (bit-exact
+    // with the reference); 0: off (an A/B look); grab: on in grabs too (to check the dither in a lossless grab).
+    bool display_dither = qEnvironmentVariable("RUDRA_VIEW_DITHER") != QLatin1String("0");
+    bool dither_in_grabs = qEnvironmentVariable("RUDRA_VIEW_DITHER") == QLatin1String("grab");
     bool initialized = false, has_swapchain = false;
 
     QShader vert, composite_frag, display_frag, blit_vert, blit_frag, hold_frag;
@@ -159,6 +165,8 @@ struct ViewerWindow::Impl {
     bool light_dirty = true, light_bound = false;
     std::vector<float> light_knots;         // the anchor knots light_t was made with
     std::string light_original;             // ... and the input transform (revision 7; "" the Source picker's reading)
+    bool light_graded = false;              // ... and the SDR as graded (1.5 Step 18)
+    float light_graded_nits = 100.0f;       // ... at its white (1.5, 10 Dec 2026: 100 or 203)
     std::shared_ptr<const MaskSet> uploaded_masks;   // what mask_t holds (3.3); null for none
     bool masks_dirty = false;
     std::unique_ptr<QRhiTextureRenderTarget> model_rt, picture_rt;
@@ -838,7 +846,8 @@ struct ViewerWindow::Impl {
                 cb->endPass();
                 if (holding) {
                     QRhiResourceUpdateBatch* hu = rhi->nextResourceUpdateBatch();
-                    const detail::HoldUbo hb = detail::hold_ubo(frame.hold.strength, !hold_read);
+                    // 1.5 row 20: bright still pixels as the export holds them (kBrightStillHoldDefault)
+                    const detail::HoldUbo hb = detail::hold_ubo(frame.hold.strength, !hold_read, kBrightStillHoldDefault);
                     hu->updateDynamicBuffer(hold_ubo.get(), 0, sizeof(hb), &hb);
                     cb->beginPass(hold_rt[hold_write].get(), Qt::black, {1.0f, 0}, hu);
                     cb->setGraphicsPipeline(hold_pipe[hold_write].get());
@@ -855,7 +864,8 @@ struct ViewerWindow::Impl {
                 const ViewParams ev = effective_view();
                 const bool needs_light = view_needs_sdr_light(ev);
                 const std::string original = ev.original ? ev.original->id : std::string();
-                if (needs_light && (light_dirty || ev.anchor_knots != light_knots || original != light_original)) {
+                if (needs_light && (light_dirty || ev.anchor_knots != light_knots || original != light_original ||
+                                    ev.sdr_as_graded != light_graded || ev.sdr_graded_nits != light_graded_nits)) {
                     // Revision 6: made on the host by core's own function, so the
                     // pass reads what render_view reads; only when a view needs it.
                     // Revision 7: through the original's input transform when one is set.
@@ -868,6 +878,8 @@ struct ViewerWindow::Impl {
                     }
                     light_knots = ev.anchor_knots;
                     light_original = original;
+                    light_graded = ev.sdr_as_graded;
+                    light_graded_nits = ev.sdr_graded_nits;
                     light_dirty = false;
                 }
                 if (ev.region_overlay && ev.overlay_region.enabled &&
@@ -924,6 +936,18 @@ struct ViewerWindow::Impl {
         bu.guides[1] = guides.title_safe ? 1.0f : 0.0f;
         bu.guides[2] = guides.centre ? 1.0f : 0.0f;
         bu.guides[3] = float(guides.aspect);
+        // 10 Dec 2026: the display dither (8-bit SDR, HDR10, and scRGB, which the desktop rounds itself), never
+        // on a frame being grabbed unless RUDRA_VIEW_DITHER=grab (grabs are compared with the reference bit for bit).
+        if (display_dither && (!grab_cb || dither_in_grabs)) {
+            if (format == QRhiSwapChain::SDR) bu.dither[0] = 1.0f / 255.0f;
+            else if (format == QRhiSwapChain::HDR10) bu.dither[0] = 1.0f / 1023.0f;
+            else if (format == QRhiSwapChain::HDRExtendedSrgbLinear && view.target.path == OutputPath::ScRgb) {
+                // 10 Dec 2026: Windows picks scRGB even with HDR off; the desktop then rounds it to 8-bit sRGB
+                // with no dither (07V's sky in steps at -3 EV). One sRGB code, in sRGB (shaders/blit.frag).
+                bu.dither[0] = 1.0f / 255.0f;
+                bu.dither[1] = 1.0f;
+            }
+        }
         u->updateDynamicBuffer(blit_ubo.get(), 0, sizeof(bu), &bu);
 
         cb->beginPass(sc->currentFrameRenderTarget(), surround(), {1.0f, 0}, u);
@@ -1113,7 +1137,8 @@ ViewerWindow::~ViewerWindow() {
 }
 
 void ViewerWindow::set_frame(ViewerFrame frame) {
-    d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev, baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev));
+    d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev, baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev),
+                                      shoulder_hue_keep_of(d_->composite));
     // The static hold: a frame shown unheld drops the state; a new held frame
     // steps it when it is composited; the same one again does not.
     if (!frame.hold.on) {
@@ -1166,6 +1191,7 @@ void ViewerWindow::set_composite(const CompositeParams& params) {
     // the Baseline view and the Changes tint read follows it; the composite
     // shader recomputes its own from the uniforms either way.
     const bool rebase = (params.source != d_->composite.source || params.own_codes != d_->composite.own_codes ||
+                         params.shoulder_hue_keep != d_->composite.shoulder_hue_keep ||
                          params.calibration != d_->composite.calibration || params.reference != d_->composite.reference) &&
                         d_->has_frame && !d_->precomposited;
     if (params.masks != d_->composite.masks && !(params.masks && d_->composite.masks && *params.masks == *d_->composite.masks))
@@ -1173,7 +1199,8 @@ void ViewerWindow::set_composite(const CompositeParams& params) {
     d_->composite = params;
     if (rebase) {
         d_->baseline = corrected_baseline(d_->frame.sdr, d_->frame.model.corpus_ev,
-                                          baseline_curve_params(d_->frame.scalars, params, d_->frame.model.corpus_ev));
+                                          baseline_curve_params(d_->frame.scalars, params, d_->frame.model.corpus_ev),
+                                          shoulder_hue_keep_of(params));
         d_->upload_dirty = true;
     }
     d_->composite_dirty = true;

@@ -414,6 +414,21 @@ if ($BundleModels) {
     Get-ChildItem $OutModels -Recurse -Include *.safetensors, *.config.json | Remove-Item -Force
 }
 Copy-Item LICENSE, NOTICE $Out
+# 1.5 (8 Dec 2026, checklist row 64): the licence texts the components ask to travel with them, beside NOTICE
+# (docs/licenses/README.md): Qt's LGPL and GPL 3 texts, ONNX Runtime's and DirectML's notices and DirectML's licence
+# from their NuGet packages, and what the prebuilt opencv_world bundles (OpenCV's etc\licenses).
+$OutLic = Join-Path $Out "licenses"
+New-Item -ItemType Directory -Force -Path $OutLic | Out-Null
+Copy-Item docs\licenses\* $OutLic
+foreach ($l in @(@((Join-Path $OrtPkg "ThirdPartyNotices.txt"), "onnxruntime-ThirdPartyNotices.txt"),
+                 @((Join-Path $DmlPkg "LICENSE.txt"), "DirectML-LICENSE.txt"),
+                 @((Join-Path $DmlPkg "ThirdPartyNotices.txt"), "DirectML-ThirdPartyNotices.txt"))) {
+    if (-not (Test-Path $l[0])) { Fail "no $($l[0]) for the package's licenses folder" }
+    Copy-Item $l[0] (Join-Path $OutLic $l[1])
+}
+$CvLicenses = Join-Path $CvBuild "etc\licenses"
+if (-not (Test-Path $CvLicenses)) { Fail "no $CvLicenses (OpenCV's bundled licences) for the package's licenses folder" }
+Copy-Item $CvLicenses (Join-Path $OutLic "opencv") -Recurse
 # 7 Nov 2026: the Python side of the AI fill (rudra/, config/, the bootstrap), no weights. The
 # app finds it beside itself (genfill_job.cpp find_repo) and "Set up automatically" makes its
 # own Python environment from it (scripts\genfill_bootstrap.ps1), so a package user needs no checkout.

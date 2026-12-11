@@ -84,6 +84,12 @@ std::string decoder_filter(const InputContract& contract, bool alpha);
 // one video stream, the contract, the clock, alpha, constant frame size.
 Result<VideoSource> open_video_source(const VideoProbe& probe, const VideoArgs& args);
 Result<VideoSource> open_video_source(const std::filesystem::path& file, const VideoArgs& args);
+// 1.5 final (5 Dec 2026): the app's way in. An SDR movie that does not tag its transfer or its primaries (or tags
+// ones the contract does not know) is read as Rec.709, as the Source panel suggests and ffmpeg's own RGB conversion
+// assumes; its matrix and range must still be known (they decide the codes). `assumed` lists what was assumed
+// ("transfer", "primaries"), empty when the movie said everything. The export commands stay strict.
+Result<VideoSource> open_video_source_sdr(const VideoProbe& probe, std::vector<std::string>* assumed = nullptr);
+Result<VideoSource> open_video_source_sdr(const std::filesystem::path& file, std::vector<std::string>* assumed = nullptr);
 
 // 1.3 (23 Nov 2026): whether a limited-range movie holds detail above nominal white ("super-whites", 8-bit
 // codes 236-254), measured on its own luma codes. The Source panel said only that such detail WOULD be

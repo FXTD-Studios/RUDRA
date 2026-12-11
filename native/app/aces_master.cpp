@@ -1,4 +1,7 @@
 #include "aces_master.hpp"
+#include "disk_cache.hpp"
+#include "startup.hpp"
+#include "log_panel.hpp"
 #include "child_process.hpp"
 #include "scope_widgets.hpp"
 #include "paths.hpp"
@@ -1093,12 +1096,19 @@ void MainWindow::open_aces_master() {
 AcesEngine* MainWindow::aces_engine() {
     if (!aces_engine_) {
         aces_engine_ = std::make_shared<AcesEngine>(this);
+        aces_engine_->on_stderr_line = [this](const QString& line) {   // 1.5: the engine's own words in the Log panel
+            if (log_panel_) log_panel_->add(line, QStringLiteral("engine"));
+            app_log_line(QStringLiteral("engine: ") + line);
+        };
         aces_engine_->listen(this, [this] {
             const AcesEngine::State st = aces_engine_->state();
             if (st == AcesEngine::State::Stopped) return;
             const QString text = aces_engine_->status_text();
             log(text);
             if (statusBar()) statusBar()->showMessage(text, st == AcesEngine::State::Loading ? 0 : 10000);
+            if (ckpt_ && st == AcesEngine::State::Ready && !aces_view_)   // 10 Dec 2026: loaded, though not on screen
+                ckpt_->setText(QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture")
+                                   .arg(q(aces_engine_->config().device)));
             if (aces_view_ && ckpt_) {
                 if (st == AcesEngine::State::Ready)
                     ckpt_->setText(QStringLiteral("learned ACES 2.0 (%1)").arg(q(aces_engine_->config().device)));
@@ -1127,7 +1137,12 @@ void MainWindow::set_aces_viewer(bool on) {
     aces_view_ = on;
     QSettings().setValue("aces/viewer", on);
     if (!on) aces_playing_ = false;
+    if (ckpt_ && aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready)   // the Model card says which (10 Dec 2026)
+        ckpt_->setText(on ? QStringLiteral("learned ACES 2.0 (%1)").arg(q(aces_engine_->config().device))
+                          : QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture")
+                                .arg(q(aces_engine_->config().device)));
     if (!frames_.empty()) step_to(current_);
+    sync_reflection_card();   // its "Back to the learned ACES picture" follows (10 Dec 2026)
 }
 
 namespace {
@@ -1185,7 +1200,34 @@ QImage aces_thumb(const NetworkLinearImage& img, int height) {
     }
     return out;
 }
+// 1.5: a frame from the disk cache back where the engine writes it (raw float32 planes, ACEScg), so the frame is
+// shown by the same code as one the model just made.
+bool aces_write_frame_files(const CachedFrame& f, const QString& model_path, const QString& base_path) {
+    auto write = [](const QString& path, const PlanarBuffer& b, int channels) {
+        std::ofstream out(pq(path), std::ios::binary | std::ios::trunc);
+        for (int c = 0; c < channels && out; ++c)
+            out.write(reinterpret_cast<const char*>(b.plane(c)), std::streamsize(b.plane_size() * sizeof(float)));
+        return bool(out);
+    };
+    if (!write(model_path, f.model->buffer(), 3) || !write(base_path, f.base->buffer(), 3)) return false;
+    QString cp = model_path, sp = model_path;
+    cp.replace(QStringLiteral("model_"), QStringLiteral("codes_"));
+    sp.replace(QStringLiteral("model_"), QStringLiteral("sdr_"));
+    {
+        std::ofstream out(pq(cp), std::ios::binary | std::ios::trunc);
+        if (!f.codes.empty()) out.write(reinterpret_cast<const char*>(f.codes.data()), std::streamsize(f.codes.size() * sizeof(float)));
+    }
+    if (f.sdr) (void)write(sp, f.sdr->buffer(), 3);
+    else QFile::remove(sp);
+    return true;
+}
 }  // namespace
+
+QString MainWindow::aces_full_disk_id() const {
+    if (frames_.empty()) return {};
+    const QString source = !shot_sources_.empty() ? qp(shot_sources_.front()) : qp(frames_.front());
+    return DiskFrameCache::shot_id(aces_cache_key() + QStringLiteral("|full"), source);
+}
 
 void MainWindow::aces_request(int index) {
     if (frames_.empty() || !aces_engine_) return;
@@ -1207,8 +1249,33 @@ void MainWindow::aces_request(int index) {
     const QString base_path = aces_tmp_->filePath(QStringLiteral("baseline_%1.f32").arg(index % 2));
     aces_busy_ = true;
     const QPointer<MainWindow> self(this);
+    // 1.5: a full-size frame seen before with this look is on disk: shown from there, the model not asked.
+    const bool full = !(aces_playing_ && play_state_->side.load() > 0);
+    if (full) {
+        const QString id = aces_full_disk_id();
+        auto& disk = DiskFrameCache::instance();
+        if (disk.enabled() && disk.has(id, index)) {
+            const QString key = aces_cache_key();
+            disk.read_async(id, index, [self, index, model_path, base_path, id, key](int, std::optional<CachedFrame> f) {
+                if (!self) return;
+                if (f && f->model && f->base && self->aces_cache_key() == key && aces_write_frame_files(*f, model_path, base_path)) {
+                    QJsonObject o = QJsonDocument::fromJson(f->meta).object();
+                    o["ok"] = true;
+                    o["width"] = f->model->width();
+                    o["height"] = f->model->height();
+                    o["from_disk_cache"] = true;
+                    self->aces_after_frame(o, index, model_path, base_path);
+                    return;
+                }
+                if (!f) DiskFrameCache::instance().forget(id, index);
+                self->aces_busy_ = false;   // not usable: the model makes it
+                self->aces_request(index);
+            });
+            return;
+        }
+    }
     QJsonObject req = aces_request_json(index, source, movie, QString());
-    if (aces_playing_ && play_state_->side.load() > 0) req["max_side"] = play_state_->side.load();
+    if (!full) req["max_side"] = play_state_->side.load();
     aces_engine_->request(req,
                           [self, index, model_path, base_path](const QJsonObject& o) {
                               if (self) self->aces_after_frame(o, index, model_path, base_path);
@@ -1286,6 +1353,19 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
     current_ = index;
     aces_model_img_ = std::make_shared<const NetworkLinearImage>(aces_view_image(*model));
     aces_base_img_ = std::make_shared<const NetworkLinearImage>(aces_view_image(*base));
+    // 1.5: a full-size frame the model made goes to the disk cache, so seeing it again costs a read (the SDR and
+    // codes are added below, once read).
+    const bool to_disk = !o.value("from_disk_cache").toBool() && !(aces_playing_ && play_state_->side.load() > 0) &&
+                         DiskFrameCache::instance().enabled();
+    CachedFrame raw;
+    if (to_disk) {
+        raw.model = std::make_shared<const NetworkLinearImage>(std::move(*model));
+        raw.base = std::make_shared<const NetworkLinearImage>(std::move(*base));
+        raw.linear_scale = 100.0f;   // ACEScg: 1.0 = 203 nits
+        QJsonObject meta = o;
+        for (const char* k : {"ok", "width", "height"}) meta.remove(QString::fromLatin1(k));
+        raw.meta = QJsonDocument(meta).toJson(QJsonDocument::Compact);
+    }
     // The SDR's largest code per pixel: the Invented layer tells invented from reinterpreted pixels.
     std::vector<float> codes(std::size_t(w) * std::size_t(h));
     {
@@ -1303,6 +1383,11 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
         QString sp = model_path;
         sp.replace(QStringLiteral("model_"), QStringLiteral("sdr_"));
         if (auto s = read_planes(sp, w, h)) aces_sdr_img_ = std::make_shared<const SdrImage>(std::move(*s));
+    }
+    if (to_disk) {
+        raw.sdr = aces_sdr_img_;
+        raw.codes = codes;
+        DiskFrameCache::instance().put(aces_full_disk_id(), index, raw);
     }
     // A reference still compared: it takes the baseline's place (Baseline, Wipe, B), when it is the same size.
     const auto* ref = ref_compare_ ? reference_still() : nullptr;
@@ -1360,7 +1445,7 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
             if (btn_play_) btn_play_->set_glyph(IconButton::Glyph::Play);
             const int n = aces_cached_frames();
             log(n == int(frames_.size()) ? QStringLiteral("playback cache: all %1 frames in; Play again for real time").arg(n)
-                                         : QStringLiteral("playback cache: %1 of %2 frames (the memory budget, aces/playCacheMB)")
+                                         : QStringLiteral("playback cache: %1 of %2 frames (the memory budget, and the disk cache is off)")
                                                .arg(n)
                                                .arg(frames_.size()));
         }
@@ -1373,22 +1458,96 @@ bool MainWindow::aces_cache_put(int index, std::shared_ptr<const NetworkLinearIm
                                 std::shared_ptr<const NetworkLinearImage> base, std::shared_ptr<const SdrImage> sdr,
                                 std::vector<float> codes) {
     if (index < 0 || index >= int(frames_.size()) || !model) return false;
+    aces_cache_fresh();
+    if (DiskFrameCache::instance().enabled()) maybe_ask_cache_folder();
+    // 1.5: every frame made for playback goes to the disk cache too (written on its own thread), so a shot longer
+    // than the RAM budget still plays in real time and a shot opened again does not render twice.
+    DiskFrameCache::instance().put(aces_disk_id_, index, CachedFrame{model, base, sdr, codes});
+    return aces_cache_ram_put(index, std::move(model), std::move(base), std::move(sdr), std::move(codes));
+}
+
+// A fresh RAM cache (and disk folder) for what shows now; anything changed empties it.
+void MainWindow::aces_cache_fresh() {
     if (const QString key = aces_cache_key(); key != aces_cache_key_ || aces_cache_.size() != frames_.size()) {
         aces_cache_.assign(frames_.size(), nullptr);
         aces_cache_side_.assign(frames_.size(), {});
         aces_cache_bytes_ = 0;
         aces_cache_key_ = key;
+        DiskFrameCache::instance().cancel_reads();
+        const QString source = !shot_sources_.empty() ? qp(shot_sources_.front()) : frames_.empty() ? QString() : qp(frames_.front());
+        aces_disk_id_ = frames_.empty() ? QString() : DiskFrameCache::shot_id(key, source);
     }
+}
+
+// Into RAM: when the budget is full, the frames furthest ahead of the playhead (the ones played last) make room, if
+// the disk has them; without the disk nothing leaves and the frame stays out (as before 1.5).
+bool MainWindow::aces_cache_ram_put(int index, std::shared_ptr<const NetworkLinearImage> model,
+                                    std::shared_ptr<const NetworkLinearImage> base, std::shared_ptr<const SdrImage> sdr,
+                                    std::vector<float> codes) {
+    if (index < 0 || index >= int(aces_cache_.size()) || !model) return false;
     if (aces_cache_[std::size_t(index)]) return true;
     // The model, and since view revision 6 its baseline, SDR and max codes too,
     // so playback compares what a paused frame compares.
     const std::size_t bytes = std::size_t(model->width()) * std::size_t(model->height()) * (3 + 3 + 3 + 1) * sizeof(float);
-    const std::size_t budget = std::size_t(QSettings().value("aces/playCacheMB", 2048).toInt()) * 1024 * 1024;
-    if (aces_cache_bytes_ + bytes > budget) return false;
+    const std::size_t budget = std::size_t(ram_cache_budget_bytes());
+    if (aces_cache_bytes_ + bytes > budget) {
+        auto& disk = DiskFrameCache::instance();
+        if (!disk.enabled()) return false;
+        const int n = int(aces_cache_.size());
+        // Furthest ahead first, never the frame itself or the next few it will need.
+        for (int d = n - 1; d > 0 && aces_cache_bytes_ + bytes > budget; --d) {
+            const int i = (current_ + d) % n;
+            if (i == index || !aces_cache_[std::size_t(i)]) continue;
+            const int ahead_of_index = (i - index + n) % n;
+            if (ahead_of_index > 0 && ahead_of_index <= 2) continue;
+            if (!disk.has(aces_disk_id_, i)) continue;
+            const auto& m = aces_cache_[std::size_t(i)];
+            aces_cache_bytes_ -= std::min(aces_cache_bytes_, std::size_t(m->width()) * std::size_t(m->height()) * 10 * sizeof(float));
+            aces_cache_[std::size_t(i)].reset();
+            aces_cache_side_[std::size_t(i)] = {};
+        }
+        if (aces_cache_bytes_ + bytes > budget) return false;
+    }
     aces_cache_[std::size_t(index)] = std::move(model);
     aces_cache_side_[std::size_t(index)] = {std::move(base), std::move(sdr), std::move(codes)};
     aces_cache_bytes_ += bytes;
     return true;
+}
+
+// Is the frame ready to play: in RAM or on disk.
+bool MainWindow::aces_frame_ready(int index) {
+    if (index < 0 || index >= int(aces_cache_.size())) return false;
+    return aces_cache_[std::size_t(index)] != nullptr || DiskFrameCache::instance().has(aces_disk_id_, index);
+}
+
+// Read ahead of the playhead from disk into RAM: as many frames as half the RAM budget holds (at most 48).
+void MainWindow::aces_stream_ahead(int from) {
+    auto& disk = DiskFrameCache::instance();
+    const int n = int(aces_cache_.size());
+    if (n == 0 || aces_disk_id_.isEmpty()) return;
+    std::size_t frame_bytes = 0;
+    for (const auto& m : aces_cache_)
+        if (m) {
+            frame_bytes = std::size_t(m->width()) * std::size_t(m->height()) * 10 * sizeof(float);
+            break;
+        }
+    const int fit = frame_bytes ? int(std::min<std::uint64_t>(48, ram_cache_budget_bytes() / 2 / frame_bytes)) : 12;
+    const int ahead = std::clamp(fit, 4, std::min(48, n));
+    const QString id = aces_disk_id_, key = aces_cache_key_;
+    for (int k = 0; k < ahead; ++k) {
+        const int i = (from + k) % n;
+        if (aces_cache_[std::size_t(i)] || !disk.has(id, i)) continue;
+        const QPointer<MainWindow> self(this);
+        disk.read_async(id, i, [self, key, id](int index, std::optional<CachedFrame> f) {
+            if (!f) {   // damaged or gone: forget it, so playback stops waiting and the frame is made again
+                DiskFrameCache::instance().forget(id, index);
+                if (self) self->aces_prefetch_soon(0);
+                return;
+            }
+            if (!self || self->aces_cache_key_ != key || self->aces_cache_key() != key) return;
+            self->aces_cache_ram_put(index, f->model, f->base, f->sdr, std::move(f->codes));
+        });
+    }
 }
 
 // Playback prepared in the background (3 Nov 2026): while the learned route is open and
@@ -1407,25 +1566,22 @@ void MainWindow::aces_prefetch_next() {
     if (!aces_routed() || !aces_engine_ || n < 2 || aces_busy_ || aces_next_ >= 0 || aces_playing_ || aces_rt_playing_)
         return;
     if (play_state_->side.load() <= 0 || !QSettings().value("aces/prefetch", true).toBool()) return;
-    if (aces_cache_key() != aces_cache_key_ || aces_cache_.size() != frames_.size()) {   // a fresh cache for what shows now
-        aces_cache_.assign(frames_.size(), nullptr);
-        aces_cache_side_.assign(frames_.size(), {});
-        aces_cache_bytes_ = 0;
-        aces_cache_key_ = aces_cache_key();
-    }
-    // The next missing frame after the one on screen, wrapping: what Play shows first.
+    aces_cache_fresh();   // a fresh cache for what shows now
+    // The next frame neither in RAM nor on disk after the one on screen, wrapping: what Play shows first.
     int index = -1;
     for (int k = 0; k < n; ++k) {
         const int i = (current_ + k) % n;
-        if (!aces_cache_[std::size_t(i)]) {
+        if (!aces_frame_ready(i)) {
             index = i;
             break;
         }
     }
     if (index < 0) return;   // all in
-    const std::size_t px = std::size_t(std::max(1, play_state_->side.load())) * std::size_t(play_state_->side.load());
-    const std::size_t budget = std::size_t(QSettings().value("aces/playCacheMB", 2048).toInt()) * 1024 * 1024;
-    if (aces_cache_bytes_ + px * 10 * sizeof(float) / 2 > budget) return;   // about full (16:9 at the side)
+    // Without the disk cache RAM is the limit (with it, RAM only keeps what plays next).
+    if (!DiskFrameCache::instance().enabled()) {
+        const std::size_t px = std::size_t(std::max(1, play_state_->side.load())) * std::size_t(play_state_->side.load());
+        if (aces_cache_bytes_ + px * 10 * sizeof(float) / 2 > ram_cache_budget_bytes()) return;   // about full (16:9 at the side)
+    }
     if (!aces_tmp_) aces_tmp_ = std::make_unique<QTemporaryDir>();
     if (!aces_tmp_->isValid()) return;
     const bool movie = shot_video_.has_value() && !shot_sources_.empty();
@@ -1484,7 +1640,11 @@ QString MainWindow::aces_cache_key() const {
 
 int MainWindow::aces_cached_frames() const {
     if (aces_cache_key_ != aces_cache_key() || aces_cache_.size() != frames_.size()) return 0;
-    return int(std::count_if(aces_cache_.begin(), aces_cache_.end(), [](const auto& p) { return p != nullptr; }));
+    // 1.5: in RAM or on disk (a frame on disk streams into RAM ahead of the playhead)
+    auto& disk = DiskFrameCache::instance();
+    int n = 0;
+    for (int i = 0; i < int(aces_cache_.size()); ++i) n += aces_cache_[std::size_t(i)] != nullptr || disk.has(aces_disk_id_, i);
+    return n;
 }
 
 void MainWindow::aces_rt_stop() {
@@ -1494,6 +1654,8 @@ void MainWindow::aces_rt_stop() {
     if (btn_play_) btn_play_->set_glyph(IconButton::Glyph::Play);
     // How real time went (4 Nov 2026): frames dropped mean the screen could not keep up.
     if (aces_rt_shown_ > 0)
+        if (aces_rt_waits_ > 0) log(QStringLiteral("real-time playback waited on the disk cache %1 times (a faster drive, "
+                                                     "or a smaller playback size, keeps up)").arg(aces_rt_waits_));
         log(QStringLiteral("real-time playback: %1 frames shown, %2 dropped%3").arg(aces_rt_shown_).arg(aces_rt_dropped_)
                 .arg(aces_rt_dropped_ > 0 ? QStringLiteral(" (a smaller playback size keeps up: View > Playback size)") : QString()));
     fill_view_cache_.clear();   // back to full-size fills

@@ -1,0 +1,55 @@
+{
+ "name": "source_menu_bt2390_maxrgb_1_5",
+ "purpose": "1.5 checklist row 17a, amendment to source_menu_curves_1_5 (its decision_2026_12_05: 'max-RGB mode later'). A Source menu entry for SDR made from an HDR master with the ITU-R BT.2390 EETF to 100 nits applied on max(R,G,B): the exact inverse on max(R,G,B), all three channels scaled by the same ratio, so a pixel's colour ratios are kept. ACES 1 is not re-registered (Ahmed, 8 Dec 2026: its exact inverse was already below the shoulder at +3 EV on Meridian, step20 part 1). No training. Source: Auto and the default stay the BT.1886 shoulder.",
+ "registered": "2026-12-08, before any engine code for this entry and before it is scored on Meridian",
+ "approved": "8 Dec 2026 21:48, Ahmed ('approved')",
+ "parent": "configs/experiments/source_menu_curves_1_5.json",
+ "disclosed_before_registration": {
+  "meridian_oracle": "reports/step20/curve_aware.md (5 Dec): on the 44 Meridian frames (28 shots) made with BT.2390, the exact inverse at each frame's own master peak scored 38.05 / 31.51 dB PU21 at -3 / +3 EV against the shoulder's 36.25 / 29.31 (+1.80 / +2.20, no interval computed per curve). Seen before this registration.",
+  "meridian_table": "source_menu_curves_1_5 result_2026_12_05: the per-channel neutral-axis table at 1,000 nits scored +0.27 [-0.37, +0.86] / +0.44 [-0.01, +0.91] and failed.",
+  "design_val": "reports/step20/menu_curves_val.md (val splits only): the exact max(R,G,B) inverse at the frame's own peak +3.83 dB at -3 EV.",
+  "not_looked_at": "which Meridian BT.2390 frames were made from a 1,000-nit and which from a 4,000-nit master. The entry fixes 1,000 nits (below); this registration does not look before scoring."
+ },
+ "design": {
+  "entry": "SourceCurve::Bt2390MaxRgb appended at the end (stored indices keep their meaning), id 'bt2390_1000', label 'BT.2390 (1,000-nit master)'; app Curve menu, OFX (appended to its own order), CLI, Python rudra/source_baseline.py.",
+  "inverse": "Codes read as BT.709 video codes, as the BT.1886 entries do (reads_video_codes; own_codes as they do). Each channel's display light d_i = BT.1886 decode of its code (x 100 nits). m = max(d_R, d_G, d_B); s = inverse BT.2390 EETF of m to a 1,000-nit master (tools/step16_curves.inv_bt2390_eetf, master black 0, target 100 nits); every channel scaled by s / m, then / 203 to scene-linear (diffuse white 1.0). m = 0 gives 0.",
+  "engine": "the ratio s/m as a 256-knot log2 table over the max channel's video code, baked as constants from tools/step16_curves.py with the tool's name and version, interpolated as the other tables; applied in corrected_baseline as one gain for the pixel (not per channel). The hue rule (row 21b) does not apply (it is for the shoulder; this entry keeps ratios by construction).",
+  "viewer": "the GPU composite does the same (one gain from the max channel); parity probe cases for it on Direct3D 11, Vulkan and OpenGL (Direct3D 12 per row 69)."
+ },
+ "success_criteria": {
+  "gate": "ALL of: (1) parity: the engine against tools/step16_curves.inv_bt2390 at master peak 1,000 within 0.01 stop at every grey code and on 3 coloured pixels per decade (core test); (2) on the Meridian frames made with BT.2390 (every one, whatever its master's peak), the entry beats the shoulder in PU21-PSNR at -3 EV and at +3 EV, 95 % interval by bootstrap over shots (20,000 draws, seed 20261208) above 0, scored by tools/step20_curve_aware.py gate17b with the engine's own table; (3) Source: Auto, the default and every existing entry unchanged bit for bit (core tests, NATIVE_TESTS); (4) the GPU composite matches the C++ on Direct3D 11, Vulkan and OpenGL within 2e-4 relative; (5) app, OFX and CLI offer it and round-trip its id (tests).",
+  "fallback": "fails (2): not added; the release notes' 'not in the menu' line stays as it is and names this result."
+ },
+ "compute": "CPU: the engine and its tests, then one gate17b run on Meridian's BT.2390 frames (the gate17a run's size or less). No GPU.",
+ "status": "closed 8 Dec 2026: FAIL part (2) (-3 EV); not added, nothing built (fallback)",
+ "result_2026_12_08": {
+  "part2_meridian": {
+   "tool": "tools/step20_curve_aware.py bake17b, gate17b (8 Dec 21:55)",
+   "table": "configs/source_menu_bt2390_maxrgb_table_1_5.json (log2 gain at the brightest channel's code 128, 200, 235, 255: 0.000, 0.250, 0.922, 3.322)",
+   "frames": 44,
+   "shots": 28,
+   "by_master": {
+    "bt2390:4000": 11,
+    "bt2390:1000": 33
+   },
+   "pu_-3ev": {
+    "gain": 1.734,
+    "ci95": [
+     -0.183,
+     3.714
+    ]
+   },
+   "pu_+3ev": {
+    "gain": 1.808,
+    "ci95": [
+     0.264,
+     3.471
+    ]
+   },
+   "verdict": "FAIL: the -3 EV interval's lower end is below 0"
+  },
+  "note": "The table matches the exact inverse at its 256 knots and to 0.006 stop up to code 252; between codes 253 and 255 linear interpolation is up to 0.37 stop off (Meridian's SDR is 8-bit; the scorer's resize to 960 px puts some codes between knots).",
+  "parts_1_3_4_5": "not run: the entry is not built",
+  "decision": "as registered: not added. The release notes' line on ACES 1 and BT.2390 names this result."
+ }
+}

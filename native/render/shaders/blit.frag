@@ -3,6 +3,11 @@
 // the swapchain (docs/view.spec.md sections 2 and 9), so nothing is changed
 // here but the sampling (nearest at and above 1:1, trilinear below) and the
 // guides (section 11), drawn in device pixels: a port of core/guides.cpp.
+// 10 Dec 2026: and a display dither on an integer swapchain (8-bit SDR, 10-bit HDR10): the
+// picture is float until here, and rounding it straight to 8 bits drew contours a pushed
+// exposure made visible (07V's sky at -3 EV) that the 10-bit master does not have. A fixed
+// triangular pattern per device pixel, +-1 output code; off (0) on float swapchains and on a
+// frame being grabbed, so grabs stay bit-exact with the reference (Gate B, tests).
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 frag;
@@ -12,6 +17,7 @@ layout(std140, binding = 0) uniform Blit {
     vec4 rect;      // left, top, right, bottom in window pixels
     vec4 window;    // width, height, 1 when the framebuffer's y points up, the SDR white encoded
     vec4 guides;    // x action safe, y title safe, z centre (0 or 1), w aspect (0 none)
+    vec4 dither;    // x one output code (1/255, 1/1023), 0 off; y 1: a float swapchain (scRGB): dither in sRGB codes
 };
 
 layout(binding = 1) uniform sampler2D picture;
@@ -21,6 +27,25 @@ const float kMask = 0.6;
 const int kDash = 3;
 
 bool dashOn(int k) { return ((k / kDash) % 2) == 0; }
+
+// A 32-bit integer hash (lowbias32): the same pixel, the same value, every frame (no shimmer).
+uint hash32(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du;
+    x ^= x >> 15; x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float toSrgb(float x) { x = clamp(x, 0.0, 1.0); return x > 0.0031308 ? 1.055 * pow(x, 1.0 / 2.4) - 0.055 : 12.92 * x; }
+float fromSrgb(float c) { c = clamp(c, 0.0, 1.0); return c > 0.04045 ? pow((c + 0.055) / 1.055, 2.4) : c / 12.92; }
+
+// Triangular noise in -1..+1 at device pixel (px, py).
+float tpdf(int px, int py) {
+    uint k = uint(px) * 0x9E3779B1u ^ uint(py) * 0x85EBCA77u;
+    float a = float(hash32(k) >> 8) / 16777216.0;
+    float b = float(hash32(k ^ 0x68E31DA4u) >> 8) / 16777216.0;
+    return a + b - 1.0;
+}
 
 bool onBox(float l, float t, float w, float h, float inset, int px, int py) {
     float x0 = l + inset * w, x1 = l + (1.0 - inset) * w;
@@ -57,5 +82,15 @@ void main() {
     if (on) line = kLine;
     c = c * (1.0 - mask);
     c = c * (1.0 - line) + vec3(window.w) * line;
+    if (dither.x > 0.0 && dither.y > 0.5) {
+        // A float swapchain (scRGB, 1.0 = SDR white): Windows rounds it to 8-bit sRGB on an SDR display (and to
+        // 10 bits in HDR), so the dither is one 8-bit sRGB code, applied in sRGB and brought back to light.
+        // Values above SDR white are left as they are (they clip on SDR; in HDR they are not 8-bit steps).
+        float n = tpdf(px, py) * dither.x;
+        vec3 d = vec3(fromSrgb(toSrgb(c.r) + n), fromSrgb(toSrgb(c.g) + n), fromSrgb(toSrgb(c.b) + n));
+        c = mix(d, c, step(vec3(1.0), c));
+    } else if (dither.x > 0.0) {
+        c = max(c + vec3(tpdf(px, py) * dither.x), vec3(0.0));
+    }
     frag = vec4(c, 1.0);
 }

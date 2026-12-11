@@ -7,13 +7,13 @@ curve (the *baseline*), fills what the SDR clipped, and can add a learned
 model's reconstruction on top (optional, off by default), and it shows you
 where it made something up.
 
-This guide is for the desktop app, RUDRA 1.3.2. The illustrated guide is at
+This guide is for the desktop app, RUDRA 1.5, the final free release; sections marked (1.5) are new in it. The illustrated guide is at
 https://www.fxtdstudios.com/rudra-docs/. Help > Getting started shows the short
 version inside the app; F1 opens this page.
 
 ## 1. Install
 
-### System requirements (1.3.2)
+### System requirements
 
 **RUDRA** (the reconstruction, the learned ACES 2.0 model, every export):
 
@@ -21,9 +21,10 @@ version inside the app; F1 opens this page.
 |---|---|
 | Windows | 10 (22H2) or 11, 64-bit. Windows on Arm runs the x64 build through emulation, more slowly. |
 | macOS | 13 or later on Apple silicon (M1 or later). Intel Macs are not supported. |
-| Linux | Built from source; not released. |
+| Linux | x86-64 with glibc 2.28 or later: Rocky, Alma or RHEL 8 and newer, and distributions as new or newer. |
 | GPU (Windows) | Any DirectX 12 GPU (NVIDIA, AMD or Intel): the learned model runs on it through DirectML. Without one, on the CPU, more slowly. |
 | GPU (Mac) | The built-in GPU and Neural Engine (Core ML). |
+| GPU (Linux) | The learned model runs on the CPU. |
 | Memory | 8 GB or more; long 4K movies need more. |
 | Display | An HDR monitor is recommended for judging the result; RUDRA simulates HDR on an SDR screen. |
 
@@ -31,12 +32,12 @@ version inside the app; F1 opens this page.
 
 | | |
 |---|---|
-| Windows | An NVIDIA GPU with 16 GB of memory or more, and an NVIDIA driver of version 570 or newer (AI fill's PyTorch is the CUDA 12.8 build). AMD and Intel GPUs do not run it. |
-| Recommended cards | RTX 30, 40 or 50 series and the professional Ampere, Ada and Blackwell cards, with 16 GB or more: for example RTX 3090, 4060 Ti 16 GB, 4070 Ti Super, 4080, 4090, 5070 Ti, 5080, 5090, RTX A4000 to A6000, RTX 4000 / 5000 / 6000 Ada. Tested on an RTX 4090. |
+| Windows and Linux | An NVIDIA GPU with 16 GB of memory or more, and an NVIDIA driver of version 570 or newer (AI fill's PyTorch is the CUDA 12.8 build). AMD and Intel GPUs do not run it. |
+| Recommended cards | RTX 30, 40 or 50 series and the professional Ampere, Ada and Blackwell cards, with 16 GB or more: for example RTX 3090, 4060 Ti 16 GB, 4070 Ti Super, 4080, 4090, 5070 Ti, 5080, 5090, RTX A4000 to A6000, RTX 4000 / 5000 / 6000 Ada. Measured on an RTX 4080 SUPER (16 GB). |
 | Older cards | Turing (RTX 20, Quadro RTX) and Pascal (Quadro P5000 / P6000) are untested and not recommended: AI fill runs in bfloat16, which they do not do natively, and current PyTorch may not support Pascal. |
 | Mac | Apple silicon with 16 GB of memory or more. |
 | Disk | About 23 GB for its setup (its Python and PyTorch, and Wan2.1-VACE-1.3B), and room for each fill (about 30 MB a frame at 1080p). |
-| Speed | On an RTX 4090, 100 frames at 30 steps take about 20 minutes. |
+| Speed | On an RTX 4080 SUPER (16 GB) at the default 20 steps, about 4 seconds a 1080p frame: 100 frames in about 7 minutes. A 16 GB card moves the fill's transformer off the GPU while its VAE works (1.5): the same picture, bit for bit, and far less waiting for memory. |
 
 Check this computer (below) reads your computer and says what runs on it. On a
 computer that cannot run AI fill, everything else in RUDRA still runs.
@@ -54,6 +55,15 @@ shared with the host.
   Applications. Movies need an ffmpeg with `libx265`, `prores_ks` and
   `zscale` on the PATH (`brew install ffmpeg`) unless the DMG says it carries
   one.
+- **Linux (x86-64)** (1.5): unpack `RUDRA-<version>-linux-x86_64.tar.gz` and run
+  `RUDRA` inside it; `install-desktop-entry.sh` beside it adds RUDRA to your
+  desktop's menu. Movies need an ffmpeg with `libx265`, `prores_ks` and
+  `zscale` on the PATH.
+
+RUDRA 1.5 is not code-signed. The first time, on Windows choose **More info ›
+Run anyway**; on macOS right-click RUDRA.app › **Open** › **Open** (or System
+Settings › Privacy & Security › **Open Anyway**). Download it only from the
+GitHub release page, where the checksums are listed.
 
 **The first start.** *Welcome to RUDRA* checks the display (HDR or SDR, and
 its real peak brightness, shown on an HDR test card), names the GPU it found
@@ -107,16 +117,60 @@ when you change frames; unavailable information stays explicit. Profile names
 are displayed as plain text. This inspection does not override decoding or your
 grade and does not identify the original tone mapper.
 
-- **File > Open frames…** (O) adds stills; **File > Open folder of frames…**
-  opens a numbered sequence; a movie (`.mov`, `.mp4`, `.mxf`, `.mkv`, …)
-  opens as a shot of its own. Dropping files or a folder on the window does
-  the same.
-- **Media, on the left** (1.3.2): right-click anywhere in it for **Import…**
-  (videos and images; tick **Image sequence** and the numbered frames of a
-  sequence come in as one clip), **Import a folder of frames…**, **Clear
-  from Media** (everything, or only the videos, images or image sequences;
-  the files stay on disk) and **Clear VRAM** (frees the AI fill preview's
-  model and the learned model's cache; not while a render or a fill runs).
+**The Source card** (1.5) lists the file's facts in rows (a file without colour
+tags reads *Not tagged*), then the Curve menu with the curve the tags suggest
+under it: amber with **Use** while another curve is in use, green *in use* once
+it is. Links at the card's foot open **Curve details** (the curve's graph and
+its readouts), **Try curves** and **File report** (every tag the file carries).
+**Try curves** shows the frame on screen through every curve of the menu, side
+by side, at −2 EV (the highlights, where the curves differ most) or 0 EV; click
+the one that looks right and it becomes the Source. Tags cannot tell how an
+SDR was made, so the strip lets you see it instead.
+
+**The shot's highlights** (1.5) also count where the tags can only say
+video. When a shot opens, RUDRA reads up to 12 frames spread over it and looks
+at how its highlights end: when they reach near white and roll off softly
+(few pixels at 255, no flat clipped areas), the card suggests **Reinhard**,
+which reads such highlights brighter; otherwise **BT.1886 shoulder** stays,
+with the reason in the suggestion's tooltip. On Netflix's own SDR every shot it
+sent to Reinhard came closer to the HDR master, by 4.5 to 8.4 dB PU21-PSNR, and
+it leaves a shot on the shoulder whenever the picture cannot tell. Nothing
+changes until you click **Use** or **Auto**.
+
+- **File > Open frames…** (O) adds stills; a movie (`.mov`, `.mp4`, `.mxf`,
+  `.mkv`, …) opens as a shot of its own. Dropping files or a folder on the
+  window does the same. (1.5: **Open folder of frames…** is off the File
+  menu; import the frames instead. Ctrl+Alt+O still opens a folder.)
+- **Media, on the left** (1.5):
+  - **+ Import** (Ctrl+I) goes straight to the file picker for videos,
+    images and image sequences. **Detect image sequences on import** (in
+    the ⋯ menu, on by default) brings the numbered frames of a sequence in
+    as one clip; files dropped on the panel are checked the same way.
+  - **All / Video / Image / Sequence** under the search box filters the bin;
+    ⋯ › **Sort by** orders it (newest, name, type, clip colour); the slider
+    at the foot sets the thumbnail size.
+  - The list view is a **table**: name, type, duration, frames, fps,
+    resolution, codec, bit depth, colour, start timecode, reel, clip colour,
+    flag and path. Click a header to sort; right-click it to choose the
+    columns.
+  - **Move over a clip** to scrub through it (eight frames are kept per clip).
+  - A clip whose file has gone shows **OFFLINE**. Right-click › **Relink…**
+    finds one clip again; ⋯ › **Relink offline clips…** looks for every
+    offline clip by name under a folder. Bins, colour and settings stay with
+    the clip.
+  - **Bins** can hold bins (`Day 2/Plates`): New bin inside…, Rename, Move
+    into…, Delete. Right-click a clip for a **clip colour** (a band on the
+    card), a **Good / Bad** flag and **Rename in Media** (a label; the file
+    keeps its name).
+  - Keys in the bin: **Enter** opens, **Delete** removes from Media (the
+    files stay on disk), **F2** renames, **Ctrl+F** searches.
+  - **Clip info** (⋯ › Clip info, or the fold at the foot) shows what a clip
+    is: duration, frames, fps, resolution, codec, bit depth, colour,
+    timecode, reel and where it is.
+  - Right-click for **Clear from Media** (everything, or only the videos,
+    images or image sequences; the files stay on disk) and **Clear VRAM**
+    (frees the AI fill preview's model and the learned model's cache; not
+    while a render or a fill runs).
 - **File > Import image sequence…** (1.3.2): pick any one frame of a
   numbered sequence (`shot_0001.exr` to `shot_0240.exr`, say) and RUDRA
   opens every frame of it, in order, as one shot. Frames of the sequence share
@@ -135,17 +189,32 @@ grade and does not identify the original tone mapper.
   check the colours. The EXIF orientation of a phone or camera photo is
   applied, so portrait shots come out upright. The viewer still shows the
   picture as Rec.709; the master converts correctly.
-- **Limited-range video above white** (codes 236–254, "super-whites") is
-  clipped at decode in 1.0, and Fill clipped highlights rebuilds it. If that
-  detail matters, keep the original and validate a preprocessing workflow
-  that maps headroom into the supported range. Merely switching the range
-  tag to full does not guarantee preservation (docs/SUPER_WHITES_DESIGN.md).
+- **Limited-range video above white** (codes 236–254, "super-whites"). By
+  default they are clipped at decode and Fill clipped highlights rebuilds
+  them. **Reconstruct › Keep super-whites** (1.5) instead reads the movie with the
+  detail recorded above white and carries it into the HDR. It is for
+  limited-range BT.709 movies (8 or 10-bit; 4:4:4, 4:2:2 or 4:2:0, which
+  most delivered H.264 and HEVC files are), read on Source *BT.1886*: turning it on sets
+  that Source (the default is BT.1886 shoulder) and says so; stills, folders of frames, other sources and a shot with
+  clipped peaks, a calibration or a reference match are refused with the
+  reason. While it is on, what it cannot work with stays off and greyed, and
+  says why: the model, Fill clipped highlights, Hold steady within a shot,
+  Anchor to source exposure and Carry source chroma. Exports: HDR10, HLG,
+  ProRes and FFV1 RGB16 movies, and **Master EXR** (the frame on screen, or
+  every frame) as float linear Rec.2020 with diffuse white at 1.0 (203 nits),
+  no display shoulder, and a provenance sidecar. Log movies (ProRes LogC4,
+  ACEScct) are refused; take the EXR into your grading app for those.
+  Merely switching the range tag to full does not preserve the headroom
+  (docs/SUPER_WHITES_DESIGN.md).
 - **Reconstruct > Source** says how the SDR was made. This matters more than
-  anything else: the baseline is the inverse of that curve.
-  - *BT.1886* (the default): SDR as a display shows it, each code to the
-    power 2.4, white at 203 nits. Right for graded and broadcast video, and
-    the best measured on real SDR by far (docs/RESULTS.md). On a still read
-    as sRGB the mid-tones come out about a third of a stop darker.
+  anything else: the baseline is the inverse of that curve. When you know how
+  the SDR was made (its grade's output transform, a camera's look), choose that
+  curve: on 223 held-out frames made from Netflix *Meridian*'s HDR through
+  eight common SDR curves, the exact inverse of the curve that made each frame
+  came 4.75 dB PU21 closer to the HDR than the default at -3 EV.
+  - *BT.1886*: SDR as a display shows it, each code to the power 2.4, white at
+    203 nits, with no shoulder. Keep super-whites reads with it. On a still
+    read as sRGB the mid-tones come out about a third of a stop darker.
   - *BT.1886 shadows* (opt-in): BT.1886 from SDR code 40 up, with the blacks
     real HDR masters keep below it. Measured on five Netflix Open Content
     titles (© Netflix, Inc., CC BY 4.0; credits in NOTICE), real graded HDR sits 2–7 stops above code^2.4 in deep shadow.
@@ -153,7 +222,7 @@ grade and does not identify the original tone mapper.
     it scored +0.04 to +1.3 dB PU21 over BT.1886, but on very dark scenes it
     can lift blacks about half a stop above some grades, so judge it on an
     HDR display (docs/ai/SHADOW_CORRECTION_RESULT.md).
-  - *BT.1886 shoulder* (opt-in, 1.3.1): BT.1886 up to SDR code 165 and,
+  - *BT.1886 shoulder* (the default since 1.3.3): BT.1886 up to SDR code 165 and,
     above it, the highlight shoulder an ACES-style render puts on video
     rolled back out: +0.1 stop at code 200, +0.5 at 222, +1.25 at 242 and
     +2 stops at white. Lamps, windows and the bright side of a face get
@@ -162,9 +231,21 @@ grade and does not identify the original tone mapper.
     ACES 2.0 route measured +1.7 stops at code 242 on a welding shot and
     +0.5 on a sunrise. Large blown areas get brighter but no more detail:
     judge them at -3 EV, and use AI fill or a lower Strength there.
+    (1.5) Bright colours keep their hue: each pixel above code 165 shares
+    half of its brightest channel's lift and is then set back to the
+    shoulder's own brightness, so strong colours no longer come out more
+    saturated or turn a little. The highlights are exactly as bright as before;
+    skin, shadows and mid-tones are untouched.
   - *Unknown (ACES inverse)*: RUDRA's default before 13 Oct 2026; projects
     saved with it keep it.
   - *ACES*, *filmic (Hable)*, *AgX*: CG renders and games with those tone mappers.
+  - *ACES 2 (SDR 100 nits)* (1.5): SDR made with the ACES 2.0 SDR view
+    (Rec.709, 100 nits), that view's neutral axis inverted exactly through
+    OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it came
+    7.3 dB PU21 closer to the HDR than the default at -3 EV. The older *ACES*
+    entry, a curve fit, stays as it was.
+  - *Reinhard* (1.5): the simple Reinhard tone curve (white at 11.2), inverted
+    exactly; renders and games that use it.
   - *Camera log*: a log clip viewed through a LUT you know.
   - *sRGB, plain clip* (called *Rec.709, plain clip* before 1.3.1): the SDR's
     codes read as sRGB, the light a still or a CG render clipped at white
@@ -173,7 +254,7 @@ grade and does not identify the original tone mapper.
 
 **Generated video** (text-to-video and image-to-video tools, renders from
 game engines, upscaler output): these are 8-bit SDR with clipped highlights
-and no real camera curve. Start with the default, *Source: BT.1886*; if the picture has a
+and no real camera curve. Start with the default, *Source: BT.1886 shoulder*; if the picture has a
 filmic shoulder (soft roll-off into white), try *filmic (Hable)* or *AgX* and
 keep the one whose baseline looks most natural at a high view peak. Leave the
 model's strength low (or mode *Highlights*): generated frames change from
@@ -182,12 +263,17 @@ across the clip with the scrub bar before exporting.
 
 ### Calibrate (optional)
 
-On the Reconstruct tab, **Calibrate** lets you click up to three patches
+In the Reconstruct tab's **Calibration** fold (1.5; it used to sit in the
+Source card's details), **Calibrate** lets you click up to three patches
 (black, an 18% grey card, a highlight) and type the nits each should be. The
 curve is fitted through them. **Reference** fits the curve to a graded HDR
 version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
 
 ### Reconstruct
+
+The Reconstruct tab (1.5) runs in the order the work goes: Source, Picture
+health, Reconstruction, Highlights, Reflection, then two folds that few shots
+need, **Calibration** and Region exposure.
 
 - **Analytic or AI-assisted.** By default RUDRA reconstructs analytically: the
   inverse of the source curve with your calibration, reference and grade; no
@@ -237,9 +323,77 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
   fill: off with it, and only on the analytic route. Where the source is
   truly flat (every pixel at the last two or three codes) there is nothing
   to amplify, and it changes nothing; that is the AI fill's territory.
+- **Video restoration** (1.5): Clean skies, Clean compression (in time and in
+  the shadows) and Check compression, below, restore what compression did to a
+  source: banding, the codec's blocks and crawl. They clean the damage; they
+  cannot bring back detail the codec threw away, and ringing around sharp
+  edges is not their target.
+- **Clean skies** (1.5). An 8-bit source has only 256 steps, and the HDR
+  expansion stretches them into visible bands in a sky or a soft wall.
+  **Reconstruct > Clean skies (8-bit sources)** (on by default) smooths the
+  picture before the Source curve, only where it changes by less than 1.5
+  codes, so edges and texture stay; a compressed 8-bit movie also gets a
+  light frame-to-frame denoise that starts again at each cut; and a 10-bit
+  movie master is dithered so the encoder does not cut new bands. With it
+  on, a JPEG or a compressed movie is also checked for a codec block grid
+  as it opens, and Clean compression makes a cleaned copy if it finds one
+  (once per shot; Use the original goes back and stays there). A 10-bit
+  or deeper source has no 8-bit steps and is left as it is. It runs on the
+  analytic route only, not with the model or under Keep super-whites, and
+  the viewer shows the picture before it: check the master. Turn it off for
+  a shot where you want the source's own codes exactly (graphics, a test
+  chart). On the command line: `"clean_skies": false` in the parameters.
+- **Clean compression in the shadows** (1.5). Raise the exposure of a
+  compressed shot and its codec blocks and bands show in the shadows. Clean
+  compression measures the block grid there (lifted 3 stops) and cleans only
+  the shadows, fading out before the mid-tones; at normal exposure the copy
+  cannot be told from the source. The copy is 10-bit (FFV1, or a 16-bit PNG
+  for a still), so raising it does not bring the bands back. **Source ›
+  Shadows** sets how hard: **Auto** (from how hard the codec starved the
+  picture), Off, Light, Standard or Strong. A clean 10-bit master stays off,
+  so its grain is kept.
+- **Clean in time** (1.5). Clean compression now first averages a compressed
+  movie (H.264, HEVC and the like, 8 or 10-bit) in time: each frame with the
+  two before and the two after, moved onto it, only where they match.
+  Measured against the 10-bit masters of 15 web encodes, the copy came closer
+  to the master on every one, in the shadows lifted 3 stops too, with less
+  crawl. With it on, Auto takes the shadow clean one level down; a level you
+  picked stays. It takes about four times as long: turn it off with **Clean
+  in time too** on the check's card. **Stop** on the Compression row, or
+  **Stop cleaning** on the card, stops a clean that is running. No clean can
+  put back detail the codec threw away.
+- **The pixel check** (1.5). **Check compression** first shows what it looks
+  for, on the frame on screen: the picture lifted 3 stops, read block by
+  block (8 × 8) in a scan across the viewer, each block marked clean, blocky
+  or not shadow (**Block map**, **Heat** or **Lifted only**). The **pixel
+  inspector**, a small panel in a corner of the picture, shows the 16 × 16
+  pixels around the cursor with their codes, which rows and columns step at
+  the block's edge, one row's profile and the block's verdict. It moves out of
+  the cursor's way, pins to a corner and folds to a pill (**I**). Click a
+  block to inspect it; ◀ ▶ step, **Worst block** jumps there, Space pauses,
+  Esc closes. When the scan ends, a card gives the share of blocky shadow
+  blocks and goes on to **Clean the shadows** (or **Check the whole shot**).
+- **Dead pixels** (1.5, Picture health › **Dead pixels**). Reads frames from
+  across the whole shot and finds hot, stuck and dead sensor pixels where they
+  show best (on black too), also when the debayer or a codec has spread one
+  over a few pixels or two sit side by side; the fix takes out the whole spot.
+  A spot that could be a small light in the scene (its surroundings do not
+  move, or it is one of a group) is marked and left out of the fix until you
+  tick **Fix this one**. On a shot that does not move at all it keeps only
+  pixel-sharp spots, and says when it cannot tell. Click any other pixel to
+  add one by hand. The fix reaches every render: movies (HDR10, HLG, ProRes)
+  and the Queue too.
 - **Mode** (1 2 3 4): what the model may change: *All*, *Highlights*,
   *Shadows*, or *Off* (the baseline alone).
 - **Strength** ([ and ]): how much of the model's residual is added.
+- **Pick from the picture** (1.5): Reconstruct › Limit to a luminance
+  region › **Pick from the picture**, then click a highlight on the viewer.
+  RUDRA turns the region on and sets it from the brightness you clicked:
+  *Highlights + shadows* starts the highlights 0.03 below it, kept between
+  0.05 and 0.98 (a click on 0.04 gives 0.05); *Band* spans 0.06 either side
+  of it, its low kept between 0 and 0.98 and its high at least 0.02 above
+  the low and at most 1. Brightness here is the SDR's Rec.709 luma, 0 to 1, as
+  the region's sliders read it. Adjust the sliders afterwards as usual.
 - **Limit to a luminance region** (1.1): confine the reconstruction to a
   range of the SDR's brightness. *Highlights + shadows* gives each its own
   threshold (Highlights from, Shadows below, as SDR luma 0 to 1), softness
@@ -257,8 +411,81 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
 - Hold **B** to flip to the baseline; **W** wipes baseline (left) against
   RUDRA (right); drag the image to move the wipe.
 
+### Reflection (1.5, Experimental)
+
+**Reconstruct › Reflection** dims a reflection on glass (a shop window, a
+watch face, a screen) inside a window you draw on the picture. It splits the
+reflection from what is under the glass there; nothing outside the window
+changes.
+
+- Tick **Reflection window**, pick **Ellipse** or **Rectangle**, press
+  **Draw** and drag across the glass from one corner to the other. A dashed
+  outline shows the window. A click without a drag leaves the window as it
+  was. **X**, **Y**, **W**, **H**, **Angle** and **Edge** (a soft edge) set it
+  by number.
+- **Reflection** sets how much of the reflection stays: at 100 %, the default,
+  the picture is the master bit for bit; lower it to take the reflection down.
+- **Follows Exposure like glass**: with Exposure below 0, the reflection falls
+  faster than the rest of the picture (its stops per stop beside it), as on
+  real glass.
+- **Show**: *Picture*, *Under the glass* or *Reflection only*, to check the
+  split.
+- **Keys**, for glass that moves (a pan, a car window, a door): on a shot of
+  more than one frame, **Add key** keeps the window and **Reflection** as they
+  are on the frame on screen. Once the shot has a key, any change to the
+  window or **Reflection** on another frame (a number, the slider, or **Draw**)
+  adds a key there. Between two keys the window moves in a straight line and
+  Reflection changes evenly; before the first key and after the last, the
+  nearest key holds. **‹** and **›** go to the key before or after, **Remove
+  key** takes away the one on this frame, and **Clear** takes them all away,
+  keeping this frame's window for the whole shot. The keys show as small blue
+  diamonds on the timeline's ruler, and every master and movie reads them at
+  its own frame. The shape, Follows Exposure and Show stay one for the shot.
+- It works on the analytic picture. While the learned ACES 2.0 model shows the
+  picture, **Show the analytic picture** switches the viewer (Deliver is not
+  changed); it is off under Keep super-whites. What the viewer shows goes into
+  every master and movie made from the shot. It adds about a second a frame
+  at 1080p.
+
+It is **Experimental** because it missed its registered test: on 50 test
+composites it removed more than the reflection, and at 50 % its flicker rose
+past the limit on six of the ten check shots. Judge every shot it is used on,
+played through. RUDRA does not find the glass by itself: the window is always
+yours to give.
+
 ### Play
 
+- **The timeline** (1.5) under the viewer: a timecode ruler, thumbnails of
+  the shot and thin lanes for clipped highlights, crushed shadows, AI fill
+  and what is cached. Click or drag to go to a frame; **Ctrl+wheel** (or
+  the Zoom slider) zooms around the pointer, the wheel pans a zoomed view
+  and **Fit** shows the whole shot. The switches under it show or hide each
+  lane.
+  - **In and out**: **I** marks in at the playhead (anywhere in the window);
+    **O** marks out once you have clicked the timeline, or use the **I** and
+    **O** chips. Drag their gold edges to move them; right-click the timeline
+    to clear them. **Loop** plays between them (the whole shot without
+    them); with Loop off, play stops at the out. The buttons beside play go
+    to the in and the out.
+  - **Markers**: **M** (timeline clicked) adds one at the playhead with a
+    note, Shift+M without one. Hover a flag for its note, double-click to
+    edit it, right-click for its colour or to remove it. **↑ / ↓** go to the
+    previous / next marker.
+  - **J K L**: L plays forward (again: 2×, 4×), J plays backward (again:
+    faster), K stops. **← / →** step a frame (Shift: a second); **Home /
+    End** go to the in and out (Shift: the first and last frame).
+  - In, out and markers are kept with the shot and saved in the project.
+    **Deliver › Frames: In to out** renders only those frames.
+- **The playback cache** (1.5). With the learned model, the frames made for
+  playback are kept in memory and on disk, so a long shot plays in real time
+  once it is prepared, and a shot opened again (or a setting set back)
+  plays without rendering. A full-size frame you stopped on before, with the
+  same settings, comes back from disk too. On the timeline's cache lane,
+  green is in memory and dim green is on disk. **Cache** under the timeline
+  shows how much is used and opens its settings: memory (automatic: a
+  quarter of the computer's RAM, 2 to 32 GB), keep frames on disk, the
+  folder (a fast SSD plays best), the size limit (64 GB by default; the shots
+  used longest ago go first) and **Clear the disk cache**.
 - **Space** plays. With the model on, it runs ahead of the playhead on a
   smaller copy of each frame (**Clip > While playing**: 960 px, 640 px or full
   size) and the frame you stop on is reconstructed again at full size.
@@ -275,6 +502,16 @@ version of the same frame (EXR, or 16-bit PQ PNG/TIFF) when you have one.
   change, how much RUDRA brightened it is held, so grain lifted by the
   expansion stops shimmering (anything that moves is left to each frame).
   Playback does the same while Hold steady within a shot is on.
+
+### Picture only (1.5)
+
+**Tab**, or **Panels | Picture only** on the toolbar, gives the picture the
+whole window. A glass rail of icons on its left edge opens see-through
+floating widgets that hold the panels' own controls: **Look** (the curve and
+the reconstruction), **Picture health**, **Highlights**, **Waveform in nits**
+and the **AI fill prompt**. Ctrl+1 to Ctrl+5 open them, Esc closes them, and
+each drags by its head and stays where you left it. Tab again brings the
+panels back.
 
 ### Check
 
@@ -304,6 +541,18 @@ need to open the master in Nuke to check it:
 - **ACEScg / ACES2065-1 (AP0)**: the working space, as a render to that space
   holds the picture (1.0 = diffuse white, 203 nits). The probe shows the
   values in it, and the view's 10-bit codes.
+- **SDR at 203 nits** (1.5, the start's side A and the one to show a client):
+  the SDR exactly as it is (BT.1886, nothing lifted) placed where HDR puts
+  diffuse white (203 nits, ITU-R BT.2408). Its mid-tones meet RUDRA's, so the
+  only difference left is what RUDRA put above SDR white. **SDR through the
+  curve** (called *SDR (original)* before) is the SDR's codes read through the
+  Source curve: its highlights are already lifted by the curve, so against
+  RUDRA it shows little more than what the model rebuilt in clipped areas.
+- **SDR as graded (100 nits)** (1.5), in side A's menu beside *SDR at 203 nits*:
+  the SDR at the level it was graded at, BT.1886 on a 100-nit display, instead
+  of stretched to the screen's brightness. Beside RUDRA's HDR it shows what the
+  reconstruction adds above SDR white. On an SDR monitor the HDR side cannot go
+  above SDR white either; judge highlights on an HDR display.
 - **Original** (*SDR shown as*): how the SDR comes in when you wipe RUDRA
   against it through an OCIO view. The default, *sRGB texture*, reads its codes
   as linear light, as Nuke's Read does with **sRGB Encoded Rec.709 (sRGB)** in an
@@ -370,24 +619,80 @@ The AI fill is in three places, each with one job:
 - **Reconstruct › AI generation** (experimental): its switch turns the AI
   fill on for the session. It starts on when the computer can run the fill
   (an NVIDIA GPU with 16 GB of memory, or Apple silicon with 16 GB, and the
-  AI fill installed) and off on any other computer. Below it is everything else: what it
-  regenerates (**AI fill v3** or **v4.3 region**, **Keep small and thin bright
-  parts**, **Where it fills**, and the thresholds in **Advanced**), the prompt
-  and **Suggest a prompt…**, **Preview AI fill**, **Show what it invented**,
-  **Setup…**, **Review fill…** and the settings described below.
+  AI fill installed) and off on any other computer. Below it is everything else:
+  **Keep small and thin bright parts**, **Keep the unfilled picture as a
+  layer**, the prompt and **Suggest a prompt…**, the seed and steps in
+  **Advanced**, **Setup…**, **Review fill…**, **Where it fills**, **Preview AI
+  fill** and **Show what it invented**, described below.
 - **Deliver › AI Fill Generation (Experimental)**: the only AI fill control in
   Deliver. Ticked, the export includes the fill, made with Reconstruct's
   settings. It is greyed out until AI generation is on in Reconstruct.
 
 ### Deliver
 
+- **Auto** (1.5): sets the shot up in one click and writes why in one
+  line under the button. It takes the source curve from the file's tags
+  (BT.1886 shoulder for SDR video; an ACES source stays ACES), and for video
+  from the shot's highlights too (**Reinhard** when they reach near white and
+  roll off softly, as the Source card suggests; then it leaves AI fill off,
+  which was checked with the shoulder); the analytic route, or the learned ACES 2.0
+  route when the source was made through ACES and the model is loaded; AI
+  fill when the largest fully clipped area (R, G or B at code 250 or above)
+  covers at least 0.25 % of the frame, AI generation is on and set up, and the
+  route is the analytic one (otherwise it says why not); and an ACES 2065-1 EXR
+  sequence. An HDR source is left as
+  it is. Change anything afterwards.
+- **For** (1.5): one choice sets every Deliver setting for where the file is
+  going. *HDR TV · 1,000 nits (HDR10)*: a PQ movie at 1,000 nits (HEVC HDR10 on
+  the learned route, ProRes 422 HQ on the analytic one). *iPhone and YouTube
+  (HLG)*: an HLG movie (ProRes 422 HQ on the learned route; HEVC 10-bit MP4 on
+  the analytic one, for a movie made from a movie; a still or a folder's movie
+  is PQ there). *ACES master for the colourist*: an uncompressed ACES 2065-1
+  EXR sequence. Change any setting by hand and the menu reads *Custom*.
+- **Queue tab** (1.5; called Batch before): renders a list of shots on either
+  route. The tab reads **Queue · N**; **Add to Queue** (Ctrl+B) and
+  **Deliver › Queue…** send shots to it. Settings and the command line
+  (`rudra-native batch run`) keep the name batch. Pick a
+  preset (seven built in: ACES 2065-1 EXR half, ACEScg EXR float and half,
+  ACES 2065-1 EXR half + AI fill, ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ
+  1,000 nits, DPX 10-bit LogC4) or save your own. Before it starts, a check
+  lists the shots, frames, time and disk it needs; only a drive without
+  room stops it. It also notes missing sources, a source curve the tags
+  disagree with, names already in the render folder (new files get _2, _3
+  …), and another program using the GPU. A shot waits while another program
+  holds 6 GB or more of GPU memory or keeps the GPU 50 % busy; a model export
+  and a batch shot never share the GPU. Queues from 1.3 are read and kept.
+  - **Where shots render**: each in its own folder, `<Queue folder>\<shot
+    name>` (`_2`, `_3` … when that is taken). The Queue tab's folder is
+    remembered, and **Ctrl+B** (Add current shot) renders there too.
+    Changing the folder offers to move the shots still waiting; a shot's
+    folder is in its tooltip.
+  - **Each shot keeps the settings it was added with.** When the Deliver tab
+    has changed since, a line says how many waiting shots differ, and **Use
+    the Deliver tab's** gives them the Deliver tab's output, format, colour,
+    encoding and bit depth (their folders, start frames and trims stay).
+  - A movie preset on a single still renders an EXR still (one frame cannot
+    make a movie): the shot says so, and the check before the run lists them.
+  - Adding a folder of thousands of frames, the check before a run and the
+    GPU check before each shot run in the background: the window never
+    freezes. Start waits for the check.
 - **AI fill** (experimental; Deliver's box starts unticked; set up in Reconstruct › AI
-  generation, put in the export with Deliver › AI Fill Generation) draws detail inside fully
-  clipped areas. Optional **Highlight / Shadow prompts** steer what it draws
-  in each region (only there). **Prompt strength** (1.1, 0 to 2) sets how
-  strongly the prompts steer: 1 is how AI fill v3 was tested, 0 ignores them,
-  above 1 is experimental. **Detail strength** (0 to 2) sets how much the
-  drawn shape varies the brightness; 0 is a flat fill. **Suggest a prompt**
+  generation, put in the export with Deliver › AI Fill Generation) is one model
+  in 1.5: **v5, the region fill**. AI fill v3, which drew only inside fully
+  clipped pixels, is retired: its switch is gone, and a project, preset or
+  queued shot saved with v3 runs v5. v5 draws a whole bright region again (a
+  window, an open door, a lamp, a sky parked just under white), its detail
+  from the model and its colour and level led by the source, and keeps every
+  pixel outside the region as the master's. It works on highlights only:
+  crushed shadows are rebuilt by Reconstruct's *Shadows* mode and cleaned by
+  Clean compression, without AI. Its model is **RUDRA AI fill v5** in File ›
+  Model packages. **Keep the unfilled picture as a layer** (1.5, off
+  by default, ACEScg only) also writes the picture before the fill into each
+  filled EXR as the layer `master` (`master.R/G/B`), beside
+  `rudra.reconstructed` and `rudra.generated`: switch or undo the fill in Nuke
+  or Resolve from one file, at about 1.5 to 2 times the disk. An ACES 2065-1
+  file stays RGB only (SMPTE ST 2065-4): its mask and the fill's channels go
+  to `mask/<frame>.exr`, as the master's mask does. **Suggest a prompt**
   (1.1) looks at the frame on screen: the size, place and shape of its fully
   clipped areas and the colour just around them (and, on a moving shot, how
   much a warm area changes) and offers a prompt with the reason, beside the
@@ -401,42 +706,46 @@ The AI fill is in three places, each with one job:
   ("scene-referred high dynamic range footage, physically plausible
   highlights"), so a prompt steers what is drawn without leaving the
   conditions the model learned in. A new prompt is read in seconds, not
-  minutes: the text model reads only the prompt's own words. At Prompt
-  strength 1 a prompt no longer slows the fill (one pass of the model a
-  step); another strength takes about a third longer. With **Limit to a
-  luminance region** on (Reconstruct), the fill acts only inside that region
-  and every pixel outside it is the master's, bit for bit. No 8-bit code of
-  the SDR view ever changes, and every drawn pixel is marked in
-  `rudra.generated`.
-- **Region re-render (v4)** (1.2.4, experimental) is AI fill's second mode,
-  with its own model. Where v3 draws only inside fully clipped pixels, v4
-  draws a whole bright region again: a window, an open door, a sky parked just
-  under white. Choose it with the **AI fill v3 / v4.3 region** switch in
-  Reconstruct › AI generation. Type what is in the bright
-  area in **Prompt** ("overcast sky over the sea, soft grey clouds"); with no
-  prompt it draws texture with no subject. **Advanced** holds the seed and the
-  steps. **Preview AI fill** fills 17 frames round the playhead and shows the
+  minutes: the text model reads only the prompt's own words. With **Limit to
+  a luminance region** on (Reconstruct), the fill acts only inside that region
+  and every pixel outside it is the master's, bit for bit. Every drawn pixel is
+  marked in `rudra.generated`.
+- **Using the region fill.** Type what is in the bright area in **Prompt**
+  ("overcast sky over the sea, soft grey clouds"); with no prompt it draws
+  texture with no subject. **Advanced** holds the seed and the steps: 20 by
+  default in 1.5, about a quarter faster than 30 with the same flicker and
+  stripe checks passing (15 passed only just, 12 drew stripes); a setting you
+  saved is kept. **Preview AI fill** fills 17 frames round the playhead and shows the
   frame on screen; the viewer's **AI fill** button switches between the fill
   and the master, and **Show what it invented** shows the invented pixels.
   (1.2.7) What the fill draws is above SDR white, so a finished preview opens
   with the wipe off and the view exposure at −2 EV (only when it was at 0); a
   line on the AI generation card says so, **Alt+E** goes back to 0 EV and **W** brings
-  the wipe back. **Where it fills** shows what v4.3 really redraws: the
+  the wipe back. **Where it fills** shows what the region fill really redraws: the
   near-white region in solid orange, and tinted what stays the master (a
   saturated highlight such as a sunset or a flame is never redrawn). **Keep
   small and thin bright parts** (1.2.7, off by default) leaves a floor
   grating, a railing, a practical lamp or a glint to the master.
-  Inside the region the SDR's codes are not kept, unlike v3; outside it every
-  pixel is the master's. Tested on the analytic route (Source > Analytic). In
-  a smooth glare (a hazy sun) it sets the brightness and draws no texture; on
-  fast-moving water it can flicker slightly.
+  Inside the region the SDR's codes are not kept; outside it every pixel is the
+  master's. Tested on the analytic route (Source > Analytic); on the learned
+  ACES 2.0 route Auto leaves it off. In a smooth glare (a hazy sun) it sets the
+  brightness and draws no texture; on fast-moving water it can flicker
+  slightly. (1.5) A fill whose brightness drifts slowly over a shot is settled
+  over time, and the QC report flags horizontal stripes in a fill (limit 0.03
+  stop).
 - **Master EXR** (M): ACES 2065-1 (or linear Rec.2020) EXR, a frame, all
   frames or a range, with a JSON sidecar describing exactly how it was made.
+- **A MOV is only a MOV** (1.5). On the learned route, **Keep the EXR
+  masters** adds the EXR of every frame beside the movie; off (the default),
+  only the movie is written. With AI fill on, the movie is made from filled
+  EXR frames; with Keep the EXR masters off they are removed once the movie
+  is made (kept if it fails or you stop it), and the fill's report stays.
+  A MOV needs a movie or a folder of frames: for a single still, choose Still.
 - **The render's progress bar** (1.3.2), under the Render card: what is
   being written, frames done of all, the share and the time left; **Stop**
   stops after the frame being written and keeps what was written. At the end:
   "Done: … frames in …" and **Open folder**. It is this shot's render only;
-  the Batch queue keeps its own.
+  the Queue keeps its own.
 - **Containers** (1.1): the analytic master writes ACES 2065-1, ACEScg,
   linear Rec.2020 or linear Rec.709 (Deliver › Gamut).
 - **EXR compression** (1.3.2): every OpenEXR compression, on the analytic and
@@ -479,17 +788,6 @@ The AI fill is in three places, each with one job:
   fill: a constraint score, not a probability), and the sidecar the share of
   each class (`pixel_classes`). In the viewer, the **Invented** layer shows
   the same reconstructed / estimated split live.
-- **More detail in the filled area** (AI fill, off by default): the fill model works at about
-  832 × 480. On, it sees only a box around the shot's clipped areas (one box for the whole
-  shot, so the fill still moves as one picture) instead of the whole frame, so a blown sky in a
-  door a third of the frame wide is drawn at roughly twice the detail. Small specks far from the
-  main area keep the master there; `genfill.json` gives the box and the share left out
-  (`focus`). Off is AI fill v3 as tested.
-- **Drop flickering fill frames** (AI fill, on by default): a frame whose
-  fill jumps more than a quarter stop into it and out of it is written as
-  the master's own frame; a fill that starts or ends is kept. A fill that is
-  not a finite number always falls back. `genfill.json` lists every
-  fallback (`fell_back`).
 - **Technical details** (1.2.4): the range line under the viewer's tools, the
   pipe bar under the picture and the frame's timings show when **Help >
   Technical details** is ticked. RUDRA starts without them.
@@ -578,6 +876,11 @@ the clip once). It downloads no model: it uses the RUDRA installed on the
 same computer: **Help › Install the OFX plug-in for Resolve and Nuke…** puts it in both hosts. Setup, the controls and AI fill's steps are in
 [OFX_PLUGIN.md](OFX_PLUGIN.md).
 
+For hosts that give an effect one input, such as Resolve, a second effect,
+**RUDRA SDR to HDR (Mask)** (1.5), takes its mask from the input picture's
+luminance. The plug-in also accepts sRGB display input (1.5) and reads it as
+the same light in BT.1886 codes.
+
 ## 6. When something goes wrong
 
 - **Help > Check this computer…** first: it names what is missing and
@@ -593,6 +896,11 @@ same computer: **Help › Install the OFX plug-in for Resolve and Nuke…** puts
   model (or Florence-2) from a copy you were given, checked file by file,
   with no 18 GB download; on a computer without AI fill's Python it sets that
   up first (about 5 GB from the internet).
+- **The Log panel** (1.5) along the bottom of the window (**View › Log**,
+  Ctrl+L) shows every message as it happens, with its time and level. Click
+  its bar to open it: **All / Warnings / Errors**, a search box, **Copy**
+  (with times and levels), **Save…** and **Log file**. The bar shows the
+  last message and a count of warnings and errors while it is folded.
 - **Help > Open log folder** opens the log (`rudra.log`, kept to 5 MB, three
   old copies). Attach it to a report.
 - A failed write says why: the disk is full (with the space free and
@@ -619,6 +927,16 @@ same computer: **Help › Install the OFX plug-in for Resolve and Nuke…** puts
 | B (hold) | Flip to the baseline |
 | W | Wipe |
 | F | Fit image to window (while not typing in a text field) |
+| J / K / L | Play backward / stop / play forward (again: faster) |
+| I | Mark in at the playhead |
+| O / M (timeline clicked) | Mark out / add a marker (Shift+M: no note) |
+| ↑ / ↓ (timeline clicked) | Previous / next marker |
+| Ctrl+wheel (timeline) | Zoom the timeline |
+| Ctrl+I | Import into Media |
+| Ctrl+B | Add the shot to the Queue |
+| Tab | Picture only (again: the panels) |
+| Ctrl+1 to Ctrl+5 | Picture only: open a floating widget |
+| Ctrl+L | Show or fold the Log panel |
 | Z / Y | Undo / redo |
 | G / Shift+G | Action / title safe guides |
 | F1 | This guide |

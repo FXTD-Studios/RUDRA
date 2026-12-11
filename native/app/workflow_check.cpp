@@ -24,6 +24,7 @@
 
 #include "main_window.hpp"
 #include "rudra/deliver/master.hpp"
+#include "rudra/core/clean_skies.hpp"
 
 #ifdef RUDRA_HAVE_STILL_DECODE
 #include "rudra/media/still.hpp"
@@ -167,6 +168,10 @@ int run_workflow_check(MainWindow& w, const WorkflowArgs& a) {
                 auto d = decode_sdr_file(w.frames()[std::size_t(i)]);
                 const auto* sdr = w.frame_sdr();
                 ++checked;
+                // 10 Dec 2026: the viewer shows Clean skies where the master applies it (an 8-bit frame, the analytic
+                // route, the switch on), at the frame's own size before the fit, so the decode it is checked against
+                // gets the same.
+                if (d && w.viewer_cleans_skies() && d->bits == 8) clean_skies_sdr(d->rgb.buffer());
                 // The frame on screen is its own decode at the preview size.
                 const SdrImage want = d ? fit_max_side(d->rgb, w.preview_max_side()) : SdrImage();
                 if (!d || !sdr || want.buffer().span().size() != sdr->buffer().span().size() ||

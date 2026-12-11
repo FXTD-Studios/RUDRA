@@ -3,6 +3,9 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QLocale>
+#include <QSignalBlocker>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -15,9 +18,11 @@
 #include <QImageReader>
 #include <QInputDialog>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
 #include <QPointer>
@@ -25,6 +30,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QSettings>
 #include <QShortcut>
 #include <QToolButton>
 #include <QThreadPool>
@@ -36,6 +42,7 @@
 #include <cmath>
 
 #include "aces_engine.hpp"
+#include "batch_preflight.hpp"
 #include "batch_queue.hpp"
 #include "main_window.hpp"
 #include "media_library.hpp"
@@ -135,7 +142,7 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     auto* tv = new QVBoxLayout(titles);
     tv->setContentsMargins(0, 0, 0, 0);
     tv->setSpacing(2);
-    tv->addWidget(label("Batch", "batchTitle", "batch-title", titles));
+    tv->addWidget(label("Queue", "batchTitle", "batch-title", titles));
     sub_ = label("", "batchSub", "batch-sub", titles);
     tv->addWidget(sub_);
     hh->addWidget(titles);
@@ -166,11 +173,11 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     add_->setMenu(menu);
     connect(a_files, &QAction::triggered, this, [this] {
         add_paths(QFileDialog::getOpenFileNames(
-            this, "Add to the batch", {},
+            this, "Add to the queue", {},
             "Movies and stills (*.mov *.mp4 *.mkv *.mxf *.avi *.m4v *.webm *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.dpx);;All files (*)"));
     });
     connect(a_folder, &QAction::triggered, this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, "Add a folder to the batch");
+        const QString d = QFileDialog::getExistingDirectory(this, "Add a folder to the queue");
         if (!d.isEmpty()) add_paths({d});
     });
     connect(a_current, &QAction::triggered, this, [this] {
@@ -203,23 +210,49 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     auto* wh = new QHBoxLayout(where);
     wh->setContentsMargins(0, 0, 0, 0);
     wh->setSpacing(8);
-    wh->addWidget(label("New shots render to", {}, "note", where));
+    wh->addWidget(label("Shots render to", {}, "note", where));
     dir_ = new QLineEdit(where);
     dir_->setObjectName("batchDir");
     dir_->setPlaceholderText("C:\\Renders");
-    dir_->setToolTip("Where shots added from now on render: a new folder per shot, named after it");
+    dir_->setToolTip("Where shots render: a new folder per shot, named after it. Ctrl+B adds to this folder too; "
+                     "changing it offers to move the shots still waiting");
+    dir_->setText(QSettings().value("batch/renderDir").toString());   // 1.5: kept (empty: the Deliver tab's folder)
     wh->addWidget(dir_, 1);
+    connect(dir_, &QLineEdit::editingFinished, this, [this] { folder_chosen(); });
     auto* browse = button("Change\u2026", "batchBrowse", "Choose the render folder", where);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString d = QFileDialog::getExistingDirectory(this, "Render folder", dir_->text());
-        if (!d.isEmpty()) dir_->setText(QDir::toNativeSeparators(d));
+        if (d.isEmpty()) return;
+        dir_->setText(QDir::toNativeSeparators(d));
+        folder_chosen();
     });
     wh->addWidget(browse);
     v->addWidget(where);
 
+    // 1.5: queued shots keep the settings they were added with; say so when the Deliver tab has changed since.
+    stale_ = new QWidget(main);
+    stale_->setObjectName("batchStale");
+    auto* sth = new QHBoxLayout(stale_);
+    sth->setContentsMargins(0, 0, 0, 0);
+    sth->setSpacing(8);
+    stale_text_ = label("", "batchStaleText", "note", stale_);
+    stale_text_->setWordWrap(true);
+    sth->addWidget(stale_text_, 1);
+    auto* stale_apply = button("Use the Deliver tab's", "batchStaleApply",
+                               "The Deliver tab's output, format, colour, encoding and bit depth on the waiting shots "
+                               "(their folders, start frames and trims stay)", stale_);
+    connect(stale_apply, &QPushButton::clicked, this, [this] {
+        const auto ids = stale_ids();
+        if (!ids.empty()) w_->batch_queue().apply(ids, w_->deliver_choice(), QString(), -1);
+        status_->setText(QStringLiteral("%1 waiting shot(s) now use the Deliver tab's settings").arg(ids.size()));
+    });
+    sth->addWidget(stale_apply);
+    stale_->hide();
+    v->addWidget(stale_);
+
     list_ = new QTreeWidget(main);
     list_->setObjectName("batchList");
-    list_->setColumnCount(2);
+    list_->setColumnCount(3);   // 1.5 final (the Batch board): the shot, what it becomes (a picker), its status
     list_->setHeaderHidden(true);
     list_->setRootIsDecorated(false);
     list_->setIndentation(0);
@@ -232,7 +265,9 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     list_->header()->setStretchLastSection(false);
     list_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     list_->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    list_->setColumnWidth(1, 190);
+    list_->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+    list_->setColumnWidth(1, 270);
+    list_->setColumnWidth(2, 150);
     connect(list_, &QTreeWidget::itemSelectionChanged, this, [this] { show_selected(); });
     connect(list_, &QTreeWidget::customContextMenuRequested, this, [this](const QPoint& at) { context_menu(at); });
     // The dialog's Up, Down and Remove as keys (the right-click menu has them too).
@@ -275,7 +310,7 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     fh->setSpacing(12);
     status_ = label("", "batchStatus", "batch-status", row);
     fh->addWidget(status_, 1);
-    stop_now_ = button("Stop now", "batchStopNow", "Stop the shot in hand after its current frame, and the batch", row);
+    stop_now_ = button("Stop now", "batchStopNow", "Stop the shot in hand after its current frame, and the queue", row);
     connect(stop_now_, &QPushButton::clicked, this, [this] { w_->batch_runner().stop_now(); });
     fh->addWidget(stop_now_);
     start_ = button("Start", "batchStart", "Render every waiting shot, one after another", row);
@@ -286,8 +321,25 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
             r.stop_after_current();
             return;
         }
-        QString why;
-        if (!w_->batch_start(&why)) status_->setText(why);
+        // 1.5: the sheet before a batch. A drive too small refuses; the rest is said and the batch starts.
+        // 1.5 (#14): read on a worker; the button waits for it.
+        checking_ = true;
+        start_->setEnabled(false);
+        status_->setText(QStringLiteral("Checking the waiting shots\u2026"));
+        const QPointer<BatchPage> self(this);
+        w_->batch_check_async([self](const BatchPreflight& sheet) {
+            if (!self) return;
+            self->checking_ = false;
+            if (!sheet.ok) {
+                self->status_->setText(batch_preflight_text(sheet));
+                self->refresh();
+                return;
+            }
+            QString why;
+            if (!self->w_->batch_start(&why)) self->status_->setText(why);
+            else if (!sheet.issues.empty()) self->status_->setText(batch_preflight_text(sheet));
+            self->refresh();
+        });
     });
     fh->addWidget(start_);
     fv->addWidget(row);
@@ -319,6 +371,43 @@ QWidget* BatchPage::build_panel() {
     auto* v = new QVBoxLayout(inner);
     v->setContentsMargins(24, 24, 24, 24);
     v->setSpacing(12);
+    {   // 1.5 final (the Batch board): Before it starts. The waiting shots, their frames, EXR sequences and movies, and
+        // the folder; the disk and the time are checked when Render is pressed (batch_check_async).
+        v->addWidget(label("Before it starts", "batchBeforeTitle", "batch-panel-title", inner));
+        auto* card = new QWidget(inner);
+        card->setObjectName("batchBefore");
+        card->setAttribute(Qt::WA_StyledBackground, true);
+        auto* cv = new QVBoxLayout(card);
+        cv->setContentsMargins(14, 12, 14, 12);
+        cv->setSpacing(8);
+        auto line = [card, cv](const QString& key, const char* id) {
+            auto* r = new QWidget(card);
+            auto* rh = new QHBoxLayout(r);
+            rh->setContentsMargins(0, 0, 0, 0);
+            rh->addWidget(label(key, {}, "note", r));
+            rh->addStretch(1);
+            auto* val = label("0", id, {}, r);
+            val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            rh->addWidget(val);
+            cv->addWidget(r);
+            return val;
+        };
+        b_shots_ = line(QStringLiteral("Shots"), "batchBeforeShots");
+        b_frames_ = line(QStringLiteral("Frames"), "batchBeforeFrames");
+        b_exr_ = line(QStringLiteral("EXR sequences and stills"), "batchBeforeExr");
+        b_mov_ = line(QStringLiteral("Movies (MOV, MP4)"), "batchBeforeMovies");
+        auto* disk = line(QStringLiteral("Disk and time"), "batchBeforeDisk");
+        disk->setText(QStringLiteral("checked when you press Render"));
+        disk->setProperty("role", "note");
+        v->addWidget(card);
+        b_folder_ = label("", "batchBeforeNote", "note", inner);
+        b_folder_->setWordWrap(true);
+        b_folder_->setText(QStringLiteral("Each shot renders with the settings it was added with, into a folder of its own named by "
+                                          "the shot. Analytic shots need no model; learned ones wait for it, and share the GPU "
+                                          "politely."));
+        v->addWidget(b_folder_);
+        v->addSpacing(8);
+    }
     p_thumb_ = new QLabel(inner);
     p_thumb_->setObjectName("batchPanelThumb");
     p_thumb_->setFixedSize(292, 164);
@@ -368,6 +457,49 @@ QWidget* BatchPage::build_panel() {
                                 BatchTrims{t.strength, t.saturation, t.peak_nits, t.exposure_ev, t.contrast});
     });
     sv->addWidget(p_apply_, 0, Qt::AlignLeft);
+    {   // 1.5 (PLAN_1_4_BATCH step 4): presets, on the selected shots (every waiting one when none is selected)
+        auto* row = new QWidget(p_settings_);
+        auto* rh = new QHBoxLayout(row);
+        rh->setContentsMargins(0, 0, 0, 0);
+        rh->setSpacing(6);
+        auto* presets = new QComboBox(row);
+        presets->setObjectName("batchPreset");
+        presets->setToolTip("A saved output: format, colour, size and AI fill");
+        auto fill = [presets] {
+            const QString keep = presets->currentText();
+            presets->clear();
+            const auto all = batch_presets(QJsonDocument::fromJson(QSettings().value("batch/presets").toByteArray()).array());
+            for (const auto& p : all) presets->addItem(p.builtin ? p.name : p.name + QStringLiteral(" (yours)"), p.name);
+            if (const int i = presets->findText(keep); i >= 0) presets->setCurrentIndex(i);
+        };
+        fill();
+        rh->addWidget(presets, 1);
+        auto* use = button("Use", "batchPresetApply", "This preset on the selected shots (every waiting shot when none is selected)", row);
+        connect(use, &QPushButton::clicked, this, [this, presets] {
+            const QString name = presets->currentData().toString();
+            const auto all = batch_presets(QJsonDocument::fromJson(QSettings().value("batch/presets").toByteArray()).array());
+            const auto it = std::find_if(all.begin(), all.end(), [&](const BatchPreset& p) { return p.name == name; });
+            if (it == all.end()) return;
+            w_->batch_queue().apply(selected_ids(), it->choice, QString(), -1, std::nullopt);
+            status_->setText(QStringLiteral("Preset: %1").arg(name));
+        });
+        rh->addWidget(use);
+        auto* save = button("Save\u2026", "batchPresetSave", "Save the Deliver tab's settings as a preset", row);
+        connect(save, &QPushButton::clicked, this, [this, fill, presets] {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, "Save preset", "Name for the Deliver tab's settings:",
+                                                       QLineEdit::Normal, QString(), &ok).trimmed();
+            if (!ok || name.isEmpty()) return;
+            const DeliverChoice c = w_->deliver_choice();
+            QSettings st;
+            const QJsonArray saved = batch_preset_saved(QJsonDocument::fromJson(st.value("batch/presets").toByteArray()).array(), name, &c);
+            st.setValue("batch/presets", QJsonDocument(saved).toJson(QJsonDocument::Compact));
+            fill();
+            presets->setCurrentIndex(std::max(0, presets->findData(name)));
+        });
+        rh->addWidget(save);
+        sv->addWidget(row);
+    }
     p_ai_ = new QCheckBox("AI fill", p_settings_);
     p_ai_->setObjectName("batchAi");
     p_ai_->setToolTip("Run the AI fill after the selected shots' masters; EXR stills and sequences only, written to <name>_aifill");
@@ -439,23 +571,61 @@ std::vector<QString> BatchPage::selected_ids() const {
 
 void BatchPage::add_paths(const QStringList& paths) {
     if (paths.isEmpty()) return;
-    std::vector<fs::path> p;
-    for (const auto& s : paths) p.push_back(to_path(s));
-    const auto shots = batch_shots_from(p);
-    if (shots.empty()) {
-        status_->setText("No movies, sequences or stills there.");
-        return;
-    }
     const QString dir = dir_->text().trimmed();
     if (dir.isEmpty()) {
         status_->setText("Choose where renders go first.");
         dir_->setFocus();
         return;
     }
+    // What is chosen now is what the shots get, however long the scan takes.
+    const DeliverChoice choice = w_->deliver_choice();
+    const int start = w_->render_start();
     const auto& t = w_->aces_trims();
-    w_->batch_queue().add(shots, w_->deliver_choice(), dir, w_->render_start(),
-                          BatchTrims{t.strength, t.saturation, t.peak_nits, t.exposure_ev, t.contrast});
-    status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots.size()));
+    const BatchTrims trims{t.strength, t.saturation, t.peak_nits, t.exposure_ev, t.contrast};
+    std::vector<fs::path> p;
+    for (const auto& s : paths) p.push_back(to_path(s));
+    // 1.5 (#14): a folder of thousands of frames is read on a worker, not on the window's thread.
+    status_->setText(QStringLiteral("Reading %1 item(s)\u2026").arg(paths.size()));
+    const QPointer<BatchPage> self(this);
+    QThreadPool::globalInstance()->start([self, p, dir, choice, start, trims] {
+        auto shots = std::make_shared<std::vector<BatchShot>>(batch_shots_from(p));
+        QMetaObject::invokeMethod(qApp, [self, shots, dir, choice, start, trims] {
+            if (!self) return;
+            if (shots->empty()) {
+                self->status_->setText("No movies, sequences or stills there.");
+                return;
+            }
+            self->w_->batch_queue().add(*shots, choice, dir, start, trims);
+            self->status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots->size()));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void BatchPage::folder_chosen() {
+    const QString d = dir_->text().trimmed();
+    QSettings().setValue("batch/renderDir", d);
+    // 1.5 final (one place to render): the Deliver tab's folder is this one too (Simple and Master EXR read it)
+    if (auto* rd = w_->findChild<QLineEdit*>("renderDir"); rd && !d.isEmpty() && rd->text() != d) rd->setText(d);
+    w_->sync_batch_count();
+    if (d.isEmpty()) return;
+    int n = 0;
+    for (const auto& j : w_->batch_queue().jobs()) n += j.status == "pending" && j.render_dir != d;
+    if (!n) return;
+    const auto a = QMessageBox::question(this, "Render folder",
+                                         QStringLiteral("%1 waiting shot(s) render to another folder. Render them to %2 too?")
+                                             .arg(n)
+                                             .arg(QDir::toNativeSeparators(d)),
+                                         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    if (a == QMessageBox::Yes)
+        status_->setText(QStringLiteral("%1 waiting shot(s) now render to %2").arg(w_->batch_queue().set_render_dir(d)).arg(d));
+}
+
+std::vector<QString> BatchPage::stale_ids() const {
+    std::vector<QString> ids;
+    const DeliverChoice& now = w_->deliver_choice();
+    for (const auto& j : w_->batch_queue().jobs())
+        if (j.status == "pending" && batch_format_differs(j.choice, now)) ids.push_back(j.id);
+    return ids;
 }
 
 void BatchPage::set_filter(const QString& key) {
@@ -523,6 +693,14 @@ void BatchPage::refresh() {
     auto& r = w_->batch_runner();
     auto& vq = w_->video_queues();
     if (dir_->text().isEmpty()) dir_->setText(w_->render_dir());
+    if (const auto stale = stale_ids(); !stale.empty()) {
+        stale_text_->setText(QStringLiteral("%1 waiting shot(s) were added with other Deliver settings than the tab has now "
+                                            "(each shot keeps what it was added with).")
+                                 .arg(stale.size()));
+        stale_->show();
+    } else {
+        stale_->hide();
+    }
     std::vector<double> clls;
     for (const auto& j : q.jobs())
         if (j.maxcll > 0) clls.push_back(j.maxcll);
@@ -563,11 +741,45 @@ void BatchPage::refresh() {
         it->setData(0, kId, j.id);
         it->setData(0, kKind, QStringLiteral("job"));
         it->setText(0, (j.name.isEmpty() ? j.shot.title : j.name) + "\n" + line);
-        it->setToolTip(0, j.shot.sources.empty() ? QString() : from_path(j.shot.sources.front()));
+        it->setToolTip(0, (j.shot.sources.empty() ? QString() : from_path(j.shot.sources.front()) + "\n") +
+                              QStringLiteral("Renders to ") + QDir::toNativeSeparators(j.render_dir));
         it->setData(0, kSrc, j.shot.sources.empty() ? QString() : from_path(j.shot.sources.front()));
-        it->setText(1, st);
-        it->setForeground(1, theme_colour(colour));
-        it->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+        it->setText(2, st);
+        it->setForeground(2, theme_colour(colour));
+        it->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
+        {   // 1.5 final (the Batch board): what this shot becomes, picked on its row
+            const auto outs = batch_row_outputs(j, QJsonDocument::fromJson(QSettings().value("batch/presets").toByteArray()).array());
+            auto* pick = qobject_cast<QComboBox*>(list_->itemWidget(it, 1));
+            if (!pick) {
+                auto* host = new QWidget(list_);
+                host->setObjectName(QStringLiteral("batchRowOutputHost"));
+                auto* hh = new QHBoxLayout(host);
+                hh->setContentsMargins(0, 13, 8, 13);
+                pick = new QComboBox(host);
+                pick->setObjectName(QStringLiteral("batchRowOutput"));
+                pick->setFocusPolicy(Qt::NoFocus);
+                hh->addWidget(pick);
+                list_->setItemWidget(it, 1, host);
+                const QString jid = j.id;
+                connect(pick, &QComboBox::activated, this, [this, jid, pick](int i) {
+                    const BatchJob* job = w_->batch_queue().find(jid);
+                    if (!job || i < 0) return;
+                    const auto all = batch_row_outputs(*job, QJsonDocument::fromJson(QSettings().value("batch/presets").toByteArray()).array());
+                    const int k = pick->itemData(i).toInt();
+                    if (k < 0 || k >= int(all.size())) return;
+                    w_->batch_queue().apply({jid}, all[std::size_t(k)].choice, QString(), -1, std::nullopt);
+                });
+            }
+            if (auto* host = list_->itemWidget(it, 1); host && host->findChild<QComboBox*>() != pick) pick = host->findChild<QComboBox*>();
+            const QSignalBlocker block(pick);
+            pick->clear();
+            const int now = batch_row_output_index(j, outs);
+            if (now < 0) pick->addItem(QStringLiteral("As added: ") + batch_output_text(j), -1);
+            for (std::size_t k = 0; k < outs.size(); ++k) pick->addItem(outs[k].name, int(k));
+            pick->setCurrentIndex(now < 0 ? 0 : now);
+            pick->setToolTip(batch_output_text(j));
+            pick->setEnabled(j.status != "running" && j.status != "filling");
+        }
         if (!same || it->icon(0).isNull()) it->setIcon(0, QIcon(thumb_for(j)));   // a still's arrives later (thumb_ready)
         it->setSizeHint(0, QSize(0, 60));
         const bool show = filter_ == "all" || (filter_ == "done" && j.status == "done") || (filter_ == "attention" && look);
@@ -587,14 +799,15 @@ void BatchPage::refresh() {
         it->setData(0, kKind, QStringLiteral("export"));
         it->setText(0, QString::fromStdString(e.title) + QStringLiteral("\nVideo export \u00b7 analytic route"));
         it->setToolTip(0, from_path(e.queue));
-        const QString st = is_current && s.frames_total > 0 ? QStringLiteral("Rendering %1 / %2").arg(s.frames_done).arg(s.frames_total)
+        const QString st = is_current && vq.held()             ? QStringLiteral("Waiting for the GPU")   // 1.5: the batch has it
+                           : is_current && s.frames_total > 0 ? QStringLiteral("Rendering %1 / %2").arg(s.frames_done).arg(s.frames_total)
                            : ok                             ? QStringLiteral("Done")
                            : bad                            ? QStringLiteral("Failed")
                            : is_waiting                     ? QStringLiteral("Waiting")
                                                             : QStringLiteral("Stopped");
-        it->setText(1, st);
-        it->setForeground(1, theme_colour(ok ? "ok" : bad ? "bad" : is_current ? "ink" : "ink-3"));
-        it->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
+        it->setText(2, st);
+        it->setForeground(2, theme_colour(ok ? "ok" : bad ? "bad" : is_current ? "ink" : "ink-3"));
+        it->setTextAlignment(2, Qt::AlignRight | Qt::AlignVCenter);
         it->setSizeHint(0, QSize(0, 60));
         const bool show = filter_ == "all" || (filter_ == "done" && ok) || (filter_ == "attention" && bad);
         it->setHidden(!show);
@@ -604,8 +817,33 @@ void BatchPage::refresh() {
             if (keep.contains(list_->topLevelItem(i)->data(0, kId).toString())) list_->topLevelItem(i)->setSelected(true);
     filling_ = false;
 
+    if (b_shots_) {   // 1.5 final: Before it starts, over the shots still waiting
+        int shots = 0, frames = 0, exr = 0, mov = 0;
+        bool unknown = false;
+        for (const auto& j : q.jobs()) {
+            if (j.status != "pending") continue;
+            ++shots;
+            const DeliverChoice eff = batch_effective(j);
+            (eff.output == "movie" ? mov : exr) += 1;
+            if (eff.output == "still") frames += 1;
+            else if (j.first >= 0 && j.last >= j.first) frames += j.last - j.first + 1;
+            else if (j.shot.kind != "movie") frames += int(j.shot.sources.size());
+            else if (j.total > 0) frames += j.total;
+            else unknown = true;
+        }
+        const QLocale en(QLocale::English);
+        b_shots_->setText(QString::number(shots));
+        b_frames_->setText(shots == 0 ? QStringLiteral("0") : en.toString(frames) + (unknown ? QStringLiteral(" + the movies'") : QString()));
+        b_exr_->setText(QString::number(exr));
+        b_mov_->setText(QString::number(mov));
+    }
     AcesEngine* e = w_->aces_engine();
-    const bool ready = e && e->state() == AcesEngine::State::Ready;
+    const bool model_ready = e && e->state() == AcesEngine::State::Ready;
+    // 1.5 final (every render starts in Batch): the next waiting shot decides: an analytic one needs no model.
+    bool analytic_next = false;
+    if (const auto next = q.next_pending())
+        if (const BatchJob* nj = q.find(*next)) analytic_next = nj->analytic && r.can_run(*nj);
+    const bool ready = model_ready || analytic_next;
     sub_->setText(n == 0 ? QStringLiteral("Nothing in the queue yet")
                          : QStringLiteral("%1 shot(s) \u00b7 %2 waiting \u00b7 %3 done%4")
                                .arg(n)
@@ -621,19 +859,25 @@ void BatchPage::refresh() {
         start_->setToolTip("Stop after the shot in hand (Stop now stops it after its current frame)");
         start_->setEnabled(!r.stopping());
         if (const BatchJob* j = q.find(r.current())) status_->setText(j->shot.title + ": " + long_status(*j));
+        else if (r.waiting_for_gpu())
+            status_->setText(QStringLiteral("Waiting for the GPU: %1. The next shot starts when it is free.").arg(r.wait_reason()));
         was_running_ = true;
     } else {
         if (was_running_)
-            status_->setText(QStringLiteral("Batch ended: %1 done, %2 waiting%3")
+            status_->setText(QStringLiteral("Queue ended: %1 done, %2 waiting%3")
                                  .arg(done)
                                  .arg(waiting)
                                  .arg(failed ? QStringLiteral(", %1 failed or stopped").arg(failed) : QString()));
         else if (status_->text().isEmpty() || status_->text().startsWith("Ready"))
-            status_->setText(ready ? QStringLiteral("Ready \u00b7 %1").arg(e->status_text())
-                                   : QStringLiteral("Ready when the learned ACES 2.0 model is loaded"));
+            status_->setText(model_ready   ? QStringLiteral("Ready \u00b7 %1").arg(e->status_text())
+                             : analytic_next ? QStringLiteral("Ready \u00b7 analytic reconstruction (no model needed)")
+                             : waiting == 0  ? QStringLiteral("Nothing waiting: Add to Queue puts the shot on screen here")
+                                             : QStringLiteral("Ready when the learned ACES 2.0 model is loaded"));
         was_running_ = false;
-        start_->setText("Start");
-        start_->setEnabled(ready && waiting > 0);
+        // 1.5 final (the Batch board): the button says what it does: "Render 3 shots".
+        start_->setText(waiting == 1 ? QStringLiteral("Render 1 shot") : waiting > 1 ? QStringLiteral("Render %1 shots").arg(waiting)
+                                                                                   : QStringLiteral("Render"));
+        start_->setEnabled(ready && waiting > 0 && !checking_);
         start_->setToolTip(ready ? QStringLiteral("Render every waiting shot, one after another")
                                  : QStringLiteral("Load the learned ACES 2.0 model first"));
     }
@@ -661,7 +905,7 @@ void BatchPage::show_selected() {
         }
         p_thumb_->setPixmap(thumb_for(*j).scaled(p_thumb_->size() * 2, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
         p_title_->setText(j->name.isEmpty() ? j->shot.title : j->name);
-        p_meta_->setText(j->shot.title + QStringLiteral(" \u00b7 ") + kind_text(*j) + QStringLiteral(" \u00b7 learned ACES 2.0"));
+        p_meta_->setText(j->shot.title + QStringLiteral(" \u00b7 ") + kind_text(*j) + (j->analytic ? QStringLiteral(" \u00b7 analytic reconstruction") : QStringLiteral(" \u00b7 learned ACES 2.0")));
         p_status_->setText(long_status(*j));
         const QJsonArray ew = j->edl.value("warnings").toArray();
         if (!ew.isEmpty()) {
