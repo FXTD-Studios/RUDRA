@@ -3761,6 +3761,76 @@ TEST(AppPlayback, AMovieIsDecodedInOrderWhilePlaying) {
     EXPECT_FALSE(log.contains("playback decodes frame by frame")) << log.toStdString();
     EXPECT_TRUE(log.contains("; analytic"));   // the default reconstruction plays too
 }
+
+// 11 Dec 2026 (Ahmed's log: an untagged AI movie's Clean compression copy, "played 0 frames in 9.0 s" three times): a
+// movie that tags no colour (no matrix, no range: AI video, web downloads, Clean compression's FFV1 copy of one) is
+// decoded in order like any other, with the per-frame path's pixels, and starting the decoder reads nothing of the
+// movie when the shot's stream is passed in. It ran ffprobe over every frame on the UI thread, then refused the movie.
+#include "rudra/media/still.hpp"   // the paused path's decoder, for the pixel check
+TEST(AppPlayback, AnUntaggedMovieIsDecodedInOrderAndStartsAtOnce) {
+    if (!rudra::find_executable("ffmpeg") || !rudra::find_executable("ffprobe")) GTEST_SKIP() << "no ffmpeg";
+    const auto dir = fresh_dir("playback-untagged");
+    std::filesystem::create_directories(dir);
+    const auto clip = dir / "untagged_clean.mkv";
+    const auto made = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x192:r=25:d=2",
+                                          "-pix_fmt", "yuv420p10le", "-c:v", "ffv1", clip.string()});
+    ASSERT_TRUE(made && made->exit_code == 0);
+    auto seq = open_sequence(clip.string());
+    ASSERT_TRUE(seq) << seq.error().message;
+    ASSERT_TRUE(seq->stream);
+    EXPECT_FALSE(seq->stream->color_space);   // the case: the matrix is not tagged
+    const int n = seq->count();
+    ASSERT_GE(n, 40);
+    QElapsedTimer t;
+    t.start();
+    auto f = app::MovieFeeder::start(clip, *seq->fps, 10, n, 0, 4, seq->stream);
+    ASSERT_TRUE(f) << f.error().message;
+    EXPECT_LT(t.elapsed(), 1000);   // the decoder is started; nothing of the movie is read first
+    auto img = (*f)->take(10, 4000);
+    ASSERT_TRUE(img);
+    ASSERT_EQ(img->width(), 320);
+    ASSERT_EQ(img->height(), 192);
+    // The paused path's pixels: both are ffmpeg's own conversion to RGB, whatever the movie tags.
+    auto file = sequence_frame_file(*seq, 10);
+    ASSERT_TRUE(file) << file.error().message;
+    auto still = decode_sdr_file(*file);
+    ASSERT_TRUE(still) << still.error().message;
+    const auto a = img->buffer().span();
+    const auto b = still->rgb.buffer().span();
+    ASSERT_EQ(a.size(), b.size());
+    float worst = 0.0f;
+    for (std::size_t i = 0; i < a.size(); ++i) worst = std::max(worst, std::abs(a[i] - b[i]));
+    EXPECT_LT(worst, 1.0f / 1023.0f);
+    (*f)->stop();
+    // Without the stream: its headers are read (no frame), and it decodes the same way.
+    auto g = app::MovieFeeder::start(clip, *seq->fps, 0, n, 0, 4);
+    ASSERT_TRUE(g) << g.error().message;
+    EXPECT_TRUE((*g)->take(0, 4000));
+    (*g)->stop();
+}
+
+// The window: Play on an untagged movie decodes it in order, not frame by frame, and frames are shown.
+TEST(AppPlayback, AnUntaggedMoviePlaysInOrderInTheWindow) {
+    if (!rudra::find_executable("ffmpeg") || !rudra::find_executable("ffprobe")) GTEST_SKIP() << "no ffmpeg";
+    QSettings().clear();
+    const auto dir = fresh_dir("playback-untagged-window");
+    std::filesystem::create_directories(dir);
+    const auto clip = dir / "untagged.mkv";
+    const auto made = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x192:r=25:d=2",
+                                          "-pix_fmt", "yuv420p", "-c:v", "ffv1", clip.string()});
+    ASSERT_TRUE(made && made->exit_code == 0);
+    app::MainWindow w(false);
+    w.open_source(QString::fromStdString(clip.string()));
+    ASSERT_GE(w.frame_count(), 40u);
+    ASSERT_TRUE(wait_for([&] { return w.frame_fields() != nullptr; }));
+    w.set_playback_realtime(false);   // every frame, for the count below
+    w.run("play");
+    ASSERT_TRUE(wait_for([&] { return w.playback_stats().shown >= 20; }, 8000));
+    w.run("play");
+    const QString log = w.log_panel()->plain_text();
+    EXPECT_FALSE(log.contains("playback decodes frame by frame")) << log.toStdString();
+    QSettings().clear();
+}
 #endif
 
 #ifdef RUDRA_HAVE_STILL_DECODE

@@ -1832,7 +1832,10 @@ void MainWindow::start_feeder(int at) {
     feeder_slot_->feeder.reset();
 #ifdef RUDRA_HAVE_STILL_DECODE
     if (!shot_video_ || at >= int(frames_.size())) return;
-    auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), preview_max_side_);
+    // 11 Dec 2026: the stream the shot read when it opened, so starting the decoder reads nothing of the movie here (the
+    // UI thread, at every Play and every turn of the loop); an untagged movie plays through it too (playback.cpp).
+    auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), preview_max_side_, 8,
+                                shot_video_->stream);
     if (f) {
         if ((*f)->scaled()) played_scaled_ = true;
         feeder_slot_->feeder = std::move(*f);
