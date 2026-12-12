@@ -3779,6 +3779,8 @@ TEST(AppPlayback, AnUntaggedMovieIsDecodedInOrderAndStartsAtOnce) {
     ASSERT_TRUE(seq) << seq.error().message;
     ASSERT_TRUE(seq->stream);
     EXPECT_FALSE(seq->stream->color_space);   // the case: the matrix is not tagged
+    if (seq->stream->pix_fmt != "yuv420p10le")   // a 2025 git build of ffmpeg wrote yuv420p when asked for 10 bits
+        GTEST_SKIP() << "the ffmpeg on PATH wrote " << seq->stream->pix_fmt << " when asked for yuv420p10le";
     const int n = seq->count();
     ASSERT_GE(n, 40);
     QElapsedTimer t;
@@ -3800,7 +3802,8 @@ TEST(AppPlayback, AnUntaggedMovieIsDecodedInOrderAndStartsAtOnce) {
     ASSERT_EQ(a.size(), b.size());
     float worst = 0.0f;
     for (std::size_t i = 0; i < a.size(); ++i) worst = std::max(worst, std::abs(a[i] - b[i]));
-    EXPECT_LT(worst, 1.0f / 1023.0f);
+    EXPECT_LT(worst, 1.0f / 1023.0f) << "the stream's pix_fmt '" << seq->stream->pix_fmt << "', the paused frame "
+                                     << file->string() << " read at " << still->bits << " bits";
     (*f)->stop();
     // Without the stream: its headers are read (no frame), and it decodes the same way.
     auto g = app::MovieFeeder::start(clip, *seq->fps, 0, n, 0, 4);
@@ -5049,6 +5052,89 @@ for line in sys.stdin:
     EXPECT_TRUE(w.aces_routed());
     QSettings().clear();
 #endif
+}
+
+// 11 Dec 2026 (audit M1): the learned playback cache belongs to the model that made it. Use on another package, or
+// another target, used to keep the old model's frames (RAM and the disk cache), so playback changed model mid-shot.
+TEST(AcesMaster, ThePlaybackCacheKeyNamesTheModelThatMadeTheFrames) {
+    QSettings().clear();
+    const auto root = aces_tmp("cache-key-model");
+    write_text(root / "a" / "manifest.json", aces_manifest(true, true).dump());
+    write_text(root / "b" / "manifest.json", aces_manifest(true, true).dump());
+    app::MainWindow w(false);
+    const auto cli = root / "no-such-rudra-native";   // the engine need not load: the key is what was asked for
+    w.aces_engine()->start({cli, root / "a", "libtorch", "cuda", 2});
+    const QString a = w.aces_cache_key();
+    w.aces_engine()->start({cli, root / "b", "libtorch", "cuda", 2});
+    const QString b = w.aces_cache_key();
+    w.aces_engine()->start({cli, root / "b", "libtorch", "cpu", 2});
+    const QString b_cpu = w.aces_cache_key();
+    EXPECT_NE(a, b);
+    EXPECT_NE(b, b_cpu);
+    // The same package updated in place (its manifest rewritten) is another model too.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    write_text(root / "b" / "manifest.json", aces_manifest(true, false).dump());
+    EXPECT_NE(w.aces_cache_key(), b_cpu);
+    QSettings().clear();
+}
+
+// 11 Dec 2026 (refactor of the disk cache's folder names): the names are what finds frames already on disk, so they
+// must not change. Written against the code before the refactor; both names are spelt out here on purpose.
+TEST(AcesMaster, TheDiskCacheFoldersKeepTheirNames) {
+    QSettings().clear();
+    const auto root = aces_tmp("disk-names");
+    auto& disk = app::DiskFrameCache::instance();
+    disk.set_root(QString::fromStdString((root / "diskcache").string()));
+    std::filesystem::create_directories(root / "frames");
+    for (const char* f : {"a.png", "b.png", "c.png"}) {
+        QImage img(4, 2, QImage::Format_RGB888);
+        img.fill(QColor(120, 110, 100));
+        ASSERT_TRUE(img.save(QString::fromStdString((root / "frames" / f).string())));
+    }
+    app::MainWindow w(false);
+    w.open_source(QString::fromStdString((root / "frames").string()), true);
+    ASSERT_TRUE(wait_for([&] { return w.frame_count() == 3; })) << w.problem().toStdString();
+    w.aces_cache_fresh();
+    // A folder shot is named by the folder (its own size and time) and every frame's size and time (the sequence
+    // identity; before the 11 Dec fix it was always empty, see aces_master.cpp sequence_identity).
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    for (const auto& f : w.frames()) {
+        const QFileInfo fi(app::from_path(f));
+        const qint64 v[2] = {fi.size(), fi.lastModified().toMSecsSinceEpoch()};
+        h.addData(QByteArrayView(reinterpret_cast<const char*>(v), sizeof v));
+    }
+    const QString seq = QStringLiteral("|seq:") + QString::fromLatin1(h.result().toHex().left(16));
+    const QString source = QFileInfo(QString::fromStdString((root / "frames").string())).absoluteFilePath();
+    const QString key = w.aces_cache_key();
+    // Paused (full-size) frames.
+    EXPECT_EQ(w.aces_full_disk_id(), app::DiskFrameCache::shot_id(key + seq + QStringLiteral("|full"), source));
+    // Playback frames: one put under the playback name is counted as cached.
+    const int W = 4, H = 2;
+    PlanarBuffer m(3, H, W), b(3, H, W), sd(3, H, W);
+    app::CachedFrame f{std::make_shared<const NetworkLinearImage>(m), std::make_shared<const NetworkLinearImage>(b),
+                       std::make_shared<const SdrImage>(sd), std::vector<float>(std::size_t(W) * H)};
+    EXPECT_EQ(w.aces_cached_frames(), 0);
+    disk.put(app::DiskFrameCache::shot_id(key + seq, source), 1, f);
+    EXPECT_EQ(w.aces_cached_frames(), 1);
+    disk.flush();
+    // A frame rendered again in place (same name, a new time), opened in a new window as after a restart: another
+    // folder, so the old render is not served (audit M1).
+    const QString before = w.aces_full_disk_id();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    {
+        QImage img(4, 2, QImage::Format_RGB888);
+        img.fill(QColor(10, 20, 30));
+        ASSERT_TRUE(img.save(QString::fromStdString((root / "frames" / "b.png").string())));
+    }
+    app::MainWindow w2(false);
+    w2.open_source(QString::fromStdString((root / "frames").string()), true);
+    ASSERT_TRUE(wait_for([&] { return w2.frame_count() == 3; })) << w2.problem().toStdString();
+    w2.aces_cache_fresh();
+    EXPECT_NE(w2.aces_full_disk_id(), before);
+    EXPECT_EQ(w2.aces_cached_frames(), 0);
+    disk.clear();
+    disk.set_root(QString());
+    QSettings().clear();
 }
 
 TEST(AcesMaster, EngineThatCannotLoadSaysWhy) {
@@ -11862,7 +11948,10 @@ TEST(Media, ARelinkedClipKeepsItsBinsColourAndSettings) {
     EXPECT_EQ(win.w.relink_offline_in(QString::fromStdString((dir / "new").string())), 1);
     EXPECT_NE(wl.find(now), nullptr);
     QSettings().remove("media/library");
-    std::filesystem::remove_all(dir);
+    // 12 Dec 2026: the window's look at the clip can still hold it on Windows, and remove_all then threw ("being used
+    // by another process") after every check had passed. The next run's fresh_dir clears what is left.
+    std::error_code left;
+    std::filesystem::remove_all(dir, left);
 }
 
 TEST(Media, TheListIsATableOfColumnsAndTheInspectorSaysWhatAClipIs) {

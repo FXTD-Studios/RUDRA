@@ -1832,6 +1832,12 @@ void MainWindow::start_feeder(int at) {
     feeder_slot_->feeder.reset();
 #ifdef RUDRA_HAVE_STILL_DECODE
     if (!shot_video_ || at >= int(frames_.size())) return;
+    // 11 Dec 2026 (audit C3): a movie whose frames are not evenly spaced plays through the per-frame path, which fetches
+    // each frame at its own time; this decoder starts at index / rate and would repeat or skip frames.
+    if (shot_video_->variable_rate) {
+        log("playback decodes frame by frame: the movie's frames are not evenly spaced (variable frame rate)");
+        return;
+    }
     // 11 Dec 2026: the stream the shot read when it opened, so starting the decoder reads nothing of the movie here (the
     // UI thread, at every Play and every turn of the loop); an untagged movie plays through it too (playback.cpp).
     auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), preview_max_side_, 8,

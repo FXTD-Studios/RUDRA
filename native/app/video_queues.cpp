@@ -118,6 +118,11 @@ void VideoQueues::pump() {
 #ifdef RUDRA_HAVE_STILL_DECODE
             r = run_video_queue(next.queue, next.retry, next.options);
 #endif
+            // 11 Dec 2026 (audit Mo5): a Stop while a queue runs is for that queue only (the header's "the running one").
+            // Before, the worker left with the others still pending: they read "waiting" with nothing running them
+            // until another export was added, then ran before it. Shutting down clears pending_ first, so the loop
+            // ends there. A Stop while one waits for the GPU keeps it queued, as before (Batch test of the lanes).
+            cancel_ = false;
             if (finished) finished(next.queue, r);
         }
     });

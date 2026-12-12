@@ -27,7 +27,7 @@ struct ExrTyped {
     std::vector<std::uint8_t> payload;
 };
 using ExrTypedAttributes = std::vector<ExrTyped>;
-// timeCode (SMPTE, timecode), framesPerSecond (rational) and reelName (string)
+// timeCode (SMPTE, timecode; above 30 fps none, the label in "rudra:timecode" instead), framesPerSecond (rational) and reelName (string)
 // for a frame; an invalid timecode leaves timeCode out, an empty reel reelName.
 ExrTypedAttributes exr_timecode_attributes(const std::string& timecode, double fps, const std::string& reel);
 

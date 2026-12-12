@@ -1142,6 +1142,9 @@ private:
     };
     std::vector<AcesCachedSide> aces_cache_side_;
     QString aces_cache_key_;
+    QString sequence_identity() const;   // 11 Dec 2026 (audit M1): every frame's size and time, for the disk cache
+    QString aces_disk_id_for(const QString& key, const QString& seq, const QString& suffix) const;   // the disk cache folder's name
+    QString aces_seq_id_;                // its value at the last cache refresh
     QString aces_disk_id_;            // 1.5: the disk cache's folder for aces_cache_key_ and the shot
     int aces_rt_waits_ = 0;           // ticks the disk was late
     std::size_t aces_cache_bytes_ = 0;

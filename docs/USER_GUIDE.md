@@ -239,10 +239,12 @@ changes until you click **Use** or **Auto**.
   - *Unknown (ACES inverse)*: RUDRA's default before 13 Oct 2026; projects
     saved with it keep it.
   - *ACES*, *filmic (Hable)*, *AgX*: CG renders and games with those tone mappers.
-  - *ACES 2 (SDR 100 nits)* (1.5): SDR made with the ACES 2.0 SDR view
-    (Rec.709, 100 nits), that view's neutral axis inverted exactly through
-    OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it came
-    7.3 dB PU21 closer to the HDR than the default at -3 EV. The older *ACES*
+  - *ACES 2 (SDR 100 nits, Experimental)* (1.5): SDR made with the ACES 2.0
+    SDR view (Rec.709, 100 nits), that view's neutral axis inverted exactly
+    through OpenColorIO and applied to each channel. On Netflix *Meridian*
+    frames made through ACES 2 it came 7.3 dB PU21 closer to the HDR than the
+    default at -3 EV. Experimental: saturated highlights come out far brighter,
+    and shifted in hue, than OpenColorIO's full inverse gives. The older *ACES*
     entry, a curve fit, stays as it was.
   - *Reinhard* (1.5): the simple Reinhard tone curve (white at 11.2), inverted
     exactly; renders and games that use it.
@@ -373,7 +375,7 @@ need, **Calibration** and Region exposure.
   block to inspect it; ◀ ▶ step, **Worst block** jumps there, Space pauses,
   Esc closes. When the scan ends, a card gives the share of blocky shadow
   blocks and goes on to **Clean the shadows** (or **Check the whole shot**).
-- **Dead pixels** (1.5, Picture health › **Dead pixels**). Reads frames from
+- **Dead pixels** (1.5, Experimental, Picture health › **Dead pixels**). Reads frames from
   across the whole shot and finds hot, stuck and dead sensor pixels where they
   show best (on black too), also when the debayer or a codec has spread one
   over a few pixels or two sit side by side; the fix takes out the whole spot.
@@ -382,7 +384,10 @@ need, **Calibration** and Region exposure.
   tick **Fix this one**. On a shot that does not move at all it keeps only
   pixel-sharp spots, and says when it cannot tell. Click any other pixel to
   add one by hand. The fix reaches every render: movies (HDR10, HLG, ProRes)
-  and the Queue too.
+  and the Queue too. Experimental: on held-out footage it missed its test and
+  once took a real small light for a stuck pixel, so **Watch for new ones on
+  every import** is off unless you turn it on; check what it marks before
+  **Fix**.
 - **Mode** (1 2 3 4): what the model may change: *All*, *Highlights*,
   *Shadows*, or *Off* (the baseline alone).
 - **Strength** ([ and ]): how much of the model's residual is added.

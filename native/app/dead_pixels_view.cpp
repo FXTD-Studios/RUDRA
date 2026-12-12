@@ -197,7 +197,7 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
     v->setSpacing(14);
 
     auto* top = new QHBoxLayout;
-    auto* title = new QLabel(QStringLiteral("Dead pixels"), content);
+    auto* title = new QLabel(QStringLiteral("Dead pixels (Experimental)"), content);   // audit Mo7, 11 Dec 2026
     title->setObjectName(QStringLiteral("deadTitle"));
     top->addWidget(title);
     top->addStretch(1);

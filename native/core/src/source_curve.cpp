@@ -329,7 +329,7 @@ std::string_view source_curve_label(SourceCurve c) noexcept {
         case SourceCurve::Bt1886Shadows: return "BT.1886 shadows";
         case SourceCurve::Bt1886Shoulder: return "BT.1886 shoulder";
         case SourceCurve::Reinhard: return "Reinhard";
-        case SourceCurve::Aces2Sdr: return "ACES 2 (SDR 100 nits)";
+        case SourceCurve::Aces2Sdr: return "ACES 2 (SDR 100 nits, Experimental)";   // audit M5, 11 Dec 2026
         default: return "Unknown";
     }
 }
@@ -345,7 +345,7 @@ std::string_view source_curve_detail(SourceCurve c) noexcept {
         case SourceCurve::Bt1886Shadows: return "BT.1886, measured real-SDR blacks below code 40";
         case SourceCurve::Bt1886Shoulder: return "BT.1886, an ACES-style highlight shoulder rolled out above code 165 (+2 stops at white)";
         case SourceCurve::Reinhard: return "x (1 + x / 11.2\u00b2) / (1 + x), inverted exactly";
-        case SourceCurve::Aces2Sdr: return "the ACES 2.0 SDR 100-nit view (Rec.709), its neutral axis inverted with OpenColorIO";
+        case SourceCurve::Aces2Sdr: return "the ACES 2.0 SDR 100-nit view (Rec.709), its neutral axis inverted with OpenColorIO and applied to each channel (Experimental: saturated highlights come out far brighter, and shifted in hue, than OpenColorIO's full inverse gives)";
         default: return "ACES, as before";
     }
 }

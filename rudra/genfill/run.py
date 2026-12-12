@@ -781,6 +781,27 @@ class _Writer:
                 self.pool.shutdown(wait=True)
 
 
+
+def _cut_thumb(codes: np.ndarray) -> np.ndarray:
+    """A frame's 8-bit codes as 16 x 9 block means of their luma (the cut test's picture)."""
+    y = codes.astype(np.float32) @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    h, w = y.shape
+    ys, xs = np.linspace(0, h, 10).astype(int), np.linspace(0, w, 17).astype(int)
+    return np.array([[y[ys[r]:max(ys[r + 1], ys[r] + 1), xs[c]:max(xs[c + 1], xs[c] + 1)].mean() for c in range(16)]
+                     for r in range(9)], np.float32)
+
+
+def is_cut(a: np.ndarray, b: np.ndarray) -> bool:
+    """11 Dec 2026 (audit M3): a cut between two frames' thumbnails, as the native motion clean decides it
+    (motion_clean_cut): the block means stop correlating (below 0.4), or, with a flat frame on either side (a fade to
+    black), the level jumps by more than 30 codes. A fade, a pan or a flash that keeps the layout is not a cut."""
+    va, vb = float(a.var()), float(b.var())
+    if va < 1.0 or vb < 1.0:
+        return abs(float(a.mean()) - float(b.mean())) > 30.0
+    c = float(np.mean((a - a.mean()) * (b - b.mean())) / np.sqrt(va * vb))
+    return c < 0.4
+
+
 def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, window=33, overlap=8,
                 max_area=832 * 480, emit=None, cancel=None, pattern='*.exr', brightness=None,
                 region=None, fallback: str = 'none', focus: str = 'frame', rerender: Rerender | None = None,
@@ -1086,6 +1107,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         pending = entry
 
     finisher, writer = _Finisher(finish_frame, pipeline), _Writer(pipeline)
+    cut_thumbs: dict = {}
     stats['pipeline'] = bool(pipeline)
     try:
         for wi, (start, new, end) in enumerate(plan):
@@ -1103,6 +1125,14 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                     if frs[i]['ap1'].shape[:2] != (H, W):
                         raise ValueError(f'{frames[i]}: size differs from the first frame')
                     codes[i] = codes_of(i, frs[i])
+                    # 11 Dec 2026 (audit M3): one shot per fill. The windows, the mask and brightness averages, the
+                    # settled weights and the re-render's held fill all run on from frame to frame; across a cut they
+                    # carried the last shot into the next (a weight of 0.10 written as 0.70, 0.55, 0.44 ...).
+                    if i not in cut_thumbs:
+                        cut_thumbs[i] = _cut_thumb(codes[i])
+                        if i - 1 in cut_thumbs and is_cut(cut_thumbs[i - 1], cut_thumbs[i]):
+                            raise ValueError(f'{frames[i]}: the master cuts to another shot here (after {frames[i - 1]}); '
+                                             'AI fill fills one shot at a time: give it each shot on its own')
                     if i not in masks:
                         hi, lo = tmask(codes[i])
                         if inside is not None:                # --focus region: nothing is drawn outside the box

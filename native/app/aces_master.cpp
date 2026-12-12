@@ -1,4 +1,6 @@
 #include "aces_master.hpp"
+
+#include <QCryptographicHash>
 #include "disk_cache.hpp"
 #include "startup.hpp"
 #include "log_panel.hpp"
@@ -1223,10 +1225,37 @@ bool aces_write_frame_files(const CachedFrame& f, const QString& model_path, con
 }
 }  // namespace
 
-QString MainWindow::aces_full_disk_id() const {
+// 11 Dec 2026 (audit M1): an image sequence's disk cache folder was named by its first frame's size and time alone, so
+// frames rendered again in place (same names) after the first were served from the old render. Every frame's size and
+// modification time now go into the name (a stat each, once per cache refresh, not per frame shown). A movie is one
+// file and DiskFrameCache::shot_id already has its size and time.
+//
+// 11 Dec 2026 (refactor of the folder names, found by its characterization test): the first version returned nothing
+// whenever shot_sources_ was set, and an open shot always sets it (a folder: the folder; frames or stills: every
+// file), so the identity was always empty and frames rendered again in place were still served from the old render.
+// It is now made for every shot of more than one frame that is not a movie.
+QString MainWindow::sequence_identity() const {
+    if (shot_video_ || frames_.size() < 2) return {};
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    for (const auto& f : frames_) {
+        const QFileInfo fi(qp(f));
+        const qint64 v[2] = {fi.size(), fi.lastModified().toMSecsSinceEpoch()};
+        h.addData(QByteArrayView(reinterpret_cast<const char*>(v), sizeof v));
+    }
+    return QStringLiteral("|seq:") + QString::fromLatin1(h.result().toHex().left(16));
+}
+
+// The disk cache's folder for this shot under `key`: the one place its name is made (playback frames with no suffix,
+// paused full-size frames with "|full"). The name is what finds frames already on disk, so it must not change.
+QString MainWindow::aces_disk_id_for(const QString& key, const QString& seq, const QString& suffix) const {
     if (frames_.empty()) return {};
     const QString source = !shot_sources_.empty() ? qp(shot_sources_.front()) : qp(frames_.front());
-    return DiskFrameCache::shot_id(aces_cache_key() + QStringLiteral("|full"), source);
+    return DiskFrameCache::shot_id(key + seq + suffix, source);
+}
+
+QString MainWindow::aces_full_disk_id() const {
+    const QString key = aces_cache_key();
+    return aces_disk_id_for(key, key == aces_cache_key_ ? aces_seq_id_ : sequence_identity(), QStringLiteral("|full"));
 }
 
 void MainWindow::aces_request(int index) {
@@ -1474,8 +1503,8 @@ void MainWindow::aces_cache_fresh() {
         aces_cache_bytes_ = 0;
         aces_cache_key_ = key;
         DiskFrameCache::instance().cancel_reads();
-        const QString source = !shot_sources_.empty() ? qp(shot_sources_.front()) : frames_.empty() ? QString() : qp(frames_.front());
-        aces_disk_id_ = frames_.empty() ? QString() : DiskFrameCache::shot_id(key, source);
+        aces_seq_id_ = sequence_identity();   // once per refresh: a stat per frame
+        aces_disk_id_ = aces_disk_id_for(key, aces_seq_id_, QString());
     }
 }
 
@@ -1632,7 +1661,20 @@ QString MainWindow::aces_cache_key() const {
                              ? QStringLiteral("band%1/%2").arg(st.value("aces/tauHigh", 254).toInt()).arg(st.value("aces/tauLow", 5).toInt())
                              : QStringLiteral("noband");
     const QString clean = st.value("aces/cleanShadows", false).toBool() ? QStringLiteral("|clean") : QString();
-    return shot_trim_key() + "|" + QString::fromStdString(aces_v2::trims_text(aces_trims_)) + "|" + aces_monitor_ + "|" +
+    // 11 Dec 2026 (audit M1): the model that makes the frames is part of what they are. Without it, Use on another
+    // package (about_models.cpp) or another target (CUDA, CPU) kept serving the frames the old one made, from RAM and
+    // from the disk cache, so playback switched model inside the shot. The package's manifest is stat'ed, not read:
+    // a package updated in place gets a new key too.
+    QString model = QStringLiteral("|no-engine");
+    if (aces_engine_) {
+        const auto& c = aces_engine_->config();
+        const QFileInfo manifest(QString::fromStdU16String((c.package / "manifest.json").u16string()));
+        model = QLatin1Char('|') + QString::fromStdU16String(c.package.u16string()) + QLatin1Char('|') +
+                QString::number(manifest.size()) + QLatin1Char('|') +
+                QString::number(manifest.lastModified().toMSecsSinceEpoch()) + QLatin1Char('|') +
+                QString::fromStdString(c.runtime) + QLatin1Char('|') + QString::fromStdString(c.device);
+    }
+    return shot_trim_key() + model + "|" + QString::fromStdString(aces_v2::trims_text(aces_trims_)) + "|" + aces_monitor_ + "|" +
            aces_source_display_ + "|" + QString::number(play_state_->side.load()) + "|" + band + clean + "|" +
            QString::fromUtf8(QJsonDocument(aces_region_field()).toJson(QJsonDocument::Compact)) + "|" +
            QString::fromUtf8(exr_input_id(exr_input_).data(), int(exr_input_id(exr_input_).size()));   // 1.3.3

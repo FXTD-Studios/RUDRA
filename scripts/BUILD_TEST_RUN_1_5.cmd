@@ -48,6 +48,10 @@ rem missing). So the tests run with the build's own DLL folders first and conda'
 rem started afterwards with the PATH as it was.
 set "PATH_BEFORE=%PATH%"
 set "TESTPATH=%CD%\%B%\app\Release;%CD%\%B%\tests\Release"
+rem 12 Dec 2026: the ffmpeg RUDRA ships (beside the app) comes first, so the tests read movies as the app does. The
+rem app puts it first itself (use_bundled_tools); without this the tests took the first ffmpeg on PATH, a 2025 git
+rem build that writes an 8-bit file when asked for 10 bits.
+if exist "%B%\app\Release\ffmpeg\ffmpeg.exe" set "TESTPATH=%CD%\%B%\app\Release\ffmpeg;%TESTPATH%"
 if exist "tmp\native_deps\opencv-4.10.0\opencv\build\x64\vc16\bin\opencv_world4100.dll" set "TESTPATH=%TESTPATH%;%CD%\tmp\native_deps\opencv-4.10.0\opencv\build\x64\vc16\bin"
 if exist "tmp\native_deps\ocio-2.5.2\bin" set "TESTPATH=%TESTPATH%;%CD%\tmp\native_deps\ocio-2.5.2\bin"
 if exist "tmp\native_deps\Qt\6.8.3\msvc2022_64\bin\Qt6Core.dll" set "TESTPATH=%TESTPATH%;%CD%\tmp\native_deps\Qt\6.8.3\msvc2022_64\bin"

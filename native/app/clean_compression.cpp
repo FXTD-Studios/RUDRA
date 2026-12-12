@@ -962,6 +962,17 @@ void MainWindow::clean_compression() {
     const QString copy = movie ? QDir(dir).filePath(QFileInfo(source).completeBaseName() + QStringLiteral("_clean.mkv"))
                                : stills.size() == 1 ? QDir(dir).filePath(QFileInfo(stills.front()).completeBaseName() + ".png")
                                                     : dir;
+    // 11 Dec 2026 (audit M9): a movie is written under a name of this run's own and renamed to the copy only when it is
+    // whole. Stop then Clean again with the same settings started a second encoder on the copy's path while the
+    // first could still be finishing it, and the stop's delayed remove (3 s later) could delete the new run's copy,
+    // whose sidecar then said a copy existed. Parts a stopped run left behind (Windows keeps a file its writer still
+    // holds) are cleared here; one still held stays until the next run.
+    const QString part = movie ? QDir(dir).filePath(QFileInfo(source).completeBaseName() +
+                                                    QStringLiteral("_clean.part-%1.mkv").arg(QDateTime::currentMSecsSinceEpoch()))
+                               : copy;
+    if (movie)
+        for (const QString& old : QDir(dir).entryList({QFileInfo(source).completeBaseName() + QStringLiteral("_clean.part-*.mkv")}, QDir::Files))
+            QFile::remove(QDir(dir).filePath(old));
     CleanSidecar side{QFileInfo(source).absoluteFilePath(), clean_filter(qp), qp, mean[0], mean[at], true,
                       movie ? int(frames_.size()) : int(stills.size()), QDateTime::currentDateTime().toString(Qt::ISODate)};
     side.shadows = shadows;
@@ -1004,7 +1015,7 @@ void MainWindow::clean_compression() {
                        QStringLiteral("busy"));
     cleaning_ = true;
     clean_stop_ = std::make_shared<std::atomic<bool>>(false);
-    clean_copy_ = copy;
+    clean_copy_ = part;   // what a Stop removes: this run's own file, never a finished copy
     sync_checks();
     sync_compression_status();   // the Source card's row says Stop now
     // One ffmpeg after another: the movie, or each still.
@@ -1026,15 +1037,15 @@ void MainWindow::clean_compression() {
             if (rate.isEmpty() || rate.startsWith(QLatin1Char('0'))) rate = QString::number(shot_video_->fps.value_or(24.0), 'f', 6);
             const QString chroma = chroma_of(pix);
             motion_job->decode = clean_decode_arguments(source, qp, chroma);
-            motion_job->encode = clean_encode_arguments(source, copy, w, h, rate, shadows, chroma, colour);
+            motion_job->encode = clean_encode_arguments(source, part, w, h, rate, shadows, chroma, colour);
             motion_job->w = w, motion_job->h = h, motion_job->chroma = chroma, motion_job->sigma = motion_clean_sigma(shadows);
             motion_job->log_dir = dir;
-            motion_job->fallback = clean_movie_arguments(source, copy, qp, shadows, pix);
+            motion_job->fallback = clean_movie_arguments(source, part, qp, shadows, pix);
             jobs->push_back(QStringList{QString::fromLatin1(kMotionJob)});
         } else {
-            jobs->push_back(clean_movie_arguments(source, copy, qp, shadows, pix));
+            jobs->push_back(clean_movie_arguments(source, part, qp, shadows, pix));
         }
-        plain->push_back(clean_movie_arguments(source, copy, std::max(qp, 2), ShadowClean::Off));
+        plain->push_back(clean_movie_arguments(source, part, std::max(qp, 2), ShadowClean::Off));
     } else {
         for (const auto& s : stills) {
             const QString out = QDir(dir).filePath(QFileInfo(s).completeBaseName() + ".png");
@@ -1047,11 +1058,22 @@ void MainWindow::clean_compression() {
     const std::weak_ptr<std::function<void(int)>> weak_next = next;
     QPointer<MainWindow> self(this);
     const auto stop = clean_stop_;
-    *next = [self, ffmpeg, jobs, plain, weak_next, total, movie, copy, sidep, motion_job, stop](int i) {
+    *next = [self, ffmpeg, jobs, plain, weak_next, total, movie, copy, part, sidep, motion_job, stop](int i) {
         if (!self) return;
         if (stop->load()) return;   // stopped: stop_clean_compression has said so and tidied up
         if (i >= int(jobs->size())) {
             self->cleaning_ = false;
+            if (movie && part != copy) {   // 11 Dec 2026 (audit M9): whole now, so it becomes the copy
+                QFile::remove(copy);
+                if (!QFile::rename(part, copy)) {
+                    QFile::remove(part);
+                    self->log(QStringLiteral("Clean compression: the cleaned copy could not be moved into place (%1)")
+                                  .arg(QDir::toNativeSeparators(copy)));
+                    self->compression_status(QStringLiteral("Cleaning failed (see the log); the shot is the original"), QStringLiteral("warn"));
+                    self->sync_checks();
+                    return;
+                }
+            }
             write_clean_sidecar(copy, *sidep);
             self->log(QStringLiteral("Clean compression: done; the cleaned copy is the shot now (Reconstruct > Clean "
                                      "compression again goes back to the original)"));
@@ -1112,7 +1134,7 @@ void MainWindow::clean_compression() {
             self->compression_status(QStringLiteral("Compression artifacts found (block grid %1): cleaning them, frame %2 of %3")
                                          .arg(sidep->grid_before, 0, 'f', 2).arg(f).arg(total), QStringLiteral("busy"));
         });
-        QObject::connect(p, &QProcess::finished, p, [self, p, i, next, total, movie, jobs, plain, sidep, stop](int code, QProcess::ExitStatus st) {
+        QObject::connect(p, &QProcess::finished, p, [self, p, i, next, total, movie, jobs, plain, sidep, stop, part](int code, QProcess::ExitStatus st) {
             p->deleteLater();
             if (!self || stop->load()) return;   // stopped: stop_clean_compression has tidied up
             if (st != QProcess::NormalExit || code != 0) {
@@ -1131,6 +1153,7 @@ void MainWindow::clean_compression() {
                     return;
                 }
                 self->cleaning_ = false;
+                if (movie) QFile::remove(part);   // 11 Dec 2026 (audit M9): no half-written file left in the cache
                 self->log(QStringLiteral("Clean compression: ffmpeg failed: %1").arg(err));
                 self->statusBar()->showMessage(QStringLiteral("Clean compression failed (see the log)"), 8000);
                 self->compression_status(QStringLiteral("Cleaning failed (see the log); the shot is the original"), QStringLiteral("warn"));
@@ -1155,7 +1178,8 @@ void MainWindow::stop_clean_compression() {
     }
     cleaning_ = false;
     clean_compare_pending_ = false;
-    // The unfinished copy: a movie's file, or a folder of stills without its sidecar (never read as a copy). The motion
+    // The unfinished copy: a movie's own part file (11 Dec 2026, audit M9: never the finished copy's path, so a new run
+    // started at once is never touched), or a folder of stills without its sidecar (never read as a copy). The motion
     // clean's worker may still be writing for a moment; its ffmpeg ends as soon as the worker sees the stop.
     const QString copy = clean_copy_;
     if (!copy.isEmpty() && QFileInfo(copy).isFile()) {
@@ -1177,7 +1201,10 @@ namespace rudra::app {
 // ---- 1.5 final (4 Dec 2026, design audit): the dead pixel fixer --------------------------------------------------------
 
 namespace {
-bool g_dead_watch_default = true;
+// 11 Dec 2026 (audit Mo7): off until the finder passes a held-out gate. A1 (10 Dec, registered before it ran) failed
+// all four gates, among them a real thin highlight reported as stuck without a doubt, which the fix would have
+// painted over in the master. The user can still turn the watch on in Dead pixels.
+bool g_dead_watch_default = false;
 }  // namespace
 void set_dead_watch_default_for_tests(bool on) { g_dead_watch_default = on; }
 bool dead_watch_default() { return g_dead_watch_default; }

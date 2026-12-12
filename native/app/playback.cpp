@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "rudra/media/sequence.hpp"
 #include "rudra/media/video_decode.hpp"
 #include "rudra/media/video_probe.hpp"
 #include "rudra/platform/process.hpp"
@@ -46,9 +47,9 @@ Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::p
     // frame (its timing check) on the UI thread at each Play and each turn of the loop, about 10 s for 130 frames of
     // FFV1 1080p with the app frozen (the Stop clicked meanwhile came straight after); and then a refusal of a movie
     // that tags no matrix or range, so such a movie never played in order. Neither is needed: ffmpeg converts to RGB
-    // here exactly as the per-frame path does (media/sequence.cpp, its own conversion whatever the tags say; the
-    // frames are the same bits), so the tags are not this decoder's to check, and the shot read the size from the
-    // stream's headers when it opened.
+    // here exactly as the per-frame path does (media/sequence.cpp, through video_rgb_scale_options: the stream's own
+    // matrix and range, BT.709 for an untagged HD movie; the frames are the same bits), so the tags are not this
+    // decoder's to refuse on, and the shot read the size from the stream's headers when it opened.
     VideoStreamInfo st;
     if (stream) st = *stream;
     else {
@@ -66,7 +67,7 @@ Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::p
     char ss[64];
     std::snprintf(ss, sizeof ss, "%.6f", start / std::max(fps, 1e-6));
     // As the per-frame path decodes (media/sequence.cpp): the first video
-    // stream, ffmpeg's own conversion to RGB, accurate seek; raw 16-bit RGB.
+    // stream, its own matrix and range (11 Dec 2026, audit C2), accurate seek; raw 16-bit RGB.
     std::vector<std::string> argv = {ffmpeg->string(), "-v", "error", "-nostdin", "-threads", "0", "-accurate_seek",
                                      "-ss", ss, "-i", movie.string(), "-map", "0:v:0", "-frames:v",
                                      std::to_string(count - start)};
@@ -75,11 +76,17 @@ Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::p
     // small. The size is fit_max_side's, so the frames line up with the
     // paused path's; the stop decodes the frame again through that path.
     bool scaled = false;
+    // 11 Dec 2026 (audit C2): the movie's own matrix and range, exactly as the per-frame path reads it
+    // (video_rgb_scale_options; an untagged HD movie through BT.709), in the same scale as the preview's size.
+    const std::string colour = video_rgb_scale_options(st);
     if (max_side > 0 && std::max(w, h) > max_side) {
         const double ratio = double(max_side) / double(std::max(h, w));
         const int nw = std::max(1, int(double(w) * ratio)), nh = std::max(1, int(double(h) * ratio));
-        argv.insert(argv.end(), {"-vf", "scale=" + std::to_string(nw) + ":" + std::to_string(nh) + ":flags=area"});
+        argv.insert(argv.end(), {"-vf", "scale=" + std::to_string(nw) + ":" + std::to_string(nh) + ":flags=area" +
+                                            (colour.empty() ? std::string() : ":" + colour)});
         w = nw, h = nh, scaled = true;
+    } else if (!colour.empty()) {
+        argv.insert(argv.end(), {"-vf", "scale=" + colour});
     }
     argv.insert(argv.end(), {"-f", "rawvideo", "-pix_fmt", "rgb48le", "-"});
     const auto log = std::filesystem::temp_directory_path() / "rudra-playback-decode.log";

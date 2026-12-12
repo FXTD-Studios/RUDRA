@@ -8,6 +8,7 @@
 #include "rudra/platform/process.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdlib>
 
@@ -406,17 +407,58 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
         const double num = std::strtod(a.c_str(), &e1), den = std::strtod(b.c_str(), &e2);
         if (e1 && *e1 == '\0' && e2 && *e2 == '\0' && !a.empty() && !b.empty()) fps = den != 0 ? num / den : 24.0;
     }
-    int count = 0;
+    // 11 Dec 2026 (audit C3): the count and each frame's own time from the packets' timestamps, in one pass of
+    // ffprobe that decodes nothing (as -count_packets did). A frame is then fetched at its own time, so a movie whose
+    // frames are not evenly spaced (a phone that dropped frames) gives every frame once, in order; seeking to
+    // index / average rate repeated some frames and skipped others.
+    std::vector<double> pts;
+    bool pts_known = true;
     {
-        const std::string counted = first_line({"-count_packets", "-show_entries", "stream=nb_read_packets"});
-        char* e = nullptr;
-        const long n = std::strtol(counted.c_str(), &e, 10);
-        if (!counted.empty() && e && *e == '\0') count = int(n);
+        auto r = run_process({"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                              "-of", "csv=p=0", utf8_of(path)});
+        if (r && r->exit_code == 0) {
+            std::size_t at = 0;
+            while (at < r->out.size()) {
+                std::size_t end = r->out.find('\n', at);
+                if (end == std::string::npos) end = r->out.size();
+                const std::string line = strip(r->out.substr(at, end - at), " \t\r,");
+                at = end + 1;
+                if (line.empty()) continue;
+                char* e = nullptr;
+                const double v = std::strtod(line.c_str(), &e);
+                if (e && *e == '\0' && std::isfinite(v)) pts.push_back(v);
+                else pts_known = false;   // N/A: a packet without a time
+            }
+        }
     }
+    const int count = int(pts.size());
     if (!count) return make_error(ErrorCode::NotFound, "ffprobe found no video frames in " + utf8_of(path.filename()));
     seq.fps = fps;
-    const std::string resolved = utf8_of(fs::weakly_canonical(fs::absolute(path, ec), ec));
-    const std::string token = sha1_hex(std::as_bytes(std::span(resolved.data(), resolved.size()))).substr(0, 12);
+    if (pts_known) {
+        std::sort(pts.begin(), pts.end());   // decode order to display order
+        double start = pts.front();
+        const std::string fmt_start = first_line({"-show_entries", "format=start_time"});
+        if (char* e = nullptr; !fmt_start.empty()) {
+            const double t0 = std::strtod(fmt_start.c_str(), &e);
+            if (e && *e == '\0' && std::isfinite(t0) && t0 <= pts.front()) start = t0;   // -ss counts from here
+        }
+        const double period = 1.0 / std::max(fps, 1e-6);
+        for (int i = 0; i < count; ++i) {
+            seq.frame_times.push_back(pts[std::size_t(i)] - start);
+            if (std::fabs((pts[std::size_t(i)] - pts.front()) - double(i) * period) > 0.5 * period) seq.variable_rate = true;
+        }
+    }
+    // 11 Dec 2026 (audit C1): the cache is this file's, not this path's: its size and modification time are in the
+    // folder's name, so a movie rendered again at the same path never shows (or masters) the old movie's frames.
+    std::string identity = utf8_of(fs::weakly_canonical(fs::absolute(path, ec), ec));
+    {
+        std::error_code e2;
+        const auto size = fs::file_size(path, e2);
+        const auto when = fs::last_write_time(path, e2).time_since_epoch().count();
+        identity += "|" + std::to_string(e2 ? 0 : size) + "|" + std::to_string(e2 ? 0 : (long long)when) + "|" +
+                    std::to_string(count);
+    }
+    const std::string token = sha1_hex(std::as_bytes(std::span(identity.data(), identity.size()))).substr(0, 16);
     seq.cache = fs::temp_directory_path() / "rudra_seq" / token;
     fs::create_directories(seq.cache, ec);
     for (int i = 0; i < count; ++i) {
@@ -435,6 +477,25 @@ std::string FrameSequence::name_of(int index) const {
     return utf8_of(path.stem()) + n;
 }
 
+std::string video_rgb_scale_options(const std::optional<VideoStreamInfo>& stream) {
+    if (!stream) return {};
+    const std::string& pix = stream->pix_fmt;
+    if (pix.rfind("rgb", 0) == 0 || pix.rfind("bgr", 0) == 0 || pix.rfind("gbr", 0) == 0 || pix.rfind("argb", 0) == 0 ||
+        pix.rfind("abgr", 0) == 0 || pix.rfind("gray", 0) == 0 || pix.rfind("ya", 0) == 0)
+        return {};
+    const std::string cs = stream->color_space.value_or("");
+    std::string matrix;
+    if (cs == "bt709") matrix = "bt709";
+    else if (cs == "bt2020nc" || cs == "bt2020c") matrix = "bt2020";
+    else if (cs == "smpte170m" || cs == "bt470bg") matrix = "bt601";
+    else if (cs == "smpte240m") matrix = "smpte240m";
+    else if (cs == "fcc") matrix = "fcc";
+    else matrix = stream->height >= 720 || stream->width > 1024 ? "bt709" : "bt601";   // untagged, or not one swscale has
+    const std::string cr = stream->color_range.value_or("");
+    const bool full = cr == "pc" || (cr != "tv" && pix.rfind("yuvj", 0) == 0);
+    return "in_color_matrix=" + matrix + ":in_range=" + (full ? "full" : "limited") + ":out_range=full";
+}
+
 Result<fs::path> sequence_frame_file(const FrameSequence& seq, int index) {
     if (index < 0 || index >= seq.count())
         return make_error(ErrorCode::InvalidArgument,
@@ -443,14 +504,27 @@ Result<fs::path> sequence_frame_file(const FrameSequence& seq, int index) {
     if (seq.kind == "frames") return cached;
     std::error_code ec;
     if (fs::is_regular_file(cached, ec)) return cached;
-    // _extract: one frame, by seeking rather than decoding everything before it.
-    const double when = index / std::max(seq.fps.value_or(24.0), 1e-6);
+    // _extract: one frame, by seeking rather than decoding everything before it. 11 Dec 2026 (audit C3): to the frame's
+    // own time, a quarter of a frame early, so accurate seeking lands on it whatever the rounding; index / fps when the
+    // packets had no times.
+    const double fps = std::max(seq.fps.value_or(24.0), 1e-6);
+    const double when = std::size_t(index) < seq.frame_times.size()
+                             ? std::max(0.0, seq.frame_times[std::size_t(index)] - 0.25 / fps)
+                             : index / fps;
     char ss[64];
     std::snprintf(ss, sizeof ss, "%.6f", when);
     fs::path partial = cached;
     partial.replace_extension(".tmp.png");
-    auto r = run_process({"ffmpeg", "-v", "error", "-y", "-accurate_seek", "-ss", ss, "-i", utf8_of(seq.path),
-                          "-frames:v", "1", utf8_of(partial)});
+    std::vector<std::string> argv = {"ffmpeg", "-v", "error", "-y", "-accurate_seek", "-ss", ss, "-i", utf8_of(seq.path)};
+    // 11 Dec 2026 (audit C2): the video's own matrix and range (untagged: BT.709 from 720 lines), not ffmpeg's default.
+    if (const std::string vf = video_rgb_scale_options(seq.stream); !vf.empty()) argv.insert(argv.end(), {"-vf", "scale=" + vf});
+    // 12 Dec 2026: a movie of more than 8 bits is written at 16 bits, as the played path reads it (rgb48le). Left to
+    // choose, the PNG encoder of some ffmpeg builds (gyan.dev 2025-01-05 git, first on PATH on the Windows test run of
+    // 11 Dec) picks rgb24, so the paused frame lost its low bits and stepped against the playing one. The bundled
+    // ffmpeg 7.1.1 already picks rgb48be here; an 8-bit movie is left as it was.
+    if (seq.stream && pix_fmt_above_8_bits(seq.stream->pix_fmt)) argv.insert(argv.end(), {"-pix_fmt", "rgb48be"});
+    argv.insert(argv.end(), {"-frames:v", "1", utf8_of(partial)});
+    auto r = run_process(argv);
     if (!r || r->exit_code != 0 || !fs::is_regular_file(partial, ec)) {
         fs::remove(partial, ec);
         std::string last = "unknown error";

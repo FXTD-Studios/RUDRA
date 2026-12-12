@@ -867,6 +867,10 @@ void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& 
     output->appendOption("Scene-linear ACEScg (1.0 = 203 nits)");
     output->appendOption("PQ Rec.2020 (ST 2084)");
     output->setDefault(0);
+    // 11 Dec 2026 (audit Mo6): one Output for the whole clip. The host is told the output colourspace once
+    // (output_colourspace reads it without a time) while render read it per frame, so a key on Output gave PQ frames
+    // the host took as linear, or the reverse.
+    output->setAnimates(false);
     desc.addClipPreferencesSlaveParam(*output);   // 1.3.2: Output decides the colourspace the host takes the output in
 
     // The luminance limit (26 Nov 2026): the app's Reconstruct > Region, on both routes and for AI fill.

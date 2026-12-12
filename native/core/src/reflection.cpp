@@ -62,21 +62,36 @@ std::vector<float> gauss_kernel(float sigma) {
 }
 
 // Separable Gaussian, borders reflected (OpenCV's BORDER_REFLECT_101).
+// A5 (11 Dec 2026): the horizontal pass runs the taps outside and the pixels inside, as the vertical pass
+// always did, so the compiler uses vector instructions on the pixels whose taps all fall inside the row;
+// only the r pixels at each end read through the reflected index. Every pixel still adds the same products
+// in the same order (0, then tap 0, 1, 2 ...) and the build keeps multiplies and adds apart (-ffp-contract=off;
+// MSVC's /fp:precise), so the result is the same float for float as before. With the envelope below: a 1080p
+// frame 29-35 % sooner, 4K 13 % (the A5 bench, 11 Dec; 4K's time is the veil smoothing's exp() taps).
 Plane gauss(const Plane& in, float sigma) {
     if (sigma <= 0.0f) return in;
     const auto k = gauss_kernel(sigma);
-    const int r = int(k.size() / 2);
+    const int n = int(k.size()), r = n / 2, w = in.w;
+    const int x_lo = std::min(r, w), x_hi = std::max(x_lo, w - r);   // [x_lo, x_hi): every tap inside the row
     Plane tmp(in.w, in.h), out(in.w, in.h);
     rows(in.h, [&](int y0, int y1) {
-        std::vector<int> xi(std::size_t(in.w + 2 * r));
-        for (int x = -r; x < in.w + r; ++x) xi[std::size_t(x + r)] = reflect101(x, in.w);
+        std::vector<int> xi(std::size_t(w + 2 * r));
+        for (int x = -r; x < w + r; ++x) xi[std::size_t(x + r)] = reflect101(x, w);
+        auto edge = [&](const float* src, float* dst, int x) {
+            float s = 0.0f;
+            for (int i = 0; i < n; ++i) s += k[std::size_t(i)] * src[xi[std::size_t(x + i)]];
+            dst[x] = s;
+        };
         for (int y = y0; y < y1; ++y) {
-            const float* src = &in.v[std::size_t(y) * std::size_t(in.w)];
-            float* dst = &tmp.v[std::size_t(y) * std::size_t(in.w)];
-            for (int x = 0; x < in.w; ++x) {
-                float s = 0.0f;
-                for (int i = 0; i < int(k.size()); ++i) s += k[std::size_t(i)] * src[xi[std::size_t(x + i)]];
-                dst[x] = s;
+            const float* src = &in.v[std::size_t(y) * std::size_t(w)];
+            float* dst = &tmp.v[std::size_t(y) * std::size_t(w)];
+            for (int x = 0; x < x_lo; ++x) edge(src, dst, x);
+            for (int x = x_hi; x < w; ++x) edge(src, dst, x);
+            std::fill(dst + x_lo, dst + x_hi, 0.0f);
+            for (int i = 0; i < n; ++i) {
+                const float kk = k[std::size_t(i)];
+                const int off = i - r;
+                for (int x = x_lo; x < x_hi; ++x) dst[x] += kk * src[x + off];
             }
         }
     });
@@ -84,7 +99,7 @@ Plane gauss(const Plane& in, float sigma) {
         for (int y = y0; y < y1; ++y) {
             float* dst = &out.v[std::size_t(y) * std::size_t(in.w)];
             std::fill(dst, dst + in.w, 0.0f);
-            for (int i = 0; i < int(k.size()); ++i) {
+            for (int i = 0; i < n; ++i) {
                 const float* src = &tmp.v[std::size_t(reflect101(y + i - r, in.h)) * std::size_t(in.w)];
                 const float kk = k[std::size_t(i)];
                 for (int x = 0; x < in.w; ++x) dst[x] += kk * src[x];
@@ -207,23 +222,30 @@ Rgb lower_envelope(const Rgb& I, float sigma, int iters, float d_abs, float d_re
         S[std::size_t(c)] = gauss(I[std::size_t(c)], sigma);
         cap[std::size_t(c)] = gauss(I[std::size_t(c)], 1.0f);
     }
+    // A5 (11 Dec 2026): the per-pixel steps run over all cores (each pixel on its own: the same result).
+    const std::size_t N = Y.v.size();
+    auto each = [N](auto&& fn) {
+        detail::parallel_chunks(N, detail::worker_count(N), [&](int, std::size_t b, std::size_t e) {
+            for (std::size_t i = b; i < e; ++i) fn(i);
+        });
+    };
+    Plane w(Y.w, Y.h);
+    Rgb wi;
+    for (auto& p : wi) p = Plane(Y.w, Y.h);
     for (int it = 0; it < iters; ++it) {
-        const Plane SY = luma(S);
-        Plane w(Y.w, Y.h);
-        for (std::size_t i = 0; i < w.v.size(); ++i) {
-            float wi = (Y.v[i] <= SY.v[i] + d_abs + d_rel * SY.v[i]) ? 1.0f : 0.02f;
-            if (Y.v[i] > SY.v[i]) wi *= 0.25f;
-            w.v[i] = wi;
-        }
+        each([&](std::size_t i) {
+            const float sy = kLuma[0] * S[0].v[i] + kLuma[1] * S[1].v[i] + kLuma[2] * S[2].v[i];
+            float wv = (Y.v[i] <= sy + d_abs + d_rel * sy) ? 1.0f : 0.02f;
+            if (Y.v[i] > sy) wv *= 0.25f;
+            w.v[i] = wv;
+            for (int c = 0; c < 3; ++c) wi[std::size_t(c)].v[i] = I[std::size_t(c)].v[i] * wv;
+        });
         const Plane den = gauss(w, sigma);
         for (int c = 0; c < 3; ++c) {
-            Plane wi(Y.w, Y.h);
-            const auto& Ic = I[std::size_t(c)];
-            for (std::size_t i = 0; i < wi.v.size(); ++i) wi.v[i] = Ic.v[i] * w.v[i];
-            const Plane num = gauss(wi, sigma);
+            const Plane num = gauss(wi[std::size_t(c)], sigma);
             auto& Sc = S[std::size_t(c)];
-            for (std::size_t i = 0; i < Sc.v.size(); ++i)
-                Sc.v[i] = std::min(num.v[i] / std::max(den.v[i], 1e-6f), cap[std::size_t(c)].v[i] + d_abs);
+            const auto& capc = cap[std::size_t(c)];
+            each([&](std::size_t i) { Sc.v[i] = std::min(num.v[i] / std::max(den.v[i], 1e-6f), capc.v[i] + d_abs); });
         }
     }
     return S;

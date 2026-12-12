@@ -6,11 +6,15 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <array>
+#include <chrono>
 #include <fstream>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
 #include "rudra/media/sequence.hpp"
+#include "rudra/media/video_probe.hpp"
 #include "rudra/platform/hash.hpp"
 #include "rudra/platform/process.hpp"
 #include "rudra/media/exr_input.hpp"
@@ -329,4 +333,145 @@ TEST(Sequence, ANonAsciiSequenceIsFoundAndNamedInUtf8) {
     ASSERT_TRUE(opened) << opened.error().message;
     EXPECT_EQ(opened->count(), 3);
     fs::remove_all(d);
+}
+
+// ---- 11 Dec 2026, audit C1 to C3: a movie's frames are the movie's own, in its own colours, each once -------------
+namespace {
+// The centre pixel of an extracted frame as 8-bit RGB, read by ffmpeg itself (no image library needed).
+std::array<int, 3> centre_rgb(const fs::path& png) {
+    auto r = run_process({"ffmpeg", "-v", "error", "-i", png.string(), "-vf", "crop=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"});
+    if (!r || r->exit_code != 0 || r->out.size() < 3) return {-1, -1, -1};
+    return {int(std::uint8_t(r->out[0])), int(std::uint8_t(r->out[1])), int(std::uint8_t(r->out[2]))};
+}
+bool make_clip(const std::vector<std::string>& args) {
+    std::vector<std::string> a{"ffmpeg", "-v", "error", "-y"};
+    a.insert(a.end(), args.begin(), args.end());
+    auto r = run_process(a);
+    return r && r->exit_code == 0;
+}
+}  // namespace
+
+// C1: the frame cache belongs to the file, not to its path: a movie rendered again at the same path is read anew.
+TEST(Sequence, AMovieRenderedAgainAtTheSamePathIsNotReadFromTheOldCache) {
+    if (!find_executable("ffmpeg") || !find_executable("ffprobe")) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fs::temp_directory_path() / "rudra_sequence_rerender";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path mv = dir / "shot.mkv";
+    auto clip = [&](const char* colour, const char* seconds) {
+        return make_clip({"-f", "lavfi", "-i", std::string("color=c=") + colour + ":s=64x64:r=24:d=" + seconds, "-vf",
+                          "scale=out_color_matrix=bt709:out_range=tv,format=yuv444p", "-colorspace", "bt709", "-color_range", "tv",
+                          "-c:v", "ffv1", mv.string()});
+    };
+    ASSERT_TRUE(clip("0x004000", "1"));
+    auto v1 = open_sequence(mv.string());
+    ASSERT_TRUE(v1) << v1.error().message;
+    auto f1 = ensure_frame_file(v1->frames[5]);
+    ASSERT_TRUE(f1);
+    const auto old_rgb = centre_rgb(*f1);
+    // Rendered again: another picture, twice as long, same path. The modification time moves on by at least a second.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    ASSERT_TRUE(clip("0x00C000", "2"));
+    auto v2 = open_sequence(mv.string());
+    ASSERT_TRUE(v2) << v2.error().message;
+    EXPECT_EQ(v2->count(), 48);
+    EXPECT_NE(v2->cache, v1->cache);
+    auto f2 = ensure_frame_file(v2->frames[5]);
+    ASSERT_TRUE(f2);
+    const auto new_rgb = centre_rgb(*f2);
+    EXPECT_NE(new_rgb, old_rgb);
+    EXPECT_NEAR(new_rgb[1], 192, 3);
+    fs::remove_all(dir);
+}
+
+// C2: a movie without colour tags is read through BT.709 at HD sizes (as the rest of the app reads it), not through
+// ffmpeg's default BT.601: green 192 encoded with the BT.709 matrix came back as 224 before.
+TEST(Sequence, AnUntaggedHdMovieIsReadThroughItsBt709Matrix) {
+    if (!find_executable("ffmpeg") || !find_executable("ffprobe")) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fs::temp_directory_path() / "rudra_sequence_untagged";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    struct Case { const char* name; const char* size; const char* matrix; bool tags; };
+    for (const Case c : {Case{"hd_untagged.mkv", "1920x1080", "bt709", false}, Case{"hd_tagged.mkv", "1920x1080", "bt709", true},
+                         Case{"sd_untagged.mkv", "640x480", "bt601", false}}) {
+        SCOPED_TRACE(c.name);
+        std::vector<std::string> a{"-f", "lavfi", "-i", std::string("color=c=0x00C000:s=") + c.size + ":d=0.2,format=rgb24", "-vf",
+                                   std::string("scale=out_color_matrix=") + c.matrix + ":out_range=tv,format=yuv420p"};
+        if (c.tags) a.insert(a.end(), {"-colorspace", "bt709", "-color_range", "tv"});
+        a.insert(a.end(), {"-c:v", "ffv1", (dir / c.name).string()});
+        ASSERT_TRUE(make_clip(a));
+        auto s = open_sequence((dir / c.name).string());
+        ASSERT_TRUE(s) << s.error().message;
+        auto f = ensure_frame_file(s->frames[0]);
+        ASSERT_TRUE(f);
+        const auto rgb = centre_rgb(*f);
+        EXPECT_NEAR(rgb[0], 0, 2);
+        EXPECT_NEAR(rgb[1], 192, 3);
+        EXPECT_NEAR(rgb[2], 0, 2);
+    }
+    fs::remove_all(dir);
+}
+
+// C3: a movie whose frames are not evenly spaced (a 0.2 s gap after frame 10, as a phone that drops frames writes)
+// gives every frame once, in order: index / average rate repeated frame 10 four times and never showed 1, 8, 17, 24.
+TEST(Sequence, AVariableRateMovieGivesEachFrameOnceInOrder) {
+    if (!find_executable("ffmpeg") || !find_executable("ffprobe")) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fs::temp_directory_path() / "rudra_sequence_vfr";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path mv = dir / "vfr.mkv";
+    ASSERT_TRUE(make_clip({"-f", "lavfi", "-i", "color=c=black:s=64x48:r=25:d=1.2,format=gray", "-vf",
+                           "geq=lum='N*8',format=yuv444p,setpts='N/(25*TB)+if(gte(N\\,10)\\,0.2/TB\\,0)'", "-fps_mode", "passthrough",
+                           "-colorspace", "bt709", "-color_range", "tv", "-c:v", "ffv1", mv.string()}));
+    auto s = open_sequence(mv.string());
+    ASSERT_TRUE(s) << s.error().message;
+    ASSERT_EQ(s->count(), 30);
+    EXPECT_TRUE(s->variable_rate);
+    for (int i = 0; i < s->count(); ++i) {
+        auto f = ensure_frame_file(s->frames[std::size_t(i)]);
+        ASSERT_TRUE(f);
+        EXPECT_NEAR(centre_rgb(*f)[1], i * 8, 2) << "frame " << i;
+    }
+    fs::remove_all(dir);
+}
+
+// 12 Dec 2026: a 10-bit movie's paused frame is a 16-bit PNG whatever ffmpeg's PNG encoder would pick on its own (a
+// 2025 git build picked rgb24, and the paused frame stepped against the playing one); an 8-bit movie's is unchanged.
+TEST(Sequence, ADeepMovieIsPausedAt16Bits) {
+    if (!find_executable("ffmpeg") || !find_executable("ffprobe")) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fs::temp_directory_path() / "rudra_sequence_deep";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    struct Case { const char* name; const char* pix; const char* png; };
+    for (const Case c : {Case{"ten.mkv", "yuv420p10le", "rgb48be"}, Case{"eight.mkv", "yuv420p", "rgb24"}}) {
+        SCOPED_TRACE(c.name);
+        const fs::path mv = dir / c.name;
+        ASSERT_TRUE(make_clip({"-f", "lavfi", "-i", "testsrc2=s=64x48:r=25:d=0.2", "-pix_fmt", c.pix, "-c:v", "ffv1", mv.string()}));
+        auto s = open_sequence(mv.string());
+        ASSERT_TRUE(s) << s.error().message;
+        ASSERT_TRUE(s->stream);
+        if (s->stream->pix_fmt != c.pix)   // a 2025 git build of ffmpeg wrote yuv420p when asked for yuv420p10le
+            GTEST_SKIP() << "the ffmpeg on PATH wrote " << s->stream->pix_fmt << " when asked for " << c.pix;
+        auto f = sequence_frame_file(*s, 1);
+        ASSERT_TRUE(f) << f.error().message;
+        auto r = run_process({"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt", "-of",
+                              "csv=p=0", f->string()});
+        ASSERT_TRUE(r && r->exit_code == 0);
+        std::string got = r->out;
+        while (!got.empty() && (got.back() == '\n' || got.back() == '\r' || got.back() == ' ')) got.pop_back();
+        EXPECT_EQ(got, c.png) << "the stream's pix_fmt: '" << (s->stream ? s->stream->pix_fmt : std::string("no stream"))
+                              << "', above 8 bits: " << (s->stream && pix_fmt_above_8_bits(s->stream->pix_fmt));
+    }
+    fs::remove_all(dir);
+}
+
+// The depth test the paused path asks, on the names ffmpeg gives (every -pix_fmts entry of ffmpeg 6.1 was checked).
+TEST(Sequence, APixFmtSaysWhetherItIsAbove8Bits) {
+    for (const char* deep : {"yuv420p10le", "yuv422p10be", "yuv444p12le", "yuv420p9le", "yuv444p16le", "p010le", "p016le",
+                             "y210le", "p210le", "p416le", "nv20le", "gbrp12le", "gray10le", "x2rgb10le", "xv30le",
+                             "xv36le", "rgb48le", "rgba64be", "gbrpf32le", "yuva444p10le"})
+        EXPECT_TRUE(pix_fmt_above_8_bits(deep)) << deep;
+    for (const char* eight : {"yuv420p", "yuvj420p", "yuv422p", "nv12", "nv16", "nv24", "rgb24", "bgra", "gray",
+                              "rgb565le", "rgb555be", "bgr444le", "pal8", "", "le", "uyvy422"})
+        EXPECT_FALSE(pix_fmt_above_8_bits(eight)) << eight;
 }

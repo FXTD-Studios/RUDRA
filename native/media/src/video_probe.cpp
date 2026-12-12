@@ -270,6 +270,23 @@ int planar_luma_bits(std::string_view pix_fmt) {
     return m[1].matched ? std::atoi(m[1].str().c_str()) : 8;
 }
 
+bool pix_fmt_above_8_bits(std::string_view p) {
+    if (p.size() < 3) return false;
+    const std::string_view end = p.substr(p.size() - 2);
+    if (end != "le" && end != "be") return false;
+    std::size_t first = p.size() - 2;
+    while (first > 0 && p[first - 1] >= '0' && p[first - 1] <= '9') --first;
+    const std::string_view digits = p.substr(first, p.size() - 2 - first);
+    if (digits.empty() || digits.size() > 3) return false;
+    int n = 0;
+    for (const char c : digits) n = n * 10 + (c - '0');
+    if (n >= 100) n %= 100;   // y210, p210, p410, p216, p416, y212: the depth is the last two digits
+    switch (n) {
+        case 9: case 10: case 12: case 14: case 16: case 20: case 30: case 32: case 36: case 48: case 64: return true;
+        default: return false;   // 565, 555, 444: packed 8-bit-or-less formats
+    }
+}
+
 void add_source_white_samples(SourceWhiteProbe& s, const std::uint16_t* luma, std::size_t n) {
     for (std::size_t i = 0; i < n; ++i) {
         const int c = luma[i];

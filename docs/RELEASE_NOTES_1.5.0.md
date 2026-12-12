@@ -113,8 +113,9 @@ Everything Auto sets can be changed afterwards.
   does not reach near white, which is most shots (115 of the 143), so it leaves much of what the right curve is
   worth for Try curves. Of the ten check shots it changes one (testwindow).
   `configs/experiments/row72_auto_source_softroll_1_5.json`.
-- **Source › ACES 2 (SDR 100 nits)**: for SDR made with the ACES 2.0 SDR view, the inverse of that view's neutral
-  axis, taken from OpenColorIO. On Netflix *Meridian* frames made through ACES 2 it is closer to the HDR than the
+- **Source › ACES 2 (SDR 100 nits, Experimental)**: for SDR made with the ACES 2.0 SDR view, the inverse of that view's
+  neutral axis, taken from OpenColorIO and applied to each channel. It is marked Experimental: saturated highlights
+  come out far brighter, and shifted in hue, than OpenColorIO's full inverse of the view gives. On Netflix *Meridian* frames made through ACES 2 it is closer to the HDR than the
   default by 7.3 dB PU21 at -3 EV (95 % interval +2.7 to +11.7) and 6.8 dB at +3 EV. The older **ACES** entry (a
   curve fit) stays as it was. ACES 1 and BT.2390 were tried the same way and did not pass on *Meridian*, so they are
   not in the menu (`configs/experiments/source_menu_curves_1_5.json`). BT.2390 was tried again as the exact inverse on
@@ -188,7 +189,7 @@ Everything Auto sets can be changed afterwards.
   the check's card (**Clean in time too**). A running clean can now be stopped: **Stop** on the Compression row, or
   **Stop cleaning** on the check's card. It cannot put back detail the codec threw away. Details:
   `docs/COMPRESSION_FULL_CLEAN_2026-12-05.md`.
-- **Dead pixels: a finder that finds them.** **Picture health › Dead pixels** reads frames spread over the whole shot
+- **Dead pixels (Experimental): a finder that finds them.** **Picture health › Dead pixels** reads frames spread over the whole shot
   and finds hot, stuck and dead sensor pixels where they show best (on black too). It also finds them when the debayer
   or a codec has spread them over a few pixels, and when two sit side by side, and the fix takes out the whole spot.
   On simulated sensor faults in five of the test shots, delivered lossless, as ProRes and as H.264 and HEVC, it
@@ -198,7 +199,11 @@ Everything Auto sets can be changed afterwards.
   until you tick **Fix this one**. On a shot that does not move at all it keeps only pixel-sharp spots, and says when
   it cannot tell. Click any other pixel on the page to add one by hand. The fix now reaches every render: movie
   exports (HDR10, HLG, ProRes) and the Queue used to bring the pixels back. Details:
-  `docs/DEAD_PIXELS_ACCURACY_2026-12-05.md`.
+  `docs/DEAD_PIXELS_ACCURACY_2026-12-05.md`. It is marked **Experimental** because it then missed its registered test
+  on held-out footage (10 Dec): it found 80 % of the obvious faults in moving shots (95 % interval 65 to 94 %) where
+  95 % was asked, and reported a real small light in one shot as a fault without a doubt
+  (`configs/experiments/a1_dead_pixels_heldout_1_5.json`). So **Watch for new ones on every import** is now off by
+  default; turn it on in Dead pixels if you want it, and look at what the finder marks before you fix it.
 
 ## Deliver
 
@@ -330,6 +335,26 @@ picture, the card's **Show the analytic picture** switches the viewer (Deliver i
 
 Finding the glass by itself is not in 1.5: a small detector was trained and missed its validation target (recall
 0.53, precision 0.64 against 0.6 each), so the region is always yours to give.
+
+## Fixed in the last review (11 and 12 Dec)
+
+- **A movie is read as it is.** A movie rendered again at the same path is read anew, not from the old movie's
+  frames. A movie with no colour tags is read through BT.709 from 720 lines up (BT.601 below), the same way paused and
+  playing. A movie whose frames are not evenly spaced (a phone that dropped frames) gives every frame once, in order,
+  and plays frame by frame. A 10-bit movie's paused frame keeps its 10 bits whatever ffmpeg is first on the PATH.
+- **The learned route's playback cache** belongs to the model and the frames that made it: Use on another model
+  package or device, or frames rendered again in place, no longer show the old frames.
+- **AI fill across a cut:** each shot is filled on its own; the fill's windows, mask and averages no longer run on
+  from one shot into the next.
+- **Timecode above 30 fps** (50, 59.94, 60): a Master EXR carries the label exactly, as text, instead of a wrong
+  SMPTE timecode (01:02:03:45 was written as frame 05).
+- **Clean compression:** a stopped clean can no longer delete the next run's copy; each run writes a file of its own
+  and names it the copy only when it is whole.
+- **Queue:** Stop stops the running queue only, and the others keep their turn. On Windows a queue no longer stops
+  ("The queue state could not be replaced") when the Queue window reads its state at the moment it is saved.
+- **Resolve and Nuke:** Output is one setting for the whole clip and can no longer be keyed, so the host and the
+  frames agree on the colourspace.
+- **Reflection** runs its split on every core, with the same result.
 
 ## What is not in 1.5
 
