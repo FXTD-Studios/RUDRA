@@ -1,0 +1,9 @@
+{
+ "what": "B0: shipped RUDRA 1.5 (rudra-native video -, defaults, HDR10) on BM1's frozen test clips",
+ "input": "lossless FFV1 movies of the SDR frames; pixel format as rendered (see run.py --pix-fmt)",
+ "clips": 192,
+ "scored": 190,
+ "errors": [],
+ "pu_-3ev_mean": 60.11727237747201,
+ "pu_+3ev_mean": 38.95402636765821
+}
