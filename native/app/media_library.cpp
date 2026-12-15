@@ -1010,11 +1010,11 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
     const qreal dpr = qApp ? qApp->devicePixelRatio() : 1.0;
     QPixmap pm(sz * dpr);
     pm.setDevicePixelRatio(dpr);
-    pm.fill(QColor(0x2a, 0x2a, 0x2a));
+    pm.fill(theme_colour(QStringLiteral("card")));
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath clip;
-    clip.addRoundedRect(QRectF(0, 0, sz.width(), sz.height()), 4, 4);
+    clip.addRoundedRect(QRectF(0, 0, sz.width(), sz.height()), 2, 2);
     p.setClipPath(clip);
     const bool offline = c.offline();
     const QImage t = frame ? *frame : thumb(c.path);
@@ -1022,17 +1022,19 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
         const QImage s = t.scaled(sz, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
         p.drawImage(QPoint((sz.width() - s.width()) / 2, (sz.height() - s.height()) / 2), s);
     } else {
-        p.setPen(QColor(0x8e, 0x8e, 0x8e));
+        p.setPen(theme_colour(QStringLiteral("ink-4")));
         p.drawText(QRect(QPoint(0, 0), sz), Qt::AlignCenter, c.kind == "movie" ? QStringLiteral("▶") : QStringLiteral("□"));
     }
     // 1.5: a clip whose file is gone: dimmed and said, as an NLE's offline media.
     if (offline) {
-        p.fillRect(QRect(QPoint(0, 0), sz), QColor(0x5a, 0x10, 0x14, 190));
+        QColor veil = theme_colour(QStringLiteral("bg"));   // 15 Dec 2026: a dark veil and the theme's red word, not a red block
+        veil.setAlpha(200);
+        p.fillRect(QRect(QPoint(0, 0), sz), veil);
         QFont of = p.font();
         of.setPixelSize(list_ || sidebar_ ? 8 : 11);
         of.setBold(true);
         p.setFont(of);
-        p.setPen(QColor(0xff, 0xd0, 0xd0));
+        p.setPen(theme_colour(QStringLiteral("bad")));
         p.drawText(QRect(QPoint(0, 0), sz), Qt::AlignCenter, QStringLiteral("OFFLINE"));
     }
     // 1.5: being looked at (thumbnail, hover frames, metadata): a veil and a word.
@@ -1048,7 +1050,7 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
     // 1.5: scrubbing: where in the clip the frame is.
     if (playhead >= 0.0) {
         const double x = 2.0 + playhead * (sz.width() - 4.0);
-        p.setPen(QPen(QColor(0xff, 0x4d, 0x4d), 2));
+        p.setPen(QPen(theme_colour(QStringLiteral("playhead")), 2));
         p.drawLine(QPointF(x, 0), QPointF(x, sz.height()));
     }
     // 1.5: the clip colour, a band along the foot.
@@ -1077,7 +1079,7 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
         const bool good = c.flag == QLatin1String("good");
         const QRect fr(at.right() + 4, at.top(), at.height(), at.height());
         p.setPen(Qt::NoPen);
-        p.setBrush(good ? QColor(0x3f, 0xa8, 0x5c, 230) : QColor(0xd6, 0x45, 0x45, 230));
+        p.setBrush(theme_colour(good ? QStringLiteral("ok") : QStringLiteral("bad")));
         p.drawEllipse(fr);
         p.setPen(Qt::white);
         p.drawText(fr, Qt::AlignCenter, good ? QStringLiteral("✓") : QStringLiteral("✕"));
@@ -1098,8 +1100,8 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
         const QRect vr = QFontMetrics(f).boundingRect(vn).adjusted(-4, -2, 4, 2);
         const QRect vat(4, sz.height() - vr.height() - 6, vr.width(), vr.height());
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0x40, 0x9c, 0xff, 220));
-        p.drawRoundedRect(vat, 3, 3);
+        p.setBrush(theme_colour(QStringLiteral("accent-dim")));
+        p.drawRoundedRect(vat, 2, 2);
         p.setPen(Qt::white);
         p.drawText(vat, Qt::AlignCenter, vn);
     }
@@ -1115,9 +1117,9 @@ QIcon MediaPanel::card_icon(const MediaClip& c, const QImage* frame, double play
     }
     // The shot on screen: a gold frame.
     if (c.path == open_path_) {
-        p.setPen(QPen(QColor(0xe8, 0xb0, 0x7a), 2));
+        p.setPen(QPen(theme_colour(QStringLiteral("playhead")), 2));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(1, 1, sz.width() - 2, sz.height() - 2), 4, 4);
+        p.drawRoundedRect(QRectF(1, 1, sz.width() - 2, sz.height() - 2), 2, 2);
     }
     QIcon icon;   // the same picture selected: Qt would tint it with the selection colour
     icon.addPixmap(pm, QIcon::Normal);

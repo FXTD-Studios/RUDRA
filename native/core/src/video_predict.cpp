@@ -1,5 +1,7 @@
 #include "rudra/core/video_predict.hpp"
 
+#include "parallel.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -25,21 +27,25 @@ Result<PlanarBuffer> canonicalize_sdr(const PlanarBuffer& rgb, std::string_view 
     const float lo = static_cast<float>(16.0 / 255.0), span = static_cast<float>(219.0 / 255.0);
     const float inv045 = static_cast<float>(1.0 / 0.45);
     PlanarBuffer out = rgb;
-    for (float& v : out.span()) {
-        float x = v;
-        if (limited) x = (x - lo) / span;
-        x = std::clamp(x, 0.0f, 1.0f);
-        if (transfer == "srgb") {
-            v = x;
-            continue;
+    auto samples = out.span();
+    detail::parallel_chunks(samples.size(), detail::worker_count(samples.size(), 65536),
+                            [&](int, std::size_t begin, std::size_t end) {
+        for (float& v : samples.subspan(begin, end - begin)) {
+            float x = v;
+            if (limited) x = (x - lo) / span;
+            x = std::clamp(x, 0.0f, 1.0f);
+            if (transfer == "srgb") {
+                v = x;
+                continue;
+            }
+            float linear;
+            if (transfer == "rec709")
+                linear = x < 0.081f ? x / 4.5f : std::pow((x + 0.099f) / 1.099f, inv045);
+            else
+                linear = std::pow(x, transfer == "gamma22" ? 2.2f : 2.4f);
+            v = linear_to_srgb(linear);
         }
-        float linear;
-        if (transfer == "rec709")
-            linear = x < 0.081f ? x / 4.5f : std::pow((x + 0.099f) / 1.099f, inv045);
-        else
-            linear = std::pow(x, transfer == "gamma22" ? 2.2f : 2.4f);
-        v = linear_to_srgb(linear);
-    }
+    });
     return out;
 }
 
@@ -52,10 +58,13 @@ PlanarBuffer srgb_code_to_rec2020(const PlanarBuffer& code, Primaries src) {
     const std::size_t n = code.plane_size();
     const float* in[3] = {code.plane(0), code.plane(1), code.plane(2)};
     float* dst[3] = {out.plane(0), out.plane(1), out.plane(2)};
-    for (std::size_t p = 0; p < n; ++p) {
-        const float l[3] = {srgb_to_linear(in[0][p]), srgb_to_linear(in[1][p]), srgb_to_linear(in[2][p])};
-        for (int i = 0; i < 3; ++i) dst[i][p] = linear_to_srgb(m[i][0] * l[0] + m[i][1] * l[1] + m[i][2] * l[2]);
-    }
+    detail::parallel_chunks(n, detail::worker_count(n, 65536),
+                            [&](int, std::size_t begin, std::size_t end) {
+        for (std::size_t p = begin; p < end; ++p) {
+            const float l[3] = {srgb_to_linear(in[0][p]), srgb_to_linear(in[1][p]), srgb_to_linear(in[2][p])};
+            for (int i = 0; i < 3; ++i) dst[i][p] = linear_to_srgb(m[i][0] * l[0] + m[i][1] * l[1] + m[i][2] * l[2]);
+        }
+    });
     return out;
 }
 

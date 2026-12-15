@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "CLI analytic video only. No app or default change.",
+ "data": "Synthetic 128x72 FFV1 yuv420p test pattern at 24 fps with transfer, primaries, matrix and range unset.",
+ "pass": "With no colour flags or any one missing, refuse before delivery and name the missing flag. With all four declared, export succeeds and sidecar input contract equals the declarations. No flags, tags or files may be silently substituted."
+}

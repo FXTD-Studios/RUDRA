@@ -1,0 +1,8 @@
+{
+  "registered":"2026-12-15",
+  "family_sha256":"7ae6a478ef3b95a2c636aba01862151837e915337310d1c3be31d713a6305a5b",
+  "scope":"Same 96 H0 development frames, known families, unchanged H2 leave-title-out knots. Static diagnostic only. A per-frame knee is not suitable for video without a shot-level lock and temporal evaluation.",
+  "method":"H5. Fit a scalar knee in default output nits as median Y divided by Rec709 weighted gamma 2.4 RGB relative to grey code 165 in the 145..185 max-code interval. Require at least 50 usable pixels, otherwise use 203 nit white scaled by (165/255)^2.4. Set the target to the median fitted log gain at knots >=210, capped +/-2 stops, fallback for fewer than two upper knots. Approach that target from zero at a maximum slope of 0.60 stops per stop of log2(Y/knee), plus a max-code cap of 0.04 stops per code above 165. No spatial processing. Same H3 chroma projection and 16 bit rounding.",
+  "pass":"All H4 gates including no >1dB raw PU21 loss on ANY switched frame, eligible capture >=60%, original and overall contrast nonincrease, paired hue and colour nonincrease, and >=50% spread-only active. Also require fewer original trim eligible frames with worse contrast than H3 (14). Report per family and 17-trim contrast and reversal counts. No deployment.",
+  "controls":"On synthetic equal-luminance colours away from the code guard the gain must be independent of hue, a neutral ramp must remain ordered for signed target gains, low codes and missing models must be unchanged, and the maximum log slope on a fixed-code ramp must not exceed 0.60 before projection within 1e-12."
+}

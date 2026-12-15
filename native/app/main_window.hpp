@@ -1107,6 +1107,7 @@ private:
     Seg* panels_seg_ = nullptr;
     QLabel* tl_hints_ = nullptr;
     bool picture_only_ = false;
+    bool picture_only_was_max_ = false;   // 15 Dec 2026: Picture only is full screen; the window comes back as it was
     bool scopes_wanted() const;                  // what the Scopes button says, on this tab
     bool scopes_float() const;                   // shown as the floating card, not the column
     void place_scope_float();

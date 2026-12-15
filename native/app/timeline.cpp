@@ -247,7 +247,7 @@ void ScrubBar::paintEvent(QPaintEvent*) {
     p.setRenderHint(QPainter::Antialiasing);
     const double W = width();
     const QColor well = tok("scope-plot"), line = tok("raise"), ink3 = tok("ink-3"), ink2 = tok("ink-2");
-    const QColor head = tok("bad"), gold = tok("gold"), blue = tok("accent"), violet = tok("violet"), ok = tok("ok");
+    const QColor head = tok("playhead"), gold = tok("gold"), blue = tok("accent"), violet = tok("violet"), ok = tok("ok");
     QFont small = font();
     small.setPixelSize(10);
     QFont mono(QStringLiteral("Geist Mono"));

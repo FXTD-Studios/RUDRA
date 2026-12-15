@@ -1,5 +1,53 @@
 # RUDRA 1.5
 
+## Engineering checks on 15 December 2026
+
+Release remains on hold. The original lossless gate still has 46 failures and 17 unmeasured clips.
+Both longer smoothing settings failed the development lag test on 11 of 18 sequences each.
+The shipped 0.25 s setting remains. A paired HDR diagnostic found too few confirmed static
+samples to clear any of the 25 clipped-band development failures. Three synthetic pulse tests
+lost coverage to automatic cuts. They passed with the known continuous shot supplied explicitly.
+
+The Artist Workshop master passed the shadow diagnostic. Its native HDR10 delivery failed
+at 0.223 stop against 0.10. The separate HEVC control failed at 0.236. Modern Buildings Night
+had no eligible samples. A pre-encode report cannot certify the encoded result.
+
+The expanded [paired delivery check](G03_PAIRED_DELIVERY_2026-12-15.md) failed on all four
+measurable development scenes in both HDR10 and HLG. Two of six scenes were unmeasured.
+Hangar Interior still exceeded 0.10 stop with stable neighbouring RGB values in both formats.
+The synthetic coloured fade passed all 12 patches in each format.
+
+Native sequence `deliver` now accepts experimental `--hevc-quality qp4` for HDR10 and HLG.
+Initial raw replay checks failed until the probe matched the CLI mastering display and
+restored input colour properties. CRF 6 failed all four selection checks. QP4 passed
+eight measurable development exports, with one HLG result at 0.099886 stop against 0.10.
+Combined output size was 3.47 times the shipped size. CRF 12 remains the default.
+See [encoder isolation and limitations](G03_ENCODER_ISOLATION_2026-12-15.md).
+
+The separate native `video` route now accepts experimental `--hevc-quality qp1` for HDR10
+and HLG. Shipped video settings failed eight development shadow checks. QP4 failed Hangar
+Interior HLG at 0.1025 stop. QP1 passed all eight, reaching 0.0915 stop at worst.
+Combined output size was 5.40 times the default. The opt-in replaces preset and CRF
+selection. It cannot be combined with those flags. See [video verification](G03_VIDEO_2026-12-15.md).
+
+In a later [offline cost study](G03_VIDEO_COST_2026-12-15.md), fast QP2 failed Hangar Interior
+HLG at 0.110050 stop. Medium QP3 met the short cost and stability checks, but increased
+shadow variation, suppression of real changes and colour code errors versus QP1. Metro
+Vijzelgracht lacked sufficient shadow support. No new product setting was introduced.
+
+The first short QA overhead test failed at both resolutions. The revised meter passed the
+two-frame controls. Long renders remain unverified. Initial FFV1 cut fixtures lost required
+tags on this system. Tagged MP4 fixtures passed. A narrow-image CPU scope test exposed
+empty columns and passed after correction. The QA decoder initially failed the layer check
+and has moved into media. Nuke licensing prevented host verification. Resolve remains unchecked.
+
+CLI deliver now accepts optional `--strict-colour`. Supply one explicit `--source-space` and
+one positive finite `--nits-scale`. Conflicting EXR primaries stop delivery before encoding.
+Existing defaults and desktop controls are unchanged.
+See [engineering evidence](ENGINEERING_VERIFY_1_5_2026-12-15.md) for limits and remaining checks.
+
+## Product changes
+
 RUDRA 1.5 makes RUDRA quicker to drive and steadier in use. An **Auto** button picks the source curve, the route,
 AI fill and a master for the shot and says why. The new **Queue** tab renders a list of shots with presets and
 checks the list before it starts. AI fill flickers less on slow, pumping highlights and checks its own fills for
@@ -355,6 +403,59 @@ Finding the glass by itself is not in 1.5: a small detector was trained and miss
 - **Resolve and Nuke:** Output is one setting for the whole clip and can no longer be keyed, so the host and the
   frames agree on the colourspace.
 - **Reflection** runs its split on every core, with the same result.
+
+## Engineering checks on 15 December
+
+- **Decoded delivery checks.** [Neutral HDR10 and HLG controls](REMAINING_1_5_2026-12-15.md)
+  passed on Windows. Natural footage and colour checks remain open. CTest initially failed
+  to discover the app and native tests due to missing DLLs. The isolated native golden check
+  passed with runtime DLLs beside the test executable. Full app discovery remains unverified.
+- **Opt-in CLI render reports.** [Master and deliver](M3_CLI_REPORTS_2026-12-15.md)
+  accept `--qa-report on`. QA reads back the saved EXR or measures the linear master before
+  movie encoding. The first Windows regression run failed one delivery subprocess launch
+  due to missing runtime DLLs. With the DLLs beside the CLI all 32 native checks passed.
+- **Native QA command.** [rudra-native qa](M2_5_QA_CLI_2026-12-15.md) checks linear EXR folders.
+  The first Windows CLI run failed one of seven comparisons because declared MaxCLL and
+  MaxFALL were written as integers. After preserving decimal declarations all eight CLI
+  checks passed, including a new fractional case. The original failure remains recorded.
+- **Native QA reports.** The [report builder](M2_4_REPORT_2026-12-15.md) matched all seven
+  canonical Python JSON reports byte for byte on Windows. App and Queue integration remain open.
+- **Native texture and detail checks.** The [structure meter](M2_3_STRUCTURE_2026-12-15.md)
+  matched the Python reference fields and all 21 review decisions across seven cases on
+  Windows. The checks remain in native core pending application integration.
+- **Native QA exposure change.** The [first implementation](M2_2C_EXPOSURE_2026-12-15.md)
+  failed seven frame comparisons. The revised summation order matched all seven Python
+  reference cases on Windows. This diagnostic is still awaiting app integration.
+- **RGB master reports.** The native video exporter now records 16-bit encoder input for FFV1 RGB and
+  uncompressed RGB MOV. Older reports always said 10 bits. The encoding and picture are unchanged.
+- **Still-pixel flicker remains above the release limit.** On the lossless B0 master, 46 of 192 clips
+  failed the 0.10-stop test. Of these, 38 failed in the clipped band and nine in shadows, with one overlap.
+  Seventeen clips had no measurable band. See the [failure list and coverage](H0_1_5_2026-12-15.md).
+  Delivery flicker is reported separately.
+- **Two automatic curve experiments failed on development material.** Switching the whole curve caused
+  picture regressions. Restricting the adjustment to highlights preserved the lower codes, but missed the
+  colour, per-input loss and highlight improvement requirements. Neither change is enabled.
+
+The follow-up [known-look highlight experiment](H2_G13_1_5_2026-12-15.md) also failed.
+It achieved 28.1% of the available five-curve improvement on development frames against a
+60% requirement. No switched frame lost more than 1 dB at 0 EV. The candidate remains offline.
+
+[Two further highlight experiments](H3_H4_1_5_2026-12-15.md) reduced highlight luminance
+error on development frames. Both increased local contrast error on 14 of 17 eligible
+original trims. The spatially smoothed version also failed the hue check. Neither is enabled.
+
+The [luminance-based highlight experiment](H5_EDGE_1_5_2026-12-15.md) failed a neutral
+brightness ramp near 1,000 nits. A higher-precision version passed the ramp but increased
+local contrast error, missed the saturated-highlight coverage requirement and lost 1.32 dB
+on one AgX-like development frame. Both versions remain offline.
+
+The [two-input highlight correction](H6_SURFACE_1_5_2026-12-15.md) improved mean contrast
+accuracy across the development set but increased contrast error on original trims. It failed
+the edge reversal and hue checks, and two frames lost over 1 dB at 0 EV. It remains offline.
+
+[Two neighbour-order experiments](H7_ORDER_1_5_2026-12-15.md) preserved the default brightness
+ordering of adjacent pixels across 96 development frames. Both increased local contrast and
+colour errors and lost 1.46 dB on one original frame. Neither is enabled.
 
 ## What is not in 1.5
 

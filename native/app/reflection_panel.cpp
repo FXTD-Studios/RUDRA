@@ -4,6 +4,7 @@
 // export, Batch and the command line all make the same picture. Reflection at 100 %, no Glass and the Picture view are
 // the master bit for bit: the viewer then shows its own GPU picture as before.
 #include "main_window.hpp"
+#include "theme.hpp"
 #include "aces_engine.hpp"
 #include "widgets.hpp"
 
@@ -82,7 +83,7 @@ protected:
         auto dashed = [&p](const QPainterPath& path) {
             p.setPen(QPen(QColor(0, 0, 0, 170), 3.0));      // a dark edge so the line shows on white glass too
             p.drawPath(path);
-            QPen line(QColor(64, 156, 255), 1.6, Qt::DashLine);
+            QPen line(theme_colour(QStringLiteral("accent")), 1.6, Qt::DashLine);
             line.setDashPattern({6, 4});
             p.setPen(line);
             p.drawPath(path);
@@ -98,7 +99,7 @@ protected:
         for (const QPointF& h : handles) {   // the free shape's points
             const QRectF r(h.x() - 4, h.y() - 4, 8, 8);
             p.setPen(QPen(QColor(0, 0, 0, 200), 1.0));
-            p.setBrush(editing ? QColor(255, 255, 255) : QColor(64, 156, 255));
+            p.setBrush(editing ? QColor(255, 255, 255) : theme_colour(QStringLiteral("accent")));
             p.drawRect(r);
         }
         if (!pending.empty() || stroke.size() > 1) {   // a free shape being drawn
@@ -107,7 +108,7 @@ protected:
             path.moveTo(line.front());
             for (std::size_t k = 1; k < line.size(); ++k) path.lineTo(line[k]);
             dashed(path);
-            p.setBrush(QColor(255, 196, 64));
+            p.setBrush(theme_colour(QStringLiteral("playhead")));
             for (std::size_t k = 0; k < pending.size(); ++k) {
                 const double r = k == 0 && pending.size() >= 3 ? 6.0 : 4.0;   // the first point closes the shape
                 p.setPen(QPen(QColor(0, 0, 0, 200), 1.0));
@@ -124,7 +125,7 @@ protected:
         const QRectF t(top.x() - 160, top.y() - 24, 320, 18);
         p.setPen(QColor(0, 0, 0, 200));
         p.drawText(t.translated(1, 1), Qt::AlignCenter, tag);
-        p.setPen(QColor(64, 156, 255));
+        p.setPen(theme_colour(QStringLiteral("accent")));
         p.drawText(t, Qt::AlignCenter, tag);
     }
 };

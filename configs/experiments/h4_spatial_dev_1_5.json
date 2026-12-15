@@ -1,0 +1,8 @@
+{
+  "registered": "2026-12-15",
+  "scope": "H4 diagnostic on the same 96 H0 development frames and frozen H2 knots. No changes to native processing. H3 remains failed.",
+  "family_sha256": "7ae6a478ef3b95a2c636aba01862151837e915337310d1c3be31d713a6305a5b",
+  "h3_sha256": "aef72c362b0127e111f4aaf7eded5609c25f2fa5d21ef8701d5732915f01f188",
+  "change": "Smooth the signed H3 stop field with a normalized 13x13 sigma 2 Gaussian inside the active region at width 320. Do not mix positive and negative adjustments. Taper with smoothstep over six pixels of Euclidean distance from the nearest inactive pixel or opposite sign. Zero remains zero. Same constant-chroma projection, peak and rounding. Hypothesis is that code-driven gain variation amplifies local contrast errors.",
+  "pass": "Every H3 gate unchanged. Also require no switched input losing more than 1 dB, including inputs with insufficient highlight support, and at least 50 percent of the previously spread-blocked 61417 original-trim pixels changed. Report contrast against H3 separately. Synthetic controls must show no crossed signs, no changes to zeros and constant flat-field response. A pass remains dev only, no temporal or resolution claim."
+}

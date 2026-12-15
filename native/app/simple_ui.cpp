@@ -290,7 +290,15 @@ void MainWindow::show_src_info() {
 void MainWindow::sync_simple() {
     const bool simple = workspace_ == "simple";
     // 1.5: Simple keeps the timeline it had (the picture, one lane, the ruler); Full has the viewer-style one (A).
-    if (auto* tr = findChild<QWidget*>("transport")) tr->setFixedHeight(simple ? kTimelineSimple : kTimelineFull);
+    if (auto* tr = findChild<QWidget*>("transport")) {
+        // 15 Dec 2026: in Picture only the timeline floats as a card, 16 px in from the edges (studio.qss.in).
+        tr->setFixedHeight((simple ? kTimelineSimple : kTimelineFull) + (picture_only_ ? 16 : 0));
+        if (tr->property("floating").toBool() != picture_only_) {
+            tr->setProperty("floating", picture_only_);
+            tr->style()->unpolish(tr);
+            tr->style()->polish(tr);
+        }
+    }
     if (scrub_) scrub_->set_compact(simple);
     for (const char* id : {"timelineShuttle", "timelineMarkIn", "timelineMarkOut", "timelineLoop", "timelineInOut", "timelineFit"})
         if (auto* w = findChild<QWidget*>(id)) w->setVisible(!simple);

@@ -1,0 +1,7 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Only after full passing qualification of g03_video_route_1_5. Opt-in native video CLI, no defaults, desktop, Queue, benchmark or threshold changes.",
+ "change": "Expose only selected passing quality arm as --hevc-quality qpN. Preserve preset and CRF behavior by default and reject manual CRF, manual preset, duplicate mode, unknown mode and non-HEVC with the opt-in. Report selected mode in video sidecar. Keep dynamic metadata, audio and colour tags.",
+ "pass": "New native video outputs must equal the selected eight registered arm decoded YUV hashes. Require QC, matching pre-encode light, transfer, rate, dimensions and frame count. Default outputs on Artist Workshop both formats must retain decoded hash. Test rejected calls before output. Default video command goldens, targeted and full native tests pass. No adoption on failed checks.",
+ "extended": "Dev synthetic 96 frames, 24 fps 384x216 SDR Rec709 grayscale shadow gradient with moving bright box in upper half, 48 kHz AAC audio. Test default and selected both targets, lossless FFV1 reference. Enabled dynamic metadata, ensure HDR10 metadata sidecar and HDR10+ if reported embedded, verify mono audio with matching sample rate, duration within one frame, full frame count, tags, time and QC. Same registered shadow p95 and stable subset <=0.10 on candidate with 1000 minimum. Report any failures separately, preserve defaults."
+}

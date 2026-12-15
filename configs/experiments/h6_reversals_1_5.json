@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "surface_sha256":"8b1171dd9782a40ed46ec02e05ac084824cfe43ef1d117c7ce24dfb8131b86e3",
+ "scope":"Audit the exact H6 final-tail edges on 17 original trims, using frozen grids and default renders. No refitting, threshold changes or candidate promotion.",
+ "method":"Compare signed adjacent log Y steps against the reference. For every final reversal count the last transition into reversed polarity, from baseline through requested gain, 24-step projection and nearest 16-bit PQ. Also count already reversed at baseline on the same final-tail edges regardless of intermediate state, and reference step magnitude under 0.01 stop. Report both counts separately.",
+ "pass":"Reproduce each stored p95 to 1e-12 stop and each reversal count exactly. Require 9174 tail edges, 1429 reversals and disjoint attribution of all reversals. Attribute a majority to a stage only if greater than 50 percent. Preserve the original FAIL."
+}

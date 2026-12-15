@@ -1,0 +1,8 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Native analytic video route only, development only. Preserve all previous outcomes and defaults. No UI, frozen set or training data.",
+ "data": ["artist_workshop", "hangar_interior", "basement_boxing_ring", "empty_workshop"],
+ "inputs": "tif_{name}_4k_0-8_1.sdr.mkv from development smoothing folder, 9 frames, 1280x720, 24 fps. b0_grade_1_5 analytic default clean skies, Rec709 transfer and primaries, bt709 matrix and limited range per paired source sidecars. Fresh matching video ffv1rgb16 output as reference. Log whether identical to historical lossless master. No audio or dynamic HDR in isolation.",
+ "method": "Capture intact PNG16 frames only in fresh, private job work dirs during native default HDR10 and HLG export. Replay same zscale path on PNGs, require default decoded YUV equals real video output. Compare video medium CRF12, x265 lossless round trip of the same 420p10 YUV, slow qp4 and slow qp1 with both psy options zero. Record pre-encode dithered RGB and YUV stability separately. Require exact YUV feed equality after lossless decode.",
+ "pass": "Use paired delivery 0.05 to 10 nit shadow mask <=0.01 stop master delta, floor .005, 1000 samples minimum, p95 <=0.10 stop per measured primary and stable RGB neighbourhood per scene/format. Preserve insufficient coverage. Require tags, time, equal sample support, no regression from default in suppressed changes, changing residual p95 or separate Y Cb Cr RMSE. Track size and encode time. Choose smallest total qualifying lossy setting if all eight primary outputs pass. If none qualify, no adoption. Diagnose dither before considering a separate dev revision."
+}

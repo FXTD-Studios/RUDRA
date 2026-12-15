@@ -2958,7 +2958,7 @@ QIcon rail_icon(const QString& kind) {
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing);
     p.scale(40.0 / 24.0, 40.0 / 24.0);
-    QPen pen(QColor(0xe5, 0xe5, 0xea), 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    QPen pen(theme_colour(QStringLiteral("ink-2")), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);   // 15 Dec 2026: the theme's ink
     p.setPen(pen);
     p.setBrush(Qt::NoBrush);
     if (kind == "look") {   // sliders
@@ -2966,10 +2966,14 @@ QIcon rail_icon(const QString& kind) {
         p.drawLine(QPointF(4, 12), QPointF(8, 12)); p.drawLine(QPointF(12, 12), QPointF(20, 12));
         p.drawLine(QPointF(4, 18), QPointF(16, 18));
         p.drawEllipse(QPointF(16, 6), 2, 2); p.drawEllipse(QPointF(10, 12), 2, 2); p.drawEllipse(QPointF(18, 18), 2, 2);
-    } else if (kind == "health") {   // a pulse
-        QPainterPath path(QPointF(3, 12));
-        path.lineTo(7, 12); path.lineTo(9, 7); path.lineTo(13, 17); path.lineTo(15, 12); path.lineTo(21, 12);
+    } else if (kind == "health") {   // 15 Dec 2026: Picture health wears the approved Compression icon, a ramp broken into steps
+        p.drawRoundedRect(QRectF(3, 3, 18, 18), 3, 3);
+        QPainterPath path(QPointF(3, 16));
+        path.lineTo(9, 16); path.lineTo(9, 12); path.lineTo(15, 12); path.lineTo(15, 8); path.lineTo(21, 8);
         p.drawPath(path);
+        p.setOpacity(0.45);
+        p.drawLine(QPointF(9, 16), QPointF(9, 21)); p.drawLine(QPointF(15, 12), QPointF(15, 21));
+        p.setOpacity(1.0);
     } else if (kind == "highlights") {   // a sun
         p.drawEllipse(QPointF(12, 12), 4, 4);
         for (int i = 0; i < 8; ++i) {

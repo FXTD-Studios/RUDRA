@@ -5,6 +5,7 @@
 // deliver report byte for byte.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -144,6 +145,24 @@ TEST(SequenceEncode, Ffv1RetainsRgb16CodesAndHdrTags) {
     for (std::size_t i = 0; i < actual.size(); ++i) ASSERT_EQ(actual[i], (*expected)[i % expected->size()]) << i;
     input.close();
     fs::remove_all(work);
+}
+
+TEST(SequenceEncode, OptInQp4KeepsTransferAndMetadataWithoutCrf) {
+    for (const auto* name : {"hdr10", "hlg"}) {
+        const auto* target = find_sequence_target(name);
+        ASSERT_NE(target, nullptr);
+        const auto cmd = sequence_encode_command(*target, 128, 72, 24., 1000., 900, 300, .005,
+                                                 "example.mp4", true, false, true);
+        EXPECT_EQ(std::count(cmd.begin(), cmd.end(), "-crf"), 0);
+        const auto it = std::find(cmd.begin(), cmd.end(), "-x265-params");
+        ASSERT_NE(it, cmd.end());
+        ASSERT_NE(it+1, cmd.end());
+        const auto& params = *(it+1);
+        EXPECT_TRUE(params.ends_with(":qp=4:psy-rd=0:psy-rdoq=0"));
+        EXPECT_EQ(params.find("max-cll=900,300") != std::string::npos, target->name == "hdr10");
+        EXPECT_NE(params.find(target->name == "hdr10" ? "transfer=smpte2084" : "transfer=arib-std-b67"),
+                  std::string::npos);
+    }
 }
 
 TEST(SequenceEncode, CommandsAreThePythons) {

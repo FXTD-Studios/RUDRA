@@ -39,6 +39,7 @@
   --accent:#6e9fd6;      /* selection, the active control, the playhead */
   --accent-dim:#3a3f47;  /* a selected row */
   --accent-line:#9cc0e8; /* hover on the accent */
+  --playhead:#e6c34a;   /* 15 Dec 2026: the playhead and the current position (Flame-style look) */
   --gold:#ffb340;        /* highlights: reconstructed above the clip */
   --violet:#bf5af2;      /* shadows: reconstructed below the crush */
   --ok:#7db65a;

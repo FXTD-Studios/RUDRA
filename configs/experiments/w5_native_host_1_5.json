@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Build isolated Windows OFX candidate against existing locally cached SDK. Do not install or change host projects. Exercise SDK HostSupport and native OFX tests. Attempt an isolated Nuke terminal smoke check on synthetic frames only if host licensing allows.",
+ "pass": "All native OFX tests must pass. Report SDK and actual hosts separately. Require positive plug-in identity, finite repeated frames across seek, knob response, mask and reopen on matching release build before full host validation. No implicit pass for unavailable licenses."
+}

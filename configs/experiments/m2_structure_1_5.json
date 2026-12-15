@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "scope":"M2 structure and fine detail, native CPU arithmetic for the current pinned Python configuration only. No change to Python, goldens, product wiring, thresholds or output pixels.",
+ "data":"Existing seven QA cases including the four with paired sources. Synthetic signed blur and border probes, complete and missing input, constant source, insufficient support, clipped and dark regions, known detail loss and added texture. No benchmark data.",
+ "method":"Full-resolution float32 source-code luminance. Apply a radius-six exclusion around invalid pixels with a square mask. Use pinned plain Gaussian at sigma 2 and 8, 64 fitted bins, 16 samples per bin, linear interpolation and end extrapolation. Use transfer-based log source luminance for declared colour or code luma if unavailable. Retain raw results for minima and REVIEW decisions, report six significant digits.",
+ "pass":"Require exact per-frame structure pixel counts, optional ratio and correlation, exact aggregate measured frame count, means, extrema, medians, first minimum frame indices, basis selection and all three decisions across all seven cases. Synthetic controls must distinguish unavailable evidence from pass, detect blur, detect added detail, reject invalid input, and match the pinned blur's border behaviour. Limits unchanged at 0.85, 1.25 and 0.90. Record failed comparisons, no tolerances. Cross-platform release signoff remains separate."
+}

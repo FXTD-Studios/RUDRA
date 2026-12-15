@@ -144,6 +144,8 @@ TEST(CornerTrack, WholeTrackerIsHFeat) {
         const Frame b = load(c["frame"].get<std::string>());
         const auto H = corner_homography(a.view(), b.view());
         ASSERT_TRUE(H) << name;
+        ASSERT_TRUE(H->support);
+        EXPECT_FALSE(H->support->low());
         EXPECT_GT(H->inlier_share, 0.5) << name;
         EXPECT_LE(corner_shift(H->h, matrix(c["h_feat"]), a.w, a.h), 0.05) << name;
         EXPECT_LE(corner_shift(H->h, matrix(c["truth"]), a.w, a.h), 0.25) << name;   // and it finds the move made
@@ -160,6 +162,23 @@ TEST(CornerTrack, SameResultOnAnyNumberOfThreads) {
     ASSERT_TRUE(H1 && H5);
     EXPECT_EQ(H1->h, H5->h);
     EXPECT_EQ(H1->inliers, H5->inliers);
+    ASSERT_TRUE(H1->support && H5->support);
+    EXPECT_EQ(H1->support->cells, H5->support->cells);
+}
+
+TEST(CornerTrack, T1eCountsOnlyOccupiedSourceInlierCells) {
+    std::vector<Point2f> points;
+    for (int i = 0; i < 40; ++i) points.push_back({float(10*(i%8)), float(10*(i/8))});
+    std::vector<std::uint8_t> mask(40, 0);
+    for (int n = 0; n <= 40; ++n) {
+        if (n) mask[std::size_t(n-1)] = 1;
+        const auto s = motion_support(points, mask, 80, 50);
+        EXPECT_DOUBLE_EQ(s.share(), n/40.0);
+        EXPECT_EQ(s.low(), n < 14);
+    }
+    EXPECT_EQ(motion_support({{-1,-1}, {0,0}, {9,9}, {80,50}, {20,20}}, {1,1,1,1,0}, 80, 50).cells, 2);
+    EXPECT_THROW(motion_support(points, {}, 80, 50), std::invalid_argument);
+    EXPECT_THROW(motion_support(points, mask, 0, 50), std::invalid_argument);
 }
 
 TEST(CornerTrack, FlatFrameHasNoHomography) {

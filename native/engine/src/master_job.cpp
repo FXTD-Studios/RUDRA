@@ -1,6 +1,27 @@
 #include "rudra/engine/master_job.hpp"
+#include "rudra/deliver/exr.hpp"
+#include "rudra/core/color.hpp"
+#include <stdexcept>
 
 namespace rudra {
+namespace {
+void observe_saved_frame(qa::ReportMeter& meter, const std::filesystem::path& file, int index) {
+    auto image = read_exr(file);
+    if (!image) throw std::runtime_error(image.error().message);
+    const auto& p = image->pixels;
+    if (p.channels() < 3) throw std::runtime_error("Saved master has no RGB channels");
+    std::vector<float> rgb(3*p.plane_size());
+    for (std::size_t i = 0; i < p.plane_size(); ++i)
+        for (int c = 0; c < 3; ++c) rgb[3*i+c] = p.plane(c)[i];
+    qa::ReportFrame f;
+    f.number = index;
+    f.width = p.width();
+    f.height = p.height();
+    f.rgb = rgb;
+    if (image->reconstruction_mask) f.reconstructed = image->reconstruction_mask->span();
+    meter.add(f);
+}
+}  // namespace
 
 MasterJob::MasterJob(ModelConstants model, MasterRequest request, std::vector<std::filesystem::path> targets,
                      PrepareMasterFrame prepare)
@@ -19,6 +40,22 @@ void MasterJob::start(std::function<void(std::size_t)> on_begin, std::function<v
                            on_done = std::move(on_done)] {
         MasterOutcome out;
         out.total = targets_.size();
+        std::optional<qa::ReportMeter> meter;
+        if (measure_qa_ && !targets_.empty()) {
+            try {
+                qa::ReportOptions opt;
+                opt.primaries = request_.container == "aces" ? "ap0" : request_.container == "acescg" ? "ap1" :
+                                request_.container == "rec709" ? "rec709" : "rec2020";
+                opt.unit_nits = kDiffuseWhite.v;
+                opt.referred = "scene";
+                opt.render_path = targets_.front().parent_path().string();
+                opt.first_file = targets_.front().filename().string();
+                opt.last_file = targets_.back().filename().string();
+                meter.emplace(opt);
+            } catch (const std::exception& e) {
+                out.qa_error = make_error(ErrorCode::InvalidArgument, e.what());
+            }
+        }
         for (std::size_t i = 0; i < targets_.size(); ++i) {
             if (cancel_) {
                 out.cancelled = true;
@@ -46,7 +83,21 @@ void MasterJob::start(std::function<void(std::size_t)> on_begin, std::function<v
                 break;
             }
             ++out.completed;
-            if (on_frame) on_frame(MasterProgress{out.completed, out.total, *r});
+            if (meter) {
+                try { observe_saved_frame(*meter, r->exr, int(i)); }
+                catch (const std::exception& e) {
+                    out.qa_error = make_error(ErrorCode::IoError, e.what(), r->exr.string());
+                    meter.reset();
+                }
+            }
+            if (on_frame) on_frame(MasterProgress{out.completed, out.total, *r,
+                                                   meter ? meter->running_light() : std::nullopt});
+        }
+        if (meter && !out.cancelled && !out.error && out.completed == out.total) {
+            try { out.qa_report = meter->report(); }
+            catch (const std::exception& e) {
+                out.qa_error = make_error(ErrorCode::IoError, e.what());
+            }
         }
         running_ = false;
         if (on_done) on_done(out);

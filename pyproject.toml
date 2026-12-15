@@ -46,7 +46,7 @@ genfill = [
   "ftfy",
   "huggingface-hub>=0.25",
 ]
-test = ["pytest>=8", "scipy>=1.11", "OpenEXR>=3.2", "opencolorio>=2.4", "psutil>=5.9"]
+test = ["pytest>=8", "scipy>=1.11", "OpenEXR>=3.2", "opencolorio>=2.4", "psutil>=5.9", "jsonschema>=4.20,<5"]
 
 [tool.setuptools.packages.find]
 include = ["rudra*", "config*"]

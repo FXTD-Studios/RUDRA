@@ -228,6 +228,8 @@ QLabel#pipeWarn { color: var(--gold); font-size: 11px; }
 
 /* ── the timeline ──────────────────────────────────────────────────── */
 QWidget#transport { background: var(--panel); border-top: 1px solid var(--line); }
+/* 15 Dec 2026: Picture only (full screen): the timeline floats as a card over the surround */
+QWidget#transport[floating="true"] { margin: 0 16px 16px 16px; background: var(--card); border: 1px solid var(--line-2); border-radius: 2px; }
 QWidget#transport QLabel { background: transparent; }
 QLabel#tc { font-family: "var(--mono-family)"; font-size: 20px; font-weight: 500; color: var(--ink); }
 QLabel#srcInfo { font-size: 11px; color: var(--ink-3); }

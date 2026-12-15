@@ -69,6 +69,7 @@ struct VideoConvertArgs {
     // with its own flicker.
     std::optional<std::filesystem::path> shots_file;
     std::optional<ShotGrades> shots;
+    bool hevc_qp1 = false;  // Opt-in, independent of the sequence delivery setting.
 };
 
 // progress(dict(phase=..., frames_done=..., frames_total=...)).

@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "parent":"m2_output_exposure_1_5.json",
+ "initial_failure":"Seven frame changes differed in four cases. An independent Python reduction check found that splitting positive log light into 8192-value blocks differs from the installed NumPy contiguous reduction. Its log2 matched the platform float log function on the fixture inputs.",
+ "change":"Pack all positive log light in row-major order, then perform one float32 pairwise reduction. Preserve all other arithmetic and all existing checks. Include whole-vector and 8192-boundary controls.",
+ "pass":"Original seven cases with exact serialized frame deltas and summary fields plus all original gates. No threshold changes or regeneration."
+}

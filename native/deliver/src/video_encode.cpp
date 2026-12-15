@@ -59,6 +59,8 @@ Result<std::vector<std::string>> encode_command(const std::string& ffmpeg, const
                                                 const fs::path& output, int max_cll, int max_fall) {
     const DeliveryProfile* profile = find_profile(r.format);
     if (!profile) return make_error(ErrorCode::InvalidArgument, "Unknown delivery format: " + r.format);
+    if (r.hevc_qp1 && profile->codec != "hevc")
+        return make_error(ErrorCode::InvalidArgument, "QP1 requires HDR10 or HLG");
     const bool raw16 = profile->codec == "rawvideo";   // uncompressed 16-bit RGB QuickTime
     const bool rgb16 = profile->codec == "ffv1" || raw16;
     if (profile->codec == "ffv1" && (lower(output.extension().string()) != ".mkv" || r.alpha))
@@ -93,8 +95,13 @@ Result<std::vector<std::string>> encode_command(const std::string& ffmpeg, const
                            "-c:v", profile->encoder});
     if (profile->codec == "hevc") {
         if (r.format == "hlg") params = "repeat-headers=1:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc";
-        cmd.insert(cmd.end(), {"-preset", r.preset, "-crf", std::to_string(r.crf), "-x265-params", params,
-                               "-tag:v", "hvc1"});
+        if (r.hevc_qp1) {
+            cmd.insert(cmd.end(), {"-preset", "slow"});
+            params += ":qp=1:psy-rd=0:psy-rdoq=0";
+        } else {
+            cmd.insert(cmd.end(), {"-preset", r.preset, "-crf", std::to_string(r.crf)});
+        }
+        cmd.insert(cmd.end(), {"-x265-params", params, "-tag:v", "hvc1"});
     } else if (raw16) {
         cmd.insert(cmd.end(), {"-pix_fmt", "rgb48be"});
     } else if (rgb16) {

@@ -26,6 +26,7 @@ struct VideoEncodeRequest {
     // HDR10+ (10 Oct 2026): x265's --dhdr10-info file, for HDR10 when this
     // ffmpeg's x265 can write it (video.py encode_command hdr10plus=).
     std::optional<std::filesystem::path> hdr10plus;
+    bool hevc_qp1 = false;  // Experimental slow, fixed base QP instead of preset/CRF.
 };
 
 // A path inside -x265-params: ffmpeg splits the options on ':' and reads each

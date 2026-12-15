@@ -1,0 +1,7 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Diagnostic only. Synthetic development data. No release scoring or threshold changes.",
+ "input": "24 frames at 24 fps, 256x128, linear Rec.2020 neutral quarters of 0.1, 1, 100, 400 nits. Frames 8 through 15 increased 0.25 stop. Measure central 32x64 per patch. Native deliver HDR10 and HLG at 1000 nits with opt-in QA.",
+ "method": "Verify file hash, pre-encode stage, tags, limited 10-bit 420, achromatic chroma, resolution, frame count. Decode luma directly, apply PQ or display HLG 1000 to neutral code. Separate within-plateau and transition pairs. Report p95 absolute still change, signed step and p95 absolute log error.",
+ "pass": "Both exports must match format and count, Cb/Cr within 2 codes of 512. For every patch both median signed step responses must agree with truth within 0.10 stop, static p95 <= 0.10 stop and p95 absolute level error <= 0.15 stop. Instrument control only. Keep failures."
+}

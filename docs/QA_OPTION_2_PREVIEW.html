@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RUDRA · Queue QA preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#141414;color:#ddd;font:14px "Segoe UI",sans-serif}
+main{max-width:1060px;margin:auto;padding:22px}header,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:15px}h1{font-size:20px;margin:0;font-weight:600}small{color:#a0a0a0;font-size:12px}
+article{display:grid;grid-template-columns:1fr 316px;gap:2px;background:#141414}section,aside{background:#222;padding:12px}
+button,select{font:inherit;color:#ddd;border:1px solid #464646;background:#313131;border-radius:2px;padding:6px 10px}
+button{cursor:pointer}button:hover,button:focus-visible{border-color:#9cc0e8}
+.row{display:grid;grid-template-columns:1fr 210px 126px;gap:10px;align-items:center;width:100%;text-align:left;border:1px solid transparent;border-bottom-color:#141414;background:#272727;padding:13px 12px}
+.row[aria-pressed=true]{background:#3a3f47;box-shadow:inset 3px 0 #6e9fd6}
+.row span{color:#c0c0c0;background:#313131;border:1px solid #444;padding:4px 7px}span:after{content:"⌄";float:right}
+em{font-style:normal;color:#7db65a}i{font-style:normal;color:#e0893c}footer{padding-top:14px}label{color:#c0c0c0}input{accent-color:#6e9fd6;vertical-align:-2px}
+aside{background:#272727}.frame{height:112px;display:flex;align-items:center;justify-content:center;background:#141414;color:#909090;font-size:12px}h2{font-size:16px;margin:11px 0 4px}
+.line{border-top:1px solid #444;padding-top:12px;margin:12px 0 5px}p{line-height:1.6;color:#c0c0c0;margin:10px 0 0}details{margin-top:10px}summary{color:#9cc0e8;cursor:pointer}select{font-size:12px}
+@media(max-width:880px){article{grid-template-columns:1fr}.row{grid-template-columns:1fr 32% 25%}header,footer{flex-wrap:wrap}}
+</style>
+<main>
+<header><h1>Queue</h1><small>RUDRA &nbsp; / &nbsp; OPTION 2 &nbsp; · &nbsp; PREVIEW ONLY</small></header>
+<article><section>
+<button class="row" aria-pressed="true" onclick="pick(0)">Studio_014<span>HDR10</span><em>Done &nbsp; <i>Review</i></em></button>
+<button class="row" aria-pressed="false" onclick="pick(1)">Dusk_018<span>Linear EXR</span><em>Done</em></button>
+<button class="row" aria-pressed="false" onclick="pick(2)">Street_027<span>HLG</span>Waiting</button>
+<footer><small>2 of 3 complete</small><label><input type="checkbox" onchange="document.getElementById('hint').textContent=this.checked?'New jobs will include QA':'QA off for new jobs'"> Write QA report</label></footer>
+<p id="hint" style="text-align:right;font-size:12px">QA off for new jobs</p>
+</section><aside><div class="frame">Shot preview</div><h2 id="name">Studio_014</h2><small id="meta">HDR10 &nbsp; · &nbsp; 24 fps</small>
+<div class="line"><b>Master QA</b><i id="verdict">Review</i></div><small id="stage">Before encoding · Incomplete coverage</small>
+<details id="details"><summary>View report</summary><p id="note">Source comparison unavailable. Encoded movie quality requires a separate check.</p></details></aside></article>
+<footer><small>Illustrative shots and statuses. No project settings are connected.</small></footer></main>
+<script>
+function pick(k){
+document.querySelectorAll('.row').forEach((r,i)=>r.setAttribute('aria-pressed',String(k===i)));
+let data=[['Studio_014','HDR10 · 24 fps','Review','Before encoding · Incomplete coverage','Source comparison unavailable. Encoded movie quality requires a separate check.'],['Dusk_018','Linear EXR','Pass','Saved EXR · Incomplete coverage','Measured checks passed. Source comparison unavailable.'],['Street_027','HLG · 24 fps','Pending','Waiting for render','']][k];
+['name','meta','verdict','stage','note'].forEach((id,i)=>document.getElementById(id).textContent=data[i]);
+document.getElementById('verdict').style.color=['#e0893c','#7db65a','#c0c0c0'][k];
+document.getElementById('details').hidden=k===2;document.getElementById('details').open=false}
+</script></html>

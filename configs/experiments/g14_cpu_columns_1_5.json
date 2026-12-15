@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "First test failed on 230-wide code patches. Floating floor(x/w*230) left empty bins displayed at 1. Use integer column indexing and at most one column per input pixel on new delivery scopes only.",
+ "pass": "Repeat unchanged one-code test and all G14 checks. Require narrow 17-wide inputs show exactly 17 occupied columns on new paths. Preserve existing viewer goldens."
+}

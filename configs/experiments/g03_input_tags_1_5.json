@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "finding":"Simultaneous YUV split recreated production but untagged raw replay changed the encode. On first HDR10 fixture restoring range and colour properties before x265 restored production file size. No quality comparisons yet.",
+ "change":"Split immediately after scale. Set limited BT2020NC, BT2020 primaries and corresponding transfer on raw replay input via setparams. Require exact matches of decoded split to baseline and tagged replay to baseline and lossless decode to captured planes. Preserve all gates."
+}

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include "parallel.hpp"
@@ -652,6 +653,22 @@ std::optional<Homography> ransac_homography(const std::vector<Point2f>& src, con
     return H;
 }
 
+MotionSupport motion_support(const std::vector<Point2f>& src, const std::vector<std::uint8_t>& mask,
+                             int width, int height) {
+    if (width <= 0 || height <= 0 || src.size() != mask.size())
+        throw std::invalid_argument("Invalid motion support dimensions or mask length");
+    std::array<bool, 40> covered{};
+    for (std::size_t i = 0; i < src.size(); ++i) {
+        if (!mask[i]) continue;
+        const auto [x, y] = src[i];
+        if (!std::isfinite(x) || !std::isfinite(y)) throw std::invalid_argument("Nonfinite motion inlier");
+        const int col = int(std::clamp(x * 8.f / float(width), 0.f, 7.f));
+        const int row = int(std::clamp(y * 5.f / float(height), 0.f, 4.f));
+        covered[std::size_t(8 * row + col)] = true;
+    }
+    return {int(std::count(covered.begin(), covered.end(), true))};
+}
+
 std::optional<Homography> corner_homography(const Grey8& a, const Grey8& b, const CornerTrackOptions& o) {
     const std::vector<Point2f> p = good_corners(a, o);
     if (int(p.size()) < o.min_points) return std::nullopt;
@@ -667,7 +684,10 @@ std::optional<Homography> corner_homography(const Grey8& a, const Grey8& b, cons
         if (st[i] && st2[i] && std::sqrt(dx * dx + dy * dy) < lim) src.push_back(p[i]), dst.push_back(q[i]);
     }
     if (int(src.size()) < o.min_points) return std::nullopt;
-    return ransac_homography(src, dst, o);
+    std::vector<std::uint8_t> mask;
+    auto result = ransac_homography(src, dst, o, &mask);
+    if (result) result->support = motion_support(src, mask, a.width, a.height);
+    return result;
 }
 
 }  // namespace rudra

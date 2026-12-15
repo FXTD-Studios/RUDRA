@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RUDRA queue v1",
+  "type": "object",
+  "required": [ "version", "jobs" ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "defaults": {
+      "$ref": "#/$defs/options"
+    },
+    "jobs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [ "input", "output" ],
+        "properties": {
+          "input": {
+            "type": "string",
+            "minLength": 1
+          },
+          "output": {
+            "type": "string",
+            "minLength": 1
+          },
+          "options": {
+            "$ref": "#/$defs/options"
+          }
+        },
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "options": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "checkpoint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "enum": [ "hdr10", "hlg", "ffv1rgb16", "rgb16mov", "prores422", "prores422hq", "prores4444", "prores422hq_acescct", "prores422hq_logc4", "prores4444_acescct", "prores4444_logc4" ]
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1
+        },
+        "audio": {
+          "enum": [ "copy", "aac", "none" ]
+        },
+        "alpha_mode": {
+          "const": "straight"
+        },
+        "peak_nits": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "min_nits": {
+          "type": "number",
+          "minimum": 0
+        },
+        "knee_nits": {
+          "type": "number",
+          "minimum": 0
+        },
+        "crf": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "preset": {
+          "enum": [ "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow" ]
+        },
+        "tile_size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tile_overlap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shadow_smoothing": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cut_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "temporal_smoothing": {
+          "type": "number",
+          "minimum": 0
+        },
+        "static_hold": {
+          "enum": [ "on", "off" ]
+        },
+        "dynamic_metadata": {
+          "enum": [ "on", "off" ]
+        },
+        "work_dir": {
+          "type": "string",
+          "minLength": 1
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 1
+        },
+        "input_transfer": {
+          "enum": [ "auto", "srgb", "rec709", "gamma22", "gamma24" ]
+        },
+        "input_primaries": {
+          "enum": [ "auto", "rec709", "rec2020" ]
+        },
+        "input_matrix": {
+          "enum": [ "auto", "bt709", "bt2020nc", "gbr" ]
+        },
+        "input_range": {
+          "enum": [ "auto", "full", "limited" ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "if": {
+    "required": [ "defaults" ],
+    "properties": {
+      "defaults": {
+        "type": "object",
+        "required": [ "checkpoint" ]
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "jobs": {
+        "items": {
+          "required": [ "options" ],
+          "properties": {
+            "options": {
+              "type": "object",
+              "required": [ "checkpoint" ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

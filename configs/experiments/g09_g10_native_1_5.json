@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "A1 vs conform on tagged 24fps media. Add T1e support to native corner_homography without changing the RANSAC fit.",
+ "pass": "Exact shot starts and inclusive ends on conform's 12-frame 5/4/3 pattern, leading offset, smooth fade, and flash. Existing conform tests pass. T1e uses source inliers only, occupied 8x5 cells / 40; flag strictly below 0.35. Verify compact, full, duplicate, edge, outlier, 13/14 cell boundary, and identical fit on existing synthetic pairs. No fresh score on the original mover score set."
+}

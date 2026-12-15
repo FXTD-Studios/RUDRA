@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RUDRA video provenance v1",
+  "if": {"required": ["hevc_quality"]},
+  "then": {"properties": {"delivery_format": {"enum": ["hdr10", "hlg"]}}},
+  "type": "object",
+  "required": [ "source", "output", "input_contract", "timing", "delivery_format", "encoder_input_precision_bits", "mastering_peak_nits", "scene_cuts", "frames", "warnings" ],
+  "properties": {
+    "hevc_quality": {"const": "qp1"},
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "output": {
+      "type": "string",
+      "minLength": 1
+    },
+    "input_contract": {
+      "type": "object",
+      "required": [ "transfer", "primaries", "matrix", "range" ],
+      "properties": {
+        "transfer": {
+          "enum": [ "srgb", "rec709", "gamma22", "gamma24" ]
+        },
+        "primaries": {
+          "enum": [ "rec709", "rec2020" ]
+        },
+        "matrix": {
+          "enum": [ "bt709", "bt2020nc", "gbr" ]
+        },
+        "range": {
+          "enum": [ "full", "limited" ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "timing": {
+      "type": "object",
+      "required": [ "fps", "frames", "duration" ],
+      "properties": {
+        "fps": {
+          "type": "string",
+          "minLength": 1
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "delivery_format": {
+      "type": "string",
+      "minLength": 1
+    },
+    "encoder_input_precision_bits": {
+      "enum": [
+        10,
+        16
+      ]
+    },
+    "mastering_peak_nits": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "scene_cuts": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "minItems": 0
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [ "index", "max_cll", "frame_average" ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "max_cll": {
+            "type": "number",
+            "minimum": 0
+          },
+          "frame_average": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      },
+      "minItems": 1
+    },
+    "warnings": {
+      "type": "array",
+      "items": {"type": "string"},
+      "minItems": 0
+    }
+  },
+  "additionalProperties": true
+}

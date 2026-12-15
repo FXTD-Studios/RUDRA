@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "M2 slice 2a, native still-pixel temporal accumulator for the current pinned meter. No product defaults, gate, JSON or Python reference changes.",
+ "data": "Existing seven reference cases, specifically the four with source codes. Extra synthetic fixtures for exact movement masks, threshold, cut reset and 2x downsampling.",
+ "pass": "Exact count, p50 and p95, six significant digit max and verdict in each of the four bands on each of still_bands, wide_resize, cuts_given, cuts_detected. Detect cuts with core detect_shots except when supplied, match golden cut indices. Full resolution identity below 250, clipped tolerance two, width 960, p95 <= 0.10, minimum 1000. Unavailable coverage never passes. No tolerance or golden regeneration. Required OS matrix remains open until CI."
+}
