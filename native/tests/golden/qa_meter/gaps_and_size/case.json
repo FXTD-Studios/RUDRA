@@ -1,0 +1,66 @@
+{
+ "case": "gaps_and_size",
+ "encoding": {
+  "primaries": "rec2020",
+  "unit_nits": 1.0,
+  "referred": "display"
+ },
+ "mastering_peak_nits": null,
+ "cuts": null,
+ "source_transfer": null,
+ "source_primaries": null,
+ "frames": [
+  {
+   "frame_number": 10,
+   "rgb": {
+    "file": "f000.rgb.npy",
+    "shape": [
+     64,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "b3140326ed3c890d361a66b88db9fc7475e3e0e28c2b627165bb570ff1f14b3c"
+   }
+  },
+  {
+   "frame_number": 11,
+   "rgb": {
+    "file": "f001.rgb.npy",
+    "shape": [
+     64,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "8c3d0b9b8143a5ec2d80ffb71840f303d219e8643e43287cdd412a15a724dae6"
+   }
+  },
+  {
+   "frame_number": 13,
+   "rgb": {
+    "file": "f002.rgb.npy",
+    "shape": [
+     48,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "b43e3db2617087552e86b51f7bc47653902397ab62a7e7effbb1ff7cc84c0981"
+   }
+  },
+  {
+   "frame_number": 14,
+   "rgb": {
+    "file": "f003.rgb.npy",
+    "shape": [
+     64,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "6da99fe64ea889062ebebe9c5a8756d61cb767ad2f96dd6ecfb88fe36af26294"
+   }
+  }
+ ]
+}

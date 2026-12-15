@@ -141,6 +141,30 @@ def _source_linear_lut(transfer: str) -> np.ndarray:
     return video.transfer_to_linear(codes, transfer)
 
 
+def _blur(img: np.ndarray, sigma: float) -> np.ndarray:
+    """cv2.GaussianBlur(img, (0, 0), sigma) on OpenCV's plain (non-SIMD) code path. Its optimized float32 paths differ
+    from machine to machine in the last bits (measured 15 Dec 2026, docs/roadmap/RUDRA_M2_QA_PORT_PLAN.md), and the
+    report is held byte for byte by the native port's goldens, so the reference pins the plain path (Ahmed, 15 Dec)."""
+    import cv2  # the package's own dependency (opencv-python-headless)
+    was = cv2.useOptimized()
+    cv2.setUseOptimized(False)
+    try:
+        return cv2.GaussianBlur(img, (0, 0), sigma)
+    finally:
+        cv2.setUseOptimized(was)
+
+
+def _dilate(mask: np.ndarray, size: int) -> np.ndarray:
+    """cv2.dilate with a size x size square of ones, on OpenCV's plain path like _blur."""
+    import cv2  # the package's own dependency (opencv-python-headless)
+    was = cv2.useOptimized()
+    cv2.setUseOptimized(False)
+    try:
+        return cv2.dilate(mask, np.ones((size, size), np.uint8))
+    finally:
+        cv2.setUseOptimized(was)
+
+
 def _structure(out_log: np.ndarray, x: np.ndarray, keep: np.ndarray, sigma: float, min_pixels: int):
     """Detail and structure of the render against the source, on the kept pixels.
 
@@ -150,14 +174,13 @@ def _structure(out_log: np.ndarray, x: np.ndarray, keep: np.ndarray, sigma: floa
     or added noise in the render can't bend the fit to hide itself. What is left is the fine detail: the high-pass
     (minus a Gaussian blur of `sigma` px) of the render's log2 luminance against that of the source mapped through the
     fitted curve. Returns (detail ratio, correlation, pixels) or None."""
-    import cv2  # the package's own dependency (opencv-python-headless)
     n = int(np.count_nonzero(keep))
     if n < min_pixels:
         return None
     out = out_log.astype(np.float32)
     xf = x.astype(np.float32)
-    xl = cv2.GaussianBlur(xf, (0, 0), 4 * sigma)[keep].astype(np.float64)
-    ol = cv2.GaussianBlur(out, (0, 0), 4 * sigma)[keep].astype(np.float64)
+    xl = _blur(xf, 4 * sigma)[keep].astype(np.float64)
+    ol = _blur(out, 4 * sigma)[keep].astype(np.float64)
     lo, hi = float(xl.min()), float(xl.max())
     if hi - lo < 1e-9:
         return None
@@ -175,8 +198,8 @@ def _structure(out_log: np.ndarray, x: np.ndarray, keep: np.ndarray, sigma: floa
     ref = np.where(x < fx[0], fy[0] + (x - fx[0]) * (fy[1] - fy[0]) / (fx[1] - fx[0]), ref)
     ref = np.where(x > fx[-1], fy[-1] + (x - fx[-1]) * (fy[-1] - fy[-2]) / (fx[-1] - fx[-2]), ref)
     ref = ref.astype(np.float32)
-    ho = (out - cv2.GaussianBlur(out, (0, 0), sigma))[keep].astype(np.float64)
-    hr = (ref - cv2.GaussianBlur(ref, (0, 0), sigma))[keep].astype(np.float64)
+    ho = (out - _blur(out, sigma))[keep].astype(np.float64)
+    hr = (ref - _blur(ref, sigma))[keep].astype(np.float64)
     er, eo = math.sqrt(float(np.mean(hr * hr))), math.sqrt(float(np.mean(ho * ho)))
     if er <= 0 or eo <= 0:
         return None
@@ -419,17 +442,16 @@ class QaMeter:
         self.frames.append(rec)
 
     def _structure_frame(self, rec, index, codes, y) -> None:
-        import cv2  # the package's own dependency (opencv-python-headless)
         cfg = self.cfg
         s = float(cfg["structure_sigma_px"])
         lo_code, hi_code = cfg["structure_code_range"]
         top = codes.max(axis=2)
         eligible = (top >= lo_code) & (top <= hi_code) & (y > 0)
         r = int(math.ceil(3 * s))
-        near = cv2.dilate((~eligible).astype(np.uint8), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) > 0
+        near = _dilate((~eligible).astype(np.uint8), 2 * r + 1) > 0
         luma = codes.astype(np.float32) @ self._luma_codes
-        m1 = cv2.GaussianBlur(luma, (0, 0), s)
-        m2 = cv2.GaussianBlur(luma * luma, (0, 0), s)
+        m1 = _blur(luma, s)
+        m2 = _blur(luma * luma, s)
         textured = np.sqrt(np.maximum(m2 - m1 * m1, 0.0)) >= cfg["structure_texture_min_codes"]
         keep = eligible & ~near & textured
         if self._lut is not None:

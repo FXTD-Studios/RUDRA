@@ -1,0 +1,40 @@
+{
+  "what": "G02 candidate: hold the per-frame values and the static hold longer (temporal_smoothing 0.25 s -> 0.5 s and 1.0 s), to cut the master's shadow flicker without lag, trails or lost fidelity",
+  "registered": "2026-12-14",
+  "status": "dev check 1 run 15 Dec: passed as registered, but the lag measure was too weak (see amendment_1); no default changed",
+  "evidence": "reports/t3/SHADOW_DIAGNOSE_2026-12-14.md: on 14 dev clips, 1.0 s took median shadow p95 0.025 -> 0.010 and the one failing clip 0.118 -> 0.056",
+  "candidates": {
+    "ts05": [
+      "--temporal-smoothing",
+      "0.5"
+    ],
+    "ts1": [
+      "--temporal-smoothing",
+      "1"
+    ]
+  },
+  "baseline": "shipped (temporal_smoothing 0.25), same build, same grade (configs/b0_grade_1_5.json), lossless ffv1rgb16 output",
+  "dev_check": {
+    "data": "development only: mix2 val split (all looks, not only the four of the diagnosis) plus longer dev clips if a 48-frame dev set is built; no BM1 test clip",
+    "measures": [
+      "still-pixel flicker p95 per band (QA meter, unchanged)",
+      "PU21-PSNR at -3 and +3 EV against the truth (tools/b0/run.py scorer, unchanged)",
+      "lag: on synthetic exposure steps and ramps built from dev frames (truth and SDR scaled together), frames until the output's mean log luminance is within 0.05 stop of its settled value",
+      "trails: on moving-camera dev clips, |output change - truth change| at pixels whose SDR changes (moving pixels), p95"
+    ],
+    "pass": [
+      "shadow flicker median and p90 lower than shipped; no band's FAIL count higher than shipped",
+      "PU21 at -3 and +3 EV within 0.1 dB of shipped or better",
+      "lag on a step no worse than shipped by more than 2 frames at 24 fps",
+      "trail p95 no worse than shipped by more than 0.02 stop"
+    ]
+  },
+  "then": "if a candidate passes on dev: Ahmed decides whether to change the default; only then score it once on BM1's test clips (lossless master, as configs/b0_master_flicker_1_5.json) and report the result whatever it is",
+  "amendment_1": {
+    "date": "2026-12-15",
+    "why": "In dev check 1 the lag measure read 0 frames for every setting: its 0.05-stop tolerance was larger than the hold's tail (0.01-0.03 stop) and its 'settled' value (last 8 of 48 frames) was still drifting after the ramp. reports/t3/SMOOTHING_CHECK_2026-12-15.md",
+    "change": "lag only, written before re-running: synthetic clips of 96 frames (change at 16, ramp to 40), settled = mean of the last 8 of 96 frames, tolerance 0.01 stop. Also reported: each setting's level gap to shipped at 4, 8 and 12 frames after the change ends",
+    "pass_unchanged": "lag on every synthetic clip no worse than shipped by more than 2 frames at 24 fps",
+    "other_checks": "flicker, PU21 and trails stand from dev check 1 (synthetic clips do not feed them)"
+  }
+}

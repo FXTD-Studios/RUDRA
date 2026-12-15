@@ -1,0 +1,129 @@
+{
+ "case": "still_bands",
+ "encoding": {
+  "primaries": "rec2020",
+  "unit_nits": 1.0,
+  "referred": "display"
+ },
+ "mastering_peak_nits": 1000.0,
+ "cuts": null,
+ "source_transfer": "rec709",
+ "source_primaries": "rec709",
+ "frames": [
+  {
+   "frame_number": 100,
+   "rgb": {
+    "file": "f000.rgb.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "9b29d8e1e0329ad9347c38306f7d2883d44d85e1748cd044c6bbf74db2bc923b"
+   },
+   "codes": {
+    "file": "f000.codes.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "34e27575d937f6154882b5017460390b8676848620c9c39f27d12dea43623f64"
+   }
+  },
+  {
+   "frame_number": 101,
+   "rgb": {
+    "file": "f001.rgb.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "099c8aee146b3c10be47c24896f552148131be67134fe839f42a126ec066fe58"
+   },
+   "codes": {
+    "file": "f001.codes.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "b0980f4af49f2899f70e675aaf5bb9a83dc9e141d5fc8a5ce782abb2926a56d4"
+   }
+  },
+  {
+   "frame_number": 102,
+   "rgb": {
+    "file": "f002.rgb.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "f60819de880ecce6ffced74672a14a915e26e4c5c717ec10d7aa20a30d453f05"
+   },
+   "codes": {
+    "file": "f002.codes.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "3f73b1713cbd312a8c029cb9bd4151b3ba259672141948b8278fb091067cf262"
+   }
+  },
+  {
+   "frame_number": 103,
+   "rgb": {
+    "file": "f003.rgb.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "98dfc3330972253b2fffee5f1d01545cea3a702de4ce944197eba0e36cb1b579"
+   },
+   "codes": {
+    "file": "f003.codes.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "4e03fe9820b269b464249608c40fd9b5fdffe510930bf40600ad14eb550eb1c7"
+   }
+  },
+  {
+   "frame_number": 104,
+   "rgb": {
+    "file": "f004.rgb.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "7a8b1ab54333599f7dc7d61640284cc381596b49c781ecacb84adb910ed0e5ac"
+   },
+   "codes": {
+    "file": "f004.codes.npy",
+    "shape": [
+     144,
+     256,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "45f880f4c916eb2036ef9365f94049364fe5a2f77a7f8ffb66c27e6658082c96"
+   }
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+{
+ "case": "wide_resize",
+ "encoding": {
+  "primaries": "rec2020",
+  "unit_nits": 1.0,
+  "referred": "display"
+ },
+ "mastering_peak_nits": 1000.0,
+ "cuts": null,
+ "source_transfer": null,
+ "source_primaries": null,
+ "frames": [
+  {
+   "frame_number": 0,
+   "rgb": {
+    "file": "f000.rgb.npy",
+    "shape": [
+     64,
+     1000,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "c09a210c1df3ab48180921e0b3305c414b4bc30f35d6227faa9d0e6296d70c85"
+   },
+   "codes": {
+    "file": "f000.codes.npy",
+    "shape": [
+     64,
+     1000,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "15d4ae1dee229fff643bda18cdbf1bd6701caa66be81644a98a5d923f5be9e4e"
+   }
+  },
+  {
+   "frame_number": 1,
+   "rgb": {
+    "file": "f001.rgb.npy",
+    "shape": [
+     64,
+     1000,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "b769bcdc6e78124b29d07919c853ea7243b977f2ead8249279458cf3d6a490f7"
+   },
+   "codes": {
+    "file": "f001.codes.npy",
+    "shape": [
+     64,
+     1000,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "c5e9b545aaecb85c4c1bfdce7a3364c71b09f58abe5716f741f0de7b8830ec0e"
+   }
+  },
+  {
+   "frame_number": 2,
+   "rgb": {
+    "file": "f002.rgb.npy",
+    "shape": [
+     64,
+     1000,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "75e8da4a6081544b89b6aa09c61cd472036a4c138e599bd67b461cfd9c581bed"
+   },
+   "codes": {
+    "file": "f002.codes.npy",
+    "shape": [
+     64,
+     1000,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "d6b0136af7acb163db3b25664682c28e9be99ad7ec1b8f7d2f6ecc9edee28bd4"
+   }
+  }
+ ]
+}
