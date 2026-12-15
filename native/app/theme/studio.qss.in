@@ -26,8 +26,8 @@ QMenuBar { background: var(--bar); border-bottom: 1px solid var(--line); padding
 QMenuBar::item { background: transparent; color: var(--ink-2); padding: 4px 10px; border-radius: var(--radius); }
 QMenuBar::item:selected, QMenuBar::item:pressed { background: var(--raise); color: var(--ink); }
 QMenu { background: var(--card); border: 1px solid var(--raise-2); border-radius: var(--radius); padding: 5px; font-size: 13px; }
-QMenu::item { padding: 5px 24px 5px 22px; color: var(--ink); background: transparent; border-radius: 4px; }
-QMenu::item:selected { background: var(--accent); color: var(--white); }
+QMenu::item { padding: 5px 24px 5px 22px; color: var(--ink); background: transparent; border-radius: 2px; }
+QMenu::item:selected { background: var(--accent-dim); color: var(--white); }
 QMenu::item:disabled { color: var(--ink-4); }
 QMenu::separator { height: 1px; background: var(--raise); margin: 5px 8px; }
 QMenu::indicator { width: 10px; height: 10px; left: 7px; }
@@ -50,7 +50,7 @@ QLabel[role="lamp"] { background: var(--raise-2); border-radius: 3px; }
 QLabel[role="lamp"][state="on"] { background: var(--ok); }
 
 /* segmented controls: a well, the one that is on raised */
-QWidget[role="seg"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; }
+QWidget[role="seg"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 2px; }
 QWidget[role="seg"] QPushButton { background: transparent; border: 0; border-radius: var(--radius); color: var(--ink-2); padding: 4px 12px; font-size: 12px; }
 QWidget[role="seg"] QPushButton:checked { background: var(--raise-2); color: var(--ink); font-weight: 500; }
 QWidget[role="seg"] QPushButton:hover:!checked { color: var(--ink); }
@@ -63,7 +63,7 @@ QWidget#railLeft { background: var(--side); border-right: 1px solid var(--line);
 QWidget#railLeft QLabel { background: transparent; }
 QLabel[role="section"] { color: var(--ink-4); font-size: 11px; font-weight: 600; padding: 10px 8px 2px 8px; }
 QLabel#shotCount { color: var(--ink-4); font-size: 11px; }
-QWidget#railLeft QLineEdit#seqPath { background: var(--panel); border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; font-size: 12px; color: var(--ink); font-family: "var(--ui-family)"; }
+QWidget#railLeft QLineEdit#seqPath { background: var(--panel); border: 1px solid transparent; border-radius: 2px; padding: 5px 8px; font-size: 12px; color: var(--ink); font-family: "var(--ui-family)"; }
 QWidget#railLeft QLineEdit#seqPath:focus { border-color: var(--accent); }
 QWidget#railLeft QPushButton#seqOpen { padding: 4px 10px; }
 QFrame#dropzone { border: 1px dashed var(--raise-2); border-radius: var(--radius-card); background: transparent; }
@@ -75,17 +75,17 @@ QLabel[role="drop-or"] { font-size: 11px; }
 QLabel[role="empty-rail"] { color: var(--ink-4); font-size: 12px; padding: 8px; }
 QLabel[role="seq-note"] { color: var(--ink-3); font-size: 11px; padding: 0 8px 4px 8px; }
 QWidget#shots { background: transparent; }
-QWidget[role="shot"] { background: transparent; border-radius: 7px; }
+QWidget[role="shot"] { background: transparent; border-radius: 2px; }
 QWidget[role="shot"][sel="true"] { background: var(--accent-dim); }
 QWidget[role="shot"] QLabel { background: transparent; }
 QLabel[role="shot-name"] { font-size: 13px; font-weight: 500; color: var(--ink); }
 QLabel[role="shot-sub"] { font-size: 11px; color: var(--ink-3); }
-QLabel[role="hdr-tag"] { font-size: 10px; font-weight: 600; color: var(--panel); background: var(--gold); border-radius: 4px; padding: 1px 5px; }
-QWidget[role="collection"] { background: transparent; border-radius: 7px; }
+QLabel[role="hdr-tag"] { font-size: 10px; font-weight: 600; color: var(--panel); background: var(--gold); border-radius: 2px; padding: 1px 5px; }
+QWidget[role="collection"] { background: transparent; border-radius: 2px; }
 QWidget[role="collection"] QLabel { background: transparent; }
-QLabel[role="dot-gold"] { background: var(--gold); border-radius: 4px; }
-QLabel[role="dot-violet"] { background: var(--violet); border-radius: 4px; }
-QLabel[role="dot-ok"] { background: var(--ok); border-radius: 4px; }
+QLabel[role="dot-gold"] { background: var(--gold); border-radius: 2px; }
+QLabel[role="dot-violet"] { background: var(--violet); border-radius: 2px; }
+QLabel[role="dot-ok"] { background: var(--ok); border-radius: 2px; }
 QLabel[role="count"] { color: var(--ink-4); }
 QWidget#modelCard { background: var(--panel); border-radius: var(--radius-card); }
 QWidget#modelCard QLabel { background: transparent; }
@@ -118,8 +118,8 @@ QWidget#hud QPushButton#inventedBtn:checked { background: var(--raise-2); color:
    flat beside it, as Scopes and Guides do, so the one filled button on the bar is the AI fill. */
 QWidget#hud QPushButton#vtAiFill { background: var(--raise); color: var(--ink-2); border: 0; border-radius: var(--radius); padding: 4px 12px; font-size: 12px; font-weight: 500; }
 QWidget#hud QPushButton#vtAiFill:hover { background: var(--raise-2); color: var(--ink); }
-QWidget#hud QPushButton#vtAiFill:checked { background: var(--accent); color: var(--white); font-weight: 600; }
-QWidget#hud QPushButton#vtAiFill:checked:hover { background: var(--accent-line); }
+QWidget#hud QPushButton#vtAiFill:checked { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--white); font-weight: 600; }
+QWidget#hud QPushButton#vtAiFill:checked:hover { background: var(--raise-2); border-color: var(--accent-line); }
 QWidget#hud QPushButton#vtAiInvented { background: transparent; border: 0; color: var(--ink-2); padding: 4px 10px; font-size: 12px; }
 QWidget#hud QPushButton#vtAiInvented:hover { background: var(--raise-2); color: var(--ink); }
 QWidget#hud QPushButton#vtAiInvented:checked { background: var(--raise-2); color: var(--ink); }
@@ -137,18 +137,18 @@ QLabel#compareLine[state="warn"] { color: var(--gold); }
 QLabel#deliverAiFrameInfo[state="warn"] { color: var(--gold); }
 QProgressBar#deliverAiProgress { background: var(--raise); border: 0; border-radius: 2px; color: var(--ink); font-size: 11px; text-align: center; }
 QProgressBar#deliverAiProgress::chunk { background: var(--accent-dim); border-radius: 2px; }
-QPushButton#compareFit { background: var(--card); border: 1px solid var(--raise); border-radius: 9px; color: var(--ink); padding: 1px 10px; font-size: 11px; }
+QPushButton#compareFit { background: var(--card); border: 1px solid var(--raise); border-radius: 2px; color: var(--ink); padding: 1px 10px; font-size: 11px; }
 QPushButton#compareFit:hover { background: var(--raise-2); }
 /* view revision 6: the viewer toolbar under the compare line */
 QWidget#viewerToolbar QLabel { background: transparent; color: var(--ink-3); font-size: 11px; }
-QWidget#viewerToolbar QPushButton { background: var(--card); border: 1px solid var(--raise); border-radius: 9px; color: var(--ink); padding: 1px 9px; font-size: 11px; }
+QWidget#viewerToolbar QPushButton { background: var(--card); border: 1px solid var(--raise); border-radius: 2px; color: var(--ink); padding: 1px 9px; font-size: 11px; }
 QWidget#viewerToolbar QPushButton:hover { background: var(--raise-2); }
 QWidget#viewerToolbar QPushButton:checked { border-color: var(--gold); color: var(--gold); }
 QWidget#viewerToolbar QPushButton:disabled { color: var(--ink-3); }
 /* 6 Dec 2026 (Ahmed: the VIEW badge read dark on dark): "QWidget#viewerTools QLabel { background: transparent }" outranks
    a plain QLabel#vtBadge, so its gold went and its dark text stayed. Now named under both bars, a raised pill like the bar's
    other controls, the words in gold: the viewer is gained, the master is not. */
-QLabel#vtBadge, QWidget#viewerTools QLabel#vtBadge, QWidget#viewerToolbar QLabel#vtBadge { background: var(--raise); color: var(--gold); border-radius: 8px; padding: 4px 10px; font-weight: 600; }
+QLabel#vtBadge, QWidget#viewerTools QLabel#vtBadge, QWidget#viewerToolbar QLabel#vtBadge { background: var(--raise); color: var(--gold); border-radius: 2px; padding: 4px 10px; font-weight: 600; }
 QLabel#rangeLine { color: var(--ink-3); font-size: 11px; }
 /* 17 Nov 2026: what the picture goes through (colour_view.cpp); gold when an OCIO view is not shown */
 QLabel#vtColour { color: var(--ink-2); font-size: 11px; }
@@ -157,21 +157,21 @@ QWidget#viewerToolbar QComboBox#vtOcio, QWidget#viewerToolbar QComboBox#vtOrigin
 /* 1.2.6: the name in front of each viewer box (View, Working space, SDR shown as, Mark) */
 QWidget#viewerToolbar QLabel[role="vt-cap"] { color: var(--ink-4); font-size: 11px; }
 /* 1.2.6: the panels the viewer's Overlays, Colour and gamma/brackets buttons open */
-QFrame[role="popover"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 8px; }
+QFrame[role="popover"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 2px; }
 QFrame[role="popover"] QLabel { background: transparent; }
 QFrame[role="popover"] QLabel[role="pop-head"] { color: var(--ink-4); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.6px; }
 QPushButton#vtOverlays[on="true"] { border-color: var(--gold); color: var(--gold); }
 /* 1.2.6: the Media panel (media_library.cpp) */
 QLabel[role="media-title"] { font-size: 15px; font-weight: 600; color: var(--ink); background: transparent; }
-QPushButton[role="media-tool"], QPushButton[role="media-add"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 6px; color: var(--ink-2); padding: 0; }
+QPushButton[role="media-tool"], QPushButton[role="media-add"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 2px; color: var(--ink-2); padding: 0; }
 QPushButton[role="media-tool"]:checked { border-color: var(--accent); color: var(--accent); }
 QPushButton[role="media-add"] { background: transparent; border: 0; color: var(--ink-3); font-size: 14px; }
 /* 1.5 (4 Dec 2026): Import says what it does, in the accent; the kind filter under the search; the zoom at the foot */
-QPushButton[role="media-import"] { background: var(--accent); border: 0; border-radius: 6px; color: var(--white); padding: 0 10px; font-size: 12px; font-weight: 600; }
-QPushButton[role="media-import"]:hover { background: var(--accent-line); }
+QPushButton[role="media-import"] { background: var(--accent-dim); border: 1px solid var(--accent); border-radius: 2px; color: var(--white); padding: 0 10px; font-size: 12px; font-weight: 600; }
+QPushButton[role="media-import"]:hover { background: var(--raise-2); border-color: var(--accent-line); }
 QWidget#mediaKind QPushButton { padding: 3px 4px; font-size: 11px; }
 QWidget#mediaZoomRow QSlider { min-height: 16px; }
-QWidget#mediaZoomRow QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 6px; }
+QWidget#mediaZoomRow QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 2px; }
 QWidget#mediaZoomRow QSlider::groove:horizontal { height: 2px; }
 /* 1.5 (4 Dec 2026): the bin's metadata table, the import's progress, the Clip info inspector */
 QTreeWidget#mediaTable { background: var(--panel); alternate-background-color: var(--card); font-size: 12px; }
@@ -189,19 +189,19 @@ QLineEdit#mediaSearch { background: var(--bg); }
 QLabel[role="media-section"] { color: var(--ink-4); font-size: 10px; font-weight: 600; letter-spacing: 0.6px; background: transparent; }
 QLabel[role="media-bin-title"] { font-weight: 600; color: var(--ink); background: transparent; }
 QLabel[role="media-folder"] { color: var(--ink-3); background: transparent; }
-QWidget[role="media-bin"] { border-radius: 6px; background: transparent; }
+QWidget[role="media-bin"] { border-radius: 2px; background: transparent; }
 QWidget[role="media-bin"] QLabel { background: transparent; color: var(--ink-2); }
 QWidget[role="media-bin"]:hover { background: var(--raise); }
 QWidget[role="media-bin"][sel="true"] { background: var(--accent-dim); }
 QWidget[role="media-bin"][sel="true"] QLabel { color: var(--ink); }
 QWidget[role="media-bin"][drop="true"] { background: var(--accent-dim); border: 1px dashed var(--accent); }
 QListWidget#mediaClips { background: transparent; border: 0; color: var(--ink); font-size: 11px; }
-QListWidget#mediaClips::item { border-radius: 6px; padding: 2px; color: var(--ink-2); }
+QListWidget#mediaClips::item { border-radius: 2px; padding: 2px; color: var(--ink-2); }
 QListWidget#mediaClips::item:hover { background: var(--raise); }
 QListWidget#mediaClips::item:selected { background: var(--accent-dim); color: var(--ink); }
 /* 1.5 final (second audit): the sidebar's clip rows, a 64 px frame beside the name and its length */
 QWidget#mediaPanel[sidebar="true"] QListWidget#mediaClips { font-size: 12px; }
-QWidget#mediaPanel[sidebar="true"] QListWidget#mediaClips::item { padding: 4px 6px; border-radius: 8px; }
+QWidget#mediaPanel[sidebar="true"] QListWidget#mediaClips::item { padding: 4px 6px; border-radius: 2px; }
 QLabel#mediaHint { color: var(--ink-4); font-size: 10px; }
 /* while a clip is dragged from Media: the picture is where it goes */
 QWidget#viewer[drop="true"] { border: 2px dashed var(--accent); }
@@ -219,7 +219,7 @@ QLabel[role="dot"][state="sdr"] { background: var(--ink-4); }
 
 QWidget#pipe { background: var(--bg); border-top: 1px solid var(--line); }
 QWidget#pipe QLabel { background: transparent; }
-QLabel[role="pipe-b"] { color: var(--ink-3); background: var(--side); border-radius: 5px; padding: 2px 8px; font-size: 11px; }
+QLabel[role="pipe-b"] { color: var(--ink-3); background: var(--side); border-radius: 2px; padding: 2px 8px; font-size: 11px; }
 QLabel[role="pipe-b"][state="hdr"] { color: var(--gold); background: var(--card); }
 QLabel[role="pipe-arrow"] { color: var(--ink-4); font-size: 11px; }
 QLabel[role="pipe-s"] { color: var(--ink-4); font-family: "var(--mono-family)"; font-size: 11px; }
@@ -251,7 +251,7 @@ QWidget[role="card"][kind="info"] { background: transparent; border: 1px solid v
 QWidget[role="card"][kind="info"] QWidget[role="field"] { border-bottom: 1px solid var(--raise); }
 QWidget[role="card"][kind="info"] QLabel[role="key"] { color: var(--ink-4); }
 QWidget[role="card"][kind="info"] QLabel[role="value"] { color: var(--ink-2); font-family: "var(--ui-family)"; }
-QLabel[role="info-icon"] { color: var(--ink-4); border: 1px solid var(--ink-4); border-radius: 7px; padding: 0px; margin: 0px; min-width: 14px; max-width: 14px; min-height: 14px; max-height: 14px; font-size: 9px; font-weight: 700; }
+QLabel[role="info-icon"] { color: var(--ink-4); border: 1px solid var(--ink-4); border-radius: 2px; padding: 0px; margin: 0px; min-width: 14px; max-width: 14px; min-height: 14px; max-height: 14px; font-size: 9px; font-weight: 700; }
 QLabel[role="ro-tag"] { color: var(--ink-4); font-size: 10px; letter-spacing: 0.5px; border: 1px solid var(--line-2); border-radius: 3px; padding: 0px 5px; }
 QLabel[role="note"] { color: var(--ink-3); font-size: 11px; }
 QLabel[role="note-p"] { color: var(--ink-3); font-size: 11px; }
@@ -269,16 +269,16 @@ QWidget#sourcePanel QWidget[role="prow"] { border-bottom: 1px solid var(--raise)
 QWidget#sourcePanel QPushButton[role="pick"] { background: transparent; border: 1.5px solid var(--ink-4); border-radius: 11px; color: var(--ink-4); font-size: 10px; padding: 0; }
 QWidget#sourcePanel QPushButton[role="pick"]:checked { border-color: var(--accent); color: var(--accent); }
 QWidget#sourcePanel QPushButton[role="pick"]:hover { border-color: var(--ink-2); color: var(--ink-2); }
-QWidget#sourcePanel QLineEdit { background: var(--panel); border: 1px solid var(--line-2); border-radius: 4px; padding: 2px 6px; color: var(--ink); font-family: "var(--mono-family)"; font-size: 11px; }
+QWidget#sourcePanel QLineEdit { background: var(--panel); border: 1px solid var(--line-2); border-radius: 2px; padding: 2px 6px; color: var(--ink); font-family: "var(--mono-family)"; font-size: 11px; }
 QWidget#sourcePanel QLineEdit:focus { border-color: var(--accent); }
 QWidget#sourcePanel QLabel[role="note"][state="bad"] { color: var(--bad); }
 /* 1.5 (4 Dec 2026): the Source report as rows, one line to watch, the suggested curve, Details for the rest */
 QWidget#sourcePanel QLabel#sourceFlag[state="warn"] { color: var(--gold); }
-QWidget#sourcePanel QLabel[role="source-suggest"] { color: var(--ok); background: var(--panel); border-radius: 9px; padding: 3px 9px; font-size: 11px; font-weight: 500; }
+QWidget#sourcePanel QLabel[role="source-suggest"] { color: var(--ok); background: var(--panel); border-radius: 2px; padding: 3px 9px; font-size: 11px; font-weight: 500; }
 QWidget#sourcePanel QPushButton[role="link"] { background: transparent; border: 0; color: var(--accent); padding: 2px 0; font-size: 12px; }
 QWidget#sourcePanel QPushButton[role="link"]:hover { color: var(--ink); }
 QWidget#sourcePanel QLabel#sourceInspection { color: var(--ink-3); font-size: 11px; }
-QWidget#sourcePanel QLabel[role="file"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 4px; padding: 3px 8px; color: var(--ink-2); font-family: "var(--mono-family)"; font-size: 11px; }
+QWidget#sourcePanel QLabel[role="file"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 2px; padding: 3px 8px; color: var(--ink-2); font-family: "var(--mono-family)"; font-size: 11px; }
 QWidget#sourcePanel QLabel[role="file"][state="empty"] { color: var(--ink-4); border-style: dashed; }
 QWidget#sourcePanel QWidget#calibrate:disabled QLabel, QWidget#sourcePanel QWidget#calibrate:disabled QLineEdit, QWidget#sourcePanel QWidget#calibrate:disabled QPushButton { color: var(--ink-4); }
 QWidget[role="field"] { border-bottom: 1px solid var(--raise); }
@@ -301,7 +301,7 @@ QLabel#probeDelta { font-family: "var(--mono-family)"; color: var(--gold); font-
 QLabel#probeDelta[state="idle"] { color: var(--ink-4); font-family: "var(--ui-family)"; }
 QLabel#probeSrc[state="clip"] { color: var(--bad); }
 QLabel#probeModel[state="hi"] { color: var(--gold); }
-QFrame#probeBox { background: var(--card); border: 1px solid var(--raise); border-radius: 8px; }
+QFrame#probeBox { background: var(--card); border: 1px solid var(--raise); border-radius: 2px; }
 QFrame#probeBox QLabel { background: transparent; font-family: "var(--mono-family)"; font-size: 11px; }
 
 /* scopes */
@@ -317,14 +317,14 @@ QPushButton, QToolButton {
   background: var(--raise);
   color: var(--ink);
   border: 0;
-  border-radius: 7px;
+  border-radius: 2px;
   padding: 6px 14px;
   font-size: 13px;
 }
 QPushButton:hover, QToolButton:hover { background: var(--raise-2); }
 QPushButton:checked, QToolButton:checked { background: var(--raise-2); color: var(--ink); }
-QPushButton[role="primary"] { background: var(--accent); color: var(--white); font-weight: 500; }
-QPushButton[role="primary"]:hover { background: var(--accent-line); }
+QPushButton[role="primary"] { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--white); font-weight: 500; }
+QPushButton[role="primary"]:hover { background: var(--raise-2); border-color: var(--accent-line); }
 QPushButton:disabled, QToolButton:disabled { color: var(--ink-4); background: var(--side); }
 QPushButton[role="primary"]:disabled { background: var(--accent-dim); color: var(--ink-3); }
 QToolButton::menu-indicator { image: none; width: 0; }
@@ -340,7 +340,7 @@ QSlider { background: transparent; min-height: 22px; }
 QSlider::groove:horizontal { height: 4px; background: var(--raise-2); border-radius: 2px; }
 QSlider::sub-page:horizontal { background: var(--accent); border-radius: 2px; }
 QSlider::add-page:horizontal { background: var(--raise-2); border-radius: 2px; }
-QSlider::handle:horizontal { width: 20px; height: 20px; margin: -8px 0; background: var(--ink); border: 0; border-radius: 10px; }
+QSlider::handle:horizontal { width: 20px; height: 20px; margin: -8px 0; background: var(--ink); border: 0; border-radius: 2px; }
 QSlider::handle:horizontal:focus { background: var(--white); }
 QLabel[role="slider-lab"] { color: var(--ink); }
 QLabel[role="slider-val"] { color: var(--ink-3); font-family: "var(--mono-family)"; }
@@ -376,13 +376,13 @@ QWidget#logBar { background: var(--bar); }
 QWidget#logBar:hover { background: var(--raise); }
 QLabel[role="log-chevron"] { color: var(--ink-3); font-size: 10px; background: transparent; }
 QLabel[role="log-title"] { color: var(--ink); font-size: 12px; font-weight: 600; background: transparent; }
-QLabel[role="log-badge"] { font-size: 11px; font-weight: 600; border-radius: 8px; padding: 1px 7px; background: var(--panel); }
+QLabel[role="log-badge"] { font-size: 11px; font-weight: 600; border-radius: 2px; padding: 1px 7px; background: var(--panel); }
 QLabel[role="log-badge"][level="warn"] { color: var(--gold); }
 QLabel[role="log-badge"][level="error"] { color: var(--bad); }
 QLabel[role="log-last"] { color: var(--ink-3); font-size: 11px; font-family: "var(--mono-family)"; background: transparent; }
 QLabel[role="log-last"][level="warn"] { color: var(--gold); }
 QLabel[role="log-last"][level="error"] { color: var(--bad); }
-QPushButton[role="log-tool"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 6px; color: var(--ink-2); padding: 2px 10px; font-size: 11px; min-height: 18px; }
+QPushButton[role="log-tool"] { background: var(--card); border: 1px solid var(--line-2); border-radius: 2px; color: var(--ink-2); padding: 2px 10px; font-size: 11px; min-height: 18px; }
 QPushButton[role="log-tool"]:hover { color: var(--ink); border-color: var(--ink-4); }
 QWidget#logTools QWidget[role="seg"] QPushButton { padding: 2px 10px; font-size: 11px; }
 QPlainTextEdit#logView { font-family: "var(--mono-family)"; font-size: 11px; color: var(--ink-2); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px; }
@@ -392,7 +392,7 @@ QSplitter#bodySplit::handle:vertical:hover { background: var(--accent); }
 /* ── lists and scroll bars ─────────────────────────────────────────── */
 QListView, QListWidget, QTreeView, QTreeWidget { background: var(--panel); border: 0; border-radius: var(--radius); outline: 0; }
 QListView::item, QTreeView::item { padding: 4px 2px; }
-QListView::item:selected, QListWidget::item:selected, QTreeView::item:selected { background: var(--accent); color: var(--white); }
+QListView::item:selected, QListWidget::item:selected, QTreeView::item:selected { background: var(--accent-dim); color: var(--white); }
 QHeaderView::section { background: var(--card); color: var(--ink-3); border: 0; padding: 4px 6px; font-size: 11px; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar:horizontal { background: transparent; height: 10px; margin: 2px; }
@@ -413,7 +413,7 @@ QFrame#sheetCard QLabel#sheetTitle { color: var(--ink); font-size: 17px; font-we
 QFrame#sheetCard QLabel#sheetClose { color: var(--ink-3); font-size: 12px; }
 QFrame#sheetCard QLabel[role="sheet-head"] { color: var(--ink-3); font-size: 10px; font-weight: 600; }
 QFrame#sheetCard QLabel[role="kbd-what"] { color: var(--ink); font-size: 13px; }
-QFrame#sheetCard QLabel[role="kbd"] { background: var(--raise); color: var(--ink); border: 1px solid var(--raise-2); border-radius: 6px; padding: 0 7px; font-family: "var(--mono-family)"; font-size: 12px; font-weight: 500; }
+QFrame#sheetCard QLabel[role="kbd"] { background: var(--raise); color: var(--ink); border: 1px solid var(--raise-2); border-radius: 2px; padding: 0 7px; font-family: "var(--mono-family)"; font-size: 12px; font-weight: 500; }
 QFrame#sheetCard QLabel[role="kbd-sep"] { color: var(--ink-3); font-size: 12px; }
 QFrame#sheetCard QWidget#sheetRule { background: var(--raise); }
 QFrame#sheetCard QPushButton#sheetCloseBtn { background: var(--raise); color: var(--ink-2); border: 0; border-radius: 14px; padding: 0; font-size: 15px; }
@@ -425,7 +425,7 @@ QWidget[role="tile"]:disabled { background: var(--side); }
 QWidget[role="tile"] QLabel { background: transparent; }
 QLabel[role="tile-name"] { font-size: 15px; font-weight: 600; color: var(--ink); }
 QLabel[role="tile-sub"] { font-size: 11px; color: var(--ink-3); }
-QLabel[role="chip"] { font-size: 11px; color: var(--ok); background: var(--panel); border-radius: 9px; padding: 3px 9px; }
+QLabel[role="chip"] { font-size: 11px; color: var(--ok); background: var(--panel); border-radius: 2px; padding: 3px 9px; }
 QToolTip { background: var(--card); color: var(--ink); border: 1px solid var(--raise-2); border-radius: var(--radius); padding: 4px 7px; }
 
 /* the welcome (first run) */
@@ -452,10 +452,10 @@ QWidget[role="region"]:hover { background: var(--raise); }
 QWidget[role="region"][sel="true"] { background: var(--raise-2); }
 QWidget[role="region"] QLabel { background: transparent; }
 QLabel[role="region-q"] { font-family: "var(--mono-family)"; font-size: 11px; color: var(--ink-3); }
-QLabel[role="region-ev"] { font-family: "var(--mono-family)"; font-size: 12px; color: var(--ink-3); padding: 1px 4px; border-radius: 4px; }
+QLabel[role="region-ev"] { font-family: "var(--mono-family)"; font-size: 12px; color: var(--ink-3); padding: 1px 4px; border-radius: 2px; }
 QLabel[role="region-ev"]:hover { background: var(--raise-2); color: var(--ink); }
 QLabel[role="region-ev"][live="true"] { color: var(--gold); }
-QPushButton[role="mask"] { background: transparent; border: 1px solid var(--line-2); border-radius: 4px; color: var(--ink-4); font-family: "var(--mono-family)"; font-size: 10px; padding: 0; }
+QPushButton[role="mask"] { background: transparent; border: 1px solid var(--line-2); border-radius: 2px; color: var(--ink-4); font-family: "var(--mono-family)"; font-size: 10px; padding: 0; }
 QPushButton[role="mask"][has="true"] { border-color: var(--ink-3); color: var(--ink); }
 QPushButton[role="mask"]:checked { border-color: var(--accent); color: var(--accent); }
 QPushButton[role="mask"]:hover:!checked { border-color: var(--ink-2); color: var(--ink-2); }
@@ -487,19 +487,19 @@ QDialog#gettingStarted QLabel[guideRole="intro"] { font-size: 14px; color: var(-
 QDialog#gettingStarted QLabel[guideRole="heading"] { font-size: 13px; font-weight: 600; color: var(--ink); }
 QDialog#gettingStarted QLabel[guideRole="body"], QDialog#gettingStarted QLabel[guideRole="muted"] { font-size: 12px; color: var(--ink-2); }
 QDialog#gettingStarted QLabel[guideRole="note"] { font-size: 11px; color: var(--ink-3); }
-QDialog#gettingStarted QWidget#guideCard { background: var(--side); border: 1px solid var(--line-2); border-radius: 9px; }
-QDialog#gettingStarted QPushButton { padding: 9px 16px; border-radius: 6px; }
+QDialog#gettingStarted QWidget#guideCard { background: var(--side); border: 1px solid var(--line-2); border-radius: 2px; }
+QDialog#gettingStarted QPushButton { padding: 9px 16px; border-radius: 2px; }
 QDialog#gettingStarted QWidget#guideSidebar QPushButton { text-align: left; padding: 0; background: transparent; border: 1px solid transparent; font-size: 12px; color: var(--ink-2); }
 QDialog#gettingStarted QWidget#guideSidebar QPushButton:hover { background: var(--card); }
 QDialog#gettingStarted QWidget#guideSidebar QPushButton:checked { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--ink); }
-QDialog#gettingStarted QPushButton#guideNext { background: var(--accent); border: 1px solid var(--accent); color: var(--white); min-width: 96px; }
-QDialog#gettingStarted QPushButton#guideNext:hover { background: var(--accent-line); }
+QDialog#gettingStarted QPushButton#guideNext { background: var(--accent-dim); border: 1px solid var(--accent); color: var(--white); min-width: 96px; }
+QDialog#gettingStarted QPushButton#guideNext:hover { background: var(--raise-2); border-color: var(--accent-line); }
 QDialog#gettingStarted QPushButton#guideClose { background: transparent; border: none; padding: 0; font-size: 22px; }
 QDialog#gettingStarted QPushButton:focus { border: 1px solid var(--accent-line); }
 QDialog#gettingStarted QLabel[guideRole="stepTitle"] { font-size: 12px; font-weight: 600; color: var(--ink); }
 QDialog#gettingStarted QLabel[guideRole="stepSubtitle"] { font-size: 11px; color: var(--ink-3); }
 QDialog#gettingStarted QLabel[guideRole="number"] { border: 1px solid var(--raise-2); border-radius: 13px; color: var(--ink-3); }
-QDialog#gettingStarted QLabel[guideRole="number"][active="true"] { background: var(--accent); border-color: var(--accent); color: var(--white); }
+QDialog#gettingStarted QLabel[guideRole="number"][active="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--white); }
 
 /* ── Simple: Look, Check, Deliver, and the first-run tips (29 Oct 2026) ── */
 QWidget#emptySimple { background: transparent; border: 1.5px dashed var(--raise-2); border-radius: 18px; }
@@ -531,7 +531,7 @@ QPushButton#coachSkip:hover { color: var(--ink); }
 /* ── About and model downloads (29 Oct 2026) ── */
 QDialog#aboutDialog { background: var(--panel); }
 QLabel#aboutName { color: var(--ink); font-size: 24px; font-weight: 700; letter-spacing: 4px; }
-QLabel#aboutVersion, QLabel#aboutUpdate { background: var(--raise); color: var(--ink-2); border-radius: 9px; padding: 2px 10px; font-size: 11px; }
+QLabel#aboutVersion, QLabel#aboutUpdate { background: var(--raise); color: var(--ink-2); border-radius: 2px; padding: 2px 10px; font-size: 11px; }
 QLabel#aboutUpdate[state="ok"] { color: var(--ok); }
 QLabel#aboutUpdate[state="warn"] { color: var(--warn); }
 QPushButton[role="about-link"] { background: var(--card); border: 0; border-radius: var(--radius-card); color: var(--ink-2); text-align: left; padding: 9px 12px; font-size: 12px; }
@@ -549,7 +549,7 @@ QDialog#systemCheck QLabel[role="check-note"] { color: var(--ink-3); font-size: 
 QDialog#systemCheck QLabel[role="check-state"] { color: var(--ink-3); }
 QDialog#systemCheck QLabel[role="check-state"][state="ok"] { color: var(--ok); }
 QDialog#systemCheck QLabel[role="check-state"][state="warn"] { color: var(--gold); }
-QDialog#systemCheck QLabel[role="check-dot"] { border-radius: 5px; background: var(--ink-4); }
+QDialog#systemCheck QLabel[role="check-dot"] { border-radius: 2px; background: var(--ink-4); }
 QDialog#systemCheck QLabel[role="check-dot"][state="ok"] { background: var(--ok); }
 QDialog#systemCheck QLabel[role="check-dot"][state="info"] { background: var(--ink-3); }
 QDialog#systemCheck QLabel[role="check-dot"][state="warn"] { background: var(--gold); }
@@ -575,7 +575,7 @@ QTreeWidget#batchList::item:hover { background: var(--panel-2); }
 QTreeWidget#batchList::item:selected { background: var(--card); color: var(--ink); }
 QWidget#batchPanel, QWidget#batchPanelInner { background: var(--panel); }
 QWidget#batchPanel { border-left: 1px solid var(--line); }
-QLabel#batchPanelThumb { background: var(--scope-bg); border-radius: 10px; }
+QLabel#batchPanelThumb { background: var(--scope-bg); border-radius: 2px; }
 QWidget#batchSettings { background: var(--side); border-radius: 12px; }
 QWidget#batchFoot { background: var(--panel); border-top: 1px solid var(--line); }
 QProgressBar#batchProgress { background: var(--card); border: 0; border-radius: 0; }
@@ -587,18 +587,18 @@ QLabel#tc[big="true"] { font-size: 22px; }
 QLabel[role="tl-pos"] { font-family: "var(--mono-family)"; font-size: 12px; color: var(--ink-3); background: transparent; }
 QPushButton[role="tl-round"] { background: var(--card); border: 0; border-radius: 15px; color: var(--ink-2); font-size: 12px; padding: 0; }
 QPushButton[role="tl-round"]:hover { background: var(--raise); color: var(--ink); }
-QPushButton[role="tl-chip"] { background: var(--card); border: 0; border-radius: 6px; color: var(--ink-2); padding: 0 8px; min-height: 24px; font-family: "var(--mono-family)"; font-size: 11px; }
+QPushButton[role="tl-chip"] { background: var(--card); border: 0; border-radius: 2px; color: var(--ink-2); padding: 0 8px; min-height: 24px; font-family: "var(--mono-family)"; font-size: 11px; }
 QPushButton[role="tl-chip"]:hover { background: var(--raise); color: var(--ink); }
-QPushButton[role="tl-btn"] { background: var(--card); border: 1px solid var(--raise); border-radius: 6px; color: var(--ink-2); padding: 0 10px; font-size: 12px; min-height: 26px; }
+QPushButton[role="tl-btn"] { background: var(--card); border: 1px solid var(--raise); border-radius: 2px; color: var(--ink-2); padding: 0 10px; font-size: 12px; min-height: 26px; }
 QPushButton[role="tl-btn"]:hover { color: var(--ink); border-color: var(--raise-2); }
 QPushButton[role="tl-btn"]:checked { background: var(--accent-dim); border-color: var(--accent-line); color: var(--ink); }
-QPushButton[role="tl-fit"] { background: transparent; border: 1px solid var(--raise); border-radius: 6px; color: var(--ink-2); padding: 0 8px; min-height: 22px; font-size: 11px; }
+QPushButton[role="tl-fit"] { background: transparent; border: 1px solid var(--raise); border-radius: 2px; color: var(--ink-2); padding: 0 8px; min-height: 22px; font-size: 11px; }
 QPushButton[role="tl-fit"]:hover { color: var(--ink); border-color: var(--raise-2); }
 QLabel[role="tl-inout"] { color: var(--ink-3); font-family: "var(--mono-family)"; font-size: 11px; background: transparent; }
 QWidget#timelineBar QSlider { min-height: 16px; }
 QWidget#timelineBar QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: var(--raise-2); }
 QWidget#timelineBar QSlider::sub-page:horizontal { height: 4px; border-radius: 2px; background: var(--accent); }
-QWidget#timelineBar QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 7px; background: var(--ink); }
+QWidget#timelineBar QSlider::handle:horizontal { width: 14px; height: 14px; margin: -5px 0; border-radius: 2px; background: var(--ink); }
 QPushButton[role="tl-key"] { background: transparent; border: 0; color: var(--raise-2); font-size: 11px; padding: 0 2px; text-align: left; }
 QPushButton[role="tl-key"]:checked { color: var(--ink-3); }
 QPushButton[role="tl-cache"] { background: transparent; border: 0; color: var(--ink-3); font-size: 11px; padding: 0 4px; font-family: "var(--mono-family)"; }
@@ -607,7 +607,7 @@ QPushButton[role="tl-cache"]:hover { color: var(--ink); }
 /* 1.5 final (second design audit): the viewer's pill, under the picture */
 QWidget#viewerPill { background: var(--bar); border: 1px solid var(--line-2); border-radius: 12px; }
 QWidget#viewerPill QLabel { background: transparent; }
-QPushButton[role="pill-mode"] { background: transparent; border: 0; border-radius: 7px; color: var(--ink-2); padding: 0 12px; font-size: 12px; }
+QPushButton[role="pill-mode"] { background: transparent; border: 0; border-radius: 2px; color: var(--ink-2); padding: 0 12px; font-size: 12px; }
 QPushButton[role="pill-mode"]:hover { background: var(--raise); }
 QPushButton[role="pill-mode"]:checked { background: var(--raise-2); color: var(--ink); }
 QPushButton[role="pill-mode"]:disabled { color: var(--ink-4); }
@@ -621,19 +621,19 @@ QPushButton[role="row-link"]:hover { color: var(--accent-line); }
 QPushButton[role="row-link"]:disabled { color: var(--ink-4); }
 QFrame#healthRule { background: var(--line); border: 0; }
 QLabel[role="health-icon"] { background: transparent; }
-QPushButton[role="primary-big"] { background: var(--accent); color: var(--white); border: 0; border-radius: 10px; font-size: 15px; font-weight: 600; }
-QPushButton[role="primary-big"]:hover { background: var(--accent-line); }
+QPushButton[role="primary-big"] { background: var(--accent-dim); color: var(--white); border: 1px solid var(--accent); border-radius: 2px; font-size: 15px; font-weight: 600; }
+QPushButton[role="primary-big"]:hover { background: var(--raise-2); border-color: var(--accent-line); }
 QPushButton[role="primary-big"]:disabled { background: var(--raise); color: var(--ink-4); }
 QWidget#batchBefore { background: var(--card); border-radius: 12px; }
 QWidget#batchBefore QLabel { background: transparent; }
-QPlainTextEdit[role="prompt"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; color: var(--ink); font-size: 12px; }
+QPlainTextEdit[role="prompt"] { background: var(--panel); border: 1px solid var(--line-2); border-radius: 2px; padding: 6px 8px; color: var(--ink); font-size: 12px; }
 QPlainTextEdit[role="prompt"]:focus { border-color: var(--accent); }
 /* 1.5 final (6 Dec 2026, approved mockup p18): the floating waveform, Panels | Picture only, the strip's key hints */
 QWidget#scopeFloat { background: rgba(28, 28, 30, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; }
 QWidget#scopeFloat QWidget { background: transparent; }
 QWidget#scopeFloat QLabel#scopeFloatTitle { color: var(--ink-3); font-size: 11px; font-weight: 600; padding: 0px; }
 QWidget#scopeFloat QLabel#scopeFloatGrip { color: var(--ink-4); font-size: 14px; padding: 0px 2px; }
-QWidget#scopeFloat QWidget[role="plot-area"] { background: var(--scope-bg); border: 1px solid var(--scope-line); border-radius: 6px; }
+QWidget#scopeFloat QWidget[role="plot-area"] { background: var(--scope-bg); border: 1px solid var(--scope-line); border-radius: 2px; }
 QWidget#panelsSeg QPushButton { padding: 4px 12px; }
 QLabel[role="tl-hints"] { color: var(--ink-4); font-size: 11px; background: transparent; }
 /* 6 Dec 2026: the Source card's suggestion, under the Curve menu: amber while another curve is used, green when it is */
@@ -648,7 +648,7 @@ QWidget#floatCard QLabel#floatKey, QWidget#floatCard QLabel#floatGrip { color: v
 QWidget#floatCard QPushButton#floatClose { background: transparent; border: 0; color: var(--ink-3); font-size: 16px; padding: 0px 4px; min-height: 0px; }
 QWidget#floatCard QPushButton#floatClose:hover { color: var(--ink); }
 QWidget#floatCard QWidget[floating="true"] { background: transparent; border: none; }
-QWidget#floatCard QLineEdit#floatPrompt { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 8px; padding: 6px 10px; color: var(--ink); }
+QWidget#floatCard QLineEdit#floatPrompt { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.10); border-radius: 2px; padding: 6px 10px; color: var(--ink); }
 QWidget#railCard QPushButton { background: transparent; border: 1px solid transparent; border-radius: 11px; padding: 0px; min-height: 0px; }
 QWidget#railCard QPushButton:hover { background: rgba(255, 255, 255, 0.10); }
 QWidget#railCard QPushButton:checked { background: rgba(10, 132, 255, 0.28); border: 1px solid rgba(10, 132, 255, 0.55); }
@@ -657,7 +657,7 @@ QWidget#railCard QFrame#railRule { background: rgba(255, 255, 255, 0.12); border
 /* 6 Dec 2026: the Reflection card's tick boxes had no visible box until ticked, and its controls looked the same
    switched off as on: a box you can see, and dimmed controls while the window is off. */
 QWidget#recReflectionCard QCheckBox { spacing: 8px; }
-QWidget#recReflectionCard QCheckBox::indicator { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink-4); background: var(--panel); }
+QWidget#recReflectionCard QCheckBox::indicator { width: 14px; height: 14px; border-radius: 2px; border: 1px solid var(--ink-4); background: var(--panel); }
 QWidget#recReflectionCard QCheckBox::indicator:hover { border: 1px solid var(--accent-line); }
 QWidget#recReflectionCard QCheckBox::indicator:checked { background: var(--accent); border: 1px solid var(--accent-line); }
 QWidget#recReflectionCard QCheckBox:disabled, QWidget#recReflectionCard QDoubleSpinBox:disabled,

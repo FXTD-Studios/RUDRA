@@ -1405,7 +1405,7 @@ void MediaPanel::rebuild_bins() {
         d->setFixedWidth(10);
         if (dot) {
             d->setFixedSize(8, 8);
-            d->setStyleSheet(QStringLiteral("background:%1;border-radius:4px;").arg(dot->name()));
+            d->setStyleSheet(QStringLiteral("background:%1;border-radius: 2px;").arg(dot->name()));
         } else {
             d->setProperty("role", "media-folder");
         }

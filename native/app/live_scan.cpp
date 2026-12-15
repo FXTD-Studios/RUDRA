@@ -68,7 +68,7 @@ const char* kLiveStyle = R"(
 #liveScanHead { background: {panel}; border-bottom: 1px solid {line}; }
 #liveScanPanel { background: {panel}; border: 0; border-left: 1px solid {line}; }
 #liveScanPanelBody { background: {panel}; }
-#liveScan QPushButton { background: {raise}; color: {ink}; border: 1px solid {line}; border-radius: 10px;
+#liveScan QPushButton { background: {raise}; color: {ink}; border: 1px solid {line}; border-radius: 2px;
     padding: 0px 14px; font-family: "Geist"; font-size: 14px; min-height: 36px; }
 #liveScan QPushButton:hover { background: {line}; }
 #liveScan QPushButton:disabled { color: {ink-4}; }
@@ -77,11 +77,11 @@ const char* kLiveStyle = R"(
 #liveScan QPushButton#liveClean[ready="true"] { background: {accent}; border: 0; color: {white}; font-weight: 600; }
 #liveScan QPushButton#liveClean[ready="true"]:hover { background: {accent-line}; }
 #liveScan QPushButton#liveBlocks, #liveScan QPushButton#liveLiftDown, #liveScan QPushButton#liveLiftUp,
-#liveScan QPushButton#liveStrength { font-size: 12px; min-height: 30px; max-height: 30px; padding: 0px 10px; border-radius: 8px; }
+#liveScan QPushButton#liveStrength { font-size: 12px; min-height: 30px; max-height: 30px; padding: 0px 10px; border-radius: 2px; }
 #liveScan QPushButton#liveBlocks[on="true"] { background: {line}; border-color: {ink-4}; }
 #liveScan QPushButton#liveBlocks[on="false"] { background: transparent; }
 #liveScan QPushButton#liveLiftDown, #liveScan QPushButton#liveLiftUp { padding: 0px; min-width: 28px; max-width: 28px; }
-#liveEvents QPushButton { min-height: 32px; max-height: 32px; border-radius: 10px; padding: 0px; background: transparent; }
+#liveEvents QPushButton { min-height: 32px; max-height: 32px; border-radius: 2px; padding: 0px; background: transparent; }
 #liveEventTc { color: {ink}; font-family: "Geist Mono"; font-size: 12px; }
 #liveEventWhat { color: #a1a1a6; font-family: "Geist"; font-size: 12px; }
 #liveEventPeak { font-family: "Geist"; font-size: 13px; font-weight: 600; }
@@ -96,9 +96,9 @@ const char* kLiveStyle = R"(
 #liveLift { color: {ink}; font-family: "Geist Mono"; }
 #liveKeyPill { color: {bg}; background: {scan}; border-radius: 11px; padding: 3px 10px; font-family: "Geist"; font-size: 12px; font-weight: 600; }
 #liveSharePill { background: {raise}; border-radius: 11px; padding: 3px 10px; font-family: "Geist"; font-size: 12px; font-weight: 600; }
-#liveSpeed, #liveSide, #liveViews { background: {bg}; border-radius: 8px; }
+#liveSpeed, #liveSide, #liveViews { background: {bg}; border-radius: 2px; }
 #liveSpeed QPushButton, #liveSide QPushButton, #liveViews QPushButton { background: transparent; border: 0;
-    border-radius: 6px; color: {ink}; font-size: 12px; min-height: 26px; padding: 0px 12px; }
+    border-radius: 2px; color: {ink}; font-size: 12px; min-height: 26px; padding: 0px 12px; }
 #liveSpeed QPushButton:checked, #liveSide QPushButton:checked, #liveViews QPushButton:checked { background: {line}; }
 #liveViews QPushButton:disabled { color: {ink-4}; }
 #liveProgress { background: {line}; border: 0; border-radius: 3px; max-height: 6px; min-height: 6px; }
@@ -1276,7 +1276,7 @@ void LiveScanView::sync_events() {
         const QColor ink = e.high ? kRedText : kGoldText;
         auto* badge = b->findChild<QLabel*>(QStringLiteral("liveEventBadge"));
         badge->setText(QString::number(k + 1));
-        badge->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: 10px; font-family: \"Geist\"; font-size: 11px; font-weight: 700;")
+        badge->setStyleSheet(QStringLiteral("background: %1; color: %2; border-radius: 2px; font-family: \"Geist\"; font-size: 11px; font-weight: 700;")
                                  .arg((e.high ? kRed : kGold).name(), kBg.name()));
         b->findChild<QLabel*>(QStringLiteral("liveEventTc"))->setText(live_timecode(tc0_ + e.first, fps_));
         b->findChild<QLabel*>(QStringLiteral("liveEventWhat"))->setText(what);

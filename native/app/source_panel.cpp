@@ -27,8 +27,12 @@
 namespace rudra::app {
 
 QLabel* health_icon(const QString& kind, QWidget* parent) {
+    // 15 Dec 2026: the approved line icons (24 px grid, 1.5 px stroke, one colour; RUDRA redesign canvas).
+    // Compression: a ramp broken into steps, what blocking does to a dark gradient.
+    // Dead pixels: a 3 x 3 patch of sensor sites with the middle one crossed out.
     const bool dead = kind == QLatin1String("dead");
-    const QColor c = theme_colour(dead ? QStringLiteral("violet") : QStringLiteral("warn"));   // the theme's hues
+    const QColor ink = theme_colour(QStringLiteral("ink-2"));
+    const QColor edge = theme_colour(QStringLiteral("line-2"));
     const qreal dpr = 2.0;
     QPixmap pm(QSize(28, 28) * dpr);
     pm.setDevicePixelRatio(dpr);
@@ -36,21 +40,39 @@ QLabel* health_icon(const QString& kind, QWidget* parent) {
     {
         QPainter p(&pm);
         p.setRenderHint(QPainter::Antialiasing);
-        QColor bg = c;
-        bg.setAlphaF(0.18);
-        p.setPen(Qt::NoPen);
-        p.setBrush(bg);
-        p.drawRoundedRect(QRectF(0, 0, 28, 28), 7, 7);
-        p.setPen(QPen(c, 1.4));
+        p.setPen(QPen(edge, 1.0));
         p.setBrush(Qt::NoBrush);
+        p.drawRoundedRect(QRectF(0.5, 0.5, 27, 27), 2, 2);
+        p.translate(5, 5);
+        p.scale(0.75, 0.75);   // the 24 px grid in an 18 px square
+        QPen pen(ink, 1.5 / 0.75 * 0.85);
+        pen.setCapStyle(Qt::RoundCap);
+        pen.setJoinStyle(Qt::RoundJoin);
+        p.setPen(pen);
         if (dead) {
-            p.drawRoundedRect(QRectF(7.5, 7.5, 13, 13), 2, 2);
-            p.setPen(Qt::NoPen);
-            p.setBrush(c);
-            p.drawRect(QRectF(13, 13, 2, 2));
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c) {
+                    const QRectF cell(3 + c * 6.75, 3 + r * 6.75, 4.5, 4.5);
+                    if (r == 1 && c == 1) {
+                        p.drawLine(cell.topLeft() + QPointF(0.5, 0.5), cell.bottomRight() - QPointF(0.5, 0.5));
+                        p.drawLine(cell.topRight() + QPointF(-0.5, 0.5), cell.bottomLeft() + QPointF(0.5, -0.5));
+                    } else {
+                        p.drawRoundedRect(cell, 1, 1);
+                    }
+                }
         } else {
-            for (const QPointF at : {QPointF(7.5, 7.5), QPointF(14.5, 7.5), QPointF(7.5, 14.5), QPointF(14.5, 14.5)})
-                p.drawRect(QRectF(at, QSizeF(5, 5)));
+            p.drawRoundedRect(QRectF(3, 3, 18, 18), 3, 3);
+            QPainterPath steps;
+            steps.moveTo(3, 16);
+            steps.lineTo(9, 16);
+            steps.lineTo(9, 12);
+            steps.lineTo(15, 12);
+            steps.lineTo(15, 8);
+            steps.lineTo(21, 8);
+            p.drawPath(steps);
+            p.setOpacity(0.45);
+            p.drawLine(QPointF(9, 16), QPointF(9, 21));
+            p.drawLine(QPointF(15, 12), QPointF(15, 21));
         }
     }
     auto* l = new QLabel(parent);

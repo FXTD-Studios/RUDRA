@@ -1,19 +1,30 @@
-%% Static-analysis map (not a runtime trace). Solid = observed in source/docs; dashed = inferred.
-%% Legend: [box] component, ([stadium]) child process, [(cyl)] files on disk
+%% Static-analysis map (not a runtime trace), feature/1.5 463e228 + worktree, 11 Dec 2026.
+%% Legend: [box] component, ([stadium]) child process, [(cyl)] files on disk. Solid = observed; dashed = inferred.
 flowchart TD
-  User[Artist] -->|opens shot| App[RUDRA app\nnative/app]
-  Host[Resolve / Nuke] -->|render action, one frame| OFX[OFX plug-in\nnative/ofx/plugin.cpp]
-  App --> Engine[engine/\nSession, Project, FrameEngine]
-  Engine --> Core[core/\nSource curve, clip fill, composite]
-  Engine -.->|learned route| Infer[infer/\nLibTorch / ONNX Runtime]
+  User[Artist] -->|open shot| Seq[media/sequence\nffprobe tags + frame times]
+  Seq -->|per-frame seek, colour options| FF([ffmpeg])
+  FF --> FCache[(frame cache\npath/size/mtime token)]
+  FCache --> FE[engine/FrameEngine\none worker thread]
+  User -->|Play| Feeder[app/MovieFeeder\nin-order decode]
+  Feeder -->|variable frame rate: refused| FE
+  Feeder --> FE
+  FE --> Viewer[viewer]
+  FE -.->|learned route| Aces([rudra-native aces-v2-serve])
+  Aces --> DCache[(playback disk cache\naces_cache_key)]
+  DCache --> Viewer
+  User -->|Deliver / Auto / Batch| Master[engine master job]
+  Master -->|analytic| Core[core/\nclean skies, Source curve, clip fill, reflection]
+  Master -->|learned| Aces
   Core --> Deliver[deliver/ + video/\nEXR, HDR10/HLG, QC]
+  Aces --> Deliver
   Deliver --> Out[(masters and reports)]
-  OFX -->|analytic route| Proc[ofx_process\ncore + deliver on CPU]
-  OFX -->|learned route| Serve([rudra-native aces-v2-serve])
-  OFX -->|Generate, collect frames| Store[(ofx_fill/<shot>/<key>\ncodes, master, status.json)]
-  Store -->|last frame in| Job([python ofx_job.py\n→ rudra.genfill.run])
-  Job -->|fill/, status.json| Store
-  App -->|AI fill| GenApp([python -m rudra.genfill.run\nQProcess, JSON lines])
-  App -->|Help › Install OFX| Cfg[(ofx_engine.json\n+ RUDRA.ofx.bundle)]
-  Cfg --> OFX
-  Store -->|stored fill if codes match| OFX
+  User -->|Export sheet| VQ[app/VideoQueues\none queue at a time]
+  VQ --> Runner[video/queue_runner] --> Out
+  User -->|AI fill| Gen([python -m rudra.genfill.run\nrefuses windows across a cut])
+  Gen --> Out
+  User -->|Clean compression| CC[app/clean_compression]
+  CC -->|part file then rename| CCopy[(cleaned copy)]
+  CCopy --> Seq
+  Host[Resolve / Nuke] --> OFX[ofx/plugin.cpp]
+  OFX -->|analytic| Core
+  OFX -->|learned| Aces

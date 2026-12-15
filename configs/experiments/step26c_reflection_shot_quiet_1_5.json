@@ -1,0 +1,199 @@
+{
+ "name": "Step 26c: Reflection from the whole shot, guarded, leaving real windows alone (1.5 research prototype)",
+ "purpose": "Step 26b passed its gate (GOOD) but, measured after its gate, changed real windows with no glass by 0.08-0.58 stop on the 8 check shots where it ran. 26c must keep 26b's gate and also leave real windows alone (new V4).",
+ "registered": "2026-12-11 (Cairo), before any score of this registration's test set or of the check shots with this method",
+ "registered_before_scoring": true,
+ "status": "closed 11 Dec 2026: FAIL on V4 (real windows changed over 0.05 stop on 5 of the 8 check shots where it runs); V1, V2, V3 pass",
+ "disclosure": "26b's check-shot window changes (per shot) were measured once, after 26b's gate, and are in its registration. They showed the failure; no 26c setting was tried on the check shots. 26c's settings were chosen on dev data only (below).",
+ "diagnosis_dev_only": {
+  "data": "Step 24 val composites (60: 49 with a pane, 11 without) and six Netflix Open Content clips that are not check shots (BarScene, DinnerScene, FoodMarket, SquareAndTimelapse, ToddlerFountain, TunnelFlag; internal measurement only)",
+  "findings": [
+   "On real footage most of 26b's change is film grain: the second darkest of up to 17 noisy lined-up frames sits about 1.4 noise sigma under their mean, and in dark areas that is a large change in stops (BarScene, DinnerScene).",
+   "The rest is what moves unlike the background (people, a flag, water). An opaque mover hides the background, so a false S carries Base's fine detail in reverse (S-Base detail correlation strongly negative: TunnelFlag median -0.31); a reflection does not.",
+   "Measuring the noise inside the window confuses it with the reflection (val removal fell 30 %); measured outside the window (no glass there) it costs val about 7 % at k = 2.",
+   "Suppressing S whose detail follows Base's (positive correlation) cost too much removal on val: true reflections correlate positively through the darkest-frame estimate. Rejected.",
+   "Lining up on outside-the-window only was slightly worse on val (diff -0.114 vs -0.128). Rejected.",
+   "Phase-correlation layer coherence (one motion for the reflection) did not separate movers from reflections. Rejected."
+  ],
+  "dev_tables": {
+   "val (diff Base - master, closer share, ratio, no-pane change)": {
+    "26b": [
+     -0.128,
+     0.98,
+     0.764,
+     0.024
+    ],
+    "noise k3 + occlusion": [
+     -0.082,
+     0.959,
+     0.847,
+     0.012
+    ],
+    "noise k4 + occlusion": [
+     -0.076,
+     0.959,
+     0.859,
+     0.012
+    ],
+    "noise k6 + occlusion (chosen)": [
+     -0.066,
+     0.959,
+     0.878,
+     0.011
+    ],
+    "noise k6 alone": [
+     -0.098,
+     0.959,
+     0.818,
+     0.016
+    ]
+   },
+   "dev clips, window change in stops, forced on (shot check off)": {
+    "26b-style, outside alignment": {
+     "TunnelFlag": 1.989,
+     "ToddlerFountain": 0.861,
+     "BarScene": 0.267
+    },
+    "noise k3 + occlusion": {
+     "BarScene": 0.048,
+     "DinnerScene": 0.062
+    },
+    "noise k4 + occlusion": {
+     "BarScene": 0.041,
+     "DinnerScene": 0.054
+    },
+    "noise k6 alone": {
+     "BarScene": 0.049,
+     "DinnerScene": 0.051
+    },
+    "noise k6 + occlusion (chosen)": {
+     "BarScene": 0.033,
+     "DinnerScene": 0.046,
+     "TunnelFlag": 0.022,
+     "FoodMarket": 0.09,
+     "SquareAndTimelapse": 0.12,
+     "ToddlerFountain": 0.276
+    }
+   },
+   "dev clips, shot check (median ECC, frame-wide)": {
+    "BarScene": 0.995,
+    "DinnerScene": 0.985,
+    "ToddlerFountain": 0.745,
+    "FoodMarket": 0.698,
+    "SquareAndTimelapse": 0.666,
+    "TunnelFlag": 0.527
+   },
+   "dev flicker": "V3 passes on every measurable dev clip for the chosen setting with the shot check off (TunnelFlag 0.088 -> 0.085, ToddlerFountain 0.146 -> 0.143, BarScene 0.119 -> 0.119, FoodMarket 0.077 -> 0.077)"
+  },
+  "selection_rule": "Among the settings tried, the one with the most removal on val whose window change is 0.05 stop or less on every dev clip where the shot check lets it run (BarScene, DinnerScene), whose val no-pane change is 0.035 or less, and whose flicker holds on every measurable dev clip with the shot check off. That is noise k 6 + occlusion; k 3 and k 4 miss on DinnerScene. The margin on DinnerScene (0.046) is thin; a FAIL on V4 is possible and will be reported as such."
+ },
+ "method": {
+  "code": "tools/step26c_reflection_shot.py (research prototype; dev harness tmp/r26c/r26c.py computes the same S); nothing in the app changes until a port passes",
+  "from_step26b": "radius 8, second darkest lined-up frame (frame-wide ECC homography), pair 0.5, shot check median ECC 0.8, Base held where the source is still, one code step",
+  "new": {
+   "noise": "per frame, the shot's noise per brightness bin (log2 luminance, 31 bins over -14..1) from every 3rd pixel outside the window: the median over pixels of the lined-up frames' luminance interquartile range / 1.35. S's luminance, smoothed (Gaussian 2 px), is kept only above 6 x that noise (soft: S x max(s - thr, 0) / s), before Base is held",
+   "occlusion": "per pixel, the correlation of S's and Base's fine detail (luminance minus a 3 px Gaussian, 15 x 15 box): weight 0 at -0.4 or below, 1 at -0.1 or above, linear between, 1 where Base has no detail (relative detail under 0.02), smoothed 2 px; S x weight, before Base is held"
+  },
+  "settings": {
+   "radius": 8,
+   "q": 1,
+   "pair_ecc_min": 0.5,
+   "shot_ecc_median_min": 0.8,
+   "still_codes": 2,
+   "code_step": 1.0,
+   "noise_k": 6.0,
+   "noise_percentile": 50,
+   "noise_blur_px": 2.0,
+   "occ_highpass_px": 3.0,
+   "occ_window_px": 15,
+   "occ_c0": -0.4,
+   "occ_c1": -0.1,
+   "occ_min_detail": 0.02,
+   "occ_blur_px": 2.0
+  }
+ },
+ "data": {
+  "test": "a fresh set of 60 composites from the Step 24 test pool, seed 20261212, frozen with its SHA-256 by plan before any score",
+  "check_shots": "the ten check shots in D:/video, 960 wide"
+ },
+ "gate": {
+  "V1": "as 26b: fresh test composites with a visible reflection: Base - master error, 95 % bootstrap interval (10,000 draws, seed 20261212) with its upper end below 0, and Base closer than the master on at least 60 % of clips",
+  "V2": "as 26b: no-pane test composites, mean change inside the window 0.05 stop or less",
+  "V3": "as 26b: the ten check shots, T p95 at amount 0.5 no more than the master's + 0.01 stop on every measurable shot (and 0.10 or less unless the master is over it)",
+  "V4": "new: every check shot where the shot check lets the method run (none of them has glass): mean |log2 Y| change inside the centred window (40 % x 40 %, mask over 0.99) at full strength 0.05 stop or less",
+  "grades": "VERY GOOD: V1-V4 with Base closer on at least 70 % of clips and Base error at most 0.70 x the master's. GOOD: V1-V4. Otherwise FAIL",
+  "scored_by": "tools/step26c_reflection_shot.py plan / test / check / report, once, in the cowork VM (OpenCV 5.1.0, NumPy 2.2.6); per-item results kept so a run cut off by the VM's 3-minute calls resumes without rescoring"
+ },
+ "after_pass": "Port to the engine (core/reflection Shot mode), rescore through rudra-native, look at the frozen real-glass set (configs/compare_set_reflection_1_5.json). Experimental comes off, and the scorecard's Reflection row moves, only then.",
+ "after_fail": "Report which part failed; no setting is changed against the test set or the check shots.",
+ "frozen_test_recipes": {
+  "file": "configs/step26c_reflection_test_recipes.jsonl",
+  "sha256": "dc74942b0c7783daac514fef6bb390f309f8c71faee11f040940ba3fce60da49",
+  "clips": 60,
+  "without_pane": 13,
+  "frozen": "2026-12-11 16:31",
+  "before_any_score": true
+ },
+ "result_2026_12_11": {
+  "grade": "FAIL",
+  "V1": {
+   "mean_diff": -0.04,
+   "ci95": [
+    -0.0546,
+    -0.0276
+   ],
+   "better_share": 0.83,
+   "ratio": 0.933,
+   "clips": 47
+  },
+  "V2": 0.0016,
+  "V3": "10 of 10",
+  "V4": "3 of 8",
+  "check_window_change": {
+   "01V": 0.02,
+   "02V": 0.083,
+   "03V": "off",
+   "04V": 0.045,
+   "07V": 0.061,
+   "09V": 0.024,
+   "Porch": 0.139,
+   "fire": 0.342,
+   "testwindow": 0.141,
+   "water": "off"
+  },
+  "against_26b_after_its_gate": {
+   "01V": [
+    0.08,
+    0.02
+   ],
+   "07V": [
+    0.096,
+    0.061
+   ],
+   "04V": [
+    0.125,
+    0.045
+   ],
+   "09V": [
+    0.136,
+    0.024
+   ],
+   "testwindow": [
+    0.228,
+    0.141
+   ],
+   "Porch": [
+    0.33,
+    0.139
+   ],
+   "02V": [
+    0.345,
+    0.083
+   ],
+   "fire": [
+    0.583,
+    0.342
+   ]
+  }
+ }
+}

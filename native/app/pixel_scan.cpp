@@ -207,7 +207,7 @@ constexpr int kMargin = 24;
 const char* kViewStyle = R"(
 #pixelScanPanel { background: {panel}; border-left: 1px solid {line}; }
 QScrollArea#pixelScanPanel > QWidget > QWidget { background: {panel}; }
-#pixelScan QPushButton { background: {card}; color: {ink}; border: 1px solid {raise}; border-radius: 10px;
+#pixelScan QPushButton { background: {card}; color: {ink}; border: 1px solid {raise}; border-radius: 2px;
     padding: 0px 14px; font-family: "Geist"; font-size: 14px; min-height: 40px; }
 #pixelScan QPushButton:hover { background: {raise}; }
 #pixelScan QPushButton#scanSkip { background: transparent; color: {ink-2}; }
@@ -224,8 +224,8 @@ QScrollArea#pixelScanPanel > QWidget > QWidget { background: {panel}; }
 #pixelScanSayCard, #pixelScanCard { background: {side}; border-radius: 12px; }
 #pixelScanCardText { color: {ink-4}; font-family: "Geist"; font-size: 12px; }
 #pixelScanCardTitle { color: {ink}; font-family: "Geist"; font-size: 14px; font-weight: 500; }
-#pixelScanStrength, #pixelScanCompare { background: {bg}; border-radius: 8px; }
-#pixelScanStrength QPushButton, #pixelScanCompare QPushButton { background: transparent; border: 0; border-radius: 6px;
+#pixelScanStrength, #pixelScanCompare { background: {bg}; border-radius: 2px; }
+#pixelScanStrength QPushButton, #pixelScanCompare QPushButton { background: transparent; border: 0; border-radius: 2px;
     color: {ink-2}; font-size: 12px; min-height: 28px; padding: 0px 6px; }
 #pixelScanStrength QPushButton:checked, #pixelScanCompare QPushButton:checked { background: {raise}; color: {ink}; }
 #pixelScanStrengthNote { color: {ink-4}; font-family: "Geist"; font-size: 12px; }

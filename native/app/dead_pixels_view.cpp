@@ -38,35 +38,35 @@ const QColor kAccent(0x0a, 0x84, 0xff), kGold(0xff, 0x9f, 0x0a), kOk(0x30, 0xd1,
 const char* kStyle = R"(
 #deadPixelsPanel { background: #1c1c1c; border-left: 1px solid #000; }
 QScrollArea#deadPixelsPanel > QWidget > QWidget { background: #1c1c1c; }
-#deadPixels QPushButton { background: #2a2a2a; color: #f5f5f5; border: 1px solid #3a3a3a; border-radius: 10px;
+#deadPixels QPushButton { background: #272727; color: #d8d8d8; border: 1px solid #383838; border-radius: 2px;
     padding: 0px 14px; font-family: "Geist"; font-size: 14px; min-height: 40px; }
-#deadPixels QPushButton:hover { background: #3a3a3a; }
-#deadPixels QPushButton#deadFix { background: #0a84ff; border: 0; color: #ffffff; font-weight: 600; min-height: 44px; }
-#deadPixels QPushButton#deadFix:hover { background: #409cff; }
-#deadPixels QPushButton#deadFix[undo="true"] { background: #3a3a3c; font-weight: 500; }
-#deadPixels QPushButton#deadClose { background: transparent; border: 0; color: #a1a1a1; font-size: 13px; min-height: 28px; padding: 0px 6px; }
-#deadPixels QPushButton#deadClose:hover { color: #f5f5f5; }
-#deadPixels #deadSides { background: #111113; border-radius: 8px; }
-#deadPixels #deadSides QPushButton { background: transparent; border: 0; border-radius: 6px; color: #d1d1d1; font-size: 12px;
+#deadPixels QPushButton:hover { background: #383838; }
+#deadPixels QPushButton#deadFix { background: #3a3f47; border: 1px solid #6e9fd6; color: #ffffff; font-weight: 600; min-height: 44px; }
+#deadPixels QPushButton#deadFix:hover { background: #9cc0e8; }
+#deadPixels QPushButton#deadFix[undo="true"] { background: #454545; font-weight: 500; }
+#deadPixels QPushButton#deadClose { background: transparent; border: 0; color: #a0a0a0; font-size: 13px; min-height: 28px; padding: 0px 6px; }
+#deadPixels QPushButton#deadClose:hover { color: #d8d8d8; }
+#deadPixels #deadSides { background: #111113; border-radius: 2px; }
+#deadPixels #deadSides QPushButton { background: transparent; border: 0; border-radius: 2px; color: #c0c0c0; font-size: 12px;
     min-height: 28px; padding: 0px 6px; }
-#deadPixels #deadSides QPushButton:checked { background: #3a3a3c; color: #f5f5f5; }
+#deadPixels #deadSides QPushButton:checked { background: #454545; color: #d8d8d8; }
 #deadPixels #deadList { background: #232325; border-radius: 12px; }
-#deadPixels #deadList QPushButton { background: transparent; border: 0; border-bottom: 1px solid #2c2c2e; border-radius: 0px;
+#deadPixels #deadList QPushButton { background: transparent; border: 0; border-bottom: 1px solid #272727; border-radius: 0px;
     text-align: left; padding: 10px 14px; min-height: 0px; font-size: 13px; }
 #deadPixels #deadList QPushButton:checked { background: rgba(10, 132, 255, 0.18); }
 #deadPixels #deadLoupes { background: #232325; border-radius: 12px; }
-#deadTitle { color: #f5f5f5; font-family: "Geist"; font-size: 20px; font-weight: 600; }
-#deadHead { color: #f5f5f5; font-family: "Geist"; font-size: 17px; font-weight: 600; }
-#deadIntro, #deadFoot, #deadLoupeCaption { color: #8e8e8e; font-family: "Geist"; font-size: 12px; }
-#deadSelTitle { color: #f5f5f5; font-family: "Geist"; font-size: 12px; font-weight: 600; }
-#deadDoubt { color: #ff9f0a; font-family: "Geist"; font-size: 12px; }
-#deadModes { background: #111113; border-radius: 8px; }
-#deadModes QPushButton { background: transparent; border: 0; border-radius: 6px; color: #a1a1a1; font-family: "Geist";
+#deadTitle { color: #d8d8d8; font-family: "Geist"; font-size: 20px; font-weight: 600; }
+#deadHead { color: #d8d8d8; font-family: "Geist"; font-size: 17px; font-weight: 600; }
+#deadIntro, #deadFoot, #deadLoupeCaption { color: #909090; font-family: "Geist"; font-size: 12px; }
+#deadSelTitle { color: #d8d8d8; font-family: "Geist"; font-size: 12px; font-weight: 600; }
+#deadDoubt { color: #e0893c; font-family: "Geist"; font-size: 12px; }
+#deadModes { background: #111113; border-radius: 2px; }
+#deadModes QPushButton { background: transparent; border: 0; border-radius: 2px; color: #a0a0a0; font-family: "Geist";
     font-size: 12px; min-height: 28px; padding: 0px 12px; }
-#deadModes QPushButton:checked { background: #3a3a3c; color: #f5f5f5; font-weight: 600; }
+#deadModes QPushButton:checked { background: #454545; color: #d8d8d8; font-weight: 600; }
 #deadModes QPushButton:disabled { color: #555555; }
-#deadChartCaption { color: #8e8e8e; font-family: "Geist"; font-size: 11px; }
-#deadPixels QCheckBox { color: #d1d1d1; font-family: "Geist"; font-size: 13px; }
+#deadChartCaption { color: #909090; font-family: "Geist"; font-size: 11px; }
+#deadPixels QCheckBox { color: #c0c0c0; font-family: "Geist"; font-size: 13px; }
 )";
 
 QColor pixel_colour(const DeadPixel& d) {
