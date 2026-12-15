@@ -9,6 +9,7 @@
 // The analytic source's movie exports already have their own queue (the
 // Export sheet and the Queue window); the batch runs the learned model only.
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
 
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "deliver_choice.hpp"
+#include "video_queues.hpp"
 
 namespace rudra::app {
 
@@ -54,19 +56,90 @@ struct BatchJob {
     QString status = "pending";    // pending, running, done, failed, stopped
     int done = 0, total = 0;       // frames
     QString out, error, note;      // the folder written; why it failed; "interrupted"
+    // 1.5 final (Ahmed, 5 Dec 2026: every render starts in Batch): a shot on the analytic route, no model. `request` is
+    // the analytic reconstruction's settings when it was added (master_request_json: the Source curve, the clip fill,
+    // Clean skies, the region, the masks ...), rendered by the window (BatchRunner::analytic) without the engine.
+    bool analytic = false;
+    QString request;
+    QString movie_format;          // the Export sheet's own format (hdr10, prores4444_logc4, rgb16mov ...), when added from it
+    bool operator==(const BatchJob&) const = default;
     QJsonObject to_json() const;
     static std::optional<BatchJob> from_json(const QJsonObject& o);
 };
+
+// 1.5: the GPU lane waits while another program uses the GPU: over kBatchGpuWaitMb held by others
+// (as tmp/RUN_V5_ANALYTIC_123.ps1 waits), or kBatchGpuWaitPct busy between two shots, when RUDRA's
+// own engine is idle (Windows reports no memory per program, so the utilisation is what tells there).
+constexpr int kBatchGpuWaitMb = 6144;
+constexpr int kBatchGpuWaitPct = 50;
+bool batch_gpu_should_wait(int util_pct, int other_mb);
+
+// 1.5 final (Ahmed, 5 Dec 2026: "organised as the VFX industry does"): where a shot renders: <root>/<shot>, and when
+// that is already there <shot>_v002, <shot>_v003 ... Its files carry the folder's name (<shot>.1001.exr, <shot>.mov) and
+// each pass has a folder of its own inside it (mattes, <shot>_aifill). Empty when 999 versions are there.
+std::filesystem::path batch_shot_folder(const std::filesystem::path& root, const QString& name);
+
+// 1.5 final (the Batch board): what a row's output picker offers for this job, and which of them it has now (-1: its own,
+// as it was added). An analytic job: the ACES 2065-1 EXR the analytic route writes, and for a movie its HDR10, HLG and
+// ProRes 4444 PQ exports; a learned job: the built-in and saved presets. Each keeps the job's own frames (a still stays
+// a still).
+struct BatchRowOutput {
+    QString name;
+    DeliverChoice choice;
+    bool movie = false;
+};
+std::vector<BatchRowOutput> batch_row_outputs(const BatchJob& j, const QJsonArray& saved_presets = {});
+int batch_row_output_index(const BatchJob& j, const std::vector<BatchRowOutput>& outs);
+// The export format of an analytic movie job (the video export's --format): hdr10 for HEVC PQ, else the Deliver tab's.
+QString batch_analytic_movie_format(const DeliverChoice& c);
+
+// A job's choice in the queue file, and back (also the presets' format).
+QJsonObject batch_choice_json(const DeliverChoice& c);
+DeliverChoice batch_choice_from(const QJsonObject& o);
+
+// 1.5 (PLAN_1_4_BATCH step 4): presets for the batch. Built-in ones (ACES 2065-1 half, ACEScg half / float,
+// EXR + AI fill, ProRes 4444 XQ PQ, HDR10 MP4, DPX LogC4) and the user's, saved as
+// [{"name", "choice"}] (QSettings "batch/presets"); a saved preset never hides a built-in one.
+struct BatchPreset {
+    QString name;
+    DeliverChoice choice;
+    bool builtin = false;
+};
+std::vector<BatchPreset> batch_builtin_presets();
+std::vector<BatchPreset> batch_presets(const QJsonArray& saved);
+// The saved list with <name> replaced by choice (nullptr: removed).
+QJsonArray batch_preset_saved(QJsonArray saved, const QString& name, const DeliverChoice* choice);
+
+// 1.5 (PLAN_1_4_BATCH step 1): the exports queued before ("queue/entries": "<queue file>\t<title>"),
+// as the Batch tab lists them. Never dropped silently: a line whose queue file is gone goes to `gone`
+// (its title, or the line) for the log.
+std::vector<QueueEntry> batch_export_entries(const QStringList& lines, QStringList* gone);
 
 // The choice this job writes: the learned source, fitted to its shot, no AI fill.
 DeliverChoice batch_effective(const BatchJob& j);
 // What a job writes, in a few words ("ACES 2065-1 EXR, float32", "RGB 16-bit MOV, PQ").
 QString batch_output_text(const BatchJob& j);
+// 1.5: whether two choices write different files (output, format, colour, encoding, bits, codec, kept EXR, size).
+bool batch_format_differs(const DeliverChoice& a, const DeliverChoice& b);
 // The engine's `master` request for the job, with a new folder <render_dir>/<name>
 // (else _2, _3 ...); empty with the reason when it cannot run.
 QJsonObject batch_request(const BatchJob& j, QString* why = nullptr);
 // A render name from a title: letters, digits, space, '.', '_' and '-'.
 QString batch_clean_name(const QString& title);
+
+// 7 Dec 2026 (the review of 1.5): what the AI fill of a queued shot's master reads. The region fill (the one AI fill
+// since v3 was retired) draws from the shot's own source; it took the shot open in the window instead, so a queued
+// shot could be filled from another shot's picture. `source`: the job's movie, or the folder its frames are in.
+// `start`: the source frame of the master's first frame (a movie's frame; in a folder, the place of the first frame
+// rendered among the folder's pictures, as rudra/genfill/decode.py lists them). `condition`: the route's inverse,
+// "bt1886" (analytic) or "aces" (learned). nullopt and `why` when the folder's pictures, in that order, are not this
+// job's frames one after another: no fill is better than one drawn from the wrong frames.
+struct BatchFillSource {
+    QString source;
+    int start = 0;
+    QString condition;
+};
+std::optional<BatchFillSource> batch_fill_source(const BatchJob& j, QString* why = nullptr);
 
 // The trims go with each job as they are when it is added; apply() changes them.
 struct BatchTrims {
@@ -90,6 +163,8 @@ public:
     void apply(const std::vector<QString>& ids, const DeliverChoice& choice, const QString& render_dir, int start,
                std::optional<BatchTrims> trims = std::nullopt);
     void rename(const QString& id, const QString& name);
+    // 1.5: the waiting jobs (all when none given) render to this folder; returns how many changed.
+    int set_render_dir(const QString& render_dir, const std::vector<QString>& ids = {});
     // A movie's frames first..last (inclusive); -1, -1 for all. False when it is not a movie or not a range.
     bool set_range(const QString& id, int first, int last);
     void retry(const std::vector<QString>& ids);
@@ -128,6 +203,34 @@ public:
     // The AI fill of a finished job's master (the window's genfill job): false with
     // `why` when it cannot start; else `done` is called when it ends.
     std::function<bool(const BatchJob&, QString* why, std::function<void(bool ok, const QString& text)> done)> fill;
+    // 1.5 (PLAN_1_4_BATCH step 2), the GPU lane. Before each shot: the GPU's utilisation (%) and the MiB
+    // other programs hold on it ({-1, -1}: not known, no wait); while batch_gpu_should_wait, the shot waits
+    // (checked again every gpu_wait_ms) instead of fighting another program for the GPU. Then the shot's
+    // disk need against free_bytes(render folder) (-1: not known): a shot that cannot fit fails on its own
+    // and the batch goes on (the next may render to another drive).
+    std::function<std::pair<int, int>()> gpu_load;
+    // 1.5 (#57): the same, off the window's thread: called with a callback that gets the load (at once or later,
+    // on the window's thread). Used when gpu_load is not set; the app's runs nvidia-smi on a worker.
+    std::function<void(std::function<void(std::pair<int, int>)>)> gpu_load_async;
+    bool checking_gpu() const { return checking_gpu_; }
+    std::function<qint64(const QString& dir)> free_bytes;
+    int gpu_wait_ms = 30000;
+    bool waiting_for_gpu() const { return waiting_gpu_; }
+    // 1.5 (PLAN_1_4_BATCH step 1), the two lanes: gpu_lane(true) claims the GPU lane before a shot and
+    // is false when an export that runs the model already has the GPU (the shot then waits as above);
+    // gpu_lane(false) gives it back while the batch waits and when it ends. The exports' side:
+    // VideoQueues::gpu_lane_busy. Never two GPU jobs at once.
+    std::function<bool(bool claim)> gpu_lane;
+    QString wait_reason() const { return wait_reason_; }
+    // 1.5 final: an analytic job (BatchJob::analytic) is rendered by the window, not the engine: it starts the render
+    // and returns a function that stops it, or returns {} with `why` when it cannot. `progress(done, total)` and
+    // `done(reply)` (the engine's reply: ok, cancelled, frames, error, out) are called on the window's thread. No model
+    // and no GPU lane are needed for it, so a queue of analytic shots runs without the learned model.
+    using AnalyticRender = std::function<std::function<void()>(BatchJob& job, std::function<void(int, int)> progress,
+                                                               std::function<void(const QJsonObject&)> done, QString* why)>;
+    AnalyticRender analytic;
+    // What start() needs: the learned model for a learned job; nothing more for an analytic one.
+    bool can_run(const BatchJob& j) const;
 
 private:
     void run_next();
@@ -136,7 +239,14 @@ private:
     std::function<AcesEngine*()> engine_;
     bool running_ = false, stop_after_ = false, stop_now_ = false;
     QString current_;
+    bool waiting_gpu_ = false;
+    QString wait_reason_;
+    int wait_gen_ = 0;     // a GPU wait's timer acts only for the wait it was set for
+    bool checking_gpu_ = false, in_load_call_ = false, load_ready_ = false;   // gpu_load_async in flight / answered
+    std::pair<int, int> load_{-1, -1};
+    int load_gen_ = 0;     // an answer acts only for the check it was asked for
     int request_id_ = 0;   // the engine's master request for the running job
+    std::function<void()> analytic_stop_;   // the running analytic job's stop
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
 };
 

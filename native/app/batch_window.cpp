@@ -70,14 +70,14 @@ QString status_text(const BatchJob& j) {
 
 BatchWindow::BatchWindow(MainWindow* w) : QDialog(w), w_(w) {
     setObjectName("batchWindow");
-    setWindowTitle("Batch queue");
+    setWindowTitle("Queue");
     setModal(false);
     setAcceptDrops(true);
     resize(980, 560);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(22, 18, 22, 14);
     v->setSpacing(10);
-    v->addWidget(label("Batch queue", "batchTitle", "title", this));
+    v->addWidget(label("Queue", "batchTitle", "title", this));
     sub_ = label("", "batchSub", "note", this);
     sub_->setWordWrap(true);
     v->addWidget(sub_);
@@ -134,12 +134,12 @@ BatchWindow::BatchWindow(MainWindow* w) : QDialog(w), w_(w) {
                          "render folder) on the selected shots, or on every waiting shot when none is selected", adds);
     connect(add_files, &QPushButton::clicked, this, [this] {
         const QStringList f = QFileDialog::getOpenFileNames(
-            this, "Add to the batch", {},
+            this, "Add to the queue", {},
             "Movies and stills (*.mov *.mp4 *.mkv *.mxf *.avi *.m4v *.webm *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp *.dpx);;All files (*)");
         add_paths(f);
     });
     connect(add_folder, &QPushButton::clicked, this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, "Add a folder to the batch");
+        const QString d = QFileDialog::getExistingDirectory(this, "Add a folder to the queue");
         if (!d.isEmpty()) add_paths({d});
     });
     connect(add_current, &QPushButton::clicked, this, [this] {
@@ -241,7 +241,7 @@ BatchWindow::BatchWindow(MainWindow* w) : QDialog(w), w_(w) {
     fh->addWidget(progress_, 1);
     status_ = label("", "batchStatus", "note", foot);
     fh->addWidget(status_, 2);
-    stop_now_ = button("Stop now", "batchStopNow", "Stop the shot in hand after its current frame, and the batch", foot);
+    stop_now_ = button("Stop now", "batchStopNow", "Stop the shot in hand after its current frame, and the queue", foot);
     connect(stop_now_, &QPushButton::clicked, this, [this] { w_->batch_runner().stop_now(); });
     start_ = button("Start", "batchStart", "Render every waiting shot, one after another", foot);
     start_->setProperty("role", "primary");
@@ -373,7 +373,7 @@ void BatchWindow::refresh() {
         was_running_ = true;
     } else {
         if (was_running_)   // the run just ended: what it did
-            status_->setText(QStringLiteral("Batch ended: %1 done, %2 waiting%3")
+            status_->setText(QStringLiteral("Queue ended: %1 done, %2 waiting%3")
                                  .arg(done)
                                  .arg(waiting)
                                  .arg(failed ? QStringLiteral(", %1 failed or stopped").arg(failed) : QString()));

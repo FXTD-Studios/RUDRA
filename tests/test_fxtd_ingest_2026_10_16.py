@@ -127,3 +127,29 @@ def test_mix_refuses_collisions_and_mixed_exposure():
         merge(base, [dict(fx[0], scene_id="s")])
     with pytest.raises(SystemExit):
         merge(base, [dict(fx[0], tonemap_ev=-1.0)])
+
+
+@pytest.mark.parametrize("change", ["contents", "encoding", "gamut", "output_range", "missing fingerprint"])
+def test_mix2_resume_requires_matching_lut_fingerprint(tmp_path, monkeypatch, change):
+    monkeypatch.setattr(ing, "SDR_RENDER", "mix2")
+    cube = tmp_path / "test.cube"
+    cube.write_text("original")
+    entry = {"file": str(cube), "encoding": "logc3", "gamut": "awg3", "output_range": "full"}
+    monkeypatch.setattr(ing, "LUTS", {"test": entry})
+    ing.write_sentinel(tmp_path)
+    sentinel = tmp_path / "_ingest_config.json"
+    payload = json.loads(sentinel.read_text())
+    assert payload["sdr_encoding"] == "per recipe (mix:v2)"
+    # Older encoding labels are compatible when the actual render settings agree.
+    payload["sdr_encoding"] = "srgb"
+    sentinel.write_text(json.dumps(payload))
+    ing.write_sentinel(tmp_path)
+    if change == "contents":
+        cube.write_text("replacement")
+    elif change == "missing fingerprint":
+        del payload["sdr_lut_fingerprint"]
+        sentinel.write_text(json.dumps(payload))
+    else:
+        entry[change] = "changed"
+    with pytest.raises(SystemExit, match=r"sdr_lut_fingerprint differs .*use a fresh --out"):
+        ing.write_sentinel(tmp_path)

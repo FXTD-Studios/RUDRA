@@ -1,0 +1,199 @@
+{
+  "name": "step14_highlight_colour_1_5",
+  "purpose": "RUDRA 1.5 Step 14 (docs/PLAN_1_5.md Part S): colour kept in highlights. Today's 1.5 shoulder (BT.1886 x 2^(2 t^3) above code 165) lifts each channel by its own code, so a saturated highlight's channels get different gains: its saturation and hue move. Step 14 chooses, on the training pairs, how the lift treats colour (per channel, one gain for all three, or a blend) and whether bright saturated highlights may reach past Rec.709 into P3; nothing below the knee moves, no pixel leaves P3. Deterministic, CPU, the analytic route only; no pixel is invented.",
+  "registered": "2026-12-02, before any Step 14 study, rule or code",
+  "registered_before_training": true,
+  "status": "closed 2 Dec 2026: gate not passed (parts 1 and 6); 1.5 keeps the shoulder as it is",
+  "base": "the 1.5 analytic route with the fixed BT.1886 shoulder (core/source_curve.cpp; tools/step10_baselines.analytic(shoulder=True)): out = BT.709->2020 (code^2.4 x 2^(2 t(code)^3)) x 203 nits, per channel, t = (code - 165/255) / (90/255) clipped to 0..1",
+  "method": {
+    "lift_gain": "g = 2^(2 t^3) with t taken from the pixel's own channel (per channel: today's shoulder), or from its max(R, G, B) code applied to all three channels (one gain: keeps the BT.1886-decoded SDR colour's ratios, so its hue and saturation), or a blend: log2 g = (1 - a) log2 g_channel + a log2 g_max, a from {0, 0.25, 0.5, 0.75, 1}",
+    "p3_reach": "optional, for bright saturated highlights only: chroma pushed out from the pixel's luminance axis by a factor 1 + b w, w = smoothstep over max code 200-255 times smoothstep over SDR saturation 0.4-0.9, b from {0, 0.1, 0.2, 0.35}, then limited to P3 (no component of the P3-linear colour below 0: the push stops at the P3 boundary along the same hue line); b = 0 keeps everything inside the SDR's Rec.709",
+    "below_knee": "any pixel whose max(R, G, B) code is 165 or less is untouched: bit-identical to the shoulder (the lock); the gains above are 1 there by construction",
+    "chosen_on": "the training pairs' train split (rule ranking) and val split (the final a and b): the pair (a, b) with the lowest mean highlight colour error on val among those whose val luminance PU21 at -3 and +3 EV is no more than 0.1 dB below the shoulder's; ties go to the smaller change (lower b, then a nearer 0)"
+  },
+  "measures": {
+    "highlights": "pixels whose SDR max(R, G, B) code is above 165 (where the lift acts), in frames with at least 200 such pixels; reported also at 230 and up",
+    "colour_error": "ITU-R BT.2124 Delta E ITP between the result and the truth, both in BT.2020 nits after the shoulder's mid-tone exposure fit (tools/step10_baselines.fit on luminance, one scalar for every rule: the colour rules leave the mid-tones alone); ICtCp from PQ per BT.2100; mean over the frame's highlight pixels",
+    "skin": "highlight pixels whose SDR hue (code space) lies in the skin range (hue 0-50 degrees, saturation 0.1-0.6): their mean Delta E ITP",
+    "p3": "the result in BT.2020 linear converted to P3-D65 linear: no component below -1e-6 of the pixel's maximum",
+    "luminance": "PU21-PSNR at -3 and +3 EV as Steps 9, 10 and 13 (tools/step9_baselines.score)",
+    "width": "960 wide, as Steps 10 and 13"
+  },
+  "data": {
+    "development": "the training pairs' train and val splits only: G:/datasets/corpora/rudra_1_5_mix2 polyhaven_stills (train/val, truth Rec.709), netflix_open Nocturne (train, truth BT.2020), fxtd_camera (train/val, truth BT.2020), the camera moves (train/val, truth Rec.709). Only BT.2020 truths can show colour past Rec.709, so b is chosen on Nocturne + FXTD (val: FXTD val) and a on all sources",
+    "held_out": "configs/compare_set_step10.json: Meridian (gated) and the camera moves test (reported). Never used to choose a rule or a value",
+    "check_shots": "the ten in D:/video (and D:/v02/04.mp4, reported), for flicker"
+  },
+  "success_criteria": {
+    "gate": "ALL of, on the frozen Meridian frames: (1) highlight colour error: the chosen rule minus the shoulder, mean Delta E ITP per frame, mean over frames, 95 % interval by bootstrap over shots (20,000 draws, seed 20261202): upper end below 0; (2) below the knee: every pixel with max code 165 or less equal to the shoulder's, bit for bit; (3) no pixel of any frame outside P3 (the p3 measure); (4) luminance: PU21 at -3 and +3 EV, rule minus shoulder, lower ends of the same bootstrap above -0.1 dB; (5) skin: the skin highlight pixels' Delta E ITP, rule minus shoulder, upper end below +0.5; (6) flicker: on each of the ten check shots, T p95 at or under 0.10 EV (tools/step10_flicker.Meter); (7) same input, same output, byte for byte",
+    "reported": "the moves test the same way; highlights at code 230 and up; per-source development numbers; how many pixels the P3 reach moves and how far; time per frame",
+    "fallback": "if the gate fails, 1.5 keeps the shoulder as it is (per channel)"
+  },
+  "interactions": "Step 13's steering (if it passes) scales the lift per area; Step 14's rule decides how one lift is shared between channels, so the two compose (Step 13's gain multiplies g). Step 14 is studied and gated on the plain shoulder; if both pass, the combination is checked on the same frozen frames before it ships",
+  "after_pass": "the rule in core (core/source_curve.cpp or a pass after it: one gain from max(R,G,B) does not fit a per-channel table), the app, OFX and the CLI; release notes and user guide",
+  "compute": "CPU (Windows, tmp/venv_ocio26 or .venv)",
+  "amendment_2026_12_02_build": {
+    "registered_before": "any collection or scoring: written with the code",
+    "code": "tools/step14_highlight_colour.py (render, Delta E ITP, P3 check, collect, choose, freeze, gate, flicker, report); tests/test_step14_1_5.py (25 tests: a=0,b=0 equals step10_baselines.analytic(shoulder=True); below the knee bit-identical and nothing outside P3 for every (a, b); one gain keeps the SDR colour ratios; the P3 reach moves only bright saturated pixels, keeps luminance and never lowers saturation; gate refuses before freeze)",
+    "p3_tolerance": "the p3 measure counts a pixel outside P3 when a P3-linear component is below -0.001 of the pixel's maximum (was -1e-6): Step 10's 4-decimal Rec.709->2020 matrix puts the shoulder's own black channels a hair below 0 (2 pixels in 20,000 random codes); the P3 reach itself stops at the exact boundary",
+    "units": "Step 16's units and readers (tools/step16_source_curve.py rows_of / read_frame): one middle frame per unit at 960 wide; units with fewer than 200 highlight pixels or no mid-tones for the exposure fit are left out of the choice",
+    "grid": "20 rules: a in {0, 0.25, 0.5, 0.75, 1} x b in {0, 0.1, 0.2, 0.35}",
+    "order": "collect train + val -> choose (reports/step14/choose.md) -> Ahmed reviews -> freeze (writes the choice here) -> gate (Meridian + moves frozen frames), flicker (check shots) -> report"
+  },
+  "development_2026_12_02": {
+    "data": "collect train 3,535 / val 372 units (327 + 41 without mid-tones for the exposure fit); with >= 200 highlight pixels: train 2,728, val 285 (17 with BT.2020 truth)",
+    "val": "highlight Delta E ITP: shoulder (a0 b0) 36.49; a 0.25: 36.07; a 0.5: 35.86; a 0.75: 35.91; a 1: 36.34. Every b > 0 is worse at every a, also on the BT.2020-truth units (b 0: 39.80 ... b 0.35: 40.04). PU21 vs shoulder at a 0.5: -3 EV +0.11, +3 EV +0.17 dB. No pixel outside P3 for any rule. Train ranks the same way (best a 0.25-0.5)",
+    "choice": "a = 0.5, b = 0 (by the registered rule): the lift half per channel, half one gain from max(R,G,B); no P3 reach, so nothing leaves Rec.709",
+    "caution": "the Delta E values are large because the shoulder's highlights are far below the truth's level, so Delta E ITP is dominated by intensity; a > 0 also brightens saturated highlights (PU21 up), so part of the drop may be level, not colour",
+    "added_before_gate": "a reported (not gated) colour-only Delta E ITP: the same with the intensity taken from the truth (720 sqrt((Ct/2)^2 + Cp^2) of the difference), so the gate report shows whether colour itself got closer. Added before any Meridian scoring; the gate is unchanged"
+  },
+  "frozen_choice": {
+    "frozen": "2026-12-02",
+    "a": 0.5,
+    "b": 0.0,
+    "note": "chosen on train/val only, before any Meridian or check-shot scoring"
+  },
+  "result_2026_12_02": {
+    "tool": "tools/step14_highlight_colour.py report",
+    "a": 0.5,
+    "b": 0.0,
+    "meridian": {
+      "frames": 200,
+      "de_hl": [
+        -0.41694787756957574,
+        -1.1341718889543295,
+        0.23440580096539604
+      ],
+      "de_hl230": [
+        -1.3483118853754852,
+        -2.9392144478920823,
+        0.1340581859832307
+      ],
+      "de_hl_colour": [
+        -1.4460241081209062,
+        -2.1611970992029277,
+        -0.7940309995648158
+      ],
+      "pu_-3": [
+        0.06851482630271179,
+        -0.06087999785635356,
+        0.2193579177823703
+      ],
+      "pu_+3": [
+        0.09682895641251289,
+        -0.005363983152225852,
+        0.22866782715404627
+      ],
+      "skin": [
+        -0.8418743246234514,
+        -2.316968277730552,
+        0.4302201871939725
+      ],
+      "outside_p3": 0,
+      "below_knee_equal": true,
+      "same_output": true
+    },
+    "moves": {
+      "frames": 79,
+      "de_hl": [
+        -0.2503050268570303,
+        -1.393087917462192,
+        0.8029077168567952
+      ],
+      "de_hl230": [
+        -0.7121491746633654,
+        -2.8000713110976547,
+        1.3100749901162867
+      ],
+      "de_hl_colour": [
+        -1.6114614402321612,
+        -2.6668560296077017,
+        -0.68384348676391
+      ],
+      "pu_-3": [
+        -0.14421505205264828,
+        -0.3734860881455734,
+        0.04594312618884374
+      ],
+      "pu_+3": [
+        -0.08760506145701516,
+        -0.2967188762651012,
+        0.09003721761483342
+      ],
+      "skin": [
+        -0.2328773377439973,
+        -1.7630351835792097,
+        1.4391721899241534
+      ],
+      "outside_p3": 0,
+      "below_knee_equal": true,
+      "same_output": true
+    },
+    "flicker": [
+      {
+        "shot": "01V.mp4",
+        "t_p95_stops": 0.10300000000000001,
+        "pixels": 76602,
+        "pass": false
+      },
+      {
+        "shot": "02V.mp4",
+        "t_p95_stops": 0.12,
+        "pixels": 82374,
+        "pass": false
+      },
+      {
+        "shot": "03V.mp4",
+        "t_p95_stops": 0.15,
+        "pixels": 78678,
+        "pass": false
+      },
+      {
+        "shot": "04V.mp4",
+        "t_p95_stops": 0.085,
+        "pixels": 1365132,
+        "pass": true
+      },
+      {
+        "shot": "07V.mp4",
+        "t_p95_stops": 0.083,
+        "pixels": 4284733,
+        "pass": true
+      },
+      {
+        "shot": "09V.mp4",
+        "t_p95_stops": 0.08600000000000001,
+        "pixels": 4185218,
+        "pass": true
+      },
+      {
+        "shot": "Porch.mp4",
+        "t_p95_stops": 0.112,
+        "pixels": 534854,
+        "pass": false
+      },
+      {
+        "shot": "fire.mp4",
+        "t_p95_stops": 0.126,
+        "pixels": 64638,
+        "pass": false
+      },
+      {
+        "shot": "testwindow.mp4",
+        "t_p95_stops": 0.10300000000000001,
+        "pixels": 6240195,
+        "pass": false
+      },
+      {
+        "shot": "water.mp4",
+        "t_p95_stops": 0.081,
+        "pixels": 1538352,
+        "pass": true
+      }
+    ],
+    "gate_pass": false,
+    "reading": "Fails part (1): highlight Delta E ITP -0.42 [-1.13, +0.23], the interval crosses 0; and part (6): T p95 above 0.10 on 01V 0.103, 02V 0.120, 03V 0.150, Porch 0.112, fire 0.126, testwindow 0.103. Passes (2) below the knee, (3) P3, (4) PU21 (+0.07 / +0.10), (5) skin, (7) same output. Reported: the colour-only Delta E (intensity from the truth) is lower with the rule, -1.45 [-2.16, -0.79] on Meridian and -1.61 [-2.67, -0.68] on the moves: the colour itself gets closer, but the registered measure is dominated by the shoulder's level error and does not show it. The shoulder's own flicker on these shots was never measured (the flicker measure reads still pixels at code 250 and up, where the two rules barely differ), so part (6) may be the shoulder's, not the rule's; that does not change the result",
+    "decision": "fallback as registered: 1.5 keeps the shoulder per channel. Any retry needs a new registration and held-out frames not yet seen (Meridian's are now spent for this question)",
+    "flicker_against_the_default": "The 1.5 default's own T p95 on the check shots (reports/step10_flicker_step10_v4.md, measured 1 Dec): 01V 0.121, 02V 0.120, 03V 0.148, 04V 0.074, 07V 0.071, 09V 0.089, fire 0.117, Porch 0.136, testwindow 0.121, water 0.109: it fails 7 of 10 itself. The rule's: 0.103, 0.120, 0.150, 0.085, 0.083, 0.086, 0.126, 0.112, 0.103, 0.081: lower on 01V, Porch, testwindow, water, level on 02V, 03V, 09V, higher on fire, 04V, 07V. Part (6) as registered is absolute, so the result stands; the failure is mostly the default's. Recorded 2 Dec 2026 after the gate (no number changed)"
+  }
+}

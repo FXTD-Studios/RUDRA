@@ -23,6 +23,10 @@ struct FrameSequence {
     std::optional<double> fps;                    // a video's rate (describe()'s "fps"); none for frames
     std::filesystem::path cache;                  // a video's frame cache folder
     std::optional<VideoStreamInfo> stream;         // reported tags, not a guessed source curve
+    // 11 Dec 2026 (audit C3): each frame's own time in seconds from the start the input's -ss counts from, in display
+    // order (from the packets' timestamps); empty when the packets carry none (then index / fps, as before).
+    std::vector<double> frame_times;
+    bool variable_rate = false;                    // the timestamps are not evenly spaced (phones, screen recordings)
     int count() const noexcept { return static_cast<int>(frames.size()); }
     std::string name_of(int index) const;         // the file's name, or "<stem>_000001" for a video
 };
@@ -33,6 +37,12 @@ Result<std::filesystem::path> sequence_frame_file(const FrameSequence& seq, int 
 // The same for a path that may be a video frame's cache file not yet written:
 // frames that come from open_sequence know their video; a plain file is itself.
 Result<std::filesystem::path> ensure_frame_file(const std::filesystem::path& frame);
+
+// 11 Dec 2026 (audit C2): the ffmpeg scale options that turn a video's Y'CbCr into RGB through its own matrix and
+// range, so a movie without colour tags is read as the rest of the app reads it (BT.709 at 720 lines and up, BT.601
+// below; limited range unless the format is full-range) instead of by ffmpeg's default (BT.601 at any size). "" for
+// RGB formats. Every path that decodes a movie to RGB for the picture uses it: the per-frame path and playback.
+std::string video_rgb_scale_options(const std::optional<VideoStreamInfo>& stream);
 
 // Sequence.open(raw): strips blanks and quotes, expands ~.
 Result<FrameSequence> open_sequence(const std::string& raw);

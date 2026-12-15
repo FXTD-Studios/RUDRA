@@ -1,0 +1,1889 @@
+{
+ "built": "2026-12-12",
+ "source": "ambientcg.com API v2 full_json?type=HDRI (440 HDRIs listed)",
+ "licence": "CC0",
+ "method": [
+  "An HDRI is a candidate when no manifest in G:/datasets/corpora names it (configs/benchmark_hdr_v1/source_usage.json: 298 ambientCG units).",
+  "A and B variants of one capture count as one scene. 31 variants are dropped because their sibling is in a manifest.",
+  "Not yet checked: captures of the same place under other numbers. Needs a near-duplicate image check after download, before any freeze."
+ ],
+ "scenes": [
+  {
+   "scene": "ambientcg:dayenvironmenthdri001",
+   "assets": [
+    "DayEnvironmentHDRI001"
+   ],
+   "tags": [
+    "bed",
+    "day",
+    "environment",
+    "forest",
+    "overcast",
+    "river",
+    "valley"
+   ],
+   "zip_2k_bytes": 12335189,
+   "zip_4k_bytes": 43021613
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri002",
+   "assets": [
+    "DayEnvironmentHDRI002"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "fog",
+    "foggy",
+    "forest",
+    "overcast"
+   ],
+   "zip_2k_bytes": 12693527,
+   "zip_4k_bytes": 44704327
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri003",
+   "assets": [
+    "DayEnvironmentHDRI003"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "environment",
+    "forest"
+   ],
+   "zip_2k_bytes": 12748040,
+   "zip_4k_bytes": 45027435
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri004",
+   "assets": [
+    "DayEnvironmentHDRI004"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "garden"
+   ],
+   "zip_2k_bytes": 11807391,
+   "zip_4k_bytes": 41596535
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri005",
+   "assets": [
+    "DayEnvironmentHDRI005"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "fog",
+    "foggy",
+    "forest",
+    "overcast"
+   ],
+   "zip_2k_bytes": 13209220,
+   "zip_4k_bytes": 46865658
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri006",
+   "assets": [
+    "DayEnvironmentHDRI006"
+   ],
+   "tags": [
+    "autumn",
+    "cliff",
+    "day",
+    "environment",
+    "forest",
+    "rock",
+    "winter"
+   ],
+   "zip_2k_bytes": 12925633,
+   "zip_4k_bytes": 46018508
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri008",
+   "assets": [
+    "DayEnvironmentHDRI008"
+   ],
+   "tags": [
+    "coal",
+    "day",
+    "environment",
+    "industrial",
+    "mining",
+    "tower"
+   ],
+   "zip_2k_bytes": 10315572,
+   "zip_4k_bytes": 36406074
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri009",
+   "assets": [
+    "DayEnvironmentHDRI009"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "river",
+    "sunny"
+   ],
+   "zip_2k_bytes": 12429330,
+   "zip_4k_bytes": 44572974
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri010",
+   "assets": [
+    "DayEnvironmentHDRI010"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "sculpture",
+    "sunny"
+   ],
+   "zip_2k_bytes": 10897639,
+   "zip_4k_bytes": 37545330
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri013",
+   "assets": [
+    "DayEnvironmentHDRI013"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "hill",
+    "pathway"
+   ],
+   "zip_2k_bytes": 12848866,
+   "zip_4k_bytes": 45856648
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri015",
+   "assets": [
+    "DayEnvironmentHDRI015"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "garden",
+    "park"
+   ],
+   "zip_2k_bytes": 12775893,
+   "zip_4k_bytes": 44876895
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri016",
+   "assets": [
+    "DayEnvironmentHDRI016"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "park",
+    "sun",
+    "sunny"
+   ],
+   "zip_2k_bytes": 9899390,
+   "zip_4k_bytes": 36001536
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri017",
+   "assets": [
+    "DayEnvironmentHDRI017"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "hill",
+    "meadow",
+    "shade"
+   ],
+   "zip_2k_bytes": 10687377,
+   "zip_4k_bytes": 38719379
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri018",
+   "assets": [
+    "DayEnvironmentHDRI018"
+   ],
+   "tags": [
+    "bridge",
+    "day",
+    "environment"
+   ],
+   "zip_2k_bytes": 10765374,
+   "zip_4k_bytes": 37180296
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri019",
+   "assets": [
+    "DayEnvironmentHDRI019"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "pathway",
+    "way"
+   ],
+   "zip_2k_bytes": 11888546,
+   "zip_4k_bytes": 42083627
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri020",
+   "assets": [
+    "DayEnvironmentHDRI020"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "pathway",
+    "street"
+   ],
+   "zip_2k_bytes": 12842847,
+   "zip_4k_bytes": 45419983
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri022",
+   "assets": [
+    "DayEnvironmentHDRI022"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "park",
+    "trees"
+   ],
+   "zip_2k_bytes": 13143486,
+   "zip_4k_bytes": 46179084
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri025",
+   "assets": [
+    "DayEnvironmentHDRI025"
+   ],
+   "tags": [
+    "clouds",
+    "cloudy",
+    "day",
+    "environment",
+    "overcast",
+    "parking",
+    "roof"
+   ],
+   "zip_2k_bytes": 8351993,
+   "zip_4k_bytes": 29480992
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri026",
+   "assets": [
+    "DayEnvironmentHDRI026"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "overcast"
+   ],
+   "zip_2k_bytes": 12420251,
+   "zip_4k_bytes": 44127013
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri027",
+   "assets": [
+    "DayEnvironmentHDRI027"
+   ],
+   "tags": [
+    "cloudy",
+    "day",
+    "environment",
+    "field",
+    "overcast",
+    "sport",
+    "stadium"
+   ],
+   "zip_2k_bytes": 9595468,
+   "zip_4k_bytes": 34028069
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri028",
+   "assets": [
+    "DayEnvironmentHDRI028"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "environment",
+    "river",
+    "tree"
+   ],
+   "zip_2k_bytes": 12947139,
+   "zip_4k_bytes": 45545385
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri030",
+   "assets": [
+    "DayEnvironmentHDRI030"
+   ],
+   "tags": [
+    "countryside",
+    "day",
+    "environment",
+    "road"
+   ],
+   "zip_2k_bytes": 12157609,
+   "zip_4k_bytes": 43174504
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri032",
+   "assets": [
+    "DayEnvironmentHDRI032"
+   ],
+   "tags": [
+    "bridge",
+    "city",
+    "clouds",
+    "cloudy",
+    "day",
+    "environment",
+    "urban",
+    "water"
+   ],
+   "zip_2k_bytes": 9930914,
+   "zip_4k_bytes": 33568862
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri033",
+   "assets": [
+    "DayEnvironmentHDRI033"
+   ],
+   "tags": [
+    "architecture",
+    "city",
+    "cologne",
+    "concrete",
+    "day",
+    "environment",
+    "skyscraper",
+    "urban"
+   ],
+   "zip_2k_bytes": 8984518,
+   "zip_4k_bytes": 31015830
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri034",
+   "assets": [
+    "DayEnvironmentHDRI034"
+   ],
+   "tags": [
+    "castle",
+    "courtyard",
+    "day",
+    "environment",
+    "fort",
+    "garden",
+    "sunny"
+   ],
+   "zip_2k_bytes": 10126076,
+   "zip_4k_bytes": 35448306
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri036",
+   "assets": [
+    "DayEnvironmentHDRI036"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "green",
+    "path",
+    "river",
+    "shade"
+   ],
+   "zip_2k_bytes": 12038902,
+   "zip_4k_bytes": 42429364
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri037",
+   "assets": [
+    "DayEnvironmentHDRI037"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "green",
+    "road",
+    "shade",
+    "street"
+   ],
+   "zip_2k_bytes": 13050090,
+   "zip_4k_bytes": 46136746
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri038",
+   "assets": [
+    "DayEnvironmentHDRI038"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "dry",
+    "environment",
+    "hot",
+    "lake",
+    "park",
+    "summer",
+    "urban"
+   ],
+   "zip_2k_bytes": 9829774,
+   "zip_4k_bytes": 35009151
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri039",
+   "assets": [
+    "DayEnvironmentHDRI039"
+   ],
+   "tags": [
+    "autumn",
+    "cloudy",
+    "day",
+    "environment",
+    "fall",
+    "foggy",
+    "forest",
+    "overcast",
+    "path",
+    "road",
+    "street"
+   ],
+   "zip_2k_bytes": 12164306,
+   "zip_4k_bytes": 43725167
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri040",
+   "assets": [
+    "DayEnvironmentHDRI040"
+   ],
+   "tags": [
+    "autumn",
+    "day",
+    "environment",
+    "fall",
+    "fog",
+    "foggy",
+    "forest",
+    "overcast",
+    "path",
+    "road",
+    "street",
+    "wet"
+   ],
+   "zip_2k_bytes": 11273943,
+   "zip_4k_bytes": 40296603
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri041",
+   "assets": [
+    "DayEnvironmentHDRI041"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "hill",
+    "hills",
+    "mountains",
+    "overcast",
+    "path",
+    "river",
+    "vegetation"
+   ],
+   "zip_2k_bytes": 11268498,
+   "zip_4k_bytes": 39175448
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri042",
+   "assets": [
+    "DayEnvironmentHDRI042"
+   ],
+   "tags": [
+    "day",
+    "dirt",
+    "environment",
+    "forest",
+    "hills",
+    "overcast",
+    "path",
+    "road"
+   ],
+   "zip_2k_bytes": 11282517,
+   "zip_4k_bytes": 39827480
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri043",
+   "assets": [
+    "DayEnvironmentHDRI043"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "grass",
+    "green",
+    "lawn",
+    "park",
+    "spring",
+    "summer"
+   ],
+   "zip_2k_bytes": 10759433,
+   "zip_4k_bytes": 38047635
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri044",
+   "assets": [
+    "DayEnvironmentHDRI044"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest",
+    "green",
+    "hill",
+    "light",
+    "summer"
+   ],
+   "zip_2k_bytes": 12661697,
+   "zip_4k_bytes": 44893243
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri045",
+   "assets": [
+    "DayEnvironmentHDRI045"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "environment",
+    "garden",
+    "park",
+    "place",
+    "plaza",
+    "urban"
+   ],
+   "zip_2k_bytes": 10278176,
+   "zip_4k_bytes": 35931310
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri046",
+   "assets": [
+    "DayEnvironmentHDRI046"
+   ],
+   "tags": [
+    "building",
+    "city",
+    "day",
+    "environment",
+    "industrial",
+    "ruin",
+    "urban"
+   ],
+   "zip_2k_bytes": 10293844,
+   "zip_4k_bytes": 36496325
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri047",
+   "assets": [
+    "DayEnvironmentHDRI047"
+   ],
+   "tags": [
+    "city",
+    "concrete",
+    "day",
+    "environment",
+    "grey",
+    "paris",
+    "plaza",
+    "shade",
+    "shadow",
+    "skyscraper",
+    "urban"
+   ],
+   "zip_2k_bytes": 10200899,
+   "zip_4k_bytes": 35415854
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri048",
+   "assets": [
+    "DayEnvironmentHDRI048"
+   ],
+   "tags": [
+    "church",
+    "city",
+    "cobblestone",
+    "day",
+    "environment",
+    "paris",
+    "paving",
+    "road",
+    "street",
+    "urban"
+   ],
+   "zip_2k_bytes": 10645158,
+   "zip_4k_bytes": 36463497
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri049",
+   "assets": [
+    "DayEnvironmentHDRI049"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "overcast",
+    "paris",
+    "park",
+    "plaza",
+    "tree",
+    "trees"
+   ],
+   "zip_2k_bytes": 10154042,
+   "zip_4k_bytes": 35567074
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri051",
+   "assets": [
+    "DayEnvironmentHDRI051"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "field",
+    "road",
+    "shade",
+    "street",
+    "sunny",
+    "wheat"
+   ],
+   "zip_2k_bytes": 11708393,
+   "zip_4k_bytes": 41604619
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri052",
+   "assets": [
+    "DayEnvironmentHDRI052"
+   ],
+   "tags": [
+    "bench",
+    "city",
+    "clouds",
+    "cloudy",
+    "day",
+    "environment",
+    "paris",
+    "park",
+    "urban"
+   ],
+   "zip_2k_bytes": 10433391,
+   "zip_4k_bytes": 36052207
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri053",
+   "assets": [
+    "DayEnvironmentHDRI053"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "environment",
+    "overcast",
+    "paris",
+    "park",
+    "stairs",
+    "urban"
+   ],
+   "zip_2k_bytes": 11525082,
+   "zip_4k_bytes": 39707385
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri054",
+   "assets": [
+    "DayEnvironmentHDRI054"
+   ],
+   "tags": [
+    "building",
+    "day",
+    "environment",
+    "factory",
+    "industrial",
+    "old",
+    "parking",
+    "ruin",
+    "sunny"
+   ],
+   "zip_2k_bytes": 10204530,
+   "zip_4k_bytes": 35883806
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri055",
+   "assets": [
+    "DayEnvironmentHDRI055"
+   ],
+   "tags": [
+    "abandoned",
+    "day",
+    "environment",
+    "industrial",
+    "parking",
+    "sunny"
+   ],
+   "zip_2k_bytes": 9511207,
+   "zip_4k_bytes": 33734456
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri056",
+   "assets": [
+    "DayEnvironmentHDRI056"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "environment",
+    "forest",
+    "park",
+    "shade",
+    "tree"
+   ],
+   "zip_2k_bytes": 12594269,
+   "zip_4k_bytes": 44447741
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri058",
+   "assets": [
+    "DayEnvironmentHDRI058"
+   ],
+   "tags": [
+    "coast",
+    "day",
+    "environment",
+    "lake",
+    "ocean",
+    "shore",
+    "stairs",
+    "sun",
+    "sunny",
+    "warm",
+    "water"
+   ],
+   "zip_2k_bytes": 9576457,
+   "zip_4k_bytes": 33806050
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri062",
+   "assets": [
+    "DayEnvironmentHDRI062"
+   ],
+   "tags": [
+    "construction",
+    "day",
+    "environment",
+    "industrial",
+    "road",
+    "ruin",
+    "street"
+   ],
+   "zip_2k_bytes": 10870955,
+   "zip_4k_bytes": 38102333
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri065",
+   "assets": [
+    "DayEnvironmentHDRI065"
+   ],
+   "tags": [
+    "beach",
+    "day",
+    "environment",
+    "gravel",
+    "lake",
+    "ocean",
+    "shore",
+    "sun"
+   ],
+   "zip_2k_bytes": 10479329,
+   "zip_4k_bytes": 37209719
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri066",
+   "assets": [
+    "DayEnvironmentHDRI066"
+   ],
+   "tags": [
+    "canyon",
+    "day",
+    "environment",
+    "garden",
+    "park",
+    "path",
+    "rock",
+    "rocky",
+    "stone",
+    "trees"
+   ],
+   "zip_2k_bytes": 11291084,
+   "zip_4k_bytes": 39733101
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri067",
+   "assets": [
+    "DayEnvironmentHDRI067"
+   ],
+   "tags": [
+    "chilly",
+    "cold",
+    "cool",
+    "day",
+    "environment",
+    "forest",
+    "frosty",
+    "morning",
+    "natural",
+    "overcast",
+    "rural",
+    "serene",
+    "shaded",
+    "snow",
+    "snowy",
+    "soft",
+    "tranquil",
+    "trees",
+    "winter",
+    "woods"
+   ],
+   "zip_2k_bytes": 12355293,
+   "zip_4k_bytes": 43233534
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri068",
+   "assets": [
+    "DayEnvironmentHDRI068"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "garden",
+    "paris",
+    "park",
+    "shade"
+   ],
+   "zip_2k_bytes": 12616536,
+   "zip_4k_bytes": 44631174
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri069",
+   "assets": [
+    "DayEnvironmentHDRI069"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "garden",
+    "overcast",
+    "park",
+    "versailles"
+   ],
+   "zip_2k_bytes": 12461422,
+   "zip_4k_bytes": 44299938
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri070",
+   "assets": [
+    "DayEnvironmentHDRI070"
+   ],
+   "tags": [
+    "coast",
+    "day",
+    "environment",
+    "lake",
+    "ocean",
+    "shore",
+    "village",
+    "vista"
+   ],
+   "zip_2k_bytes": 10016460,
+   "zip_4k_bytes": 34966369
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri072",
+   "assets": [
+    "DayEnvironmentHDRI072"
+   ],
+   "tags": [
+    "bench",
+    "day",
+    "environment",
+    "lake",
+    "park",
+    "summer",
+    "sunny"
+   ],
+   "zip_2k_bytes": 9679827,
+   "zip_4k_bytes": 34927867
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri073",
+   "assets": [
+    "DayEnvironmentHDRI073"
+   ],
+   "tags": [
+    "beach",
+    "coast",
+    "day",
+    "environment",
+    "gravel",
+    "lake",
+    "sea",
+    "shore",
+    "sunny"
+   ],
+   "zip_2k_bytes": 10988228,
+   "zip_4k_bytes": 38858055
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri075",
+   "assets": [
+    "DayEnvironmentHDRI075"
+   ],
+   "tags": [
+    "architecture",
+    "city",
+    "day",
+    "environment",
+    "modern",
+    "urban"
+   ],
+   "zip_2k_bytes": 9612593,
+   "zip_4k_bytes": 33040739
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri077",
+   "assets": [
+    "DayEnvironmentHDRI077"
+   ],
+   "tags": [
+    "clear",
+    "day",
+    "environment",
+    "lake",
+    "mountain",
+    "path",
+    "road",
+    "sunny"
+   ],
+   "zip_2k_bytes": 10918722,
+   "zip_4k_bytes": 39182502
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri078",
+   "assets": [
+    "DayEnvironmentHDRI078"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "forest"
+   ],
+   "zip_2k_bytes": 13029259,
+   "zip_4k_bytes": 45794820
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri082",
+   "assets": [
+    "DayEnvironmentHDRI082"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "green",
+    "meadow",
+    "park"
+   ],
+   "zip_2k_bytes": 9443498,
+   "zip_4k_bytes": 34291085
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri083",
+   "assets": [
+    "DayEnvironmentHDRI083"
+   ],
+   "tags": [
+    "coast",
+    "day",
+    "environment",
+    "lake",
+    "summer"
+   ],
+   "zip_2k_bytes": 10186596,
+   "zip_4k_bytes": 36571855
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri084",
+   "assets": [
+    "DayEnvironmentHDRI084"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "promenade",
+    "river",
+    "shade",
+    "summer"
+   ],
+   "zip_2k_bytes": 12525983,
+   "zip_4k_bytes": 44177552
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri085",
+   "assets": [
+    "DayEnvironmentHDRI085"
+   ],
+   "tags": [
+    "coast",
+    "day",
+    "environment",
+    "lake",
+    "side",
+    "summer",
+    "sunny",
+    "water"
+   ],
+   "zip_2k_bytes": 8839017,
+   "zip_4k_bytes": 31928923
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri086",
+   "assets": [
+    "DayEnvironmentHDRI086"
+   ],
+   "tags": [
+    "architecture",
+    "day",
+    "environment",
+    "sculpture",
+    "sunny"
+   ],
+   "zip_2k_bytes": 9938310,
+   "zip_4k_bytes": 35306512
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri087",
+   "assets": [
+    "DayEnvironmentHDRI087"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "field",
+    "football",
+    "forest",
+    "secluded"
+   ],
+   "zip_2k_bytes": 11072344,
+   "zip_4k_bytes": 39094376
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri088",
+   "assets": [
+    "DayEnvironmentHDRI088"
+   ],
+   "tags": [
+    "benches",
+    "day",
+    "environment",
+    "green",
+    "park"
+   ],
+   "zip_2k_bytes": 12331815,
+   "zip_4k_bytes": 44014988
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri089",
+   "assets": [
+    "DayEnvironmentHDRI089"
+   ],
+   "tags": [
+    "city",
+    "day",
+    "environment",
+    "plaza"
+   ],
+   "zip_2k_bytes": 10048247,
+   "zip_4k_bytes": 35092642
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri090",
+   "assets": [
+    "DayEnvironmentHDRI090"
+   ],
+   "tags": [
+    "day",
+    "environment",
+    "lake",
+    "shade",
+    "shore",
+    "water"
+   ],
+   "zip_2k_bytes": 11285230,
+   "zip_4k_bytes": 38680318
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri093",
+   "assets": [
+    "DayEnvironmentHDRI093"
+   ],
+   "tags": [
+    "bright",
+    "buildings",
+    "calm",
+    "castle",
+    "clear",
+    "coastal",
+    "cool",
+    "day",
+    "daylight",
+    "direct",
+    "environment",
+    "harsh",
+    "lake",
+    "noon",
+    "summer",
+    "sunny"
+   ],
+   "zip_2k_bytes": 9326490,
+   "zip_4k_bytes": 32853458
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri094",
+   "assets": [
+    "DayEnvironmentHDRI094"
+   ],
+   "tags": [
+    "bright",
+    "calm",
+    "clear",
+    "day",
+    "environment",
+    "garden",
+    "greenery",
+    "outdoor",
+    "rural",
+    "serene",
+    "shade",
+    "shaded",
+    "soft",
+    "spring",
+    "sunny",
+    "tranquil",
+    "vegetation"
+   ],
+   "zip_2k_bytes": 12216335,
+   "zip_4k_bytes": 43007591
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri097",
+   "assets": [
+    "DayEnvironmentHDRI097"
+   ],
+   "tags": [
+    "architecture",
+    "bridges",
+    "bright",
+    "buildings",
+    "calm",
+    "city",
+    "cityscape",
+    "clear",
+    "cloudy",
+    "cool",
+    "day",
+    "daytime",
+    "environment",
+    "lighting",
+    "metropolitan",
+    "modern",
+    "partly",
+    "port",
+    "river",
+    "roads",
+    "soft",
+    "summer",
+    "urban",
+    "waterfront"
+   ],
+   "zip_2k_bytes": 9162491,
+   "zip_4k_bytes": 32217904
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri099",
+   "assets": [
+    "DayEnvironmentHDRI099"
+   ],
+   "tags": [
+    "bridge",
+    "day",
+    "environment",
+    "water"
+   ],
+   "zip_2k_bytes": 9301236,
+   "zip_4k_bytes": 32667138
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri100",
+   "assets": [
+    "DayEnvironmentHDRI100"
+   ],
+   "tags": [
+    "amsterdam",
+    "city",
+    "day",
+    "environment",
+    "fountain",
+    "park"
+   ],
+   "zip_2k_bytes": 11803131,
+   "zip_4k_bytes": 41730745
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri101",
+   "assets": [
+    "DayEnvironmentHDRI101"
+   ],
+   "tags": [
+    "afternoon",
+    "amsterdam",
+    "architecture",
+    "bright",
+    "buildings",
+    "calm",
+    "canal",
+    "city",
+    "cloudy",
+    "environment",
+    "modern",
+    "partly",
+    "reflections",
+    "sidewalk",
+    "soft",
+    "street",
+    "summer",
+    "trees",
+    "urban",
+    "water"
+   ],
+   "zip_2k_bytes": 10423460,
+   "zip_4k_bytes": 36577416
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri102",
+   "assets": [
+    "DayEnvironmentHDRI102"
+   ],
+   "tags": [
+    "afternoon",
+    "amsterdam",
+    "autumn",
+    "boats",
+    "bridges",
+    "buildings",
+    "city",
+    "cloudy",
+    "day",
+    "environment",
+    "partly",
+    "river",
+    "soft",
+    "trees",
+    "urban",
+    "water"
+   ],
+   "zip_2k_bytes": 11106791,
+   "zip_4k_bytes": 38375196
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri109",
+   "assets": [
+    "DayEnvironmentHDRI109"
+   ],
+   "tags": [
+    "asphalt",
+    "day",
+    "dayenvironmenthdri109",
+    "environment",
+    "overcast",
+    "road",
+    "street"
+   ],
+   "zip_2k_bytes": 10619193,
+   "zip_4k_bytes": 37247450
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri113",
+   "assets": [
+    "DayEnvironmentHDRI113"
+   ],
+   "tags": [
+    "day",
+    "dayenvironmenthdri113",
+    "environment",
+    "forest",
+    "park",
+    "shade",
+    "shaded",
+    "trees"
+   ],
+   "zip_2k_bytes": 13540529,
+   "zip_4k_bytes": 47537177
+  },
+  {
+   "scene": "ambientcg:dayenvironmenthdri114",
+   "assets": [
+    "DayEnvironmentHDRI114"
+   ],
+   "tags": [
+    "amsterdam",
+    "city",
+    "day",
+    "dayenvironmenthdri114",
+    "environment",
+    "lookout",
+    "skyline",
+    "skyscraper"
+   ],
+   "zip_2k_bytes": 10470026,
+   "zip_4k_bytes": 35294546
+  },
+  {
+   "scene": "ambientcg:dayskyhdri013",
+   "assets": [
+    "DaySkyHDRI013B",
+    "DaySkyHDRI013A"
+   ],
+   "tags": [
+    "day",
+    "foggy",
+    "overcast",
+    "sky"
+   ],
+   "zip_2k_bytes": 4606599,
+   "zip_4k_bytes": 14705372
+  },
+  {
+   "scene": "ambientcg:dayskyhdri059",
+   "assets": [
+    "DaySkyHDRI059A",
+    "DaySkyHDRI059B"
+   ],
+   "tags": [
+    "clouds",
+    "cloudy",
+    "day",
+    "fine",
+    "sky",
+    "small"
+   ],
+   "zip_2k_bytes": 10930049,
+   "zip_4k_bytes": 37813619
+  },
+  {
+   "scene": "ambientcg:eveningenvironmenthdri001",
+   "assets": [
+    "EveningEnvironmentHDRI001"
+   ],
+   "tags": [
+    "beach",
+    "dusk",
+    "environment",
+    "evening",
+    "river",
+    "sunset"
+   ],
+   "zip_2k_bytes": 9050497,
+   "zip_4k_bytes": 32310137
+  },
+  {
+   "scene": "ambientcg:eveningenvironmenthdri002",
+   "assets": [
+    "EveningEnvironmentHDRI002"
+   ],
+   "tags": [
+    "church",
+    "city",
+    "environment",
+    "evening",
+    "plaza",
+    "street",
+    "urban",
+    "village"
+   ],
+   "zip_2k_bytes": 9836005,
+   "zip_4k_bytes": 34743029
+  },
+  {
+   "scene": "ambientcg:eveningskyhdri008",
+   "assets": [
+    "EveningSkyHDRI008A",
+    "EveningSkyHDRI008B"
+   ],
+   "tags": [
+    "dawn",
+    "dusk",
+    "evening",
+    "night",
+    "sky",
+    "sunset"
+   ],
+   "zip_2k_bytes": 9073236,
+   "zip_4k_bytes": 32540224
+  },
+  {
+   "scene": "ambientcg:eveningskyhdri018",
+   "assets": [
+    "EveningSkyHDRI018B",
+    "EveningSkyHDRI018A"
+   ],
+   "tags": [
+    "dusk",
+    "evening",
+    "night",
+    "sky",
+    "sunset"
+   ],
+   "zip_2k_bytes": 5641465,
+   "zip_4k_bytes": 18552569
+  },
+  {
+   "scene": "ambientcg:eveningskyhdri026",
+   "assets": [
+    "EveningSkyHDRI026B",
+    "EveningSkyHDRI026A"
+   ],
+   "tags": [
+    "blue",
+    "clouds",
+    "dusk",
+    "evening",
+    "night",
+    "sky",
+    "sunset"
+   ],
+   "zip_2k_bytes": 5505118,
+   "zip_4k_bytes": 16858301
+  },
+  {
+   "scene": "ambientcg:eveningskyhdri027",
+   "assets": [
+    "EveningSkyHDRI027A",
+    "EveningSkyHDRI027B"
+   ],
+   "tags": [
+    "clear",
+    "dusk",
+    "evening",
+    "late",
+    "night",
+    "sky",
+    "sunset"
+   ],
+   "zip_2k_bytes": 8753069,
+   "zip_4k_bytes": 31418121
+  },
+  {
+   "scene": "ambientcg:eveningskyhdri043",
+   "assets": [
+    "EveningSkyHDRI043A",
+    "EveningSkyHDRI043B"
+   ],
+   "tags": [
+    "calm",
+    "cloudy",
+    "dusk",
+    "evening",
+    "field",
+    "gentle",
+    "natural",
+    "night",
+    "sky",
+    "soft",
+    "tranquil",
+    "twilight"
+   ],
+   "zip_2k_bytes": 8920440,
+   "zip_4k_bytes": 32233001
+  },
+  {
+   "scene": "ambientcg:indoorenvironmenthdri003",
+   "assets": [
+    "IndoorEnvironmentHDRI003"
+   ],
+   "tags": [
+    "computers",
+    "environment",
+    "indoor",
+    "lab",
+    "office",
+    "room"
+   ],
+   "zip_2k_bytes": 8603557,
+   "zip_4k_bytes": 29844804
+  },
+  {
+   "scene": "ambientcg:indoorenvironmenthdri004",
+   "assets": [
+    "IndoorEnvironmentHDRI004"
+   ],
+   "tags": [
+    "environment",
+    "garden",
+    "indoor",
+    "pavilion"
+   ],
+   "zip_2k_bytes": 10667531,
+   "zip_4k_bytes": 37387752
+  },
+  {
+   "scene": "ambientcg:indoorenvironmenthdri007",
+   "assets": [
+    "IndoorEnvironmentHDRI007"
+   ],
+   "tags": [
+    "empty",
+    "environment",
+    "house",
+    "indoor",
+    "parking"
+   ],
+   "zip_2k_bytes": 8813317,
+   "zip_4k_bytes": 30020965
+  },
+  {
+   "scene": "ambientcg:indoorenvironmenthdri011",
+   "assets": [
+    "IndoorEnvironmentHDRI011"
+   ],
+   "tags": [
+    "city",
+    "environment",
+    "futuristic",
+    "indoor",
+    "modern",
+    "stairs",
+    "subway",
+    "underground",
+    "urban"
+   ],
+   "zip_2k_bytes": 10280358,
+   "zip_4k_bytes": 36667971
+  },
+  {
+   "scene": "ambientcg:indoorenvironmenthdri016",
+   "assets": [
+    "IndoorEnvironmentHDRI016"
+   ],
+   "tags": [
+    "environment",
+    "gym",
+    "gymnasium",
+    "hall",
+    "indoor",
+    "interior",
+    "sports"
+   ],
+   "zip_2k_bytes": 9823741,
+   "zip_4k_bytes": 32467804
+  },
+  {
+   "scene": "ambientcg:indoorenvironmenthdri018",
+   "assets": [
+    "IndoorEnvironmentHDRI018"
+   ],
+   "tags": [
+    "attic",
+    "bcon",
+    "environment",
+    "indoor",
+    "indoorenvironmenthdri018",
+    "wood"
+   ],
+   "zip_2k_bytes": 8906656,
+   "zip_4k_bytes": 29543577
+  },
+  {
+   "scene": "ambientcg:nightenvironmenthdri002",
+   "assets": [
+    "NightEnvironmentHDRI002"
+   ],
+   "tags": [
+    "city",
+    "environment",
+    "night",
+    "plaza"
+   ],
+   "zip_2k_bytes": 11006897,
+   "zip_4k_bytes": 39629492
+  },
+  {
+   "scene": "ambientcg:nightenvironmenthdri008",
+   "assets": [
+    "NightEnvironmentHDRI008"
+   ],
+   "tags": [
+    "camp",
+    "campfire",
+    "environment",
+    "fire",
+    "garden",
+    "moon",
+    "night"
+   ],
+   "zip_2k_bytes": 11525539,
+   "zip_4k_bytes": 41755288
+  },
+  {
+   "scene": "ambientcg:nightenvironmenthdri010",
+   "assets": [
+    "NightEnvironmentHDRI010"
+   ],
+   "tags": [
+    "amsterdam",
+    "city",
+    "environment",
+    "night",
+    "street"
+   ],
+   "zip_2k_bytes": 11289707,
+   "zip_4k_bytes": 39671715
+  },
+  {
+   "scene": "ambientcg:nightenvironmenthdri011",
+   "assets": [
+    "NightEnvironmentHDRI011"
+   ],
+   "tags": [
+    "environment",
+    "forest",
+    "garden",
+    "house",
+    "moon",
+    "night",
+    "nightenvironmenthdri011"
+   ],
+   "zip_2k_bytes": 11632069,
+   "zip_4k_bytes": 41171305
+  },
+  {
+   "scene": "ambientcg:nightskyhdri001",
+   "assets": [
+    "NightSkyHDRI001"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 9889115,
+   "zip_4k_bytes": 30555820
+  },
+  {
+   "scene": "ambientcg:nightskyhdri002",
+   "assets": [
+    "NightSkyHDRI002"
+   ],
+   "tags": [
+    "galaxy",
+    "milkyway",
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 10428365,
+   "zip_4k_bytes": 34345897
+  },
+  {
+   "scene": "ambientcg:nightskyhdri003",
+   "assets": [
+    "NightSkyHDRI003"
+   ],
+   "tags": [
+    "moon",
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 8442172,
+   "zip_4k_bytes": 24649843
+  },
+  {
+   "scene": "ambientcg:nightskyhdri005",
+   "assets": [
+    "NightSkyHDRI005"
+   ],
+   "tags": [
+    "city",
+    "light",
+    "night",
+    "pollution",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 6344753,
+   "zip_4k_bytes": 17767000
+  },
+  {
+   "scene": "ambientcg:nightskyhdri008",
+   "assets": [
+    "NightSkyHDRI008"
+   ],
+   "tags": [
+    "deep",
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 11243256,
+   "zip_4k_bytes": 38089638
+  },
+  {
+   "scene": "ambientcg:nightskyhdri009",
+   "assets": [
+    "NightSkyHDRI009"
+   ],
+   "tags": [
+    "fi",
+    "night",
+    "sci",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 11099695,
+   "zip_4k_bytes": 38060247
+  },
+  {
+   "scene": "ambientcg:nightskyhdri010",
+   "assets": [
+    "NightSkyHDRI010"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "star",
+    "stars",
+    "timelapse",
+    "trails"
+   ],
+   "zip_2k_bytes": 12957462,
+   "zip_4k_bytes": 46453521
+  },
+  {
+   "scene": "ambientcg:nightskyhdri011",
+   "assets": [
+    "NightSkyHDRI011"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "star",
+    "stars",
+    "timelapse",
+    "trails"
+   ],
+   "zip_2k_bytes": 12798869,
+   "zip_4k_bytes": 46172256
+  },
+  {
+   "scene": "ambientcg:nightskyhdri012",
+   "assets": [
+    "NightSkyHDRI012"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 10991423,
+   "zip_4k_bytes": 34903468
+  },
+  {
+   "scene": "ambientcg:nightskyhdri013",
+   "assets": [
+    "NightSkyHDRI013"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 10915592,
+   "zip_4k_bytes": 33603386
+  },
+  {
+   "scene": "ambientcg:nightskyhdri014",
+   "assets": [
+    "NightSkyHDRI014"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 9927975,
+   "zip_4k_bytes": 31785729
+  },
+  {
+   "scene": "ambientcg:nightskyhdri015",
+   "assets": [
+    "NightSkyHDRI015"
+   ],
+   "tags": [
+    "night",
+    "sky",
+    "space",
+    "stars"
+   ],
+   "zip_2k_bytes": 11002539,
+   "zip_4k_bytes": 34344893
+  },
+  {
+   "scene": "ambientcg:nightskyhdri016",
+   "assets": [
+    "NightSkyHDRI016A",
+    "NightSkyHDRI016B"
+   ],
+   "tags": [
+    "dark",
+    "night",
+    "sky",
+    "star",
+    "stars"
+   ],
+   "zip_2k_bytes": 9936740,
+   "zip_4k_bytes": 36476804
+  }
+ ]
+}

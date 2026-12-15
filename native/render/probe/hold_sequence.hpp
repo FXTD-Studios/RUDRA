@@ -8,7 +8,9 @@
 // panning; the top rows clipped in every frame (the HDR there wanders, by a
 // little, then by a lot); a crushed corner; a band clipped in alternate frames
 // only. The HDR is a stand-in composite whose exposure flickers, so the hold
-// has something to hold.
+// has something to hold. 1.5 row 20: a band whose largest code steps between
+// 249 and 251 (across the clip threshold, 2 codes), and the clipped rows,
+// reach bright_still_hold.
 
 #include <algorithm>
 #include <cmath>
@@ -40,9 +42,16 @@ inline Shot make_shot() {
                 const bool clipped = y < 6;
                 const bool flashing = y >= 40 && y < 44 && x >= 8 && x < 24 && f % 2 == 1;
                 const bool crushed = y >= 44 && x < 8;
+                const bool threshold = y >= 30 && y < 34 && x >= 4 && x < 28;   // 1.5 row 20
                 if (clipped || flashing) v = 1.0;
                 if (crushed) v = 0.01;
-                const float c[3] = {float(std::clamp(v * 1.02, 0.0, 1.0)), float(v), float(std::clamp(v * 0.95, 0.0, 1.0))};
+                float c[3] = {float(std::clamp(v * 1.02, 0.0, 1.0)), float(v), float(std::clamp(v * 0.95, 0.0, 1.0))};
+                if (threshold) {   // largest code 249/255 and 251/255 in turn, the others below it
+                    const double top = (f % 2 == 0 ? 249.0 : 251.0) / 255.0;
+                    c[0] = float(top);
+                    c[1] = float(top * 0.97);
+                    c[2] = float(top * 0.93);
+                }
                 for (int k = 0; k < 3; ++k) {
                     codes.at(k, y, x) = c[k];
                     // The stand-in composite: the SDR's light, lifted, times the flicker;
@@ -61,8 +70,8 @@ inline Shot make_shot() {
 
 // What the viewer's hold computes, on the CPU: the SDR's Rec.709 luma and
 // largest code, its linear light by the sRGB curve, then hold_pixels.
-inline std::vector<PlanarBuffer> reference(const Shot& s, double retention = kRetention) {
-    ShadowSmoother sm(retention, 0.15, true);
+inline std::vector<PlanarBuffer> reference(const Shot& s, double retention = kRetention, bool bright_still = false) {
+    ShadowSmoother sm(retention, 0.15, true, bright_still);
     std::vector<PlanarBuffer> out;
     for (std::size_t f = 0; f < s.sdr.size(); ++f) {
         const PlanarBuffer& c = s.sdr[f].buffer();

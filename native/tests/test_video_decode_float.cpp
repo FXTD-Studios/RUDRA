@@ -214,7 +214,9 @@ TEST_F(FloatDecode, PrototypeRefusesUnsupportedOrContradictorySources) {
     };
     auto s = valid; s.alpha = true; rejected(s);
     s = valid; s.stream.pix_fmt = "yuva444p10le"; rejected(s);
-    s = valid; s.stream.pix_fmt = "yuv420p10le"; rejected(s);
+    s = valid; s.stream.pix_fmt = "yuv411p"; rejected(s);    // 1.5: 4:2:0 and 4:2:2 are read; other layouts are not
+    s = valid; s.stream.pix_fmt = "nv12"; rejected(s);
+    s = valid; s.stream.pix_fmt = "yuv420p12le"; rejected(s);
     s = valid; s.stream.pix_fmt = "yuv444p12le"; rejected(s);
     s = valid; s.stream.color_range.reset(); rejected(s);
     s = valid; s.stream.color_transfer = "smpte2084"; rejected(s);
@@ -225,6 +227,78 @@ TEST_F(FloatDecode, PrototypeRefusesUnsupportedOrContradictorySources) {
     s = valid; s.contract.range = "full"; rejected(s);
     s = valid; s.stream.color_range = "pc"; s.contract.range = "full"; rejected(s);
     s = valid; s.clock.frames = 0; rejected(s);
+}
+
+// 1.5 (2 Dec 2026): super-whites on the movies people have. Nearly every delivered H.264/HEVC movie is 4:2:0; the
+// decoder reads 4:2:2 and 4:2:0 too, upsampling only the chroma (zscale, bilinear) at the stream's own siting.
+TEST(FloatDecodeCommand, SubsampledChromaIsUpsampledAtTheStreamsSiting) {
+    auto vf = [](const VideoSource& s) {
+        auto c = float_decoder_command("ffmpeg", "clip.mp4", s);
+        EXPECT_TRUE(c) << (c ? "" : c.error().message);
+        if (!c) return std::string();
+        return *(std::find(c->begin(), c->end(), "-vf") + 1);
+    };
+    auto s = valid_source();
+    EXPECT_EQ(vf(s).find("chromalin"), std::string::npos);   // 4:4:4: nothing to upsample, the filter as before
+    for (const char* fmt : {"yuv420p", "yuv420p10le", "yuv422p", "yuv422p10le"}) {
+        s = valid_source(); s.stream.pix_fmt = fmt;
+        const auto f = vf(s);
+        EXPECT_NE(f.find(":chromalin=left:filter=bilinear,format=gbrpf32le"), std::string::npos) << fmt << ": " << f;
+    }
+    s = valid_source(); s.stream.pix_fmt = "yuv420p";
+    s.streams_json = R"({"streams":[{"index":0,"chroma_location":"center"}]})";
+    EXPECT_NE(vf(s).find(":chromalin=center:"), std::string::npos);
+    s.streams_json = R"({"streams":[{"index":0,"chroma_location":"unspecified"}]})";
+    EXPECT_NE(vf(s).find(":chromalin=left:"), std::string::npos);
+    s.streams_json = R"({"streams":[{"index":0,"chroma_location":"sideways"}]})";
+    EXPECT_FALSE(float_decoder_command("ffmpeg", "clip.mp4", s));
+}
+
+TEST_F(FloatDecode, RealFfmpegKeepsSuperWhitesIn420And422) {
+    auto ffmpeg = find_executable("ffmpeg");
+    if (!ffmpeg || !find_executable("ffprobe")) GTEST_SKIP() << "FFmpeg and ffprobe required";
+    for (int bits : {8, 10})
+        for (bool four22 : {false, true}) {
+            const std::string fmt = std::string(four22 ? "yuv422p" : "yuv420p") + (bits == 10 ? "10le" : "");
+            SCOPED_TRACE(fmt);
+            const int k = 1 << (bits - 8), w = 64, h = 16, cw = w / 2, ch = four22 ? h : h / 2;
+            std::vector<std::uint16_t> codes;   // a ramp to white, the top two rows at code 250; neutral chroma
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) codes.push_back(std::uint16_t((y < 2 ? 250 : 16 + (219 * x) / (w - 1)) * k));
+            codes.insert(codes.end(), std::size_t(2 * cw * ch), std::uint16_t(128 * k));
+            fs::path raw;
+            if (bits == 8) {
+                std::vector<std::uint8_t> b(codes.begin(), codes.end());
+                raw = write_bytes(fmt + ".yuv", std::as_bytes(std::span(b)));
+            } else raw = write_bytes(fmt + ".yuv", std::as_bytes(std::span(codes)));
+            // Lossless FFV1 in Matroska, as RealFfmpegPreservesNeutralAndColoredSamplesAgainstMatrix: it keeps the tags
+            // (NUT dropped the transfer on the studio PC's FFmpeg, 2 Dec 2026) and the codes, which the check below proves.
+            const auto movie = dir / (fmt + ".mkv");
+            const auto made = run_process({ffmpeg->string(), "-v", "error", "-nostdin", "-f", "rawvideo", "-pixel_format", fmt,
+                "-video_size", std::to_string(w) + "x" + std::to_string(h), "-framerate", "1", "-color_range", "tv",
+                "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709", "-i", raw.string(),
+                "-frames:v", "1", "-c:v", "ffv1", "-level", "3", "-pix_fmt", fmt, "-color_range", "tv",
+                "-colorspace", "bt709", "-color_trc", "bt709", "-color_primaries", "bt709", movie.string()});
+            ASSERT_TRUE(made);
+            ASSERT_EQ(made->exit_code, 0) << made->err;
+            auto source = open_video_source(movie, VideoArgs{});
+            ASSERT_TRUE(source) << source.error().message;
+            ASSERT_EQ(source->stream.pix_fmt, fmt);
+            auto decoder = FloatVideoDecoder::open(movie, *source, dir / (fmt + ".log"));
+            ASSERT_TRUE(decoder) << decoder.error().message;
+            auto frame = (*decoder)->next();
+            ASSERT_TRUE(frame) << frame.error().message;
+            ASSERT_TRUE((*decoder)->finish());
+            double max_error = 0;
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    const double expected = (double(codes[std::size_t(y * w + x)]) - 16 * k) / (219 * k);
+                    for (int c = 0; c < 3; ++c)
+                        max_error = std::max(max_error, std::abs(frame->encoded_rgb.at(c, y, x) - expected));
+                }
+            EXPECT_LT(max_error, 2e-6);
+            EXPECT_NEAR(frame->encoded_rgb.at(0, 0, 0), (250.0 - 16) / 219, 2e-6);   // above white, kept
+        }
 }
 
 TEST_F(FloatDecode, RealFfmpegPreservesNeutralAndColoredSamplesAgainstMatrix) {

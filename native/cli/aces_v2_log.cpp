@@ -234,7 +234,9 @@ Result<void> stamp_dpx_header(const fs::path& dpx, const std::string& timecode, 
         putf(1940, float(fps));   // TV header: temporal sampling rate
     }
     if (const auto tc = parse_timecode(timecode)) {
-        put32(1920, exr_timecode(*tc)[0]);   // TV header: SMPTE time code (BCD, drop flag as 12M)
+        // 11 Dec 2026 (audit M4): above 30 fps the 12M frame field cannot hold the label (45 was written as 05): the
+        // field is left undefined (all ones, as DPX marks an unknown value) rather than written wrong.
+        put32(1920, timecode_base(fps) > 30 ? 0xFFFFFFFFu : exr_timecode(*tc)[0]);   // TV header: SMPTE time code
         put32(1924, 0);                       // user bits
     }
     if (!reel.empty()) {   // orientation header: input device name, 32 bytes

@@ -1,0 +1,2458 @@
+{
+ "threshold": 0.98,
+ "fresh": 109,
+ "known": 2293,
+ "errors": [],
+ "flagged": {
+  "EveningSkyHDRI027A": [
+   {
+    "fresh": "EveningSkyHDRI027A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\scythian_tombs_4k.exr",
+    "score": 0.9819815106078659,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI027A",
+    "known": "G:\\rudra_v02\\panoramas\\scythian_tombs_4k.exr",
+    "score": 0.9819815106078659,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI027A",
+    "known": "G:\\datasets\\sources\\polyhaven\\scythian_tombs_2k.exr",
+    "score": 0.9819785296983248,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "EveningSkyHDRI043A": [
+   {
+    "fresh": "EveningSkyHDRI043A",
+    "known": "G:\\datasets\\sources\\polyhaven\\scythian_tombs_2k.exr",
+    "score": 0.9826190001523392,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI043A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\scythian_tombs_4k.exr",
+    "score": 0.9826149969292735,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI043A",
+    "known": "G:\\rudra_v02\\panoramas\\scythian_tombs_4k.exr",
+    "score": 0.9826149969292735,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI113": [
+   {
+    "fresh": "DayEnvironmentHDRI113",
+    "known": "G:\\datasets\\sources\\rudra_ambientcg_holdout_candidates_20261025\\DayEnvironmentHDRI113\\DayEnvironmentHDRI113_2K_HDR.exr",
+    "score": 0.9999999999809276,
+    "yaw_shift_bins": 0
+   }
+  ]
+ },
+ "passed": [
+  "DayEnvironmentHDRI001",
+  "DayEnvironmentHDRI002",
+  "DayEnvironmentHDRI003",
+  "DayEnvironmentHDRI004",
+  "DayEnvironmentHDRI005",
+  "DayEnvironmentHDRI006",
+  "DayEnvironmentHDRI008",
+  "DayEnvironmentHDRI009",
+  "DayEnvironmentHDRI010",
+  "DayEnvironmentHDRI013",
+  "DayEnvironmentHDRI015",
+  "DayEnvironmentHDRI016",
+  "DayEnvironmentHDRI017",
+  "DayEnvironmentHDRI018",
+  "DayEnvironmentHDRI019",
+  "DayEnvironmentHDRI020",
+  "DayEnvironmentHDRI022",
+  "DayEnvironmentHDRI025",
+  "DayEnvironmentHDRI026",
+  "DayEnvironmentHDRI027",
+  "DayEnvironmentHDRI028",
+  "DayEnvironmentHDRI030",
+  "DayEnvironmentHDRI032",
+  "DayEnvironmentHDRI033",
+  "DayEnvironmentHDRI034",
+  "DayEnvironmentHDRI036",
+  "DayEnvironmentHDRI037",
+  "DayEnvironmentHDRI038",
+  "DayEnvironmentHDRI039",
+  "DayEnvironmentHDRI040",
+  "DayEnvironmentHDRI041",
+  "DayEnvironmentHDRI042",
+  "DayEnvironmentHDRI043",
+  "DayEnvironmentHDRI044",
+  "DayEnvironmentHDRI045",
+  "DayEnvironmentHDRI046",
+  "DayEnvironmentHDRI047",
+  "DayEnvironmentHDRI048",
+  "DayEnvironmentHDRI049",
+  "DayEnvironmentHDRI051",
+  "DayEnvironmentHDRI052",
+  "DayEnvironmentHDRI053",
+  "DayEnvironmentHDRI054",
+  "DayEnvironmentHDRI055",
+  "DayEnvironmentHDRI056",
+  "DayEnvironmentHDRI058",
+  "DayEnvironmentHDRI062",
+  "DayEnvironmentHDRI065",
+  "DayEnvironmentHDRI066",
+  "DayEnvironmentHDRI067",
+  "DayEnvironmentHDRI068",
+  "DayEnvironmentHDRI069",
+  "DayEnvironmentHDRI070",
+  "DayEnvironmentHDRI072",
+  "DayEnvironmentHDRI073",
+  "DayEnvironmentHDRI075",
+  "DayEnvironmentHDRI077",
+  "DayEnvironmentHDRI078",
+  "DayEnvironmentHDRI082",
+  "DayEnvironmentHDRI083",
+  "DayEnvironmentHDRI084",
+  "DayEnvironmentHDRI085",
+  "DayEnvironmentHDRI086",
+  "DayEnvironmentHDRI087",
+  "DayEnvironmentHDRI088",
+  "DayEnvironmentHDRI089",
+  "DayEnvironmentHDRI090",
+  "DayEnvironmentHDRI093",
+  "DayEnvironmentHDRI094",
+  "DayEnvironmentHDRI097",
+  "DayEnvironmentHDRI099",
+  "DayEnvironmentHDRI100",
+  "DayEnvironmentHDRI101",
+  "DayEnvironmentHDRI102",
+  "DayEnvironmentHDRI109",
+  "DayEnvironmentHDRI114",
+  "DaySkyHDRI013B",
+  "DaySkyHDRI059A",
+  "EveningEnvironmentHDRI001",
+  "EveningEnvironmentHDRI002",
+  "EveningSkyHDRI008A",
+  "EveningSkyHDRI018B",
+  "EveningSkyHDRI026B",
+  "IndoorEnvironmentHDRI003",
+  "IndoorEnvironmentHDRI004",
+  "IndoorEnvironmentHDRI007",
+  "IndoorEnvironmentHDRI011",
+  "IndoorEnvironmentHDRI016",
+  "IndoorEnvironmentHDRI018",
+  "NightEnvironmentHDRI002",
+  "NightEnvironmentHDRI008",
+  "NightEnvironmentHDRI010",
+  "NightEnvironmentHDRI011",
+  "NightSkyHDRI001",
+  "NightSkyHDRI002",
+  "NightSkyHDRI003",
+  "NightSkyHDRI005",
+  "NightSkyHDRI008",
+  "NightSkyHDRI009",
+  "NightSkyHDRI010",
+  "NightSkyHDRI011",
+  "NightSkyHDRI012",
+  "NightSkyHDRI013",
+  "NightSkyHDRI014",
+  "NightSkyHDRI015",
+  "NightSkyHDRI016A"
+ ],
+ "nearest": {
+  "DayEnvironmentHDRI001": [
+   {
+    "fresh": "DayEnvironmentHDRI001",
+    "known": "G:\\rudra_v02\\panoramas\\blue_grotto_4k.exr",
+    "score": 0.824772059284467,
+    "yaw_shift_bins": 27
+   },
+   {
+    "fresh": "DayEnvironmentHDRI001",
+    "known": "G:\\datasets\\sources\\polyhaven\\blue_grotto_2k.exr",
+    "score": 0.8247718173512713,
+    "yaw_shift_bins": 27
+   },
+   {
+    "fresh": "DayEnvironmentHDRI001",
+    "known": "G:\\datasets\\sources\\polyhaven\\skylit_garage_2k.exr",
+    "score": 0.805718829303251,
+    "yaw_shift_bins": 32
+   }
+  ],
+  "DayEnvironmentHDRI002": [
+   {
+    "fresh": "DayEnvironmentHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven\\nature_reserve_forest_2k.exr",
+    "score": 0.8261672203960021,
+    "yaw_shift_bins": 11
+   },
+   {
+    "fresh": "DayEnvironmentHDRI002",
+    "known": "G:\\rudra_v02\\panoramas\\nature_reserve_forest_4k.exr",
+    "score": 0.8261672197278059,
+    "yaw_shift_bins": 11
+   },
+   {
+    "fresh": "DayEnvironmentHDRI002",
+    "known": "G:\\rudra_v02\\panoramas\\skate_park_4k.exr",
+    "score": 0.8153264594263248,
+    "yaw_shift_bins": 20
+   }
+  ],
+  "DayEnvironmentHDRI003": [
+   {
+    "fresh": "DayEnvironmentHDRI003",
+    "known": "G:\\datasets\\sources\\polyhaven\\aristea_wreck_2k.exr",
+    "score": 0.7396337868092532,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "DayEnvironmentHDRI003",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\aristea_wreck_4k.exr",
+    "score": 0.7396290318266134,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "DayEnvironmentHDRI003",
+    "known": "G:\\rudra_v02\\panoramas\\aristea_wreck_4k.exr",
+    "score": 0.7396290318266134,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "DayEnvironmentHDRI004": [
+   {
+    "fresh": "DayEnvironmentHDRI004",
+    "known": "G:\\rudra_v02\\panoramas\\cambridge_4k.exr",
+    "score": 0.7792530000193906,
+    "yaw_shift_bins": 27
+   },
+   {
+    "fresh": "DayEnvironmentHDRI004",
+    "known": "G:\\datasets\\sources\\polyhaven\\cambridge_2k.exr",
+    "score": 0.7792205202560313,
+    "yaw_shift_bins": 27
+   },
+   {
+    "fresh": "DayEnvironmentHDRI004",
+    "known": "G:\\rudra_v02\\panoramas\\teufelsberg_ground_1_4k.exr",
+    "score": 0.7740550821708185,
+    "yaw_shift_bins": 46
+   }
+  ],
+  "DayEnvironmentHDRI005": [
+   {
+    "fresh": "DayEnvironmentHDRI005",
+    "known": "G:\\rudra_v02\\panoramas\\eilenriede_park_4k.exr",
+    "score": 0.9298431293430858,
+    "yaw_shift_bins": 34
+   },
+   {
+    "fresh": "DayEnvironmentHDRI005",
+    "known": "G:\\datasets\\sources\\polyhaven\\eilenriede_park_2k.exr",
+    "score": 0.9298374771600196,
+    "yaw_shift_bins": 34
+   },
+   {
+    "fresh": "DayEnvironmentHDRI005",
+    "known": "G:\\rudra_v02\\panoramas\\old_quarry_gerlingen_4k.exr",
+    "score": 0.9212955780554908,
+    "yaw_shift_bins": 29
+   }
+  ],
+  "DayEnvironmentHDRI006": [
+   {
+    "fresh": "DayEnvironmentHDRI006",
+    "known": "G:\\rudra_v02\\panoramas\\flower_hillside_4k.exr",
+    "score": 0.8637720269573576,
+    "yaw_shift_bins": 32
+   },
+   {
+    "fresh": "DayEnvironmentHDRI006",
+    "known": "G:\\datasets\\sources\\polyhaven\\flower_hillside_2k.exr",
+    "score": 0.8637301682348903,
+    "yaw_shift_bins": 32
+   },
+   {
+    "fresh": "DayEnvironmentHDRI006",
+    "known": "G:\\rudra_v02\\panoramas\\stadium_exterior_4k.exr",
+    "score": 0.8575008120456845,
+    "yaw_shift_bins": 39
+   }
+  ],
+  "DayEnvironmentHDRI008": [
+   {
+    "fresh": "DayEnvironmentHDRI008",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\clarens_midday_4k.exr",
+    "score": 0.7172121605959534,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "DayEnvironmentHDRI008",
+    "known": "G:\\rudra_v02\\panoramas\\clarens_midday_4k.exr",
+    "score": 0.7172121605959534,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "DayEnvironmentHDRI008",
+    "known": "G:\\datasets\\sources\\polyhaven\\clarens_midday_2k.exr",
+    "score": 0.7172121605301105,
+    "yaw_shift_bins": 61
+   }
+  ],
+  "DayEnvironmentHDRI009": [
+   {
+    "fresh": "DayEnvironmentHDRI009",
+    "known": "G:\\rudra_v02\\panoramas\\narrow_moonlit_road_4k.exr",
+    "score": 0.7335832088472192,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "DayEnvironmentHDRI009",
+    "known": "G:\\datasets\\sources\\polyhaven\\narrow_moonlit_road_2k.exr",
+    "score": 0.7335083152163949,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "DayEnvironmentHDRI009",
+    "known": "G:\\datasets\\sources\\polyhaven\\roof_garden_2k.exr",
+    "score": 0.6997959843790391,
+    "yaw_shift_bins": 4
+   }
+  ],
+  "DayEnvironmentHDRI010": [
+   {
+    "fresh": "DayEnvironmentHDRI010",
+    "known": "G:\\rudra_v02\\panoramas\\victoria_curve_01_4k.exr",
+    "score": 0.807345217511423,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI010",
+    "known": "G:\\datasets\\sources\\polyhaven\\victoria_curve_01_2k.exr",
+    "score": 0.8073452079244575,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI010",
+    "known": "G:\\rudra_v02\\panoramas\\abandoned_hopper_terminal_01_4k.exr",
+    "score": 0.8007440021289213,
+    "yaw_shift_bins": 8
+   }
+  ],
+  "DayEnvironmentHDRI013": [
+   {
+    "fresh": "DayEnvironmentHDRI013",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\quarry_cloudy_4k.exr",
+    "score": 0.7808529597405224,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI013",
+    "known": "G:\\rudra_v02\\panoramas\\quarry_cloudy_4k.exr",
+    "score": 0.7808529597405224,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI013",
+    "known": "G:\\datasets\\sources\\polyhaven\\quarry_cloudy_2k.exr",
+    "score": 0.7808529568413831,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI015": [
+   {
+    "fresh": "DayEnvironmentHDRI015",
+    "known": "G:\\datasets\\sources\\polyhaven\\qwantani_dawn_2k.exr",
+    "score": 0.7024375387056668,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "DayEnvironmentHDRI015",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\qwantani_dawn_4k.exr",
+    "score": 0.7024375348316021,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "DayEnvironmentHDRI015",
+    "known": "G:\\rudra_v02\\panoramas\\qwantani_dawn_4k.exr",
+    "score": 0.7024375348316021,
+    "yaw_shift_bins": 63
+   }
+  ],
+  "DayEnvironmentHDRI016": [
+   {
+    "fresh": "DayEnvironmentHDRI016",
+    "known": "G:\\datasets\\sources\\polyhaven\\brick_factory_01_2k.exr",
+    "score": 0.6424176932693022,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI016",
+    "known": "G:\\rudra_v02\\panoramas\\brick_factory_01_4k.exr",
+    "score": 0.642342913745558,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI016",
+    "known": "G:\\rudra_v02\\panoramas\\river_alcove_4k.exr",
+    "score": 0.605158161290696,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "DayEnvironmentHDRI017": [
+   {
+    "fresh": "DayEnvironmentHDRI017",
+    "known": "G:\\rudra_v02\\panoramas\\tiergarten_4k.exr",
+    "score": 0.8777324811674824,
+    "yaw_shift_bins": 32
+   },
+   {
+    "fresh": "DayEnvironmentHDRI017",
+    "known": "G:\\datasets\\sources\\polyhaven\\tiergarten_2k.exr",
+    "score": 0.8777322582578336,
+    "yaw_shift_bins": 32
+   },
+   {
+    "fresh": "DayEnvironmentHDRI017",
+    "known": "G:\\rudra_v02\\panoramas\\old_quarry_gerlingen_4k.exr",
+    "score": 0.8593919069674549,
+    "yaw_shift_bins": 20
+   }
+  ],
+  "DayEnvironmentHDRI018": [
+   {
+    "fresh": "DayEnvironmentHDRI018",
+    "known": "G:\\datasets\\sources\\polyhaven\\under_bridge_2k.exr",
+    "score": 0.7518961492549703,
+    "yaw_shift_bins": 29
+   },
+   {
+    "fresh": "DayEnvironmentHDRI018",
+    "known": "G:\\rudra_v02\\panoramas\\under_bridge_4k.exr",
+    "score": 0.7518274950485812,
+    "yaw_shift_bins": 29
+   },
+   {
+    "fresh": "DayEnvironmentHDRI018",
+    "known": "G:\\datasets\\sources\\polyhaven\\derelict_underpass_2k.exr",
+    "score": 0.7432945978584292,
+    "yaw_shift_bins": 34
+   }
+  ],
+  "DayEnvironmentHDRI019": [
+   {
+    "fresh": "DayEnvironmentHDRI019",
+    "known": "G:\\rudra_v02\\panoramas\\missile_launch_facility_03_4k.exr",
+    "score": 0.7369891393210589,
+    "yaw_shift_bins": 62
+   },
+   {
+    "fresh": "DayEnvironmentHDRI019",
+    "known": "G:\\datasets\\sources\\polyhaven\\missile_launch_facility_03_2k.exr",
+    "score": 0.7369849468681622,
+    "yaw_shift_bins": 62
+   },
+   {
+    "fresh": "DayEnvironmentHDRI019",
+    "known": "G:\\rudra_v02\\panoramas\\urban_street_02_4k.exr",
+    "score": 0.7356618048758736,
+    "yaw_shift_bins": 52
+   }
+  ],
+  "DayEnvironmentHDRI020": [
+   {
+    "fresh": "DayEnvironmentHDRI020",
+    "known": "G:\\rudra_v02\\panoramas\\barnaslingan_01_4k.exr",
+    "score": 0.6984964488147006,
+    "yaw_shift_bins": 41
+   },
+   {
+    "fresh": "DayEnvironmentHDRI020",
+    "known": "G:\\datasets\\sources\\polyhaven\\barnaslingan_01_2k.exr",
+    "score": 0.698496447657542,
+    "yaw_shift_bins": 41
+   },
+   {
+    "fresh": "DayEnvironmentHDRI020",
+    "known": "G:\\rudra_v02\\panoramas\\glencairn_expressway_4k.exr",
+    "score": 0.6805905987853567,
+    "yaw_shift_bins": 50
+   }
+  ],
+  "DayEnvironmentHDRI022": [
+   {
+    "fresh": "DayEnvironmentHDRI022",
+    "known": "G:\\datasets\\sources\\polyhaven\\industrial_sunset_puresky_2k.exr",
+    "score": 0.7231633854734159,
+    "yaw_shift_bins": 43
+   },
+   {
+    "fresh": "DayEnvironmentHDRI022",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\industrial_sunset_puresky_4k.exr",
+    "score": 0.7231633778142443,
+    "yaw_shift_bins": 43
+   },
+   {
+    "fresh": "DayEnvironmentHDRI022",
+    "known": "G:\\rudra_v02\\panoramas\\industrial_sunset_puresky_4k.exr",
+    "score": 0.7231633778142443,
+    "yaw_shift_bins": 43
+   }
+  ],
+  "DayEnvironmentHDRI025": [
+   {
+    "fresh": "DayEnvironmentHDRI025",
+    "known": "G:\\datasets\\sources\\polyhaven\\castel_st_angelo_roof_2k.exr",
+    "score": 0.8456853542110347,
+    "yaw_shift_bins": 31
+   },
+   {
+    "fresh": "DayEnvironmentHDRI025",
+    "known": "G:\\rudra_v02\\panoramas\\castel_st_angelo_roof_4k.exr",
+    "score": 0.8456853523631714,
+    "yaw_shift_bins": 31
+   },
+   {
+    "fresh": "DayEnvironmentHDRI025",
+    "known": "G:\\rudra_v02\\panoramas\\snowy_hillside_02_4k.exr",
+    "score": 0.837400600266701,
+    "yaw_shift_bins": 1
+   }
+  ],
+  "DayEnvironmentHDRI026": [
+   {
+    "fresh": "DayEnvironmentHDRI026",
+    "known": "G:\\rudra_v02\\panoramas\\eilenriede_park_4k.exr",
+    "score": 0.9097427577790831,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "DayEnvironmentHDRI026",
+    "known": "G:\\datasets\\sources\\polyhaven\\eilenriede_park_2k.exr",
+    "score": 0.9097366938834465,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "DayEnvironmentHDRI026",
+    "known": "G:\\rudra_v02\\panoramas\\missile_launch_facility_02_4k.exr",
+    "score": 0.9083550537705831,
+    "yaw_shift_bins": 10
+   }
+  ],
+  "DayEnvironmentHDRI027": [
+   {
+    "fresh": "DayEnvironmentHDRI027",
+    "known": "G:\\datasets\\sources\\polyhaven\\hausdorf_meadow_2k.exr",
+    "score": 0.9766245750058952,
+    "yaw_shift_bins": 11
+   },
+   {
+    "fresh": "DayEnvironmentHDRI027",
+    "known": "G:\\rudra_v02\\panoramas\\hausdorf_meadow_4k.exr",
+    "score": 0.9766245742310472,
+    "yaw_shift_bins": 11
+   },
+   {
+    "fresh": "DayEnvironmentHDRI027",
+    "known": "G:\\datasets\\sources\\polyhaven\\soliltude_2k.exr",
+    "score": 0.9755380450854024,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "DayEnvironmentHDRI028": [
+   {
+    "fresh": "DayEnvironmentHDRI028",
+    "known": "G:\\datasets\\sources\\polyhaven\\museum_of_history_2k.exr",
+    "score": 0.7487789882732927,
+    "yaw_shift_bins": 18
+   },
+   {
+    "fresh": "DayEnvironmentHDRI028",
+    "known": "G:\\rudra_v02\\panoramas\\museum_of_history_4k.exr",
+    "score": 0.7487694169891056,
+    "yaw_shift_bins": 18
+   },
+   {
+    "fresh": "DayEnvironmentHDRI028",
+    "known": "G:\\datasets\\sources\\polyhaven\\museumplein_2k.exr",
+    "score": 0.7341598296985977,
+    "yaw_shift_bins": 13
+   }
+  ],
+  "DayEnvironmentHDRI030": [
+   {
+    "fresh": "DayEnvironmentHDRI030",
+    "known": "G:\\datasets\\sources\\polyhaven\\pink_sunrise_2k.exr",
+    "score": 0.7425243825349112,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "DayEnvironmentHDRI030",
+    "known": "G:\\rudra_v02\\panoramas\\pink_sunrise_4k.exr",
+    "score": 0.7425203958355159,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "DayEnvironmentHDRI030",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\kloppenheim_04_4k.exr",
+    "score": 0.7289848582340241,
+    "yaw_shift_bins": 50
+   }
+  ],
+  "DayEnvironmentHDRI032": [
+   {
+    "fresh": "DayEnvironmentHDRI032",
+    "known": "G:\\rudra_v02\\panoramas\\soliltude_4k.exr",
+    "score": 0.834820744777645,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI032",
+    "known": "G:\\datasets\\sources\\polyhaven\\soliltude_2k.exr",
+    "score": 0.8348207438971995,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI032",
+    "known": "G:\\datasets\\sources\\polyhaven_highlights_commercial_20261018_v1\\hdri\\resting_place\\resting_place_8k.exr",
+    "score": 0.8318030116936084,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "DayEnvironmentHDRI033": [
+   {
+    "fresh": "DayEnvironmentHDRI033",
+    "known": "G:\\datasets\\sources\\polyhaven\\school_hall_2k.exr",
+    "score": 0.612799354502762,
+    "yaw_shift_bins": 11
+   },
+   {
+    "fresh": "DayEnvironmentHDRI033",
+    "known": "G:\\rudra_v02\\panoramas\\school_hall_4k.exr",
+    "score": 0.6127993527768718,
+    "yaw_shift_bins": 11
+   },
+   {
+    "fresh": "DayEnvironmentHDRI033",
+    "known": "G:\\rudra_v02\\panoramas\\modern_buildings_2_4k.exr",
+    "score": 0.5910944244080403,
+    "yaw_shift_bins": 54
+   }
+  ],
+  "DayEnvironmentHDRI034": [
+   {
+    "fresh": "DayEnvironmentHDRI034",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\mud_road_puresky_4k.exr",
+    "score": 0.9126484141262222,
+    "yaw_shift_bins": 43
+   },
+   {
+    "fresh": "DayEnvironmentHDRI034",
+    "known": "G:\\rudra_v02\\panoramas\\mud_road_puresky_4k.exr",
+    "score": 0.9126484141262222,
+    "yaw_shift_bins": 43
+   },
+   {
+    "fresh": "DayEnvironmentHDRI034",
+    "known": "G:\\datasets\\sources\\polyhaven\\mud_road_puresky_2k.exr",
+    "score": 0.9126484139987898,
+    "yaw_shift_bins": 43
+   }
+  ],
+  "DayEnvironmentHDRI036": [
+   {
+    "fresh": "DayEnvironmentHDRI036",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\mud_road_puresky_4k.exr",
+    "score": 0.8545653952486494,
+    "yaw_shift_bins": 31
+   },
+   {
+    "fresh": "DayEnvironmentHDRI036",
+    "known": "G:\\rudra_v02\\panoramas\\mud_road_puresky_4k.exr",
+    "score": 0.8545653952486494,
+    "yaw_shift_bins": 31
+   },
+   {
+    "fresh": "DayEnvironmentHDRI036",
+    "known": "G:\\datasets\\sources\\polyhaven\\mud_road_puresky_2k.exr",
+    "score": 0.8545653945986237,
+    "yaw_shift_bins": 31
+   }
+  ],
+  "DayEnvironmentHDRI037": [
+   {
+    "fresh": "DayEnvironmentHDRI037",
+    "known": "G:\\rudra_v02\\panoramas\\tiber_2_4k.exr",
+    "score": 0.6514149960953587,
+    "yaw_shift_bins": 8
+   },
+   {
+    "fresh": "DayEnvironmentHDRI037",
+    "known": "G:\\datasets\\sources\\polyhaven\\tiber_2_2k.exr",
+    "score": 0.6513037720366972,
+    "yaw_shift_bins": 8
+   },
+   {
+    "fresh": "DayEnvironmentHDRI037",
+    "known": "G:\\rudra_v02\\panoramas\\sabie_tent_4k.exr",
+    "score": 0.6508618370501331,
+    "yaw_shift_bins": 46
+   }
+  ],
+  "DayEnvironmentHDRI038": [
+   {
+    "fresh": "DayEnvironmentHDRI038",
+    "known": "G:\\datasets\\sources\\polyhaven\\teutonic_castle_moat_2k.exr",
+    "score": 0.5325925357045846,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI038",
+    "known": "G:\\rudra_v02\\panoramas\\teutonic_castle_moat_4k.exr",
+    "score": 0.5325925076272499,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI038",
+    "known": "G:\\rudra_v02\\panoramas\\snowy_cemetery_4k.exr",
+    "score": 0.5294286078886308,
+    "yaw_shift_bins": 9
+   }
+  ],
+  "DayEnvironmentHDRI039": [
+   {
+    "fresh": "DayEnvironmentHDRI039",
+    "known": "G:\\datasets\\sources\\polyhaven\\autumn_hockey_2k.exr",
+    "score": 0.9059242302423526,
+    "yaw_shift_bins": 60
+   },
+   {
+    "fresh": "DayEnvironmentHDRI039",
+    "known": "G:\\rudra_v02\\panoramas\\autumn_hockey_4k.exr",
+    "score": 0.9059117353514591,
+    "yaw_shift_bins": 60
+   },
+   {
+    "fresh": "DayEnvironmentHDRI039",
+    "known": "G:\\datasets\\sources\\polyhaven\\eilenriede_labyrinth_2k.exr",
+    "score": 0.8987154563301581,
+    "yaw_shift_bins": 48
+   }
+  ],
+  "DayEnvironmentHDRI040": [
+   {
+    "fresh": "DayEnvironmentHDRI040",
+    "known": "G:\\datasets\\sources\\polyhaven\\eilenriede_labyrinth_2k.exr",
+    "score": 0.8981418732759509,
+    "yaw_shift_bins": 58
+   },
+   {
+    "fresh": "DayEnvironmentHDRI040",
+    "known": "G:\\rudra_v02\\panoramas\\eilenriede_labyrinth_4k.exr",
+    "score": 0.8981413684844007,
+    "yaw_shift_bins": 58
+   },
+   {
+    "fresh": "DayEnvironmentHDRI040",
+    "known": "G:\\datasets\\sources\\polyhaven\\autumn_hockey_2k.exr",
+    "score": 0.8809504933174972,
+    "yaw_shift_bins": 40
+   }
+  ],
+  "DayEnvironmentHDRI041": [
+   {
+    "fresh": "DayEnvironmentHDRI041",
+    "known": "G:\\datasets\\sources\\polyhaven\\old_quarry_gerlingen_2k.exr",
+    "score": 0.8986444501809143,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI041",
+    "known": "G:\\rudra_v02\\panoramas\\old_quarry_gerlingen_4k.exr",
+    "score": 0.8986444471042206,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI041",
+    "known": "G:\\rudra_v02\\panoramas\\konzerthaus_4k.exr",
+    "score": 0.8979189442984319,
+    "yaw_shift_bins": 20
+   }
+  ],
+  "DayEnvironmentHDRI042": [
+   {
+    "fresh": "DayEnvironmentHDRI042",
+    "known": "G:\\datasets\\sources\\polyhaven\\urban_street_02_2k.exr",
+    "score": 0.8622138598790126,
+    "yaw_shift_bins": 16
+   },
+   {
+    "fresh": "DayEnvironmentHDRI042",
+    "known": "G:\\rudra_v02\\panoramas\\urban_street_02_4k.exr",
+    "score": 0.8622112646789634,
+    "yaw_shift_bins": 16
+   },
+   {
+    "fresh": "DayEnvironmentHDRI042",
+    "known": "fresh:DayEnvironmentHDRI041",
+    "score": 0.8550603792261393,
+    "yaw_shift_bins": 38
+   }
+  ],
+  "DayEnvironmentHDRI043": [
+   {
+    "fresh": "DayEnvironmentHDRI043",
+    "known": "G:\\datasets\\sources\\polyhaven\\tiergarten_2k.exr",
+    "score": 0.8842560051888072,
+    "yaw_shift_bins": 13
+   },
+   {
+    "fresh": "DayEnvironmentHDRI043",
+    "known": "G:\\rudra_v02\\panoramas\\tiergarten_4k.exr",
+    "score": 0.8842559662964242,
+    "yaw_shift_bins": 13
+   },
+   {
+    "fresh": "DayEnvironmentHDRI043",
+    "known": "G:\\datasets\\sources\\polyhaven\\old_quarry_gerlingen_2k.exr",
+    "score": 0.8835145598323562,
+    "yaw_shift_bins": 24
+   }
+  ],
+  "DayEnvironmentHDRI044": [
+   {
+    "fresh": "DayEnvironmentHDRI044",
+    "known": "G:\\datasets\\sources\\polyhaven\\twilight_sunset_2k.exr",
+    "score": 0.6748454817390346,
+    "yaw_shift_bins": 28
+   },
+   {
+    "fresh": "DayEnvironmentHDRI044",
+    "known": "G:\\rudra_v02\\panoramas\\twilight_sunset_4k.exr",
+    "score": 0.6748454785823964,
+    "yaw_shift_bins": 28
+   },
+   {
+    "fresh": "DayEnvironmentHDRI044",
+    "known": "G:\\datasets\\sources\\polyhaven\\dresden_square_2k.exr",
+    "score": 0.672406390643185,
+    "yaw_shift_bins": 27
+   }
+  ],
+  "DayEnvironmentHDRI045": [
+   {
+    "fresh": "DayEnvironmentHDRI045",
+    "known": "G:\\rudra_v02\\panoramas\\tiergarten_4k.exr",
+    "score": 0.8304113715265118,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "DayEnvironmentHDRI045",
+    "known": "G:\\datasets\\sources\\polyhaven\\tiergarten_2k.exr",
+    "score": 0.8304054767266486,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "DayEnvironmentHDRI045",
+    "known": "G:\\datasets\\sources\\polyhaven\\old_quarry_gerlingen_2k.exr",
+    "score": 0.8154521163072821,
+    "yaw_shift_bins": 25
+   }
+  ],
+  "DayEnvironmentHDRI046": [
+   {
+    "fresh": "DayEnvironmentHDRI046",
+    "known": "G:\\rudra_v02\\panoramas\\snowy_hillside_4k.exr",
+    "score": 0.7102458780743512,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI046",
+    "known": "G:\\datasets\\sources\\polyhaven\\snowy_hillside_2k.exr",
+    "score": 0.7102458761753242,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI046",
+    "known": "G:\\datasets\\sources\\polyhaven\\tiber_island_2k.exr",
+    "score": 0.6826262359518794,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI047": [
+   {
+    "fresh": "DayEnvironmentHDRI047",
+    "known": "G:\\datasets\\sources\\polyhaven\\old_quarry_gerlingen_2k.exr",
+    "score": 0.8674873210501003,
+    "yaw_shift_bins": 54
+   },
+   {
+    "fresh": "DayEnvironmentHDRI047",
+    "known": "G:\\rudra_v02\\panoramas\\old_quarry_gerlingen_4k.exr",
+    "score": 0.8674873182113843,
+    "yaw_shift_bins": 54
+   },
+   {
+    "fresh": "DayEnvironmentHDRI047",
+    "known": "G:\\rudra_v02\\panoramas\\lythwood_field_4k.exr",
+    "score": 0.8655649599674955,
+    "yaw_shift_bins": 61
+   }
+  ],
+  "DayEnvironmentHDRI048": [
+   {
+    "fresh": "DayEnvironmentHDRI048",
+    "known": "G:\\datasets\\sources\\polyhaven\\sunset_forest_2k.exr",
+    "score": 0.8271113197314571,
+    "yaw_shift_bins": 8
+   },
+   {
+    "fresh": "DayEnvironmentHDRI048",
+    "known": "G:\\rudra_v02\\panoramas\\sunset_forest_4k.exr",
+    "score": 0.8271090994252912,
+    "yaw_shift_bins": 8
+   },
+   {
+    "fresh": "DayEnvironmentHDRI048",
+    "known": "G:\\datasets\\sources\\polyhaven\\missile_launch_facility_03_2k.exr",
+    "score": 0.8261594812271349,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI049": [
+   {
+    "fresh": "DayEnvironmentHDRI049",
+    "known": "G:\\datasets\\sources\\polyhaven\\quadrangle_sunny_2k.exr",
+    "score": 0.7444430605523633,
+    "yaw_shift_bins": 55
+   },
+   {
+    "fresh": "DayEnvironmentHDRI049",
+    "known": "G:\\rudra_v02\\panoramas\\quadrangle_sunny_4k.exr",
+    "score": 0.7444430587876941,
+    "yaw_shift_bins": 55
+   },
+   {
+    "fresh": "DayEnvironmentHDRI049",
+    "known": "fresh:DayEnvironmentHDRI045",
+    "score": 0.7120457962290462,
+    "yaw_shift_bins": 42
+   }
+  ],
+  "DayEnvironmentHDRI051": [
+   {
+    "fresh": "DayEnvironmentHDRI051",
+    "known": "G:\\rudra_v02\\panoramas\\promenade_de_vidy_4k.exr",
+    "score": 0.7961566123713123,
+    "yaw_shift_bins": 34
+   },
+   {
+    "fresh": "DayEnvironmentHDRI051",
+    "known": "G:\\datasets\\sources\\polyhaven\\promenade_de_vidy_2k.exr",
+    "score": 0.7961566093583002,
+    "yaw_shift_bins": 34
+   },
+   {
+    "fresh": "DayEnvironmentHDRI051",
+    "known": "G:\\rudra_v02\\panoramas\\tiber_2_4k.exr",
+    "score": 0.7946379393560337,
+    "yaw_shift_bins": 28
+   }
+  ],
+  "DayEnvironmentHDRI052": [
+   {
+    "fresh": "DayEnvironmentHDRI052",
+    "known": "G:\\datasets\\sources\\polyhaven\\promenade_de_vidy_2k.exr",
+    "score": 0.7991342995787465,
+    "yaw_shift_bins": 20
+   },
+   {
+    "fresh": "DayEnvironmentHDRI052",
+    "known": "G:\\rudra_v02\\panoramas\\promenade_de_vidy_4k.exr",
+    "score": 0.7991342981278782,
+    "yaw_shift_bins": 20
+   },
+   {
+    "fresh": "DayEnvironmentHDRI052",
+    "known": "G:\\datasets\\sources\\polyhaven\\small_rural_road_02_2k.exr",
+    "score": 0.7953030975716303,
+    "yaw_shift_bins": 44
+   }
+  ],
+  "DayEnvironmentHDRI053": [
+   {
+    "fresh": "DayEnvironmentHDRI053",
+    "known": "G:\\datasets\\sources\\polyhaven\\barnaslingan_01_2k.exr",
+    "score": 0.7551656712413775,
+    "yaw_shift_bins": 16
+   },
+   {
+    "fresh": "DayEnvironmentHDRI053",
+    "known": "G:\\rudra_v02\\panoramas\\barnaslingan_01_4k.exr",
+    "score": 0.7551656672766663,
+    "yaw_shift_bins": 16
+   },
+   {
+    "fresh": "DayEnvironmentHDRI053",
+    "known": "G:\\rudra_v02\\panoramas\\neurathen_rock_castle_4k.exr",
+    "score": 0.7483440400329843,
+    "yaw_shift_bins": 11
+   }
+  ],
+  "DayEnvironmentHDRI054": [
+   {
+    "fresh": "DayEnvironmentHDRI054",
+    "known": "G:\\datasets\\sources\\polyhaven\\abandoned_hopper_terminal_03_2k.exr",
+    "score": 0.7959487883247355,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI054",
+    "known": "G:\\rudra_v02\\panoramas\\abandoned_hopper_terminal_03_4k.exr",
+    "score": 0.7959047759215394,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI054",
+    "known": "G:\\rudra_v02\\panoramas\\abandoned_hopper_terminal_02_4k.exr",
+    "score": 0.7828021626083548,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "DayEnvironmentHDRI055": [
+   {
+    "fresh": "DayEnvironmentHDRI055",
+    "known": "G:\\datasets\\sources\\polyhaven_highlights_commercial_20261018_v1\\hdri\\dry_cracked_lake\\dry_cracked_lake_8k.exr",
+    "score": 0.8472929395645524,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI055",
+    "known": "G:\\datasets\\sources\\polyhaven\\dry_cracked_lake_2k.exr",
+    "score": 0.8472929275881257,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI055",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\dry_cracked_lake_4k.exr",
+    "score": 0.8472929183795923,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI056": [
+   {
+    "fresh": "DayEnvironmentHDRI056",
+    "known": "G:\\rudra_v02\\panoramas\\docklands_01_4k.exr",
+    "score": 0.7131609229487341,
+    "yaw_shift_bins": 28
+   },
+   {
+    "fresh": "DayEnvironmentHDRI056",
+    "known": "G:\\datasets\\sources\\polyhaven\\docklands_01_2k.exr",
+    "score": 0.7131609169243203,
+    "yaw_shift_bins": 28
+   },
+   {
+    "fresh": "DayEnvironmentHDRI056",
+    "known": "G:\\datasets\\sources\\polyhaven\\cedar_bridge_2k.exr",
+    "score": 0.693475662683117,
+    "yaw_shift_bins": 28
+   }
+  ],
+  "DayEnvironmentHDRI058": [
+   {
+    "fresh": "DayEnvironmentHDRI058",
+    "known": "G:\\rudra_v02\\panoramas\\emmarentia_4k.exr",
+    "score": 0.628362617295518,
+    "yaw_shift_bins": 3
+   },
+   {
+    "fresh": "DayEnvironmentHDRI058",
+    "known": "G:\\datasets\\sources\\polyhaven\\emmarentia_2k.exr",
+    "score": 0.6280667522589007,
+    "yaw_shift_bins": 3
+   },
+   {
+    "fresh": "DayEnvironmentHDRI058",
+    "known": "G:\\datasets\\sources\\polyhaven\\rooftop_day_2k.exr",
+    "score": 0.6090146817139479,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI062": [
+   {
+    "fresh": "DayEnvironmentHDRI062",
+    "known": "G:\\rudra_v02\\panoramas\\floral_tent_4k.exr",
+    "score": 0.7556820728970614,
+    "yaw_shift_bins": 62
+   },
+   {
+    "fresh": "DayEnvironmentHDRI062",
+    "known": "G:\\datasets\\sources\\polyhaven\\floral_tent_2k.exr",
+    "score": 0.7556555978702854,
+    "yaw_shift_bins": 62
+   },
+   {
+    "fresh": "DayEnvironmentHDRI062",
+    "known": "G:\\rudra_v02\\panoramas\\sabie_tent_4k.exr",
+    "score": 0.7449906740144683,
+    "yaw_shift_bins": 36
+   }
+  ],
+  "DayEnvironmentHDRI065": [
+   {
+    "fresh": "DayEnvironmentHDRI065",
+    "known": "G:\\rudra_v02\\panoramas\\red_hill_curve_4k.exr",
+    "score": 0.688525477652433,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "DayEnvironmentHDRI065",
+    "known": "G:\\datasets\\sources\\polyhaven\\red_hill_curve_2k.exr",
+    "score": 0.6885179591341919,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "DayEnvironmentHDRI065",
+    "known": "G:\\rudra_v02\\panoramas\\rooftop_day_4k.exr",
+    "score": 0.6744621800650246,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI066": [
+   {
+    "fresh": "DayEnvironmentHDRI066",
+    "known": "G:\\rudra_v02\\panoramas\\quadrangle_sunny_4k.exr",
+    "score": 0.6434676463622098,
+    "yaw_shift_bins": 57
+   },
+   {
+    "fresh": "DayEnvironmentHDRI066",
+    "known": "G:\\datasets\\sources\\polyhaven\\quadrangle_sunny_2k.exr",
+    "score": 0.6434676457513976,
+    "yaw_shift_bins": 57
+   },
+   {
+    "fresh": "DayEnvironmentHDRI066",
+    "known": "G:\\datasets\\sources\\polyhaven\\plac_wolnosci_2k.exr",
+    "score": 0.63363119176034,
+    "yaw_shift_bins": 62
+   }
+  ],
+  "DayEnvironmentHDRI067": [
+   {
+    "fresh": "DayEnvironmentHDRI067",
+    "known": "G:\\datasets\\sources\\polyhaven\\muddy_autumn_forest_2k.exr",
+    "score": 0.7581667485431351,
+    "yaw_shift_bins": 31
+   },
+   {
+    "fresh": "DayEnvironmentHDRI067",
+    "known": "G:\\rudra_v02\\panoramas\\muddy_autumn_forest_4k.exr",
+    "score": 0.7581441884323874,
+    "yaw_shift_bins": 31
+   },
+   {
+    "fresh": "DayEnvironmentHDRI067",
+    "known": "G:\\rudra_v02\\panoramas\\dresden_moat_4k.exr",
+    "score": 0.7557693937208151,
+    "yaw_shift_bins": 24
+   }
+  ],
+  "DayEnvironmentHDRI068": [
+   {
+    "fresh": "DayEnvironmentHDRI068",
+    "known": "G:\\rudra_v02\\panoramas\\golden_bay_4k.exr",
+    "score": 0.4556991404260757,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "DayEnvironmentHDRI068",
+    "known": "G:\\datasets\\sources\\polyhaven\\golden_bay_2k.exr",
+    "score": 0.455699139142406,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "DayEnvironmentHDRI068",
+    "known": "G:\\rudra_v02\\panoramas\\ladybrand_heritage_house_4k.exr",
+    "score": 0.441846284882279,
+    "yaw_shift_bins": 51
+   }
+  ],
+  "DayEnvironmentHDRI069": [
+   {
+    "fresh": "DayEnvironmentHDRI069",
+    "known": "G:\\datasets\\sources\\polyhaven\\zavelstein_2k.exr",
+    "score": 0.754153177111603,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI069",
+    "known": "G:\\rudra_v02\\panoramas\\zavelstein_4k.exr",
+    "score": 0.7541105593200157,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI069",
+    "known": "G:\\datasets\\sources\\polyhaven\\sunset_forest_2k.exr",
+    "score": 0.7199327113663547,
+    "yaw_shift_bins": 10
+   }
+  ],
+  "DayEnvironmentHDRI070": [
+   {
+    "fresh": "DayEnvironmentHDRI070",
+    "known": "fresh:DayEnvironmentHDRI032",
+    "score": 0.6397089908660731,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "DayEnvironmentHDRI070",
+    "known": "G:\\datasets\\sources\\polyhaven\\hausdorf_clear_sky_2k.exr",
+    "score": 0.6368692944115983,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI070",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\hausdorf_clear_sky_4k.exr",
+    "score": 0.6368692910510254,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI072": [
+   {
+    "fresh": "DayEnvironmentHDRI072",
+    "known": "G:\\datasets\\sources\\polyhaven\\quadrangle_sunny_2k.exr",
+    "score": 0.6839777575054322,
+    "yaw_shift_bins": 12
+   },
+   {
+    "fresh": "DayEnvironmentHDRI072",
+    "known": "G:\\rudra_v02\\panoramas\\quadrangle_sunny_4k.exr",
+    "score": 0.6839777511022805,
+    "yaw_shift_bins": 12
+   },
+   {
+    "fresh": "DayEnvironmentHDRI072",
+    "known": "G:\\rudra_v02\\panoramas\\crosswalk_4k.exr",
+    "score": 0.6672388463006916,
+    "yaw_shift_bins": 10
+   }
+  ],
+  "DayEnvironmentHDRI073": [
+   {
+    "fresh": "DayEnvironmentHDRI073",
+    "known": "fresh:DayEnvironmentHDRI058",
+    "score": 0.7626142539844448,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "DayEnvironmentHDRI073",
+    "known": "fresh:DayEnvironmentHDRI065",
+    "score": 0.726918696189291,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI073",
+    "known": "G:\\datasets\\sources\\polyhaven\\rooftop_day_2k.exr",
+    "score": 0.7223819800170075,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "DayEnvironmentHDRI075": [
+   {
+    "fresh": "DayEnvironmentHDRI075",
+    "known": "G:\\datasets\\sources\\polyhaven\\overcast_soil_puresky_2k.exr",
+    "score": 0.8607561636235604,
+    "yaw_shift_bins": 27
+   },
+   {
+    "fresh": "DayEnvironmentHDRI075",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\overcast_soil_puresky_4k.exr",
+    "score": 0.8607561631701834,
+    "yaw_shift_bins": 27
+   },
+   {
+    "fresh": "DayEnvironmentHDRI075",
+    "known": "G:\\rudra_v02\\panoramas\\overcast_soil_puresky_4k.exr",
+    "score": 0.8607561631701834,
+    "yaw_shift_bins": 27
+   }
+  ],
+  "DayEnvironmentHDRI077": [
+   {
+    "fresh": "DayEnvironmentHDRI077",
+    "known": "G:\\rudra_v02\\panoramas\\floral_tent_4k.exr",
+    "score": 0.6419466716155399,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "DayEnvironmentHDRI077",
+    "known": "G:\\datasets\\sources\\polyhaven\\floral_tent_2k.exr",
+    "score": 0.6418118515070618,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "DayEnvironmentHDRI077",
+    "known": "G:\\datasets\\sources\\polyhaven\\teufelsberg_roof_2k.exr",
+    "score": 0.6205649998945784,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "DayEnvironmentHDRI078": [
+   {
+    "fresh": "DayEnvironmentHDRI078",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\kloofendal_misty_morning_puresky_4k.exr",
+    "score": 0.7281728529616909,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI078",
+    "known": "G:\\rudra_v02\\panoramas\\kloofendal_misty_morning_puresky_4k.exr",
+    "score": 0.7281728529616909,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI078",
+    "known": "G:\\datasets\\sources\\polyhaven\\kloofendal_misty_morning_puresky_2k.exr",
+    "score": 0.7281728455689579,
+    "yaw_shift_bins": 0
+   }
+  ],
+  "DayEnvironmentHDRI082": [
+   {
+    "fresh": "DayEnvironmentHDRI082",
+    "known": "G:\\datasets\\sources\\polyhaven_highlights_commercial_20261018_v1\\hdri\\dry_cracked_lake\\dry_cracked_lake_8k.exr",
+    "score": 0.8686792499543047,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "DayEnvironmentHDRI082",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\dry_cracked_lake_4k.exr",
+    "score": 0.8686792380551674,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "DayEnvironmentHDRI082",
+    "known": "G:\\rudra_v02\\panoramas\\dry_cracked_lake_4k.exr",
+    "score": 0.8686792380551674,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "DayEnvironmentHDRI083": [
+   {
+    "fresh": "DayEnvironmentHDRI083",
+    "known": "G:\\rudra_v02\\panoramas\\alte_veste_station_4k.exr",
+    "score": 0.8040939053602871,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI083",
+    "known": "G:\\datasets\\sources\\polyhaven\\binnenalster_2k.exr",
+    "score": 0.7878211104255257,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI083",
+    "known": "G:\\rudra_v02\\panoramas\\binnenalster_4k.exr",
+    "score": 0.7878140172954222,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI084": [
+   {
+    "fresh": "DayEnvironmentHDRI084",
+    "known": "G:\\datasets\\sources\\polyhaven\\zwartkops_pit_2k.exr",
+    "score": 0.7099160309354157,
+    "yaw_shift_bins": 14
+   },
+   {
+    "fresh": "DayEnvironmentHDRI084",
+    "known": "G:\\rudra_v02\\panoramas\\zwartkops_pit_4k.exr",
+    "score": 0.709916029847826,
+    "yaw_shift_bins": 14
+   },
+   {
+    "fresh": "DayEnvironmentHDRI084",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\drakensberg_solitary_mountain_puresky_4k.exr",
+    "score": 0.7015795349756349,
+    "yaw_shift_bins": 21
+   }
+  ],
+  "DayEnvironmentHDRI085": [
+   {
+    "fresh": "DayEnvironmentHDRI085",
+    "known": "fresh:DayEnvironmentHDRI082",
+    "score": 0.8240470515558506,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI085",
+    "known": "G:\\datasets\\sources\\polyhaven\\smelting_tower_02_2k.exr",
+    "score": 0.7999684885112422,
+    "yaw_shift_bins": 10
+   },
+   {
+    "fresh": "DayEnvironmentHDRI085",
+    "known": "G:\\rudra_v02\\panoramas\\smelting_tower_02_4k.exr",
+    "score": 0.7999684884747907,
+    "yaw_shift_bins": 10
+   }
+  ],
+  "DayEnvironmentHDRI086": [
+   {
+    "fresh": "DayEnvironmentHDRI086",
+    "known": "fresh:DayEnvironmentHDRI083",
+    "score": 0.7349122070391902,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI086",
+    "known": "fresh:DayEnvironmentHDRI085",
+    "score": 0.7299015253143049,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI086",
+    "known": "G:\\datasets\\sources\\polyhaven\\abandoned_hopper_terminal_03_2k.exr",
+    "score": 0.7021755340042791,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "DayEnvironmentHDRI087": [
+   {
+    "fresh": "DayEnvironmentHDRI087",
+    "known": "G:\\datasets\\sources\\polyhaven\\urban_street_02_2k.exr",
+    "score": 0.8460693900219108,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "DayEnvironmentHDRI087",
+    "known": "G:\\rudra_v02\\panoramas\\urban_street_02_4k.exr",
+    "score": 0.8460504966042492,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "DayEnvironmentHDRI087",
+    "known": "G:\\rudra_v02\\panoramas\\tiergarten_4k.exr",
+    "score": 0.8259430851509102,
+    "yaw_shift_bins": 59
+   }
+  ],
+  "DayEnvironmentHDRI088": [
+   {
+    "fresh": "DayEnvironmentHDRI088",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\snow_field_4k.exr",
+    "score": 0.5455233202412014,
+    "yaw_shift_bins": 22
+   },
+   {
+    "fresh": "DayEnvironmentHDRI088",
+    "known": "G:\\rudra_v02\\panoramas\\snow_field_4k.exr",
+    "score": 0.5455233202412014,
+    "yaw_shift_bins": 22
+   },
+   {
+    "fresh": "DayEnvironmentHDRI088",
+    "known": "G:\\datasets\\sources\\polyhaven\\snow_field_2k.exr",
+    "score": 0.5454967413124735,
+    "yaw_shift_bins": 22
+   }
+  ],
+  "DayEnvironmentHDRI089": [
+   {
+    "fresh": "DayEnvironmentHDRI089",
+    "known": "G:\\rudra_v02\\panoramas\\wobbly_bridge_4k.exr",
+    "score": 0.7823899329982158,
+    "yaw_shift_bins": 22
+   },
+   {
+    "fresh": "DayEnvironmentHDRI089",
+    "known": "G:\\datasets\\sources\\polyhaven\\wobbly_bridge_2k.exr",
+    "score": 0.7823857693803455,
+    "yaw_shift_bins": 22
+   },
+   {
+    "fresh": "DayEnvironmentHDRI089",
+    "known": "G:\\rudra_v02\\panoramas\\promenade_de_vidy_4k.exr",
+    "score": 0.7721015951240677,
+    "yaw_shift_bins": 32
+   }
+  ],
+  "DayEnvironmentHDRI090": [
+   {
+    "fresh": "DayEnvironmentHDRI090",
+    "known": "G:\\datasets\\sources\\polyhaven\\blaubeuren_church_square_2k.exr",
+    "score": 0.7489956761434924,
+    "yaw_shift_bins": 15
+   },
+   {
+    "fresh": "DayEnvironmentHDRI090",
+    "known": "G:\\rudra_v02\\panoramas\\blaubeuren_church_square_4k.exr",
+    "score": 0.7489956759844811,
+    "yaw_shift_bins": 15
+   },
+   {
+    "fresh": "DayEnvironmentHDRI090",
+    "known": "G:\\datasets\\sources\\polyhaven\\monochrome_studio_01_2k.exr",
+    "score": 0.7464558939009605,
+    "yaw_shift_bins": 39
+   }
+  ],
+  "DayEnvironmentHDRI093": [
+   {
+    "fresh": "DayEnvironmentHDRI093",
+    "known": "fresh:DayEnvironmentHDRI070",
+    "score": 0.7019277988334569,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI093",
+    "known": "G:\\datasets\\sources\\polyhaven\\hausdorf_clear_sky_2k.exr",
+    "score": 0.6359112851531474,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DayEnvironmentHDRI093",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\hausdorf_clear_sky_4k.exr",
+    "score": 0.6359112751610948,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "DayEnvironmentHDRI094": [
+   {
+    "fresh": "DayEnvironmentHDRI094",
+    "known": "G:\\datasets\\sources\\polyhaven\\boma_2k.exr",
+    "score": 0.6855890162545003,
+    "yaw_shift_bins": 52
+   },
+   {
+    "fresh": "DayEnvironmentHDRI094",
+    "known": "G:\\rudra_v02\\panoramas\\boma_4k.exr",
+    "score": 0.685589016070204,
+    "yaw_shift_bins": 52
+   },
+   {
+    "fresh": "DayEnvironmentHDRI094",
+    "known": "G:\\rudra_v02\\panoramas\\kart_club_4k.exr",
+    "score": 0.6604246273597841,
+    "yaw_shift_bins": 52
+   }
+  ],
+  "DayEnvironmentHDRI097": [
+   {
+    "fresh": "DayEnvironmentHDRI097",
+    "known": "G:\\rudra_v02\\panoramas\\small_rural_road_02_4k.exr",
+    "score": 0.7921664183059616,
+    "yaw_shift_bins": 16
+   },
+   {
+    "fresh": "DayEnvironmentHDRI097",
+    "known": "G:\\datasets\\sources\\polyhaven\\small_rural_road_02_2k.exr",
+    "score": 0.792160634969088,
+    "yaw_shift_bins": 16
+   },
+   {
+    "fresh": "DayEnvironmentHDRI097",
+    "known": "G:\\rudra_v02\\panoramas\\stadium_exterior_4k.exr",
+    "score": 0.7878020444674099,
+    "yaw_shift_bins": 8
+   }
+  ],
+  "DayEnvironmentHDRI099": [
+   {
+    "fresh": "DayEnvironmentHDRI099",
+    "known": "G:\\rudra_v02\\panoramas\\hausdorf_meadow_4k.exr",
+    "score": 0.9228938841128622,
+    "yaw_shift_bins": 60
+   },
+   {
+    "fresh": "DayEnvironmentHDRI099",
+    "known": "G:\\datasets\\sources\\polyhaven\\hausdorf_meadow_2k.exr",
+    "score": 0.9228938829569614,
+    "yaw_shift_bins": 60
+   },
+   {
+    "fresh": "DayEnvironmentHDRI099",
+    "known": "fresh:DayEnvironmentHDRI027",
+    "score": 0.9131866433417334,
+    "yaw_shift_bins": 13
+   }
+  ],
+  "DayEnvironmentHDRI100": [
+   {
+    "fresh": "DayEnvironmentHDRI100",
+    "known": "G:\\datasets\\sources\\polyhaven\\urban_courtyard_02_2k.exr",
+    "score": 0.7702023002574742,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI100",
+    "known": "G:\\rudra_v02\\panoramas\\urban_courtyard_02_4k.exr",
+    "score": 0.7701599263693706,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "DayEnvironmentHDRI100",
+    "known": "fresh:DayEnvironmentHDRI075",
+    "score": 0.76468473114553,
+    "yaw_shift_bins": 28
+   }
+  ],
+  "DayEnvironmentHDRI101": [
+   {
+    "fresh": "DayEnvironmentHDRI101",
+    "known": "G:\\rudra_v02\\panoramas\\evening_museum_courtyard_4k.exr",
+    "score": 0.849007828050921,
+    "yaw_shift_bins": 3
+   },
+   {
+    "fresh": "DayEnvironmentHDRI101",
+    "known": "G:\\datasets\\sources\\polyhaven\\evening_museum_courtyard_2k.exr",
+    "score": 0.8490078243469457,
+    "yaw_shift_bins": 3
+   },
+   {
+    "fresh": "DayEnvironmentHDRI101",
+    "known": "G:\\datasets\\sources\\polyhaven\\mud_road_puresky_2k.exr",
+    "score": 0.8457884173282757,
+    "yaw_shift_bins": 50
+   }
+  ],
+  "DayEnvironmentHDRI102": [
+   {
+    "fresh": "DayEnvironmentHDRI102",
+    "known": "G:\\rudra_v02\\panoramas\\promenade_de_vidy_4k.exr",
+    "score": 0.7785184261027656,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "DayEnvironmentHDRI102",
+    "known": "G:\\datasets\\sources\\polyhaven\\promenade_de_vidy_2k.exr",
+    "score": 0.7785184203231221,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "DayEnvironmentHDRI102",
+    "known": "G:\\datasets\\sources\\polyhaven\\quarry_cloudy_2k.exr",
+    "score": 0.7757969469294309,
+    "yaw_shift_bins": 41
+   }
+  ],
+  "DayEnvironmentHDRI109": [
+   {
+    "fresh": "DayEnvironmentHDRI109",
+    "known": "G:\\rudra_v02\\panoramas\\missile_launch_facility_03_4k.exr",
+    "score": 0.8295839321007895,
+    "yaw_shift_bins": 59
+   },
+   {
+    "fresh": "DayEnvironmentHDRI109",
+    "known": "G:\\datasets\\sources\\polyhaven\\missile_launch_facility_03_2k.exr",
+    "score": 0.8295837180061686,
+    "yaw_shift_bins": 59
+   },
+   {
+    "fresh": "DayEnvironmentHDRI109",
+    "known": "G:\\datasets\\sources\\polyhaven\\autumn_forest_02_2k.exr",
+    "score": 0.8099051065284099,
+    "yaw_shift_bins": 54
+   }
+  ],
+  "DayEnvironmentHDRI113": [
+   {
+    "fresh": "DayEnvironmentHDRI113",
+    "known": "G:\\datasets\\sources\\rudra_ambientcg_holdout_candidates_20261025\\DayEnvironmentHDRI113\\DayEnvironmentHDRI113_2K_HDR.exr",
+    "score": 0.9999999999809276,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "DayEnvironmentHDRI113",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\snow_field_2_puresky_4k.exr",
+    "score": 0.7593762959871448,
+    "yaw_shift_bins": 24
+   },
+   {
+    "fresh": "DayEnvironmentHDRI113",
+    "known": "G:\\rudra_v02\\panoramas\\snow_field_2_puresky_4k.exr",
+    "score": 0.7593762959871448,
+    "yaw_shift_bins": 24
+   }
+  ],
+  "DayEnvironmentHDRI114": [
+   {
+    "fresh": "DayEnvironmentHDRI114",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\railway_bridges_4k.exr",
+    "score": 0.6336448861634029,
+    "yaw_shift_bins": 4
+   },
+   {
+    "fresh": "DayEnvironmentHDRI114",
+    "known": "G:\\rudra_v02\\panoramas\\railway_bridges_4k.exr",
+    "score": 0.6336448861634029,
+    "yaw_shift_bins": 4
+   },
+   {
+    "fresh": "DayEnvironmentHDRI114",
+    "known": "G:\\datasets\\sources\\polyhaven_highlights_commercial_20261018_v1\\hdri\\railway_bridges\\railway_bridges_8k.exr",
+    "score": 0.6336425942527488,
+    "yaw_shift_bins": 4
+   }
+  ],
+  "DaySkyHDRI013B": [
+   {
+    "fresh": "DaySkyHDRI013B",
+    "known": "G:\\rudra_v02\\panoramas\\quadrangle_sunny_4k.exr",
+    "score": 0.7894191320252596,
+    "yaw_shift_bins": 44
+   },
+   {
+    "fresh": "DaySkyHDRI013B",
+    "known": "G:\\datasets\\sources\\polyhaven\\quadrangle_sunny_2k.exr",
+    "score": 0.7894191273621084,
+    "yaw_shift_bins": 44
+   },
+   {
+    "fresh": "DaySkyHDRI013B",
+    "known": "G:\\rudra_v02\\panoramas\\narrow_moonlit_road_4k.exr",
+    "score": 0.7425727468075985,
+    "yaw_shift_bins": 56
+   }
+  ],
+  "DaySkyHDRI059A": [
+   {
+    "fresh": "DaySkyHDRI059A",
+    "known": "G:\\datasets\\sources\\polyhaven_highlights_commercial_20261018_v1\\hdri\\harvest\\harvest_8k.exr",
+    "score": 0.8809710405066407,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DaySkyHDRI059A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\harvest_4k.exr",
+    "score": 0.8809710353438716,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "DaySkyHDRI059A",
+    "known": "G:\\rudra_v02\\panoramas\\harvest_4k.exr",
+    "score": 0.8809710353438716,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "EveningEnvironmentHDRI001": [
+   {
+    "fresh": "EveningEnvironmentHDRI001",
+    "known": "G:\\datasets\\sources\\polyhaven\\hausdorf_meadow_2k.exr",
+    "score": 0.9210583534098375,
+    "yaw_shift_bins": 1
+   },
+   {
+    "fresh": "EveningEnvironmentHDRI001",
+    "known": "G:\\rudra_v02\\panoramas\\hausdorf_meadow_4k.exr",
+    "score": 0.9210583532463125,
+    "yaw_shift_bins": 1
+   },
+   {
+    "fresh": "EveningEnvironmentHDRI001",
+    "known": "fresh:DayEnvironmentHDRI027",
+    "score": 0.9191006028368122,
+    "yaw_shift_bins": 14
+   }
+  ],
+  "EveningEnvironmentHDRI002": [
+   {
+    "fresh": "EveningEnvironmentHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven\\kloofendal_misty_morning_puresky_2k.exr",
+    "score": 0.8304087119438667,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "EveningEnvironmentHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\kloofendal_misty_morning_puresky_4k.exr",
+    "score": 0.8304087058069167,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "EveningEnvironmentHDRI002",
+    "known": "G:\\rudra_v02\\panoramas\\kloofendal_misty_morning_puresky_4k.exr",
+    "score": 0.8304087058069167,
+    "yaw_shift_bins": 0
+   }
+  ],
+  "EveningSkyHDRI008A": [
+   {
+    "fresh": "EveningSkyHDRI008A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\scythian_tombs_4k.exr",
+    "score": 0.9691412190440268,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "EveningSkyHDRI008A",
+    "known": "G:\\rudra_v02\\panoramas\\scythian_tombs_4k.exr",
+    "score": 0.9691412190440268,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "EveningSkyHDRI008A",
+    "known": "G:\\datasets\\sources\\polyhaven\\scythian_tombs_2k.exr",
+    "score": 0.9691356054566567,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "EveningSkyHDRI018B": [
+   {
+    "fresh": "EveningSkyHDRI018B",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\rosendal_park_sunset_puresky_4k.exr",
+    "score": 0.7834683439025324,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "EveningSkyHDRI018B",
+    "known": "G:\\rudra_v02\\panoramas\\rosendal_park_sunset_puresky_4k.exr",
+    "score": 0.7834683439025324,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "EveningSkyHDRI018B",
+    "known": "G:\\datasets\\sources\\polyhaven\\rosendal_park_sunset_puresky_2k.exr",
+    "score": 0.7834683357885227,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "EveningSkyHDRI026B": [
+   {
+    "fresh": "EveningSkyHDRI026B",
+    "known": "G:\\rudra_v02\\panoramas\\forgotten_miniland_4k.exr",
+    "score": 0.6982457016875706,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "EveningSkyHDRI026B",
+    "known": "G:\\datasets\\sources\\polyhaven\\forgotten_miniland_2k.exr",
+    "score": 0.6982456914819096,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "EveningSkyHDRI026B",
+    "known": "G:\\datasets\\sources\\polyhaven\\hochsal_field_2k.exr",
+    "score": 0.6862007104930261,
+    "yaw_shift_bins": 11
+   }
+  ],
+  "EveningSkyHDRI027A": [
+   {
+    "fresh": "EveningSkyHDRI027A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\scythian_tombs_4k.exr",
+    "score": 0.9819815106078659,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI027A",
+    "known": "G:\\rudra_v02\\panoramas\\scythian_tombs_4k.exr",
+    "score": 0.9819815106078659,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI027A",
+    "known": "G:\\datasets\\sources\\polyhaven\\scythian_tombs_2k.exr",
+    "score": 0.9819785296983248,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "EveningSkyHDRI043A": [
+   {
+    "fresh": "EveningSkyHDRI043A",
+    "known": "G:\\datasets\\sources\\polyhaven\\scythian_tombs_2k.exr",
+    "score": 0.9826190001523392,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI043A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\scythian_tombs_4k.exr",
+    "score": 0.9826149969292735,
+    "yaw_shift_bins": 6
+   },
+   {
+    "fresh": "EveningSkyHDRI043A",
+    "known": "G:\\rudra_v02\\panoramas\\scythian_tombs_4k.exr",
+    "score": 0.9826149969292735,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "IndoorEnvironmentHDRI003": [
+   {
+    "fresh": "IndoorEnvironmentHDRI003",
+    "known": "G:\\datasets\\sources\\polyhaven\\artist_workshop_2k.exr",
+    "score": 0.566715659241029,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI003",
+    "known": "G:\\rudra_v02\\panoramas\\artist_workshop_4k.exr",
+    "score": 0.5667078060240953,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI003",
+    "known": "G:\\rudra_v02\\panoramas\\lakeside_dawn_4k.exr",
+    "score": 0.560225154380557,
+    "yaw_shift_bins": 0
+   }
+  ],
+  "IndoorEnvironmentHDRI004": [
+   {
+    "fresh": "IndoorEnvironmentHDRI004",
+    "known": "G:\\rudra_v02\\panoramas\\ladybrand_heritage_house_4k.exr",
+    "score": 0.8212165158235574,
+    "yaw_shift_bins": 61
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI004",
+    "known": "G:\\rudra_v02\\panoramas\\ferndale_studio_01_4k.exr",
+    "score": 0.7782811726494427,
+    "yaw_shift_bins": 5
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI004",
+    "known": "G:\\datasets\\sources\\polyhaven\\ferndale_studio_01_2k.exr",
+    "score": 0.7782811699328466,
+    "yaw_shift_bins": 5
+   }
+  ],
+  "IndoorEnvironmentHDRI007": [
+   {
+    "fresh": "IndoorEnvironmentHDRI007",
+    "known": "G:\\datasets\\sources\\polyhaven\\zwartkops_pit_2k.exr",
+    "score": 0.6901136674490517,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI007",
+    "known": "G:\\rudra_v02\\panoramas\\zwartkops_pit_4k.exr",
+    "score": 0.6901136634994669,
+    "yaw_shift_bins": 9
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI007",
+    "known": "G:\\datasets\\sources\\polyhaven\\short_tunnel_2k.exr",
+    "score": 0.6779857558949847,
+    "yaw_shift_bins": 50
+   }
+  ],
+  "IndoorEnvironmentHDRI011": [
+   {
+    "fresh": "IndoorEnvironmentHDRI011",
+    "known": "G:\\datasets\\sources\\polyhaven\\syferfontein_1d_clear_puresky_2k.exr",
+    "score": 0.7354437452356776,
+    "yaw_shift_bins": 59
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI011",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\syferfontein_1d_clear_puresky_4k.exr",
+    "score": 0.735443742434039,
+    "yaw_shift_bins": 59
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI011",
+    "known": "G:\\rudra_v02\\panoramas\\syferfontein_1d_clear_puresky_4k.exr",
+    "score": 0.735443742434039,
+    "yaw_shift_bins": 59
+   }
+  ],
+  "IndoorEnvironmentHDRI016": [
+   {
+    "fresh": "IndoorEnvironmentHDRI016",
+    "known": "G:\\rudra_v02\\panoramas\\studio_kominka_01_4k.exr",
+    "score": 0.7437602002700183,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI016",
+    "known": "G:\\datasets\\sources\\polyhaven\\studio_kominka_01_2k.exr",
+    "score": 0.7437601973594679,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI016",
+    "known": "G:\\rudra_v02\\panoramas\\story_studio_05_4k.exr",
+    "score": 0.7143975813256003,
+    "yaw_shift_bins": 59
+   }
+  ],
+  "IndoorEnvironmentHDRI018": [
+   {
+    "fresh": "IndoorEnvironmentHDRI018",
+    "known": "G:\\datasets\\sources\\polyhaven\\studio_small_04_2k.exr",
+    "score": 0.48905132846966676,
+    "yaw_shift_bins": 30
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI018",
+    "known": "G:\\rudra_v02\\panoramas\\studio_small_04_4k.exr",
+    "score": 0.48904566695054247,
+    "yaw_shift_bins": 30
+   },
+   {
+    "fresh": "IndoorEnvironmentHDRI018",
+    "known": "G:\\rudra_v02\\panoramas\\ferndale_studio_06_4k.exr",
+    "score": 0.4860629210573042,
+    "yaw_shift_bins": 38
+   }
+  ],
+  "NightEnvironmentHDRI002": [
+   {
+    "fresh": "NightEnvironmentHDRI002",
+    "known": "G:\\rudra_v02\\panoramas\\hansaplatz_4k.exr",
+    "score": 0.808510589761015,
+    "yaw_shift_bins": 8
+   },
+   {
+    "fresh": "NightEnvironmentHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven\\hansaplatz_2k.exr",
+    "score": 0.8085040079926774,
+    "yaw_shift_bins": 8
+   },
+   {
+    "fresh": "NightEnvironmentHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven\\blue_lagoon_night_2k.exr",
+    "score": 0.8075846491104904,
+    "yaw_shift_bins": 43
+   }
+  ],
+  "NightEnvironmentHDRI008": [
+   {
+    "fresh": "NightEnvironmentHDRI008",
+    "known": "G:\\rudra_v02\\panoramas\\stuttgart_suburbs_4k.exr",
+    "score": 0.7206541656448346,
+    "yaw_shift_bins": 3
+   },
+   {
+    "fresh": "NightEnvironmentHDRI008",
+    "known": "G:\\datasets\\sources\\polyhaven\\stuttgart_suburbs_2k.exr",
+    "score": 0.7206541639930333,
+    "yaw_shift_bins": 3
+   },
+   {
+    "fresh": "NightEnvironmentHDRI008",
+    "known": "G:\\datasets\\sources\\polyhaven\\red_hill_cloudy_2k.exr",
+    "score": 0.7197040302057268,
+    "yaw_shift_bins": 42
+   }
+  ],
+  "NightEnvironmentHDRI010": [
+   {
+    "fresh": "NightEnvironmentHDRI010",
+    "known": "G:\\rudra_v02\\panoramas\\blaubeuren_church_square_4k.exr",
+    "score": 0.7498739901251718,
+    "yaw_shift_bins": 62
+   },
+   {
+    "fresh": "NightEnvironmentHDRI010",
+    "known": "G:\\datasets\\sources\\polyhaven\\blaubeuren_church_square_2k.exr",
+    "score": 0.7498739899192209,
+    "yaw_shift_bins": 62
+   },
+   {
+    "fresh": "NightEnvironmentHDRI010",
+    "known": "G:\\datasets\\sources\\polyhaven\\cobblestone_street_night_2k.exr",
+    "score": 0.7234745380831614,
+    "yaw_shift_bins": 1
+   }
+  ],
+  "NightEnvironmentHDRI011": [
+   {
+    "fresh": "NightEnvironmentHDRI011",
+    "known": "G:\\rudra_v02\\panoramas\\drachenfels_cellar_4k.exr",
+    "score": 0.5176405035295774,
+    "yaw_shift_bins": 17
+   },
+   {
+    "fresh": "NightEnvironmentHDRI011",
+    "known": "G:\\datasets\\sources\\polyhaven\\drachenfels_cellar_2k.exr",
+    "score": 0.5176320820214075,
+    "yaw_shift_bins": 17
+   },
+   {
+    "fresh": "NightEnvironmentHDRI011",
+    "known": "G:\\datasets\\sources\\polyhaven\\small_cave_2k.exr",
+    "score": 0.4936090768952348,
+    "yaw_shift_bins": 16
+   }
+  ],
+  "NightSkyHDRI001": [
+   {
+    "fresh": "NightSkyHDRI001",
+    "known": "G:\\rudra_v02\\panoramas\\ladybrand_heritage_house_4k.exr",
+    "score": 0.7444669739019565,
+    "yaw_shift_bins": 45
+   },
+   {
+    "fresh": "NightSkyHDRI001",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\horn-koppe_snow_4k.exr",
+    "score": 0.7255708372036217,
+    "yaw_shift_bins": 53
+   },
+   {
+    "fresh": "NightSkyHDRI001",
+    "known": "G:\\rudra_v02\\panoramas\\horn-koppe_snow_4k.exr",
+    "score": 0.7255708372036217,
+    "yaw_shift_bins": 53
+   }
+  ],
+  "NightSkyHDRI002": [
+   {
+    "fresh": "NightSkyHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven\\quarry_03_2k.exr",
+    "score": 0.6548565148784514,
+    "yaw_shift_bins": 2
+   },
+   {
+    "fresh": "NightSkyHDRI002",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\quarry_03_4k.exr",
+    "score": 0.6548341254959847,
+    "yaw_shift_bins": 2
+   },
+   {
+    "fresh": "NightSkyHDRI002",
+    "known": "G:\\rudra_v02\\panoramas\\quarry_03_4k.exr",
+    "score": 0.6548341254959847,
+    "yaw_shift_bins": 2
+   }
+  ],
+  "NightSkyHDRI003": [
+   {
+    "fresh": "NightSkyHDRI003",
+    "known": "G:\\rudra_v02\\panoramas\\derelict_highway_midday_4k.exr",
+    "score": 0.6410080633007363,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "NightSkyHDRI003",
+    "known": "G:\\datasets\\sources\\polyhaven\\derelict_highway_midday_2k.exr",
+    "score": 0.6410080333413054,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "NightSkyHDRI003",
+    "known": "G:\\rudra_v02\\panoramas\\goegap_4k.exr",
+    "score": 0.5633867926625679,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "NightSkyHDRI005": [
+   {
+    "fresh": "NightSkyHDRI005",
+    "known": "fresh:NightSkyHDRI003",
+    "score": 0.8851240962827702,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI005",
+    "known": "G:\\rudra_v02\\panoramas\\derelict_highway_midday_4k.exr",
+    "score": 0.6452207607378991,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "NightSkyHDRI005",
+    "known": "G:\\datasets\\sources\\polyhaven\\derelict_highway_midday_2k.exr",
+    "score": 0.6452207378562385,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "NightSkyHDRI008": [
+   {
+    "fresh": "NightSkyHDRI008",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\rosendal_mountain_midmorning_4k.exr",
+    "score": 0.7064794789233053,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "NightSkyHDRI008",
+    "known": "G:\\rudra_v02\\panoramas\\rosendal_mountain_midmorning_4k.exr",
+    "score": 0.7064794789233053,
+    "yaw_shift_bins": 7
+   },
+   {
+    "fresh": "NightSkyHDRI008",
+    "known": "G:\\datasets\\sources\\polyhaven\\rosendal_mountain_midmorning_2k.exr",
+    "score": 0.7064794771758967,
+    "yaw_shift_bins": 7
+   }
+  ],
+  "NightSkyHDRI009": [
+   {
+    "fresh": "NightSkyHDRI009",
+    "known": "fresh:NightSkyHDRI008",
+    "score": 0.8335457205134511,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI009",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\dry_field_4k.exr",
+    "score": 0.72501740865916,
+    "yaw_shift_bins": 4
+   },
+   {
+    "fresh": "NightSkyHDRI009",
+    "known": "G:\\rudra_v02\\panoramas\\dry_field_4k.exr",
+    "score": 0.72501740865916,
+    "yaw_shift_bins": 4
+   }
+  ],
+  "NightSkyHDRI010": [
+   {
+    "fresh": "NightSkyHDRI010",
+    "known": "fresh:NightSkyHDRI008",
+    "score": 0.49313378394013857,
+    "yaw_shift_bins": 60
+   },
+   {
+    "fresh": "NightSkyHDRI010",
+    "known": "fresh:NightSkyHDRI009",
+    "score": 0.48533038211600066,
+    "yaw_shift_bins": 57
+   },
+   {
+    "fresh": "NightSkyHDRI010",
+    "known": "G:\\datasets\\sources\\polyhaven\\poolbeg_2k.exr",
+    "score": 0.45488499816268685,
+    "yaw_shift_bins": 12
+   }
+  ],
+  "NightSkyHDRI011": [
+   {
+    "fresh": "NightSkyHDRI011",
+    "known": "fresh:NightSkyHDRI009",
+    "score": 0.5352446186888595,
+    "yaw_shift_bins": 63
+   },
+   {
+    "fresh": "NightSkyHDRI011",
+    "known": "fresh:NightSkyHDRI008",
+    "score": 0.5257843756117636,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI011",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\hay_bales_4k.exr",
+    "score": 0.4591274884151381,
+    "yaw_shift_bins": 9
+   }
+  ],
+  "NightSkyHDRI012": [
+   {
+    "fresh": "NightSkyHDRI012",
+    "known": "fresh:NightSkyHDRI002",
+    "score": 0.7219005851421613,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI012",
+    "known": "fresh:NightSkyHDRI001",
+    "score": 0.6560966722544943,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI012",
+    "known": "G:\\datasets\\sources\\polyhaven\\quarry_02_2k.exr",
+    "score": 0.6496143922490393,
+    "yaw_shift_bins": 6
+   }
+  ],
+  "NightSkyHDRI013": [
+   {
+    "fresh": "NightSkyHDRI013",
+    "known": "fresh:NightSkyHDRI012",
+    "score": 0.740115176086398,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI013",
+    "known": "fresh:NightSkyHDRI002",
+    "score": 0.7348686679402421,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI013",
+    "known": "G:\\rudra_v02\\panoramas\\ferndale_studio_05_4k.exr",
+    "score": 0.6526707040773553,
+    "yaw_shift_bins": 28
+   }
+  ],
+  "NightSkyHDRI014": [
+   {
+    "fresh": "NightSkyHDRI014",
+    "known": "fresh:NightSkyHDRI001",
+    "score": 0.7304145415200037,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI014",
+    "known": "fresh:NightSkyHDRI012",
+    "score": 0.7038779051266857,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI014",
+    "known": "fresh:NightSkyHDRI002",
+    "score": 0.678672009587267,
+    "yaw_shift_bins": 0
+   }
+  ],
+  "NightSkyHDRI015": [
+   {
+    "fresh": "NightSkyHDRI015",
+    "known": "fresh:NightSkyHDRI001",
+    "score": 0.754452507075838,
+    "yaw_shift_bins": 0
+   },
+   {
+    "fresh": "NightSkyHDRI015",
+    "known": "G:\\rudra_v02\\panoramas\\ladybrand_heritage_house_4k.exr",
+    "score": 0.7506239420055838,
+    "yaw_shift_bins": 47
+   },
+   {
+    "fresh": "NightSkyHDRI015",
+    "known": "fresh:IndoorEnvironmentHDRI004",
+    "score": 0.7340179730390214,
+    "yaw_shift_bins": 15
+   }
+  ],
+  "NightSkyHDRI016A": [
+   {
+    "fresh": "NightSkyHDRI016A",
+    "known": "G:\\datasets\\sources\\polyhaven_skies_4k\\bloem_field_sunrise_4k.exr",
+    "score": 0.9665035573750613,
+    "yaw_shift_bins": 59
+   },
+   {
+    "fresh": "NightSkyHDRI016A",
+    "known": "G:\\rudra_v02\\panoramas\\bloem_field_sunrise_4k.exr",
+    "score": 0.9665035573750613,
+    "yaw_shift_bins": 59
+   },
+   {
+    "fresh": "NightSkyHDRI016A",
+    "known": "G:\\datasets\\sources\\polyhaven\\bloem_field_sunrise_2k.exr",
+    "score": 0.9665035550929104,
+    "yaw_shift_bins": 59
+   }
+  ]
+ },
+ "fresh_sha256": {
+  "DayEnvironmentHDRI001": "dd0b4eecc170f0dc22fc913ee47e0faaabf4fd5076cd164f0ba550bfb98029a2",
+  "DayEnvironmentHDRI002": "ff2e9a4a7a4eede6637dcef5ffc754592020256ae262ac95d41ccb06e034030e",
+  "DayEnvironmentHDRI003": "6331b01c19b688648ed974565d8733ceb60c42916c5acc746215f9dfd8227c45",
+  "DayEnvironmentHDRI004": "669b95d845844e4a669a19f0799ab7f93f73235b08209c1ca61c9e00b7776771",
+  "DayEnvironmentHDRI005": "3cc703b28c9c711b595d0791d9d4d6a6c872830cc6682486ff048072367974a1",
+  "DayEnvironmentHDRI006": "66895e57aaf172e6b5c8b07908f7f7abdc9753a434746efe7900219b445aa11f",
+  "DayEnvironmentHDRI008": "0922526714d895021373d61a90539ffc624a735a6b9fe69ef6d3a107643019a4",
+  "DayEnvironmentHDRI009": "70208e5ce28cb56df6793cc48f7b7197701f89e5d737c21ac48238aa21a31a5e",
+  "DayEnvironmentHDRI010": "f8fae552edb9d0672f9a61ce9f80a58b82b48e5b60e351eefdbd00553e110781",
+  "DayEnvironmentHDRI013": "6f472cbce4b217ba1fba229dfbc7cbee0002ca4bc8d1e039316a0eceb9218248",
+  "DayEnvironmentHDRI015": "f1ad1f8114787458c50f15fb52fec07b19906b9eec013eed513c94b4df1482c3",
+  "DayEnvironmentHDRI016": "6e1666966ba0cfd24414b9e3fc25f8778acc4b060899fdc88551b8af0408e7ca",
+  "DayEnvironmentHDRI017": "065e0b8be4e5344f689b1464bde63c0bcd88f36f4bfe66917b538a2d7a7aefe9",
+  "DayEnvironmentHDRI018": "8e408559af4f9fda986ba444b88e498d32ad425253321f1e8bc68a8fc5d14738",
+  "DayEnvironmentHDRI019": "6485f90a121ab014d920ef51da16dab5de6295a3f02eb9298bf08e229d57e1b6",
+  "DayEnvironmentHDRI020": "71d7e45486bf3f23e2ee97db64dc9415670564bdb792d2bdf3d5a3793a0cd11d",
+  "DayEnvironmentHDRI022": "edbc6a5a4377183efc6f7d85a6c3b8ededf651f3f554c8ac06c9d85aa31d1aa4",
+  "DayEnvironmentHDRI025": "2e99add9370f694076535c1f8c97ec22b932a8129b29044e4c5f6963a75f1e81",
+  "DayEnvironmentHDRI026": "3cc90cce686293350f37e988a39bbd032d53a87954394f1a0ad2350b70f834de",
+  "DayEnvironmentHDRI027": "4e98c4cc7d30463aa33c6b88832566409412091f8442a81dc8ac81a7522cb603",
+  "DayEnvironmentHDRI028": "2e17e03fe7b7613c968c95f0a3434da08a0524ab50b993ca3dd0710659fee108",
+  "DayEnvironmentHDRI030": "679d2979fd81c4b20708cb340ca2cbf94fc1485426fd5e03b27900c7f3d4da96",
+  "DayEnvironmentHDRI032": "a7c4c211b79c75df64945d20e975de533b54260880722a4e044179729f7c347f",
+  "DayEnvironmentHDRI033": "ad5e07cec9253895b797a6c25ac740b4c4ee443215d79cd5cad99384d59a15bf",
+  "DayEnvironmentHDRI034": "28c55ee905622ae5e736db02964e686afc4beea6252bf061dc275e8713b401f6",
+  "DayEnvironmentHDRI036": "264d90d48a78337eded139d9c45617b70f66cf4ff8711a557d040eaa34ff75f7",
+  "DayEnvironmentHDRI037": "1d401b2b7a6dbb8ffbdf9357a9b01dfcd62d78ad05d67c43ee1128859cdf484a",
+  "DayEnvironmentHDRI038": "a50f20ddfee2975a18ecf607eaa58afe79481cd52d84a8714e2d64b181b2b710",
+  "DayEnvironmentHDRI039": "343881f2f7a31ddb3b4d1d56351d3f306b21625bb585ffc197167a6520ab106b",
+  "DayEnvironmentHDRI040": "a9d2c6fbff21422750f9befde5294861608a54cf06981f9080a4ec06ff210e4c",
+  "DayEnvironmentHDRI041": "ffa4f3f45025f32c9ef2a72e550248f5dcb14d240d96b0f5a049cf89a67afb8e",
+  "DayEnvironmentHDRI042": "e2385329690cff9e87f93f6ab2f59744be41ff8b7838f51caa55e4e8e51b7841",
+  "DayEnvironmentHDRI043": "96c7d1700333deb1fb99a0cd46d5bec4e0b3fe620e1a4ad0332dc72b248aa466",
+  "DayEnvironmentHDRI044": "c573b23a87e8edd10fcf538e1cfb8753570def0f33d73d23725db6d81ed3f6c3",
+  "DayEnvironmentHDRI045": "80a8b5e86ab4467f067522843e0cbf952903356da7aa560c4b6ad2da60402ac8",
+  "DayEnvironmentHDRI046": "cb1170143c4ec7a64feeeafa3bb9e2601957a911454d586904b6fbbd4483ef9d",
+  "DayEnvironmentHDRI047": "eac8765044216720eb26ed4dbd27e0fd869eed39300af7321c10b9b36684a233",
+  "DayEnvironmentHDRI048": "f3a34c2329c19c888bd55402b0b20f6624f8300b59cf3c05a4809fa664b0d56f",
+  "DayEnvironmentHDRI049": "327cf00342db8cbc7fe6a4d3c459aaa7d737b033cd8593880e18a936d7ade653",
+  "DayEnvironmentHDRI051": "1148d6728611933a543d3ae99bb9afbfff0afefe7bc15cb59c523924c970ff74",
+  "DayEnvironmentHDRI052": "2df2e879f9ac7f7b9e8314022c5bdb62b66d4a94b084476914186e9d81cbf86e",
+  "DayEnvironmentHDRI053": "ad7899d73c7cb8eb5c0eab2635efac0af54943019ca1b1477a4a707570843ab1",
+  "DayEnvironmentHDRI054": "fa6e7e7512f06ec0fd90be1b8100dac095f25a9a26e08f50cbf077ed4e57b51c",
+  "DayEnvironmentHDRI055": "92ecae77442ae08c57aeb6da8e8ac55a0d196f04289221a585bef3ea664f2b54",
+  "DayEnvironmentHDRI056": "fad3acf54488a10c90123d6911ed676908c0b100fe11379d7c95b6d103701c92",
+  "DayEnvironmentHDRI058": "5bbdb54017ea3984b29549606760d54294667fd3b289558540f1ffd94958baff",
+  "DayEnvironmentHDRI062": "0e4ee9f3af3620b646140c93e9e8ef95df96b31639267b2c68f3e68a71b3d2e5",
+  "DayEnvironmentHDRI065": "b12dce86c6558ba3f253c8ae306fa8d40921e9f334c0b93c287c3c3b579514f0",
+  "DayEnvironmentHDRI066": "64c8ce6f5967b05d4e466b6c992f247fb497c4bcf26a83d18f756f6c4de5423f",
+  "DayEnvironmentHDRI067": "d57c43a19b7ccf0ff560e7e806fad6e480476aa31ac6272024175a173d215434",
+  "DayEnvironmentHDRI068": "9809419258a35428bd00fcdf8233d199e1407648d6f1f0296c90987504c6f87f",
+  "DayEnvironmentHDRI069": "4750122f2049ef357006da393029de296f69693f96a3128d394a8b54b306b77d",
+  "DayEnvironmentHDRI070": "814264cc3222c69c986839c6987bcd8058285fe62e8e25afd01ce50dacca09b6",
+  "DayEnvironmentHDRI072": "26bf80c35bcb33f6810dd6ab678f480936ef280012baed24df27b8ecf981db29",
+  "DayEnvironmentHDRI073": "10f2fa43d28973f7868e1ae5c8380570154c53fd6322a99b826202d4ed31bb9b",
+  "DayEnvironmentHDRI075": "3201915e6f656ec95b76090af3e145705a20b422d0d4ba00ddc15220fc5cc530",
+  "DayEnvironmentHDRI077": "ac11b729980f04e587644e37faa7b73532482949387b28de0c096b29d7d93daa",
+  "DayEnvironmentHDRI078": "b6f6c493fe9ba5d1c02748d57a6fec36a8f9a21a94d42e622f8ea6ab953bcd6f",
+  "DayEnvironmentHDRI082": "157d4a4b7962ab6c61c899e85557cdbe4464a4d3d8773a6085026fa50d378ebd",
+  "DayEnvironmentHDRI083": "7afa870b5cd4fa1b72f1a0440b0ec0d2a6792c566d26570f0ab94f66100d8248",
+  "DayEnvironmentHDRI084": "484a6f7e75629d0f5b9db54136fd4b8785fa2470a0acd9c26425ad5ecdadf362",
+  "DayEnvironmentHDRI085": "8d8712e37a22c0350663b23aa86717b23001c12442d4c27ea0b1800c3f445a38",
+  "DayEnvironmentHDRI086": "3938a2336488e7a5ad24e8fc16d81e2066782ba6a47c81e4ed221a3674f496ab",
+  "DayEnvironmentHDRI087": "c8aa2fd01724b3d7dd53c6601e9691aff93c97cc6e4e8f7dd3e3d240e0b14552",
+  "DayEnvironmentHDRI088": "bb685d2d11dde293ae06492533badfc370f9e9fb5c73ef783fc30a44da0ad81c",
+  "DayEnvironmentHDRI089": "7c4c01a2956bac60075447dd797bbaecac0a3bdabf8a648a83171b740bfbe276",
+  "DayEnvironmentHDRI090": "8ca22face5e13a1082e207a42292c2a15b12504ee69549dbe899f2463c12f18e",
+  "DayEnvironmentHDRI093": "659649202b7acdc54020bb904aa9ab4210c42f84ec7229262a9fc1621e5abfa3",
+  "DayEnvironmentHDRI094": "bcc8751ecc2664d5ee68795b5b5d89374d03346759a62f1c10c8bd3be6e13767",
+  "DayEnvironmentHDRI097": "d070d303e93d57c8d3f12256e638c2bf8f7efe2ad308ab4fcf91ecdbeb8749d0",
+  "DayEnvironmentHDRI099": "265f8224837c9b816fd5b1b771089679a736d11e83b57bf3de22a74e519faa83",
+  "DayEnvironmentHDRI100": "3d82e3907a3f61c9092c0a7c7b8c48927ac213d593453177a27d11a09fb7be96",
+  "DayEnvironmentHDRI101": "db29eff8c5752bc5d11eb45348c94ce933940e0656f6e4c35f0c1037c421392b",
+  "DayEnvironmentHDRI102": "87accd37bd7bd74dbd279a20a5bf74c0d9f308050bb454224a0cdfe6168c9827",
+  "DayEnvironmentHDRI109": "5f513c8a3806db8cf335d1d8300b9542a416eb0c8afb6c5ef73f613035bd01ce",
+  "DayEnvironmentHDRI113": "334c77a5146989e0def599945107603b294944b96ee6a03c5d70effb21487c05",
+  "DayEnvironmentHDRI114": "f5d24c0efd5dba49f2a20ebbf8de162c2380b570f3be36acc334bb3c270e64bc",
+  "DaySkyHDRI013B": "45797db104c658e6cefb3d63e7645749dd5b136490c2341233371d9db0e5aeea",
+  "DaySkyHDRI059A": "ac53bb36bb4094dad34b0dd3fd835a2de2a1febdd1ec4dd8b693135ae537c252",
+  "EveningEnvironmentHDRI001": "493e9d8130a0829f74ffa96b9eab88e811ae975d91ff0f79540b515ee3accad3",
+  "EveningEnvironmentHDRI002": "a8d14c8f585f53d50b0e5b15cc745d72156b340212a037c1fe61548836f5a40f",
+  "EveningSkyHDRI008A": "0a178260ad591638334d26b3b0a1072925680f2908d6334739339599eed2439b",
+  "EveningSkyHDRI018B": "cced8101ebd69d82d3fd84f0bcd5ab1efccb9daef1f4093151e95998e5c6f3dd",
+  "EveningSkyHDRI026B": "254dac77419883700bc08597f82456b0283521e00fc7a6a4057027ffd1f6394d",
+  "EveningSkyHDRI027A": "832b5355fa30a6a46db6583609a32020b4866cf8ac3491430acf86b7dba05cc9",
+  "EveningSkyHDRI043A": "2cb7e1fe7b324ecee2600290d91a224e50437304e544d03db2aec1b5803326cf",
+  "IndoorEnvironmentHDRI003": "930013daae8a50e05dfe8f7a373ae8fa3e5c465e3e560d632e24ef01ab6e8c68",
+  "IndoorEnvironmentHDRI004": "402112dad52e5a2ee98c358f8dbf05ae6fcd74366a153fad355843b53a968ff8",
+  "IndoorEnvironmentHDRI007": "748b014769cccfa6d6cf3caa05678eb4c27f1c8a3a60d90cc8c7906f5ed10ddf",
+  "IndoorEnvironmentHDRI011": "2a418d91e1b059cf3320d7645066e0c20531d2c98e9ed1c26e199f3646d54c80",
+  "IndoorEnvironmentHDRI016": "40d9b1c831f9f455248cca33e337d1def9419b735f637f2ae494e744888cb9d7",
+  "IndoorEnvironmentHDRI018": "91ad562ba292d98b138b034d17322d688e4b3f7f61734d03e7be4c0ef8663355",
+  "NightEnvironmentHDRI002": "5251f2dcf07b46ef19af185f031be9cfe8ea11ce98e8a5343b4096dfe7c37878",
+  "NightEnvironmentHDRI008": "06a993a4e7d826066834bb4acdbf02958e51f6e29bf8461b8f97c5048dad8e70",
+  "NightEnvironmentHDRI010": "b74126da462627d69af5318c77ed00f39b19701228120bb73a27aa759f94b014",
+  "NightEnvironmentHDRI011": "b502f85187dae743eb16cca9a32c3311716e8add5c47c94d9b76c16700c97470",
+  "NightSkyHDRI001": "b413280f8184be187bdb7d558d612a7de5bbbf6349d88f21ccc9192a0a4e71b6",
+  "NightSkyHDRI002": "dc97341212145c0e8c6768018839d3a8809e9c08201e76647da3a97625bd31a9",
+  "NightSkyHDRI003": "6231e24d9bf5d418635b2a093f775fc9125ffee42e24da83dc00a40df5ceb1c4",
+  "NightSkyHDRI005": "76e5418707e3eaf301ee5cfd207420d197df43b89b23fd15310d6af87837cde9",
+  "NightSkyHDRI008": "f76a480633a2f57801b1a131598035d6c134ae0e727b93c547efea5476220eed",
+  "NightSkyHDRI009": "7d544f4c6374db9910bbf296e669bfd2113791d6be231e157cb3337aaaf9957c",
+  "NightSkyHDRI010": "c93e9d13085a3ed623ccd25c8fd98b4db10a0ea78d3ee257cf3aa3fdc658fb35",
+  "NightSkyHDRI011": "50a9248b861a35b4b27739fb869eb3df1e6ed84b0f64adb0b51eef83bfd91f41",
+  "NightSkyHDRI012": "fc3391102e0a41c3a0b025904a129ec5f087ab9b4286750249618d24e601df1c",
+  "NightSkyHDRI013": "92b9cdd89c1d831d289daa8600316848eafa7e0b4337e9c7440082c45ade3e7c",
+  "NightSkyHDRI014": "8cb7b16af5505053988753ce331563b1b787235cf1da58ae3451446a7cecdb61",
+  "NightSkyHDRI015": "70401490d933d3014a8eb3009cede6900f7b7c81ddacce1b23d2d7f089df29e1",
+  "NightSkyHDRI016A": "96c6b22c68b3c8e3e2d70821ba7af51b5ae9d60860e45344681b3a923bf88181"
+ },
+ "scope": "Same-place low-resolution screen; flags candidates, never certifies independence."
+}

@@ -4,7 +4,7 @@
 #
 #   scripts/genfill_setup.sh            # .venv + packages + Wan2.1-VACE-1.3B (about 25 GB) into models/genfill
 #
-# Then, in the app: File > Model packages > AI fill v3 > Download (the LoRA and brightness.json), and
+# Then, in the app: File > Model packages > RUDRA AI fill v5 > Download (its LoRA; 1.5 runs v5 only), and
 # Deliver > AI fill > Setup… points at this folder if the app is not inside it. On a Mac the fill runs
 # on the GPU through Metal (PyTorch MPS) in float32; 16 GB of memory is the least, 32 GB is comfortable.
 set -euo pipefail

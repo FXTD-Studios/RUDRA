@@ -63,6 +63,8 @@ Result<std::pair<PlanarBuffer, PlanarBuffer>> master_to_pq(const PlanarBuffer& r
 
 // BT.2100 HLG, float64.
 double hlg_oetf(double scene) noexcept;
+// Normalized HLG Rec.2020 codes to display light at the selected peak (zero black).
+PlanarBuffer hlg_display_nits(const PlanarBuffer& code, double peak_nits);
 
 // profiles.PROFILES: what ffmpeg is told for each delivery profile.
 struct DeliveryProfile {

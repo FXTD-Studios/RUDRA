@@ -1,0 +1,69 @@
+{
+  "name": "step28_frame_stacking_1_5",
+  "purpose": "RUDRA 1.5 Step 28: recover real precision from the frames of a shot. A sky or wall seen in many frames carries different noise and rounding in each; aligned and averaged, those frames measure the picture more finely than any one frame. Unlike Step 27's smoothing this adds measurement, not invention, and every output pixel is kept inside the source's own quantisation interval, so re-rounding the result gives the source back (Ahmed, 10 Dec 2026: 'we want everything as true as we can').",
+  "registered": "2026-12-10, before any Step 28 code ran on real frames and before any scoring",
+  "registered_before_scoring": true,
+  "status": "closed: not chosen 2026-12-10 19:30 (reports/step28/choose.md): no setting passed the val guards, so by the registered rule the gate was not run; 1.5 keeps today's path",
+  "lessons_carried_from_step27": [
+    "development data must include real deeper-than-8-bit sources: here 10-bit HEVC renders of the camera-move truth, not 8-bit stand-ins",
+    "the primary measure is error against a known higher-precision reference, not a banding index (Step 27's undithered CAMBI rewarded source noise and punished any smoothing)",
+    "grain must survive: the strict interval bounds every change to half a source code, so grain larger than that stays"
+  ],
+  "base": "the shipping 1.5 path ('today'): frames decoded as the app decodes them (8-bit as 8-bit, 10-bit and deeper at 16 bits); Step 15 on 8-bit sources (deblock auto on lossy, deband tau 1.5, temporal s 0.5 on lossy video); the analytic route; the 10-bit writers dither",
+  "method": {
+    "where": "on the decoded SDR, before Step 15's deband and the Source curve (both routes: the analytic route and the SDR the learned ACES 2.0 model reads). When stacking is on, Step 15's temporal denoise is skipped (stacking supersedes it); deblock and deband stay as today",
+    "align": "for frame t and each neighbour n = t-K..t+K (n != t, inside the shot): dense optical flow on the luma (OpenCV DIS, preset MEDIUM, one thread, deterministic) t->n and n->t at the frame's size; the neighbour warped onto t (bilinear remap); a pixel is valid where the forward-backward error |F(x) + B(x + F(x))| < 1 px and the warp lands inside the frame",
+    "weight": "w = valid * exp(-(d / sigma)^2), d = the 3x3 mean over the three channels of |warped - x_t| in 8-bit code units",
+    "combine": "y = (x_t + sum_n w_n warped_n) / (1 + sum_n w_n), per channel",
+    "interval": "strict, always on: y clipped to x_t +- 0.5 source code (x (1 - 1e-6), just inside the cell, so the round trip is exact) per RGB channel (0.5 for 8-bit; 0.5 x 255 / 1023 8-bit units for 10-bit; by the probed pixel format's bits). Re-rounding y to the source depth gives the decoded source back. The cell is applied in RGB, approximating the codec's YUV cell; the round trip is checked in RGB",
+    "grid": {
+      "K": [
+        2,
+        4
+      ],
+      "sigma_codes": [
+        0.75,
+        1.5
+      ]
+    },
+    "cuts": "a shot cut ends the window (the app's shot boundaries; the study's clips are single shots)",
+    "chosen_on": "the camera-move val clips only: the lowest mean RMS error against the reference over all pixels and variants (primary), among settings whose (a) motion-pixel RMS is no higher than today's + 0.02 codes, (b) PU21 at -3 and +3 EV no more than 0.05 dB below today's, (c) flicker T p95 no more than today's + 0.005; ties (4 decimals) to the smaller K, then the smaller sigma"
+  },
+  "development_data": {
+    "clips": "G:/datasets/corpora/rudra_1_5_mix2 moves: val split to choose, test split for the gate; every frame of each clip in order (video_manifest_split.jsonl)",
+    "reference": "a higher-precision SDR from the clip's HDR truth: BT.709 nits, scaled by one gain per clip that matches the corpus SDR's median mid-tone, then BT.1886 inverse (code = (Y / 203 / gain)^(1/2.4), clipped), kept in float. It is the picture the variants are made from, so it is exactly what the variants lost",
+    "variants": "the reference sequence at 960 wide, made the way sources reach the app: png8 (rounded to 8 bits), png10 (rounded to 10 bits), x264_8bit at 0.12 bits per pixel, x265_10bit at 0.05 and at 0.12 bits per pixel (main10); decoded as the app decodes them",
+    "why_moves": "the camera moves make each frame sample the scene at a different sub-pixel position and rounding, so even a lossless rounded sequence carries recoverable precision; and they test alignment"
+  },
+  "measures": {
+    "precision_primary": "RMS error against the reference, in 8-bit code units, over every pixel of every frame (borders of 8 px excluded)",
+    "motion_guard": "the same RMS on motion pixels: flow magnitude > 2 px to the nearest neighbour or flow-invalid for more than half the neighbours",
+    "detail": "PU21-PSNR at -3 and +3 EV of the analytic master against the HDR truth on the clip's middle frame (tools/step9_baselines.score after tools/step10_baselines.fit), 960 wide",
+    "flicker": "tools/step10_flicker.Meter T p95 on the analytic master over every frame",
+    "round_trip": "share of pixels whose output re-rounds to the decoded source code (must be 1.0)"
+  },
+  "gate": {
+    "rule": "ALL of: (1) precision on the camera-move test clips: chosen minus today RMS, mean per clip over variants, bootstrap over clips (20,000 draws, seed 20261211), upper end below 0; (2) the same on the 10-bit variants alone, upper end below 0 (the case 07V is); (3) motion pixels: chosen minus today, upper end at or below +0.02 codes; (4) detail on the test clips: PU21 at -3 and +3 EV, lower ends above -0.1 dB; (5) the ten check shots: flicker T p95 no more than today's + 0.01 on each, round trip 1.0 on each; (6) stacking off: masters bit-identical to today's; (7) same input, same output",
+    "reported": "per variant tables; a review sheet of 07V at -3 EV (gradient removed, residual amplified), today vs chosen; the dithered banding index on the check shots (reported only); time per frame; the share of pixels changed and by how much",
+    "fallback": "fail: 1.5 keeps today's path. A pass only on 8-bit variants ships for 8-bit sources only if (1), (3), (4), (5), (6) pass on them"
+  },
+  "after_pass": "core: the stacker before Step 15's deband in the analytic route and before the learned model's input (the reference is tools/step28_stack.py; tests hold the C++ to it); needs the frame engine to read K frames around the one shown (playback: off while playing, on when paused and in masters); provenance in the master: 'frame stacking K, sigma'; release notes",
+  "code": "tools/step28_stack.py, tools/step28_study.py, tests/test_step28_1_5.py, tmp/STEP28.ps1",
+  "compute": "CPU (Windows)",
+  "clarification_2026_12_10_before_scoring": {
+    "round_trip": "measured as the share of samples inside the decoded value's own cell, |y - x| < half a source code. A 10-bit video decoded from YUV to RGB is not on the RGB code grid, so 're-rounds to the decoded source code' is undefined there; on grid sources (PNG, stills) the two are the same. Found in the synthetic smoke test (no real frame), before any collection",
+    "smoke_test": "synthetic panning gradient only: RMS vs reference today -> K4 s1.5: png8 0.182 -> 0.150, png10 0.072 -> 0.033, x264_8bit 0.852 -> 0.779, x265_10bit 0.12 bpp 0.417 -> 0.404, 0.05 bpp 0.847 -> 0.847"
+  },
+  "result_2026_12_10": {
+    "val": "88 camera-move val clips, every frame, 5 variants. Mean over variants, setting minus today: RMS -0.003 to -0.007 codes; PU21 -0.075 to -0.100 dB at -3 EV and -0.102 to -0.141 at +3 (guard: no worse than -0.05); flicker +0.0003 to +0.0006 stop",
+    "by_variant": {
+      "png8": "K2 s0.75: RMS -0.007, PU -0.10 / -0.13; K4 s1.5: RMS +0.037, PU -0.25 / -0.35",
+      "png10": "RMS +0.025 to +0.034 (today 0.065), PU -0.40 to -0.59",
+      "x264_8bit": "RMS -0.033 to -0.061 (today 3.19), PU +0.07 to +0.16, flicker +0.003 to +0.006",
+      "x265_10bit 0.05 bpp": "RMS -0.008 to -0.013 (today 4.78), PU +0.02 to +0.03, flicker -0.001 to -0.002",
+      "x265_10bit 0.12 bpp": "RMS -0.009 to -0.015 (today 3.09), PU +0.03 to +0.05, flicker -0.002 to -0.003"
+    },
+    "reading": "On lossless sources stacking hurts: the bilinear warp that aligns a neighbour resamples it, and that resampling error is larger than the rounding error there is to recover (0.26 codes at 8 bits, 0.065 at 10). On compressed sources it helps a little: the codec's noise is far larger than the warp's error, and averaging it lowers both the error and the flicker. The gain there is small (at most 0.06 codes, 2 % of x264's 3.2-code error; 0.3 % on 10-bit HEVC) and overlaps the shipped motion clean, which already averages a compressed shot over time.",
+    "not_done": "no scope or setting was changed after seeing these numbers; a 'compressed sources only' stacker would be a new registration with fresh clips, and its expected gain is small"
+  }
+}

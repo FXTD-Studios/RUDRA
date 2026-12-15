@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Secondary diagnostic on stored mix2 val shipped lossless outputs, excluding Tears of Steel. Reproduce unchanged clipped gate via Python QaMeter then partition the same pairs by unclipped paired HDR truth at analysis resolution, no motion compensation. Static proxy requires all RGB channel deltas <=0.01 stop over entire 3x3 neighborhood with 0.005 nit floor. Changing if central truth luminance delta >0.10 stop. Others unknown. Include signed log-luminance delta residual.",
+ "pass": "Require exact historical raw p95 (6 significant digits), partition counts sum to legacy, >=1000 comparisons for measured strata, static output p95 <=0.10 stop. Count changing pixels and errors separately. Inject 0.20 stop pulse at flat SDR white to require static FAIL; changing truth with identical output motion is scene change, not a static pass; ambiguous truth stays unknown. No causal assertion or revised gate."
+}

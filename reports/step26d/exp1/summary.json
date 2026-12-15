@@ -1,0 +1,224 @@
+{
+ "set": {
+  "version": 2,
+  "radius": 8,
+  "tau": 3.5,
+  "align_px": 0.0,
+  "fb_max_px": 1.0,
+  "motion_min_px": 0.5,
+  "smooth_px": 1.0,
+  "two_lo": 0.15,
+  "two_hi": 0.35,
+  "protect_max": 0.25,
+  "c_blur_px": 2.0,
+  "feat_max": 800,
+  "feat_quality": 0.005,
+  "feat_min_dist": 6,
+  "ransac_px": 1.0
+ },
+ "set_sha": "90f12eca45c9ffc3",
+ "composites_val": {
+  "clips": {
+   "with_pane": 49,
+   "without_pane": 11,
+   "26b_shot_check_off": 1
+  },
+  "base_alignment_stop": {
+   "H_ecc": {
+    "pane": 0.07192197012691,
+    "outside": 0.06742227005384455
+   },
+   "H_feat": {
+    "pane": 0.05887416711227437,
+    "outside": 0.05656349988378157
+   },
+   "F_dis": {
+    "pane": 0.11614685732592266,
+    "outside": 0.07144519432482345
+   },
+   "hybrid": {
+    "pane": 0.08098392323859677,
+    "outside": 0.060459694217823746
+   }
+  },
+  "removal": {
+   "err_master": 0.5400873160500781,
+   "err_26b": 0.4126024354088739,
+   "err_gated": 0.5137396202065777,
+   "ratio_26b": 0.7639550553166786,
+   "ratio_gated": 0.9512158588796458,
+   "improved_26b": 0.9795918367346939,
+   "improved_gated": 0.9795918367346939,
+   "share_of_26b_gain_kept": 0.20667310281015858
+  },
+  "confidence": {
+   "visible_reflection_C_over_0.5": 0.24442202762526402,
+   "outside_pane_C_over_0.5": 0.03976587715778674,
+   "no_pane_window_C_over_0.5": 0.05028983956508046
+  },
+  "no_pane_change": {
+   "26b": 0.02372558041703785,
+   "gated": 0.001824834219730939
+  }
+ },
+ "real": {
+  "FoodMarket": {
+   "change_26b": 0.7329684880872568,
+   "over01_26b": 0.7477457258563249,
+   "over01_gated": 0.060917768867077615,
+   "C_over_0_5": 0.007235621521335808,
+   "change_gated": 0.022787369050395984,
+   "unexplained": {
+    "H_ecc": 0.45604122688473275,
+    "H_feat": 0.430515574826194,
+    "F_dis": 0.20925843875921638,
+    "hybrid": 0.16311618792087543
+   },
+   "classes": {
+    "static": 0.583538098881642,
+    "scene": 0.25334571301937103,
+    "invalid": 0.06250238154704373,
+    "two": 0.1006138059310615
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": null
+  },
+  "FoodMarket_hyb0": {
+   "err_gated": 1.4603707020481427,
+   "quiet_change_gated": 0.06485659314785153,
+   "err_master": 1.4910192067424457,
+   "err_26b": 1.2343984345595043,
+   "vis_C_over_0_5": 0.03982070503652446,
+   "quiet_change_26b": 1.1516483562688034,
+   "unexplained": {
+    "H_ecc": 0.5503421591737202,
+    "H_feat": 0.5307245648640143,
+    "F_dis": 0.4672429705219147,
+    "hybrid": 0.36849321012619446
+   },
+   "classes": {
+    "static": 0.479068656762441,
+    "scene": 0.15243813892205557,
+    "invalid": 0.2103462841672202,
+    "two": 0.15814692868540683
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": "tif_0000000_adams_place_bridge_4k_00004.png"
+  },
+  "SquareAndTimelapse": {
+   "change_26b": 1.2392793521285057,
+   "C_over_0_5": 0.13125511201548068,
+   "change_gated": 0.14686520118266344,
+   "over01_gated": 0.28841043748877854,
+   "over01_26b": 0.7424746144792228,
+   "unexplained": {
+    "H_ecc": 0.553229926580621,
+    "H_feat": 0.5419999152708118,
+    "F_dis": 0.40277070610254745,
+    "hybrid": 0.3429528613744018
+   },
+   "classes": {
+    "static": 0.47945555051167804,
+    "scene": 0.17759159207344055,
+    "invalid": 0.07159055396914482,
+    "two": 0.2713623071710269
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": null
+  },
+  "SquareAndTimelapse_hyb0": {
+   "err_26b": 1.4053026735782623,
+   "err_gated": 1.0628432109951973,
+   "quiet_change_26b": 1.5025317817926407,
+   "err_master": 1.08660855392615,
+   "quiet_change_gated": 0.32859927726288635,
+   "vis_C_over_0_5": 0.12554415740989014,
+   "unexplained": {
+    "H_ecc": 0.5551557688124981,
+    "H_feat": 0.546329848506769,
+    "F_dis": 0.42889605159547833,
+    "hybrid": 0.35996304887951663
+   },
+   "classes": {
+    "static": 0.4737970506151517,
+    "scene": 0.16623990486065546,
+    "invalid": 0.07860145873079698,
+    "two": 0.2813615910708904
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": "tif_0000000_adams_place_bridge_4k_00004.png"
+  },
+  "SquareAndTimelapse_hyb1": {
+   "err_gated": 2.2274139722188315,
+   "quiet_change_26b": 1.7595407485961914,
+   "vis_C_over_0_5": 0.1417383402322366,
+   "err_master": 2.278691738843918,
+   "quiet_change_gated": 0.40591123700141907,
+   "err_26b": 2.074200784166654,
+   "unexplained": {
+    "H_ecc": 0.701210790906022,
+    "H_feat": 0.700118871275691,
+    "F_dis": 0.5858104374242522,
+    "hybrid": 0.516095476094617
+   },
+   "classes": {
+    "static": 0.313843984156847,
+    "scene": 0.17006054210166135,
+    "invalid": 0.18368123658001423,
+    "two": 0.3324142396450043
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": "tif_0000001_aerodynamics_workshop_4k_00004.png"
+  },
+  "TunnelFlag": {
+   "change_26b": 1.5739864135781925,
+   "over01_gated": 0.27526482733856006,
+   "change_gated": 0.08582893417527278,
+   "over01_26b": 0.760731242643685,
+   "C_over_0_5": 0.0095856524427953,
+   "unexplained": {
+    "H_ecc": 0.693964783772817,
+    "H_feat": 0.5670905691085723,
+    "F_dis": 0.5480974681895635,
+    "hybrid": 0.41074594368526124
+   },
+   "classes": {
+    "static": 0.4461142544945081,
+    "scene": 0.14313980347166458,
+    "invalid": 0.17078826762735844,
+    "two": 0.23995768030484518
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": null
+  },
+  "TunnelFlag_hyb0": {
+   "err_master": 0.37308985491593677,
+   "err_gated": 0.3866041327516238,
+   "err_26b": 1.0260896161198616,
+   "quiet_change_gated": 0.10133191073934238,
+   "vis_C_over_0_5": 0.014744888559994625,
+   "quiet_change_26b": 1.8890441184242566,
+   "unexplained": {
+    "H_ecc": 0.7015740258183202,
+    "H_feat": 0.577196623990922,
+    "F_dis": 0.5537281466892108,
+    "hybrid": 0.41879057212874304
+   },
+   "classes": {
+    "static": 0.436345682789882,
+    "scene": 0.14486375202735266,
+    "invalid": 0.17388422321528196,
+    "two": 0.24490635034938654
+   },
+   "frames": 96,
+   "measured_every": 4,
+   "reflection_src": "tif_0000000_adams_place_bridge_4k_00004.png"
+  }
+ }
+}

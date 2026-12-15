@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <cstdint>
 #include <cstring>
@@ -120,20 +121,49 @@ int main(int argc, char** argv) {
     // the probe fails as it does on a parity miss.
     QCommandLineOption budget_opt("budget", "native/bench/latency_budgets.json: fail a timed pass over its control_latency budget", "file");
     QCommandLineOption machine_opt("machine", "the budget file's machine label (e.g. rtx4080s-win)", "label");
-    cli.addOptions({api_opt, golden_opt, report_opt, bench_opt, budget_opt, machine_opt});
+    // 7 Dec 2026 (row 53): --api d3d12 stopped inside the NVIDIA driver before it printed anything. --trace says each
+    // step on stderr, flushed, before it runs and each case's result after it, so the last line is where it stopped;
+    // --skip leaves out cases by name and --only keeps only those (the reductions and the static hold always run).
+    QCommandLineOption trace_opt("trace", "say each step on stderr before it runs (the last line is where a crash was)");
+    QCommandLineOption skip_opt("skip", "leave out every case whose name contains this text", "text");
+    QCommandLineOption only_opt("only", "run only the cases whose name contains this text (and the reductions and the hold)", "text");
+    QCommandLineOption no_ts_opt("no-timestamps", "make the device without GPU timestamps, as the app's viewer does");
+    // 9 Dec 2026 (row 69): on Direct3D 12 the run stopped in the NVIDIA driver once it had made every check (158),
+    // at the static hold; any four checks fewer and it finished. Each check makes its own textures, bindings and
+    // pipeline, so the hold and the timings now get a device of their own (--one-device keeps the old way, to
+    // look for what fills up), and --debug-layer turns on Direct3D's debug layer for that search.
+    QCommandLineOption one_device_opt("one-device", "run the static hold and the timings on the same device as the checks");
+    QCommandLineOption debug_layer_opt("debug-layer", "Direct3D's debug layer (D3D12, D3D11; needs Windows' Graphics Tools)");
+    cli.addOptions({api_opt, golden_opt, report_opt, bench_opt, budget_opt, machine_opt, trace_opt, skip_opt, only_opt, no_ts_opt,
+                    one_device_opt, debug_layer_opt});
     cli.process(app);
+    const bool tracing = cli.isSet(trace_opt);
+    const QString skip = cli.value(skip_opt), only = cli.value(only_opt);
+    auto trace = [tracing](const std::string& what) {
+        if (!tracing) return;
+        std::fprintf(stderr, "rudra-gpu-parity: %s\n", what.c_str());
+        std::fflush(stderr);
+    };
+    auto skipped = [&skip, &only](const std::string& label) {
+        const QString l = QString::fromStdString(label);
+        return (!skip.isEmpty() && l.contains(skip)) || (!only.isEmpty() && !l.contains(only));
+    };
+    auto verdict = [](bool ok, const std::string& what) { return std::string(ok ? "  pass " : "  FAIL ") + what; };
+    auto num = [](double v) { return QString::number(v, 'e', 2).toStdString(); };
 
     const QString a = cli.value(api_opt).toLower();
     const GpuApi api = a == "d3d12" ? GpuApi::D3D12 : a == "d3d11" ? GpuApi::D3D11 : a == "metal" ? GpuApi::Metal
                      : a == "vulkan" ? GpuApi::Vulkan : a == "gl" ? GpuApi::OpenGL : GpuApi::Auto;
     QTextStream out(stdout);
-    auto gpu = GpuCompositor::create(api);
+    trace("creating the GPU compositor (" + a.toStdString() + (cli.isSet(no_ts_opt) ? ", no timestamps)" : ")"));
+    auto gpu = GpuCompositor::create(api, !cli.isSet(no_ts_opt), cli.isSet(debug_layer_opt));
     if (!gpu) {
         out << "rudra-gpu-parity: " << QString::fromStdString(gpu.error().message) << " "
             << QString::fromStdString(gpu.error().detail) << "\n";
         return 2;
     }
     const auto info = (*gpu)->info();
+    trace("created: " + info.backend + " on " + info.device);
 
     const fs::path dir = cli.value(golden_opt).toStdString();
     std::ifstream in(dir / "index.json");
@@ -187,10 +217,19 @@ int main(int argc, char** argv) {
         // Roadmap 3.1: the source curve rides the CurveHead's path with one knot
         // per code; the shader's 72-vec4 buffer and curveLog2 must read it as
         // the CPU does. Three curves, on top of the frame's own head.
-        for (SourceCurve s : {SourceCurve::Hable, SourceCurve::CameraLog, SourceCurve::Bt1886}) {   // BT.1886: the default since 13 Oct 2026
+        // 7 Dec 2026: the BT.1886 shoulder (the default since 1.3.3), whose baseline keeps its hue (row 21b, the
+        // shader's hueKept), read both ways.
+        for (SourceCurve s : {SourceCurve::Hable, SourceCurve::CameraLog, SourceCurve::Bt1886, SourceCurve::Bt1886Shoulder}) {
             CompositeParams p;
             p.source = s;
             cases.emplace_back(name + " source " + std::string(source_curve_id(s)), p);
+            python.emplace_back();
+        }
+        {
+            CompositeParams p;
+            p.source = SourceCurve::Bt1886Shoulder;
+            p.own_codes = true;
+            cases.emplace_back(name + " source bt1886_shoulder own codes", p);
             python.emplace_back();
         }
         // Roadmap 3.2: three anchors over the filmic curve, the same knot path.
@@ -233,6 +272,8 @@ int main(int argc, char** argv) {
 
         for (std::size_t k = 0; k < cases.size(); ++k) {
             const auto& [label, p] = cases[k];
+            if (skipped(label)) continue;
+            trace("composite " + label);
             const auto ref = composite(sdr, fields, sc, model, p);
             auto g32 = (*gpu)->composite(sdr, fields, sc, model, p, GpuPrecision::Fp32);
             auto g16 = (*gpu)->composite(sdr, fields, sc, model, p, GpuPrecision::Fp16);
@@ -253,6 +294,7 @@ int main(int argc, char** argv) {
                     r.py_abs = std::max(r.py_abs, std::abs(double(got32[i]) - double(python[k].span()[i])));
             }
             rows.push_back(r);
+            trace(verdict(r.ok(), label + " fp32 max|d| " + num(r.f32_abs) + " fp16 ulp " + std::to_string(r.f16_ulp)));
         }
     }
 
@@ -350,6 +392,8 @@ int main(int argc, char** argv) {
             frame_views.emplace_back("painted mask tint", t);
         }
         for (const auto& [vname, vp] : frame_views) {
+            if (skipped(name + " " + vname)) continue;
+            trace("view " + name + " " + vname);
             const Rgb8Image want = render_view_rgb8(m, b, vp, &sdr);
             auto got = (*gpu)->view(m, b, vp, &sdr);
             if (!got) {
@@ -364,6 +408,7 @@ int main(int argc, char** argv) {
                 r.off += d != 0;
             }
             vrows.push_back(r);
+            trace(verdict(r.ok(), r.label + " max code " + std::to_string(r.max_code)));
         }
     }
 
@@ -415,6 +460,8 @@ int main(int argc, char** argv) {
         const auto b = corrected_baseline(sdr, model.corpus_ev, sc.curve_params);
         for (const auto& [tname, t] : targets)
             for (auto [vname, vp] : hdr_views) {
+                if (skipped(name + " " + tname + " " + vname)) continue;
+                trace("hdr " + name + " " + tname + " " + vname);
                 vp.target = t;
                 const PlanarBuffer want = render_view(m, b, vp, &sdr);
                 auto g32 = (*gpu)->view_values(m, b, vp, GpuPrecision::Fp32, &sdr);
@@ -441,6 +488,7 @@ int main(int argc, char** argv) {
                     r.f16_ulp = std::max(r.f16_ulp, (pq && d16 <= kPqFloor) ? std::min(ulp, kMaxHalfUlp) : ulp);
                 }
                 hrows.push_back(r);
+                trace(verdict(r.ok(), r.label + " fp32 rel " + num(r.f32_rel) + " fp16 ulp " + std::to_string(r.f16_ulp)));
             }
     }
 
@@ -461,6 +509,7 @@ int main(int argc, char** argv) {
         const auto m = composite(sdr, fields, sc, model, CompositeParams{});
         const auto b = corrected_baseline(sdr, model.corpus_ev, sc.curve_params);
         for (const auto& [label, img] : {std::pair{std::string("model"), &m}, std::pair{std::string("baseline"), &b}}) {
+            trace("reduce " + name + " " + label);
             const Reductions want = reduce_ladder(img->buffer());
             auto got = (*gpu)->reduce(*img);
             if (!got) {
@@ -472,6 +521,7 @@ int main(int argc, char** argv) {
             r.peak_d = std::abs(double(got->peak) - double(want.peak));
             r.sum_rel = std::abs(double(got->sum) - double(want.sum)) / std::max(std::abs(double(want.sum)), 1e-30);
             rrows.push_back(r);
+            trace(verdict(r.ok(), r.label + " peak |d| " + num(r.peak_d) + " sum rel " + num(r.sum_rel)));
         }
     }
 
@@ -535,12 +585,25 @@ int main(int argc, char** argv) {
 
     // The static hold while playing (11 Oct 2026): hold.frag over a short shot
     // against ShadowSmoother::hold_pixels, frame by frame.
+    if (!cli.isSet(one_device_opt)) {   // row 69: a fresh device for the hold and the timings
+        trace("a fresh GPU device for the static hold and the timings");
+        (*gpu).reset();
+        auto fresh = GpuCompositor::create(api, !cli.isSet(no_ts_opt), cli.isSet(debug_layer_opt));
+        if (!fresh) {
+            out << "rudra-gpu-parity: " << QString::fromStdString(fresh.error().message) << "\n";
+            return 2;
+        }
+        *gpu = std::move(*fresh);
+    }
     out << "Static hold (hold.frag), against core ShadowSmoother::hold_pixels\n";
     QJsonArray jhold;
-    {
+    // 1.5 row 20: as shipped, then with bright still pixels held too (bright_still_hold).
+    for (const bool bright : {false, true}) {
+        trace(bright ? "static hold, bright still pixels too" : "static hold");
+        out << (bright ? "  bright still pixels held too (1.5 row 20)\n" : "  as shipped\n");
         const hold_case::Shot shot = hold_case::make_shot();
-        const std::vector<PlanarBuffer> want = hold_case::reference(shot);
-        auto got = (*gpu)->hold_sequence(shot.sdr, shot.hdr, hold_case::kRetention);
+        const std::vector<PlanarBuffer> want = hold_case::reference(shot, hold_case::kRetention, bright);
+        auto got = (*gpu)->hold_sequence(shot.sdr, shot.hdr, hold_case::kRetention, bright);
         if (!got) {
             out << "rudra-gpu-parity: " << QString::fromStdString(got.error().message) << "\n";
             return 2;
@@ -560,7 +623,7 @@ int main(int argc, char** argv) {
             hold_ok = hold_ok && ok;
             out << QString("  frame %1  max rel %2  max |d| %3  %4\n").arg(f).arg(worst_rel, 0, 'e', 2)
                        .arg(worst_abs, 0, 'e', 2).arg(ok ? "pass" : "FAIL");
-            jhold.append(QJsonObject{{"frame", int(f)}, {"max_rel", worst_rel}, {"max_abs", worst_abs}, {"pass", ok}});
+            jhold.append(QJsonObject{{"frame", int(f)}, {"bright_still", bright}, {"max_rel", worst_rel}, {"max_abs", worst_abs}, {"pass", ok}});
         }
         all = all && hold_ok;
         out << "  bound: " << kAtol << " + " << kRtol << " |ref|, network units\n";
@@ -594,6 +657,7 @@ int main(int argc, char** argv) {
     if (cli.isSet(bench_opt)) {
         out << "Composite pass, RGBA16F target, median of 50 after one warm-up\n";
         for (auto [w, h] : {std::pair{1920, 1080}, std::pair{3840, 2160}}) {
+            trace("bench composite " + std::to_string(w) + "x" + std::to_string(h));
             auto t = (*gpu)->benchmark(w, h, 50);
             if (!t) {
                 out << "  " << w << "x" << h << "  " << QString::fromStdString(t.error().message) << "\n";
@@ -611,6 +675,7 @@ int main(int argc, char** argv) {
         }
             out << "Composite + display pass (a slider move: RGBA32F composite, RGBA16F scRGB picture), median of 50\n";
         for (auto [w, h] : {std::pair{1920, 1080}, std::pair{3840, 2160}}) {
+            trace("bench view " + std::to_string(w) + "x" + std::to_string(h));
             auto t = (*gpu)->benchmark_view(w, h, 50);
             if (!t) {
                 out << "  " << w << "x" << h << "  " << QString::fromStdString(t.error().message) << "\n";

@@ -1,0 +1,134 @@
+{
+ "case": "provenance",
+ "encoding": {
+  "primaries": "rec2020",
+  "unit_nits": 1.0,
+  "referred": "display"
+ },
+ "mastering_peak_nits": 1000.0,
+ "cuts": null,
+ "source_transfer": null,
+ "source_primaries": null,
+ "frames": [
+  {
+   "frame_number": 0,
+   "rgb": {
+    "file": "f000.rgb.npy",
+    "shape": [
+     64,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "950ad06985cf026b0686c3ee41421bc2f4c80949c9486aab0adfa68561068272"
+   },
+   "class": {
+    "file": "f000.class.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "u1",
+    "sha256": "fb28ba59dea1047f6547a47737f4c0823853e8cfb7137e62f4b43e564303d8e7"
+   },
+   "conf": {
+    "file": "f000.conf.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "<f4",
+    "sha256": "368f75647e579a424a5be831a1e8bfaabb41e1f059a07ee98ff3105c2c6c33ec"
+   },
+   "recon": {
+    "file": "f000.recon.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "u1",
+    "sha256": "a75d4dad56fa04796b8947cf009ec4dc094da348ab2bcb12033c339bbb5022e6"
+   }
+  },
+  {
+   "frame_number": 1,
+   "rgb": {
+    "file": "f001.rgb.npy",
+    "shape": [
+     64,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "5060e7b3909d5572ed24b600d0f8b87fb1b85d4ce5fc70751ca2577a5246f0f8"
+   },
+   "class": {
+    "file": "f001.class.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "u1",
+    "sha256": "798296131daba9519b3b1103592f6a3230df97cd567f0b0d5570c31a5582849b"
+   },
+   "conf": {
+    "file": "f001.conf.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "<f4",
+    "sha256": "b964b0075b41989cd1d97d9b7cf836b10cdd36f609ae389358d04fba80b72880"
+   },
+   "recon": {
+    "file": "f001.recon.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "u1",
+    "sha256": "52078ef32869424ef6bbfc8870c7bb5b847aaeda2b297254b937aa5f51467660"
+   }
+  },
+  {
+   "frame_number": 2,
+   "rgb": {
+    "file": "f002.rgb.npy",
+    "shape": [
+     64,
+     96,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "1416219df652db72205e9307f941e9a431c775134c500246c273e214bd2aaa6e"
+   },
+   "class": {
+    "file": "f002.class.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "u1",
+    "sha256": "e0f42b2e212f9873feadfb6a8919dba5a1f4f063fd61082982afce7f36f09829"
+   },
+   "conf": {
+    "file": "f002.conf.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "<f4",
+    "sha256": "16c5526ddb0f59f77885720501e4078785137e6eb6b56a9e04ef44621bf569bd"
+   },
+   "recon": {
+    "file": "f002.recon.npy",
+    "shape": [
+     64,
+     96
+    ],
+    "dtype": "u1",
+    "sha256": "23691d65e9f46092af78bde35d84a171c4d7df68e4b94054db58d3245b5929d2"
+   }
+  }
+ ]
+}

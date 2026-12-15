@@ -1,0 +1,288 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fxtdstudios.com/rudra/schemas/rudra.hdr_qa.v2.schema.json",
+  "title": "RUDRA HDR QA report, schema rudra.hdr_qa version 2",
+  "description": "The report rudra/qa/hdr_qa.py writes (and the native port, M2, must write byte for byte). Four sections carry the values: source (what the input says), measured (computed exactly from the render), estimated (RUDRA's constraint scores, not probabilities) and inferred (what was extrapolated or generated, never called recovered). W2 machine contract, docs/roadmap/RUDRA_M2_QA_PORT_PLAN.md.",
+  "type": "object",
+  "required": ["schema", "version", "tool", "render", "source", "measured", "estimated", "inferred", "checks", "not_measured", "verdict", "complete", "frames"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "rudra.hdr_qa"},
+    "version": {"const": 2},
+    "tool": {
+      "type": "object", "required": ["name", "rudra_version", "config_sha256"], "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "rudra_version": {"type": ["string", "null"]},
+        "config_sha256": {"type": "string"}
+      }
+    },
+    "render": {
+      "type": "object", "required": ["frames", "width", "height", "encoding"],
+      "properties": {
+        "frames": {"$ref": "#/$defs/count"},
+        "width": {"$ref": "#/$defs/count"},
+        "height": {"$ref": "#/$defs/count"},
+        "encoding": {
+          "type": "object", "required": ["primaries", "unit_nits", "referred"], "additionalProperties": false,
+          "properties": {
+            "primaries": {"type": "string"},
+            "unit_nits": {"type": "number", "minimum": 0},
+            "referred": {"enum": ["scene", "display"]}
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object", "required": ["present"], "additionalProperties": false,
+      "properties": {
+        "present": {"type": "boolean"},
+        "clipped_share_mean": {"$ref": "#/$defs/share_or_null"},
+        "clip_code": {"$ref": "#/$defs/count"},
+        "mismatched_frames": {"$ref": "#/$defs/indices"}
+      }
+    },
+    "measured": {
+      "type": "object", "required": ["integrity", "invalid", "luminance", "clipping", "gamut", "temporal", "structure", "metadata"],
+      "additionalProperties": false,
+      "properties": {
+        "integrity": {
+          "type": "object", "required": ["frames", "missing_frames", "missing_count", "size_mismatch_frames", "numbered"],
+          "additionalProperties": false,
+          "properties": {
+            "frames": {"$ref": "#/$defs/count"},
+            "missing_frames": {"type": "array", "items": {"type": "integer"}},
+            "missing_count": {"$ref": "#/$defs/count"},
+            "size_mismatch_frames": {"$ref": "#/$defs/indices"},
+            "numbered": {"type": "boolean"}
+          }
+        },
+        "invalid": {
+          "type": "object", "required": ["totals", "frames"], "additionalProperties": false,
+          "properties": {
+            "totals": {"$ref": "#/$defs/invalid_counts"},
+            "frames": {
+              "type": "object", "required": ["nan", "inf", "negative_luminance", "negative_stored", "outside_ap0"],
+              "additionalProperties": false,
+              "properties": {
+                "nan": {"$ref": "#/$defs/indices"}, "inf": {"$ref": "#/$defs/indices"},
+                "negative_luminance": {"$ref": "#/$defs/indices"}, "negative_stored": {"$ref": "#/$defs/indices"},
+                "outside_ap0": {"$ref": "#/$defs/indices"}
+              }
+            }
+          }
+        },
+        "luminance": {
+          "type": "object", "required": ["referred"], "additionalProperties": false,
+          "properties": {
+            "referred": {"enum": ["scene", "display"]},
+            "maxcll": {"$ref": "#/$defs/num_or_null"},
+            "maxfall": {"$ref": "#/$defs/num_or_null"},
+            "max_p99_98_nits": {"$ref": "#/$defs/num_or_null"},
+            "peak_frame": {"$ref": "#/$defs/count"},
+            "speck_ratio": {"$ref": "#/$defs/num_or_null"}
+          }
+        },
+        "clipping": {
+          "type": "object", "required": ["plateau_share_max", "plateau_frames_over_limit"], "additionalProperties": false,
+          "properties": {
+            "plateau_share_max": {"$ref": "#/$defs/share_or_null"},
+            "plateau_frames_over_limit": {"$ref": "#/$defs/indices"},
+            "at_peak_share_max": {"$ref": "#/$defs/share_or_null"},
+            "mastering_peak_nits": {"$ref": "#/$defs/num_or_null"}
+          }
+        },
+        "gamut": {
+          "type": "object", "additionalProperties": false,
+          "required": ["outside_rec709_max_pct", "outside_rec709_mean_pct", "outside_p3d65_max_pct", "outside_p3d65_mean_pct", "outside_rec2020_max_pct", "outside_rec2020_mean_pct"],
+          "properties": {
+            "outside_rec709_max_pct": {"$ref": "#/$defs/num_or_null"}, "outside_rec709_mean_pct": {"$ref": "#/$defs/num_or_null"},
+            "outside_p3d65_max_pct": {"$ref": "#/$defs/num_or_null"}, "outside_p3d65_mean_pct": {"$ref": "#/$defs/num_or_null"},
+            "outside_rec2020_max_pct": {"$ref": "#/$defs/num_or_null"}, "outside_rec2020_mean_pct": {"$ref": "#/$defs/num_or_null"}
+          }
+        },
+        "temporal": {
+          "type": "object", "required": ["analysis_size", "analysis_note", "cuts", "exposure_change", "still_pixel_flicker", "source_relative_exposure"],
+          "additionalProperties": false,
+          "properties": {
+            "analysis_size": {"type": "array", "items": {"$ref": "#/$defs/count"}},
+            "analysis_note": {"type": "string"},
+            "cuts": {
+              "type": "object", "required": ["from", "frames"], "additionalProperties": false,
+              "properties": {"from": {"enum": ["given", "detected"]}, "frames": {"$ref": "#/$defs/indices"}}
+            },
+            "exposure_change": {
+              "type": "object", "required": ["p95", "max", "comparisons", "note"], "additionalProperties": false,
+              "properties": {"p95": {"$ref": "#/$defs/num_or_null"}, "max": {"$ref": "#/$defs/num_or_null"},
+                             "comparisons": {"$ref": "#/$defs/count"}, "note": {"type": "string"}}
+            },
+            "still_pixel_flicker": {
+              "type": "object", "required": ["shadows", "midtones", "highlights", "clipped"], "additionalProperties": false,
+              "properties": {
+                "shadows": {"$ref": "#/$defs/band"}, "midtones": {"$ref": "#/$defs/band"},
+                "highlights": {"$ref": "#/$defs/band"}, "clipped": {"$ref": "#/$defs/band"}
+              }
+            },
+            "source_relative_exposure": {
+              "type": "object", "required": ["basis", "source_transfer", "source_primaries", "comparisons"], "additionalProperties": false,
+              "properties": {
+                "basis": {"type": "string"},
+                "source_transfer": {"type": ["string", "null"]}, "source_primaries": {"type": ["string", "null"]},
+                "comparisons": {"$ref": "#/$defs/count"},
+                "p95": {"type": "number"}, "max": {"type": "number"}, "mean": {"type": "number"},
+                "max_frame": {"$ref": "#/$defs/count"},
+                "local_p95": {"type": "number"}, "local_max": {"type": "number"}
+              }
+            }
+          }
+        },
+        "structure": {
+          "type": "object", "required": ["basis", "sigma_px", "frames_measured", "note"], "additionalProperties": false,
+          "properties": {
+            "basis": {"type": "string"}, "sigma_px": {"type": "number"},
+            "frames_measured": {"$ref": "#/$defs/count"}, "note": {"type": "string"},
+            "detail_ratio": {
+              "type": "object", "required": ["min", "median", "max", "min_frame"], "additionalProperties": false,
+              "properties": {"min": {"type": "number"}, "median": {"type": "number"}, "max": {"type": "number"},
+                             "min_frame": {"$ref": "#/$defs/count"}}
+            },
+            "correlation": {
+              "type": "object", "required": ["min", "median", "min_frame"], "additionalProperties": false,
+              "properties": {"min": {"type": "number"}, "median": {"type": "number"}, "min_frame": {"$ref": "#/$defs/count"}}
+            },
+            "pixels_mean": {"type": "number", "minimum": 0}
+          }
+        },
+        "metadata": {
+          "type": "object", "additionalProperties": false,
+          "properties": {"maxcll": {"$ref": "#/$defs/metadata_check"}, "maxfall": {"$ref": "#/$defs/metadata_check"}}
+        }
+      }
+    },
+    "estimated": {
+      "type": "object", "required": ["note"], "additionalProperties": false,
+      "properties": {
+        "note": {"type": "string"},
+        "mean_confidence_changed": {"type": "number", "minimum": 0, "maximum": 1},
+        "changed_pixels": {"$ref": "#/$defs/count"}
+      }
+    },
+    "inferred": {
+      "type": "object", "required": ["wording"], "additionalProperties": false,
+      "properties": {
+        "wording": {
+          "type": "object", "required": ["estimated", "generated"], "additionalProperties": false,
+          "properties": {
+            "estimated": {"const": "extrapolated where the SDR held no information"},
+            "generated": {"const": "generated: plausible, not recovered"}
+          }
+        },
+        "class_share": {
+          "type": "object", "required": ["preserved", "follows", "reconstructed", "estimated", "generated"], "additionalProperties": false,
+          "properties": {
+            "preserved": {"$ref": "#/$defs/share"}, "follows": {"$ref": "#/$defs/share"},
+            "reconstructed": {"$ref": "#/$defs/share"}, "estimated": {"$ref": "#/$defs/share"},
+            "generated": {"$ref": "#/$defs/share"}
+          }
+        },
+        "estimated_share": {"$ref": "#/$defs/share"},
+        "generated_share": {"$ref": "#/$defs/share"},
+        "share": {"$ref": "#/$defs/share"},
+        "reconstructed_mask_share_mean": {"$ref": "#/$defs/share"}
+      }
+    },
+    "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+    "not_measured": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["what", "kind", "why"], "additionalProperties": false,
+        "properties": {
+          "what": {"type": "string"},
+          "kind": {"enum": ["missing_input", "too_few_pixels", "not_in_v1"]},
+          "why": {"type": "string"}
+        }
+      }
+    },
+    "verdict": {"enum": ["PASS", "REVIEW", "FAIL"]},
+    "complete": {"type": "boolean"},
+    "frames": {"type": "array", "items": {"$ref": "#/$defs/frame"}}
+  },
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "indices": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+    "num_or_null": {"type": ["number", "null"]},
+    "share": {"type": "number", "minimum": 0, "maximum": 1},
+    "share_or_null": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "invalid_counts": {
+      "type": "object", "required": ["nan", "inf", "negative_luminance", "negative_stored", "outside_ap0"], "additionalProperties": false,
+      "properties": {
+        "nan": {"$ref": "#/$defs/count"}, "inf": {"$ref": "#/$defs/count"},
+        "negative_luminance": {"$ref": "#/$defs/count"}, "negative_stored": {"$ref": "#/$defs/count"},
+        "outside_ap0": {"$ref": "#/$defs/count"}
+      }
+    },
+    "band": {
+      "type": "object", "required": ["p50", "p95", "max", "pixels"], "additionalProperties": false,
+      "properties": {
+        "p50": {"$ref": "#/$defs/num_or_null"}, "p95": {"$ref": "#/$defs/num_or_null"},
+        "max": {"$ref": "#/$defs/num_or_null"}, "pixels": {"$ref": "#/$defs/count"}
+      }
+    },
+    "check": {
+      "type": "object", "required": ["id", "section", "value", "limit", "verdict", "reason"], "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "section": {"enum": ["source", "measured", "estimated", "inferred"]},
+        "value": {"type": ["number", "null"]},
+        "limit": {"type": ["number", "null"]},
+        "verdict": {"enum": ["PASS", "REVIEW", "FAIL", "NOT_MEASURED"]},
+        "reason": {"type": "string"}
+      }
+    },
+    "metadata_check": {
+      "type": "object", "required": ["declared", "measured", "comparable"], "additionalProperties": false,
+      "properties": {
+        "declared": {"type": "number"}, "measured": {"type": "number"}, "comparable": {"type": "boolean"},
+        "difference": {"type": "number", "minimum": 0}, "tolerance": {"type": "number", "minimum": 0},
+        "why": {"type": "string"}
+      }
+    },
+    "frame": {
+      "type": "object", "required": ["index", "frame_number"], "additionalProperties": false,
+      "properties": {
+        "index": {"$ref": "#/$defs/count"},
+        "frame_number": {"type": ["integer", "null"]},
+        "size_mismatch": {"type": "array", "items": {"$ref": "#/$defs/count"}},
+        "invalid": {"$ref": "#/$defs/invalid_counts"},
+        "maxrgb_nits": {
+          "type": "object", "required": ["min", "avg", "max", "p99_98"], "additionalProperties": false,
+          "properties": {"min": {"$ref": "#/$defs/num_or_null"}, "avg": {"$ref": "#/$defs/num_or_null"},
+                         "max": {"$ref": "#/$defs/num_or_null"}, "p99_98": {"$ref": "#/$defs/num_or_null"}}
+        },
+        "plateau_share": {"$ref": "#/$defs/share"},
+        "at_peak_share": {"$ref": "#/$defs/share"},
+        "outside_share": {
+          "type": "object", "required": ["rec709", "p3d65", "rec2020"], "additionalProperties": false,
+          "properties": {"rec709": {"$ref": "#/$defs/share"}, "p3d65": {"$ref": "#/$defs/share"}, "rec2020": {"$ref": "#/$defs/share"}}
+        },
+        "cut": {"type": "boolean"},
+        "source_clipped_share": {"$ref": "#/$defs/share"},
+        "exposure_change": {"type": "number", "minimum": 0},
+        "relative_exposure_flicker": {"type": "number", "minimum": 0},
+        "relative_exposure_flicker_local": {"type": "number", "minimum": 0},
+        "structure_pixels": {"$ref": "#/$defs/count"},
+        "detail_ratio": {"type": "number"},
+        "structure_correlation": {"type": "number"},
+        "class_share": {
+          "type": "object", "required": ["preserved", "follows", "reconstructed", "estimated", "generated"], "additionalProperties": false,
+          "properties": {
+            "preserved": {"$ref": "#/$defs/share"}, "follows": {"$ref": "#/$defs/share"},
+            "reconstructed": {"$ref": "#/$defs/share"}, "estimated": {"$ref": "#/$defs/share"},
+            "generated": {"$ref": "#/$defs/share"}
+          }
+        },
+        "reconstructed_share": {"$ref": "#/$defs/share"}
+      }
+    }
+  }
+}

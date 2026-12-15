@@ -1,0 +1,28 @@
+{
+  "what": "B0 v2 read on RUDRA's lossless master: the registered change and its pass/fail test, written before anything is rendered or scored",
+  "registered": "2026-12-14",
+  "decision": "Ahmed, 14 Dec 2026 08:21: judge RUDRA's flicker on the master (lossless output), the 0.10-stop limit unchanged; report HDR10/HLG encoder noise separately as a delivery property; re-read B0 v2 that way.",
+  "gap": "G02 (still-pixel flicker); G03 (delivery flicker, reported apart); G13 (render speed, timed on the way)",
+  "inputs": {
+    "clips": "BM1's frozen test split (configs/benchmark_hdr_v1/fresh_split.json): 96 scenes, 192 clips",
+    "sdr": "the very FFV1 8-bit 4:2:0 movies B0 v2 rendered from (G:/datasets/b0_1_5_v2/<clip>.sdr.mkv), reused byte for byte, so the only difference from B0 v2 is the output format",
+    "grade": "configs/b0_grade_1_5.json (analytic, BT.1886 shoulder), as B0 v2",
+    "cli": "build/native_gate_b/cli/Release/rudra-native.exe, the same build B0 v2 used (its SHA-256 is recorded in the summary)"
+  },
+  "change": "--format ffv1rgb16 in place of --format hdr10: the same PQ Rec.2020 signal at 16 bits, with no Y'CbCr encode, no 10-bit rounding and no HDR10 dither. Nothing in RUDRA's processing changes.",
+  "measure": {
+    "meter": "rudra/qa/hdr_qa.py, unchanged; its config SHA-256 must equal B0 v2's (9208946e6923f5115f1c374040c9ed9e4651fd4c08b45c8b06fbf80e08843261) or the run stops",
+    "flicker": "temporal.still_p95 per band (shadows, midtones, highlights, clipped), as B0 v2",
+    "picture": "PU21-PSNR at -3 and +3 EV with the same exposure fit as B0 v2 (tools/b0/run.py)",
+    "speed": "wall time of each CLI render, frames, seconds per frame, the number of renders running side by side (--jobs), and which render ran first (cold)"
+  },
+  "pass_fail": {
+    "limit_stops": 0.10,
+    "per_clip": "a clip passes flicker when none of its four temporal.still_p95 checks is FAIL; a band the meter could not measure (too few still pixels) is NOT_MEASURED, counted apart and never as a pass",
+    "gate": "G02 PASS only if no test clip FAILs a still-pixel band on the master. Otherwise G02 FAIL, with every FAIL and REVIEW listed in the report and the release notes",
+    "not_allowed": "no limit, band, clip or frame is dropped or changed after this file; the run is scored once and the summary refuses to be written over"
+  },
+  "delivery": "B0 v2's HDR10 numbers are not re-scored: the report sets each clip's HDR10 flicker (B0 v2) beside its master flicker, per band, as the delivery property. No limit is applied to it (policy of 14 Dec).",
+  "outputs": "G:/datasets/b0_1_5_v2_master/ (renders, b0_master_scores.jsonl, b0_master_summary.json); reports/b0/B0_MASTER_RESULTS.md",
+  "run": ".venv\\Scripts\\python.exe tools\\b0\\master.py render --manifest <bm1_fresh_manifest.jsonl> --v2 G:\\datasets\\b0_1_5_v2 --out G:\\datasets\\b0_1_5_v2_master --jobs 6, then the same with score"
+}

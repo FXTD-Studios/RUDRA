@@ -58,3 +58,35 @@ def test_too_few_pixels_is_not_a_verdict():
     c = np.full((8, 8, 3), 0.5)
     r = cg.summarise([cg.measure(c, as_master(c ** 2.4), "ap1")])
     assert r["pass"] is None and r["ranges"]["mid"]["pass"] is None
+
+
+def test_measure_pair_scores_only_the_fills_own_change():
+    """1.5 (2 Dec 2026): gate C scores the fill against the master, inside the mask; the master's own drift is not the fill's."""
+    c = sdr(3, 96, 96)
+    master = as_master(c ** 2.4 * np.array([1.0, 0.9, 0.8]))   # a master that already drifts from the SDR
+    assert cg.summarise([cg.measure(c, master, "ap1")])["pass"] is False
+    same = cg.summarise([cg.measure_pair(c, master, master.copy(), np.ones(c.shape[:2], bool), "ap1")])
+    assert same["pass"] is True
+    for v in same["ranges"].values():
+        assert v["saturation_change"] == 0 and v["hue_median_deg"] == 0
+    where = np.zeros(c.shape[:2], bool); where[:48] = True
+    tinted = master.copy(); tinted[where] = tinted[where] * np.array([1.4, 1.0, 0.7])
+    assert cg.summarise([cg.measure_pair(c, master, tinted, where, "ap1")])["pass"] is False
+    outside_only = master.copy(); outside_only[~where] = outside_only[~where] * np.array([1.4, 1.0, 0.7])
+    assert cg.summarise([cg.measure_pair(c, master, outside_only, where, "ap1")])["pass"] is True
+    empty = cg.summarise([cg.measure_pair(c, master, tinted, np.zeros(c.shape[:2], bool), "ap1")])
+    assert empty["pass"] is None
+
+
+def test_no_further_passes_a_fill_that_pulls_toward_the_sdr_and_fails_one_that_pushes_away():
+    """1.5 (2 Dec 2026, amendment_2026_12_02_shot_check_b): gate C is the fill no further from the SDR than the master."""
+    c = sdr(4, 96, 96)
+    light = c ** 2.4
+    where = np.zeros(c.shape[:2], bool); where[:, :48] = True
+    master = as_master(light * np.array([1.3, 1.0, 0.75]))          # the master already drifts
+    toward = master.copy(); toward[where] = as_master(light * np.array([1.1, 1.0, 0.92]))[where]
+    away = master.copy(); away[where] = as_master(light * np.array([1.9, 1.0, 0.45]))[where]
+    assert cg.summarise_no_further([cg.no_further(c, master, toward, where, "ap1")])["pass"] is True
+    assert cg.summarise_no_further([cg.no_further(c, master, master.copy(), where, "ap1")])["pass"] is True
+    assert cg.summarise_no_further([cg.no_further(c, master, away, where, "ap1")])["pass"] is False
+    assert cg.summarise_no_further([cg.no_further(c, master, away, np.zeros_like(where), "ap1")])["pass"] is None

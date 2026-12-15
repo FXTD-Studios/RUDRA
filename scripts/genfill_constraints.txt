@@ -13,6 +13,7 @@
 # for tokenizers <= 0.23.0): uv refused the whole set and Set up automatically stopped at "the AI fill's packages
 # did not install" on every new computer. tools/check_genfill_constraints.py (the tests workflow) now resolves the
 # set for Windows, Linux and macOS whenever this file changes.
+# 9 Dec 2026 (pip-audit, PR #109): filelock 4.2.1 -> 4.3.0 (30 advisories, fixed in 4.3.0); the pinned set still resolves.
 accelerate==1.15.0
 annotated-doc==0.0.6
 annotated-types==0.8.0
@@ -22,7 +23,7 @@ charset-normalizer==3.5.2
 click==8.5.1
 colorama==0.4.6 ; sys_platform == 'win32'
 diffusers==0.41.0
-filelock==4.2.1
+filelock==4.3.0
 fsspec==2026.6.0
 ftfy==6.3.1
 h11==0.16.0

@@ -246,7 +246,8 @@ Result<std::vector<std::uint16_t>> encode_sequence_frame(const NitsFrame& in, co
 
 std::vector<std::string> sequence_encode_command(const SequenceTarget& t, int width, int height, double fps, double peak,
                                                  std::optional<int> maxcll, std::optional<int> maxfall, double min_nits,
-                                                 const fs::path& output, bool write_colr, bool prores_metadata) {
+                                                 const fs::path& output, bool write_colr, bool prores_metadata,
+                                                 bool hevc_qp4) {
     const bool rgb16 = t.name == "ffv1rgb16" || t.name == "rgb16mov";
     const std::string filter = rgb16
         ? "setparams=range=full:color_primaries=bt2020:color_trc=smpte2084:colorspace=0"
@@ -254,11 +255,14 @@ std::vector<std::string> sequence_encode_command(const SequenceTarget& t, int wi
     std::vector<std::string> a = {"ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le",
                                   "-s", std::to_string(width) + "x" + std::to_string(height), "-r", pyjson::repr(fps),
                                   "-i", "-", "-vf", filter};
-    a.insert(a.end(), t.codec.begin(), t.codec.end());
+    const bool x265 = std::find(t.codec.begin(), t.codec.end(), "libx265") != t.codec.end();
+    if (x265 && hevc_qp4)
+        a.insert(a.end(), {"-c:v", "libx265", "-preset", "slow"});
+    else
+        a.insert(a.end(), t.codec.begin(), t.codec.end());
     a.insert(a.end(), {"-pix_fmt", t.pix_fmt, "-color_primaries", kPrimaries, "-colorspace", rgb16 ? "rgb" : kMatrix, "-color_trc",
                        transfer_name(t.transfer), "-color_range", rgb16 ? "pc" : "tv"});
     const bool prores = std::find(t.codec.begin(), t.codec.end(), "prores_ks") != t.codec.end();
-    const bool x265 = std::find(t.codec.begin(), t.codec.end(), "libx265") != t.codec.end();
     // MOV and MP4 both take the colr atom from this flag: ffmpeg 6.1 wrote it
     // for MP4 unasked, the 2025 gyan builds do not (7 Oct 2026, Phase 4 on Windows).
     if ((t.suffix == ".mov" || t.suffix == ".mp4") && write_colr) a.insert(a.end(), {"-movflags", "+write_colr"});
@@ -273,6 +277,7 @@ std::vector<std::string> sequence_encode_command(const SequenceTarget& t, int wi
                       std::to_string(py_round(peak * 10000)) + "," + std::to_string(py_round(min_nits * 10000)) + ")";
             if (maxcll && maxfall) params += ":max-cll=" + std::to_string(*maxcll) + "," + std::to_string(*maxfall);
         }
+        if (hevc_qp4) params += ":qp=4:psy-rd=0:psy-rdoq=0";
         a.insert(a.end(), {"-x265-params", params});
     }
     a.push_back(output.string());
@@ -405,6 +410,8 @@ Result<void> verify_sequence_tags(const fs::path& path, const std::string& targe
 Result<fs::path> encode_sequence(const std::function<std::optional<NitsFrame>()>& next, const fs::path& output_in,
                                  const SequenceEncodeOptions& o) {
     const SequenceTarget* spec = find_sequence_target(o.target);
+    if (o.hevc_qp4 && o.target != "hdr10" && o.target != "hlg")
+        return encode_error("QP4 requires HDR10 or HLG");
     if (!spec) return encode_error("unknown target " + py_repr_str(o.target) + ". Choose from: hdr10, hlg, prores422hq, prores4444, ffv1rgb16");
     std::optional<NitsFrame> frame = next();
     if (!frame) return encode_error("no frames to encode");
@@ -430,7 +437,8 @@ Result<fs::path> encode_sequence(const std::function<std::optional<NitsFrame>()>
     } drop_partial{partial};
     const auto args = sequence_encode_command(*spec, width, height, o.fps, o.peak_nits, o.maxcll, o.maxfall, o.min_nits,
                                               partial, colr && ffmpeg_supports("muxer", "mov", "write_colr"),
-                                              prores && ffmpeg_supports("bsf", "prores_metadata", "color_primaries"));
+                                              prores && ffmpeg_supports("bsf", "prores_metadata", "color_primaries"),
+                                              o.hevc_qp4);
     const fs::path log = fs::temp_directory_path() / ("rudra-encode-" + std::to_string(std::hash<std::string>{}(output.string())) + ".log");
     auto process = Process::start_writer(args, log);
     if (!process) return process.error();
@@ -581,6 +589,13 @@ Result<LinearDelivery> deliver_linear_frames(const std::vector<fs::path>& paths,
         if (!f) {
             load_error = f.error();
             return std::nullopt;
+        }
+        if (o.observe_master) {
+            try { o.observe_master(*f, next_index - 1); }
+            catch (const std::exception& e) {
+                load_error = encode_error(std::string("Master observation failed: ") + e.what());
+                return std::nullopt;
+            }
         }
         return std::move(*f);
     };

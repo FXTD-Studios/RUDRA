@@ -32,6 +32,9 @@ struct QueueJobState {
     std::string error;
 };
 QueueJobState read_queue_state(const std::filesystem::path& queue);
+// 1.5 (PLAN_1_4_BATCH step 1): an export that runs the model (its checkpoint is a package's
+// manifest.json) is GPU work; one on the analytic grade alone is CPU work.
+bool export_queue_uses_model(const std::filesystem::path& queue);
 
 class VideoQueues {
 public:
@@ -47,6 +50,11 @@ public:
     void set_entries(std::vector<QueueEntry> e);        // restored from settings
     // Called on the worker thread when a queue ends (its result).
     std::function<void(const std::filesystem::path&, const Result<int>&)> finished;
+    // 1.5 (PLAN_1_4_BATCH step 1), the two lanes: while the batch's GPU lane has a shot in hand (the
+    // window sets this), an export that runs the model waits before it starts; analytic-only
+    // exports (CPU) go on beside it. Never two GPU jobs at once.
+    std::atomic<bool> gpu_lane_busy{false};
+    bool held() const { return held_; }            // an export waiting for the GPU lane
 
 private:
     void pump();
@@ -59,7 +67,7 @@ private:
     std::vector<QueueEntry> entries_;
     std::deque<Pending> pending_;
     std::optional<std::filesystem::path> current_;
-    std::atomic<bool> running_{false}, cancel_{false};
+    std::atomic<bool> running_{false}, cancel_{false}, held_{false};
     std::thread worker_;
 };
 

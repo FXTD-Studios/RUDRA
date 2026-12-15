@@ -1,0 +1,7 @@
+{
+  "registered": "2026-12-15",
+  "change": "Split independent transfer, Rec2020 conversion, unmasked composite and PQ operations over existing core workers. No reordered sums or temporal processing.",
+  "fixture": "FFmpeg testsrc2 24fps FFV1, first two frames at 1920x1080 and 3840x2160, rec709, H0 bt1886_shoulder, analytic CLI ffv1rgb16, dynamic metadata off. Synthetic development only.",
+  "protocol": "Release MSVC CLI total elapsed seconds including process startup, excluding input generation and verification. HD AB BA AB, UHD BA. A original B candidate.",
+  "pass": "Every decoded RGB48 frame byte identical, same frame count, colour tags, cuts, MaxCLL and MaxFALL, relevant native tests pass. Median HD elapsed at least 10 percent lower and UHD no slower. Keep failed runs. No production performance claims."
+}

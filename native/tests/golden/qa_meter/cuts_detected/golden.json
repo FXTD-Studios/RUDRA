@@ -1,0 +1,492 @@
+{
+ "schema": "rudra.hdr_qa",
+ "version": 2,
+ "tool": {
+  "name": "canonical",
+  "rudra_version": null,
+  "config_sha256": "9208946e6923f5115f1c374040c9ed9e4651fd4c08b45c8b06fbf80e08843261"
+ },
+ "render": {
+  "frames": 6,
+  "width": 160,
+  "height": 96,
+  "encoding": {
+   "primaries": "rec2020",
+   "unit_nits": 1.0,
+   "referred": "display"
+  }
+ },
+ "source": {
+  "present": true,
+  "clipped_share_mean": 0.0181641,
+  "clip_code": 250
+ },
+ "measured": {
+  "integrity": {
+   "frames": 6,
+   "missing_frames": [],
+   "missing_count": 0,
+   "size_mismatch_frames": [],
+   "numbered": true
+  },
+  "invalid": {
+   "totals": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "frames": {
+    "nan": [],
+    "inf": [],
+    "negative_luminance": [],
+    "negative_stored": [],
+    "outside_ap0": []
+   }
+  },
+  "luminance": {
+   "referred": "display",
+   "maxcll": 1015,
+   "maxfall": 85,
+   "max_p99_98_nits": 1014.76,
+   "peak_frame": 0,
+   "speck_ratio": 1.00024
+  },
+  "clipping": {
+   "plateau_share_max": 0.0167969,
+   "plateau_frames_over_limit": [
+    0,
+    1,
+    2
+   ],
+   "at_peak_share_max": 0.0167969,
+   "mastering_peak_nits": 1000.0
+  },
+  "gamut": {
+   "outside_rec709_max_pct": 0.384115,
+   "outside_rec709_mean_pct": 0.192057,
+   "outside_p3d65_max_pct": 0.136719,
+   "outside_p3d65_mean_pct": 0.0683594,
+   "outside_rec2020_max_pct": 0.0,
+   "outside_rec2020_mean_pct": 0.0
+  },
+  "temporal": {
+   "analysis_size": [
+    96,
+    160
+   ],
+   "analysis_note": "at the render's own size",
+   "cuts": {
+    "from": "detected",
+    "frames": [
+     0,
+     3
+    ]
+   },
+   "exposure_change": {
+    "p95": 0.032,
+    "max": 0.0317922,
+    "comparisons": 4,
+    "note": "output only; includes legitimate scene change, so it is not gated"
+   },
+   "still_pixel_flicker": {
+    "shadows": {
+     "p50": 0.013,
+     "p95": 0.032,
+     "max": 0.0317926,
+     "pixels": 29876
+    },
+    "midtones": {
+     "p50": 0.013,
+     "p95": 0.032,
+     "max": 0.0317926,
+     "pixels": 23380
+    },
+    "highlights": {
+     "p50": 0.001,
+     "p95": 0.032,
+     "max": 0.0317926,
+     "pixels": 6944
+    },
+    "clipped": {
+     "p50": 0.001,
+     "p95": 0.032,
+     "max": 0.0317926,
+     "pixels": 1116
+    }
+   },
+   "source_relative_exposure": {
+    "basis": "rudra/video.py exposure_cells: log2 of a 36 x 64 area thumbnail, 1.0 = diffuse white",
+    "source_transfer": "gamma24",
+    "source_primaries": "rec709",
+    "comparisons": 4,
+    "p95": 0.0269735,
+    "max": 0.0293701,
+    "mean": 0.0131932,
+    "max_frame": 1,
+    "local_p95": 0.0269735,
+    "local_max": 0.0293701
+   }
+  },
+  "structure": {
+   "basis": "the source's log2 luminance through its transfer",
+   "sigma_px": 2.0,
+   "frames_measured": 3,
+   "note": "the render's own tone curve is fitted from the source first, so a curve, an exposure or a fade changes nothing here; a ratio under 1 is detail lost (or noise cleaned), over 1 detail added",
+   "detail_ratio": {
+    "min": 0.794733,
+    "median": 0.794733,
+    "max": 0.794746,
+    "min_frame": 2
+   },
+   "correlation": {
+    "min": 0.872786,
+    "median": 0.872786,
+    "min_frame": 2
+   },
+   "pixels_mean": 12768.0
+  },
+  "metadata": {}
+ },
+ "estimated": {
+  "note": "rudra.confidence is a constraint score (how tightly the SDR pins the value), not a calibrated probability"
+ },
+ "inferred": {
+  "wording": {
+   "estimated": "extrapolated where the SDR held no information",
+   "generated": "generated: plausible, not recovered"
+  }
+ },
+ "checks": [
+  {
+   "id": "integrity.missing_frames",
+   "section": "measured",
+   "value": 0,
+   "limit": 0,
+   "verdict": "PASS",
+   "reason": ""
+  },
+  {
+   "id": "integrity.size_mismatch",
+   "section": "measured",
+   "value": 0,
+   "limit": 0,
+   "verdict": "PASS",
+   "reason": ""
+  },
+  {
+   "id": "invalid.nan",
+   "section": "measured",
+   "value": 0,
+   "limit": 0,
+   "verdict": "PASS",
+   "reason": "A NaN reaches a compositor as black or as a hole. (source: configs/qc_reconstruction.json nan_max)"
+  },
+  {
+   "id": "invalid.inf",
+   "section": "measured",
+   "value": 0,
+   "limit": 0,
+   "verdict": "PASS",
+   "reason": "It poisons every downstream average. (source: configs/qc_reconstruction.json inf_max)"
+  },
+  {
+   "id": "invalid.negative_luminance",
+   "section": "measured",
+   "value": 0,
+   "limit": 0,
+   "verdict": "PASS",
+   "reason": "Light cannot be negative: a pixel whose luminance is negative is a sign error, not a dark pixel. A negative component in the stored primaries is a colour outside that gamut (ACEScg masters are signed by contract), and a negative AP0 component is a colour outside AP0's triangle (ACEScg's own red and green primaries sit just outside it); both are counted in the report, not failed. The definition was settled on 12 Dec 2026 over the first two real-data runs (see docs/roadmap/RUDRA_HDR_QA_SPEC.md, 4.2); the limit stays 0. (source: configs/qc_reconstruction.json negative_max; the learned route's appearance check (provenance new_negative_luminance))"
+  },
+  {
+   "id": "luminance.maxcll_speck",
+   "section": "measured",
+   "value": 1.00024,
+   "limit": 4.0,
+   "verdict": "PASS",
+   "reason": "MaxCLL more than 4x the p99.98 means a few pixels set it. (source: native/app/qc_report.hpp kQcSpeckRatio)"
+  },
+  {
+   "id": "clipping.plateau",
+   "section": "measured",
+   "value": 1.67969,
+   "limit": 0.5,
+   "verdict": "REVIEW",
+   "reason": "A plateau over half a percent of a frame, above diffuse white, is a ceiling: the highlight was clipped a second time. (source: provisional)"
+  },
+  {
+   "id": "gamut.outside_p3d65",
+   "section": "measured",
+   "value": 0.136719,
+   "limit": 1.0,
+   "verdict": "PASS",
+   "reason": "A P3-D65 HDR10 or Dolby Vision master clips these pixels. Review, not fail: a scene-referred master may hold them on purpose. (source: native/app/qc_report.hpp kQcOutOfP3ReviewPct)"
+  },
+  {
+   "id": "temporal.still_p95.shadows",
+   "section": "measured",
+   "value": 0.032,
+   "limit": 0.1,
+   "verdict": "PASS",
+   "reason": "The p95 frame-to-frame change of log2 luminance on pixels whose source holds still. Every 1.5 flicker gate used 0.10 stop on clipped still pixels; the same limit applies to every band, because a still pixel that pulses is as visible in the mid-tones as in a highlight. (source: tools/step10_flicker.py LIMIT, the 1.5 flicker gate)"
+  },
+  {
+   "id": "temporal.still_p95.midtones",
+   "section": "measured",
+   "value": 0.032,
+   "limit": 0.1,
+   "verdict": "PASS",
+   "reason": "The p95 frame-to-frame change of log2 luminance on pixels whose source holds still. Every 1.5 flicker gate used 0.10 stop on clipped still pixels; the same limit applies to every band, because a still pixel that pulses is as visible in the mid-tones as in a highlight. (source: tools/step10_flicker.py LIMIT, the 1.5 flicker gate)"
+  },
+  {
+   "id": "temporal.still_p95.highlights",
+   "section": "measured",
+   "value": 0.032,
+   "limit": 0.1,
+   "verdict": "PASS",
+   "reason": "The p95 frame-to-frame change of log2 luminance on pixels whose source holds still. Every 1.5 flicker gate used 0.10 stop on clipped still pixels; the same limit applies to every band, because a still pixel that pulses is as visible in the mid-tones as in a highlight. (source: tools/step10_flicker.py LIMIT, the 1.5 flicker gate)"
+  },
+  {
+   "id": "temporal.still_p95.clipped",
+   "section": "measured",
+   "value": 0.032,
+   "limit": 0.1,
+   "verdict": "PASS",
+   "reason": "The p95 frame-to-frame change of log2 luminance on pixels whose source holds still. Every 1.5 flicker gate used 0.10 stop on clipped still pixels; the same limit applies to every band, because a still pixel that pulses is as visible in the mid-tones as in a highlight. (source: tools/step10_flicker.py LIMIT, the 1.5 flicker gate)"
+  },
+  {
+   "id": "temporal.source_relative_exposure",
+   "section": "measured",
+   "value": 0.0269735,
+   "limit": 0.1,
+   "verdict": "PASS",
+   "reason": "The p95 over frame pairs of how far the render's exposure moved beyond the source's own change (rudra/video.py's flicker_ev, which movie exports already log but never gate). REVIEW only, never FAIL, until a limit is registered on B0's baseline. Set before any real footage was measured with it. (source: provisional (M4, 12 Dec 2026); the number is the 1.5 flicker gate's 0.10 stop)"
+  },
+  {
+   "id": "structure.detail_lost",
+   "section": "measured",
+   "value": 0.794733,
+   "limit": 0.85,
+   "verdict": "REVIEW",
+   "reason": "The render's fine detail against the source's, after the render's own tone curve is fitted from the source. Under 0.85 (about 1.4 dB) detail was lost, or codec noise was cleaned: a person decides which. REVIEW only, never FAIL, until registered on B0's baseline. Set before any real footage was measured with it. (source: provisional (M4))"
+  },
+  {
+   "id": "structure.detail_added",
+   "section": "measured",
+   "value": 0.794746,
+   "limit": 1.25,
+   "verdict": "PASS",
+   "reason": "Over 1.25 the render holds more fine detail than the source: noise, sharpening or texture that was added. REVIEW only. (source: provisional (M4))"
+  },
+  {
+   "id": "structure.correlation",
+   "section": "measured",
+   "value": 0.872786,
+   "limit": 0.9,
+   "verdict": "REVIEW",
+   "reason": "The correlation of the render's fine detail with the source's. Under 0.90 the detail is not the source's: misalignment, ghosting, replaced texture or noise. REVIEW only. (source: provisional (M4))"
+  }
+ ],
+ "not_measured": [
+  {
+   "what": "inferred.class_share",
+   "kind": "missing_input",
+   "why": "no pixel class plane (rudra.class)"
+  },
+  {
+   "what": "estimated.mean_confidence_changed",
+   "kind": "missing_input",
+   "why": "no confidence plane (rudra.confidence)"
+  },
+  {
+   "what": "motion_consistency",
+   "kind": "not_in_v1",
+   "why": "needs the motion module; planned with the temporal engine"
+  }
+ ],
+ "verdict": "REVIEW",
+ "complete": true,
+ "frames": [
+  {
+   "index": 0,
+   "frame_number": 0,
+   "invalid": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "maxrgb_nits": {
+    "min": 0.0,
+    "avg": 84.8038,
+    "max": 1014.76,
+    "p99_98": 1014.76
+   },
+   "plateau_share": 0.0167969,
+   "at_peak_share": 0.0167969,
+   "outside_share": {
+    "rec709": 0.00384115,
+    "p3d65": 0.00136719,
+    "rec2020": 0.0
+   },
+   "cut": true,
+   "source_clipped_share": 0.0363281,
+   "structure_pixels": 12768,
+   "detail_ratio": 0.794746,
+   "structure_correlation": 0.872798
+  },
+  {
+   "index": 1,
+   "frame_number": 1,
+   "invalid": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "maxrgb_nits": {
+    "min": 0.0,
+    "avg": 82.9555,
+    "max": 992.639,
+    "p99_98": 992.639
+   },
+   "plateau_share": 0.0167969,
+   "at_peak_share": 0.0,
+   "outside_share": {
+    "rec709": 0.00384115,
+    "p3d65": 0.00136719,
+    "rec2020": 0.0
+   },
+   "cut": false,
+   "source_clipped_share": 0.0363281,
+   "exposure_change": 0.0317922,
+   "relative_exposure_flicker": 0.0293701,
+   "relative_exposure_flicker_local": 0.0293701,
+   "structure_pixels": 12768,
+   "detail_ratio": 0.794733,
+   "structure_correlation": 0.872786
+  },
+  {
+   "index": 2,
+   "frame_number": 2,
+   "invalid": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "maxrgb_nits": {
+    "min": 0.0,
+    "avg": 82.9721,
+    "max": 992.837,
+    "p99_98": 992.837
+   },
+   "plateau_share": 0.0167969,
+   "at_peak_share": 0.0,
+   "outside_share": {
+    "rec709": 0.00384115,
+    "p3d65": 0.00136719,
+    "rec2020": 0.0
+   },
+   "cut": false,
+   "source_clipped_share": 0.0363281,
+   "exposure_change": 0.000288486,
+   "relative_exposure_flicker": 0.000265982,
+   "relative_exposure_flicker_local": 0.000265982,
+   "structure_pixels": 12768,
+   "detail_ratio": 0.794733,
+   "structure_correlation": 0.872786
+  },
+  {
+   "index": 3,
+   "frame_number": 3,
+   "invalid": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "maxrgb_nits": {
+    "min": 0.0,
+    "avg": 4.33957,
+    "max": 14.3056,
+    "p99_98": 14.3056
+   },
+   "plateau_share": 0.0,
+   "at_peak_share": 0.0,
+   "outside_share": {
+    "rec709": 0.0,
+    "p3d65": 0.0,
+    "rec2020": 0.0
+   },
+   "cut": true,
+   "source_clipped_share": 0.0,
+   "structure_pixels": 0
+  },
+  {
+   "index": 4,
+   "frame_number": 4,
+   "invalid": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "maxrgb_nits": {
+    "min": 0.0,
+    "avg": 4.39172,
+    "max": 14.4775,
+    "p99_98": 14.4775
+   },
+   "plateau_share": 0.0,
+   "at_peak_share": 0.0,
+   "outside_share": {
+    "rec709": 0.0,
+    "p3d65": 0.0,
+    "rec2020": 0.0
+   },
+   "cut": false,
+   "source_clipped_share": 0.0,
+   "exposure_change": 0.0172333,
+   "relative_exposure_flicker": 0.0133928,
+   "relative_exposure_flicker_local": 0.0133928,
+   "structure_pixels": 0
+  },
+  {
+   "index": 5,
+   "frame_number": 5,
+   "invalid": {
+    "nan": 0,
+    "inf": 0,
+    "negative_luminance": 0,
+    "negative_stored": 0,
+    "outside_ap0": 0
+   },
+   "maxrgb_nits": {
+    "min": 0.0,
+    "avg": 4.35372,
+    "max": 14.3522,
+    "p99_98": 14.3522
+   },
+   "plateau_share": 0.0,
+   "at_peak_share": 0.0,
+   "outside_share": {
+    "rec709": 0.0,
+    "p3d65": 0.0,
+    "rec2020": 0.0
+   },
+   "cut": false,
+   "source_clipped_share": 0.0,
+   "exposure_change": 0.012536,
+   "relative_exposure_flicker": 0.00974396,
+   "relative_exposure_flicker_local": 0.00974396,
+   "structure_pixels": 0
+  }
+ ]
+}

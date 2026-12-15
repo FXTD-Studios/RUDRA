@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "finding":"First Artist Workshop HDR10 raw replay differed from prior shipped decode. No arm scored. Probe omitted CLI P3-D65 mastering override, raw conversion omitted output colour tags.",
+ "change":"Apply CLI metadata settings to probe and use identical output tags and filter format during YUV capture. Compare direct RGB path, captured YUV replay and original decoded planes. Stop if replay differs. Same previously registered arms, score and gates."
+}

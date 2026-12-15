@@ -251,7 +251,8 @@ def cmd_pairs(args) -> None:
         from rudra.sdr2hdr import inverse_aces_approx
         aces = inverse_aces_approx(_t.as_tensor(srgb_to_linear(canon), dtype=_t.float32)).double().numpy()
         write_white1(out / "baseline" / scene / f"{stem}.exr", aces * DIFFUSE_WHITE_NITS)
-        for name, curve in (("rudra_bt1886", "bt1886"), ("rudra_bt1886_srgb", "bt1886_srgb"), ("rudra_rec709", "clip")):
+        for name, curve in (("rudra_bt1886", "bt1886"), ("rudra_bt1886_srgb", "bt1886_srgb"), ("rudra_rec709", "clip"),
+                            ("rudra_bt1886_shoulder", "bt1886_shoulder")):
             write_white1(out / name / scene / f"{stem}.exr", rudra_source_curve(canon, curve) * DIFFUSE_WHITE_NITS)
         bt = apply(matrix("rec709", "rec2020"), np.power(code709, 2.4) * DIFFUSE_WHITE_NITS)
         write_white1(out / "bt2408" / scene / f"{stem}.exr", bt)
@@ -261,6 +262,7 @@ def cmd_pairs(args) -> None:
                        ("rudra_bt1886", "RUDRA, Source = BT.1886 (the default since 13 Oct 2026)"),
                        ("rudra_bt1886_srgb", "RUDRA, BT.1886 taken on the sRGB code (measured, not shipped)"),
                        ("rudra_rec709", "RUDRA, Source = Rec.709 (plain clip)"),
+                       ("rudra_bt1886_shoulder", "RUDRA, Source = BT.1886 shoulder (the default since 1.3.3)"),
                        ("bt2408", "ITU-R BT.2408 direct mapping of the BT.709 code (BT.1886, 100 % = 203 cd/m2)")):
         _write_run(out, name, dict(method=desc, set=args.name, frames=len(stems)))
     print(f"{args.name}: {len(stems)} pairs in {out}")
@@ -291,10 +293,15 @@ def rudra_source_curve(code: np.ndarray, curve: str) -> np.ndarray:
     elif curve == "bt1886":        # BT.1886 at zero black: code^2.4 of the BT.709 video's code, which
         x = np.clip(d, 0.0, 0.995)  # RUDRA reads through the inverse BT.709 OETF (13 Oct 2026, the default)
         want = np.power(np.where(x < 0.018, 4.5 * x, 1.099 * np.power(x, 0.45) - 0.099), 2.4)
+    elif curve == "bt1886_shoulder":   # 1.3.3's default: BT.1886 times 2^(2 t^3) above code 165 of the video code
+        x = np.clip(d, 0.0, 0.995)       # (core/source_curve.cpp forward_bt1886_shoulder; 1.5 Step 10's baseline)
+        v = np.where(x < 0.018, 4.5 * x, 1.099 * np.power(x, 0.45) - 0.099)
+        t = np.clip((v - 165.0 / 255.0) / (1.0 - 165.0 / 255.0), 0.0, 1.0)
+        want = np.power(v, 2.4) * np.exp2(2.0 * t ** 3)
     elif curve == "bt1886_srgb":   # the same taken on the sRGB code (the first try; measured, not shipped)
         want = np.power(linear_to_srgb(np.clip(d, 0.0, 0.995)), 2.4)
     else:
-        raise SystemExit(f"source curve {curve!r}: clip or bt1886 here")
+        raise SystemExit(f"source curve {curve!r}: clip, bt1886 or bt1886_shoulder here")
     have = aces(d)
     log2 = np.where((want > 0) & (have > 0), np.log2(np.maximum(want, 1e-30) / np.maximum(have, 1e-30)), 0.0)
     log2[0] = log2[1]
@@ -307,7 +314,8 @@ def rudra_source_curve(code: np.ndarray, curve: str) -> np.ndarray:
 def cmd_builtin(args) -> None:
     out = Path(args.out)
     frames = _frames(out)
-    for name, curve, label in (("rudra_rec709", "clip", "Rec.709 (plain clip)"),
+    for name, curve, label in (("rudra_bt1886_shoulder", "bt1886_shoulder", "BT.1886 shoulder (the default since 1.3.3)"),
+                               ("rudra_rec709", "clip", "Rec.709 (plain clip)"),
                                ("rudra_bt1886_srgb", "bt1886_srgb", "BT.1886 taken on the sRGB code (not shipped)"),
                                ("rudra_bt1886", "bt1886", "BT.1886 of the BT.709 code (display 2.4; the app's default since 13 Oct 2026)")):
         if name not in args.methods:
@@ -536,7 +544,7 @@ def main(argv=None) -> int:
 
     b = sub.add_parser("builtin", help="methods that run here: bt2408, HDRTVDM")
     b.add_argument("--out", required=True)
-    b.add_argument("--methods", nargs="*", default=["bt2408", "rudra_rec709", "rudra_bt1886"])
+    b.add_argument("--methods", nargs="*", default=["bt2408", "rudra_rec709", "rudra_bt1886", "rudra_bt1886_shoulder"])
     b.add_argument("--hdrtvdm", help="a clone of github.com/AndreGuo/HDRTVDM")
     b.add_argument("--hdrtvdm-weights", nargs="*", default=["params.pth"],
                    help="also params_3DM.pth params_DaVinci.pth (the authors' other degradations)")

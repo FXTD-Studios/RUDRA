@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "rudra/core/clean_skies.hpp"
 #include "rudra/core/hdr10.hpp"
 #include "rudra/core/numeric.hpp"
 
@@ -11,12 +12,16 @@ namespace rudra {
 
 Result<SpoolFrame> master_video_frame(const NetworkLinearImage& hdr, int index, const std::string& format,
                                       double peak_nits, std::optional<double> knee_nits,
-                                      std::span<const std::uint16_t> alpha, bool analyze) {
+                                      std::span<const std::uint16_t> alpha, bool analyze, bool dither) {
     const auto px = hdr.buffer().span();
     if (std::any_of(px.begin(), px.end(), [](float v) { return !std::isfinite(v) || v < 0.0f; }))
         return make_error(ErrorCode::InvalidArgument, "Invalid HDR pixels at frame " + std::to_string(index));
     auto enc = encode_master(hdr.buffer(), format, peak_nits, knee_nits);
     if (!enc) return enc.error();
+    // Step 15 (1.5): the 10-bit Y'CbCr deliveries are dithered by one Y' code before the encoder rounds.
+    const DeliveryProfile* profile = find_delivery_profile(format);
+    const bool dithered = dither && profile && profile->pixel_format.rfind("yuv", 0) == 0;
+    if (dithered) dither_code_planes(enc->first, static_cast<std::uint32_t>(index), kDither10BitLimitedStep);
     const PlanarBuffer& code = enc->first;
     const PlanarBuffer& mastered = enc->second;
     const auto cs = code.span();

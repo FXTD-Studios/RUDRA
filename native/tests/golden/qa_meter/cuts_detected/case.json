@@ -1,0 +1,152 @@
+{
+ "case": "cuts_detected",
+ "encoding": {
+  "primaries": "rec2020",
+  "unit_nits": 1.0,
+  "referred": "display"
+ },
+ "mastering_peak_nits": 1000.0,
+ "cuts": null,
+ "source_transfer": "gamma24",
+ "source_primaries": "rec709",
+ "frames": [
+  {
+   "frame_number": 0,
+   "rgb": {
+    "file": "f000.rgb.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "302866025d2a23215345f46c703d876f3fc6c3dc1a1808842a3cdae06dd780f2"
+   },
+   "codes": {
+    "file": "f000.codes.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "5b271f97d61b3a6188e1429139f7103542a0e19a5276b7b24973856631080040"
+   }
+  },
+  {
+   "frame_number": 1,
+   "rgb": {
+    "file": "f001.rgb.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "e4f1da894fd58b639eb72e9c44d068c299d6d4f7ee55a3657825f086c1e68af9"
+   },
+   "codes": {
+    "file": "f001.codes.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "5b271f97d61b3a6188e1429139f7103542a0e19a5276b7b24973856631080040"
+   }
+  },
+  {
+   "frame_number": 2,
+   "rgb": {
+    "file": "f002.rgb.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "67fc17e568ac42303be57a64f29593912679ec2c5a274512b2a67e08d3403792"
+   },
+   "codes": {
+    "file": "f002.codes.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "5b271f97d61b3a6188e1429139f7103542a0e19a5276b7b24973856631080040"
+   }
+  },
+  {
+   "frame_number": 3,
+   "rgb": {
+    "file": "f003.rgb.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "a0771a81753d245b56077df276804b1b78e35dfb652dbbf9ba473b9e02e7f1b8"
+   },
+   "codes": {
+    "file": "f003.codes.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "af94a5e880db0346c20532a2935368783d54b5d154ec3acf6697d418b33f2827"
+   }
+  },
+  {
+   "frame_number": 4,
+   "rgb": {
+    "file": "f004.rgb.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "0f47fbbfb768bbf82ff870d01372b80c92ff12ffa3bf4b47337eb0d948f8ac07"
+   },
+   "codes": {
+    "file": "f004.codes.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "af94a5e880db0346c20532a2935368783d54b5d154ec3acf6697d418b33f2827"
+   }
+  },
+  {
+   "frame_number": 5,
+   "rgb": {
+    "file": "f005.rgb.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "3f0c9593bef54cfd12472eaeb9e00490dd7d2603c0b0b2cb7a9e101771b3350b"
+   },
+   "codes": {
+    "file": "f005.codes.npy",
+    "shape": [
+     96,
+     160,
+     3
+    ],
+    "dtype": "u1",
+    "sha256": "af94a5e880db0346c20532a2935368783d54b5d154ec3acf6697d418b33f2827"
+   }
+  }
+ ]
+}

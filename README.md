@@ -57,6 +57,11 @@ the SDR clipped, and writes a master you can grade, deliver or hand to a colouri
 - **Open what you have.** Stills, movies (MOV, MP4, MXF, MKV and more) and image
   sequences (EXR, DPX, PNG, TIFF): drop any one frame and the whole sequence
   opens, the way Nuke reads it.
+- **Clean up compressed sources.** Clean compression takes codec blocking and
+  crawl out of a compressed movie (it averages each frame with its neighbours,
+  then cleans the shadows a raised exposure would show), Clean skies takes the
+  bands out of 8-bit skies and gradients, and Check compression shows what it
+  finds, block by block.
 - **Deliver what you need.** ACES EXR, HDR10, HLG, ProRes or DPX, from one-click
   presets.
 - **Work where you grade.** The RUDRA OFX plug-in runs the same reconstruction
@@ -117,10 +122,11 @@ other grade, the analytic route is better, and the app says so.
 **AI fill (experimental)** draws light the SDR never held. What it draws is a
 plausible guess, not recovered detail, so play every fill before delivery.
 
-- **AI fill v3** fills only fully clipped pixels: a lamp's core, a sun, glints.
-- **Region re-render (v5)** redraws a whole bright region: a window, an open door,
-  a sky just under white, a practical lamp, a thin cable against the sky. Describe
-  what is there in a short prompt.
+**AI fill v5** redraws a whole bright region (codes 240 and up): a window, an open
+door, a sky just under white, a practical lamp, a thin cable against the sky.
+Describe what is there in a short prompt. It fills highlights only; crushed shadows
+are for Reconstruct's Shadows mode and Clean compression. (AI fill v3, which filled
+only fully clipped pixels, is retired in 1.5.)
 
 AI fill needs an NVIDIA GPU with 16 GB (Windows) or an Apple silicon Mac with 16 GB
 of memory, and about 23 GB of disk for its setup. Set it up from
@@ -161,22 +167,24 @@ an SDR screen. Long 4K movies need more memory.
 
 No account and no telemetry. The only automatic connection is a daily update
 check, which you can turn off in the installer or in **Help**. Models download
-only when you ask. Details: [docs/PRIVACY.md](docs/PRIVACY.md).
+only when you ask. On Windows, Microsoft's DirectML (the GPU library RUDRA uses) writes
+diagnostic events that Windows may send to Microsoft under your diagnostic data setting.
+Details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Help and support
 
 | | |
 |---|---|
 | Learn RUDRA | [User guide](https://www.fxtdstudios.com/rudra-docs/) (also as text: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)) |
-| What's new | [Latest release notes](https://github.com/FXTD-Studios/RUDRA/releases/latest) · [1.3.3 in this repository](docs/RELEASE_NOTES_1.3.3.md) |
+| What's new | [Latest release notes](https://github.com/FXTD-Studios/RUDRA/releases/latest) · [1.5.0 in this repository](docs/RELEASE_NOTES_1.5.0.md) |
 | Something wrong? | [Report a problem](https://github.com/FXTD-Studios/RUDRA/issues): include your RUDRA version, system, GPU, the file type and the exact message |
 | Security problem | [Report it privately](SECURITY.md) |
 | Models | Every model, its licence and its status: [docs/MODELS.md](docs/MODELS.md) · [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models) |
 
 ## Licence
 
-Copyright 2026 FXTD Studios. The code and the current models (RUDRA ACES 2,
-AI fill v3, v4 and v5) are licensed under the [Apache License 2.0](LICENSE): free
+Copyright 2026 FXTD Studios. The code and the models (RUDRA ACES 2, AI fill v5,
+and the retired AI fill v3 and v4) are licensed under the [Apache License 2.0](LICENSE): free
 for commercial use. Keep the [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) files
 when you redistribute.
 

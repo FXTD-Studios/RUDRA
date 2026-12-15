@@ -1,0 +1,8 @@
+{
+  "registered":"2026-12-15",
+  "surface_sha256":"8b1171dd9782a40ed46ec02e05ac084824cfe43ef1d117c7ce24dfb8131b86e3",
+  "parent":"h7_order_dev_1_5.json",
+  "scope":"H7b uses exactly H7's frozen inputs and graph envelope, changing only post-projection conflict handling. No production changes.",
+  "change":"For a strict conflict reduce the darker endpoint's requested stop gain by the log2 output overrun above the lowest conflicting bright neighbour plus 0.0005 stop clearance. Project again from original RGB and round to RGB16. Restore only for tied split, nonpositive remaining gain, falling below baseline or no realized reduction. After 32 such passes use H7 restoration to converge. Check chroma drift at every trial. Count actual changed-then-restored pixels.",
+  "pass":"All H7 controls and acceptance gates unchanged, including zero changed adjacency signs, all H6 picture gates, and protective handling of injected ties and cascades. Require fewer than 403160 changed-then-restored pixels. Additional positive control must keep a nonzero partial lift on a rounded plateau with sufficient slack. Log whether mean contrast errors improve on H7. No temporal or generalization claims."
+}

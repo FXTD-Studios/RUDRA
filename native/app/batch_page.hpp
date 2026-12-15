@@ -51,6 +51,8 @@ private:
     QWidget* build_panel();
     void show_selected();
     void context_menu(const QPoint& at);
+    void folder_chosen();                   // 1.5: kept for Ctrl+B, and offered to the shots still waiting
+    std::vector<QString> stale_ids() const; // 1.5: waiting shots whose files differ from the Deliver tab's choice
     QPixmap thumb_for(const BatchJob& j);   // the cached one, or a placeholder while a worker reads it
     void thumb_ready(const QString& src, const QImage& img);   // a worker's thumbnail, back on the UI thread
     MainWindow* w_;
@@ -58,6 +60,9 @@ private:
     Seg* filters_ = nullptr;
     QLabel *sub_ = nullptr, *status_ = nullptr;
     QLineEdit* dir_ = nullptr;
+    bool checking_ = false;                 // 1.5 (#14): the sheet is being read before a start
+    QWidget* stale_ = nullptr;              // 1.5: "N waiting shots use other Deliver settings" + Apply
+    QLabel* stale_text_ = nullptr;
     QProgressBar* progress_ = nullptr;
     QPushButton *start_ = nullptr, *stop_now_ = nullptr;
     QToolButton* add_ = nullptr;
@@ -69,6 +74,8 @@ private:
     QCheckBox* p_ai_ = nullptr;
     QWidget *p_settings_ = nullptr, *p_details_box_ = nullptr;
     QLineEdit *p_range_ = nullptr, *p_name_ = nullptr;
+    // 1.5 final (the Batch board): "Before it starts", what the waiting shots will write
+    QLabel *b_shots_ = nullptr, *b_frames_ = nullptr, *b_exr_ = nullptr, *b_mov_ = nullptr, *b_folder_ = nullptr;
     QString filter_ = QStringLiteral("all");
     QString shown_;                               // the panel's row: a job id or an export's queue file
     QHash<QString, QPixmap> thumbs_;

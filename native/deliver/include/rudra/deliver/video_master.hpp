@@ -37,7 +37,10 @@ struct SpoolFrame {
 // `analyze`: also the frame's MaxRGB statistics (the dynamic HDR metadata).
 Result<SpoolFrame> master_video_frame(const NetworkLinearImage& hdr, int index, const std::string& format,
                                       double peak_nits, std::optional<double> knee_nits,
-                                      std::span<const std::uint16_t> alpha = {}, bool analyze = false);
+                                      std::span<const std::uint16_t> alpha = {}, bool analyze = false,
+                                      bool dither = false);
+// `dither` (1.5 Step 15, clean skies): a Y'CbCr delivery (10-bit) gets the triangular dither of one output Y' code
+// (core/clean_skies.hpp dither_code_planes, seeded by `index`) before the 16-bit spool; RGB16 deliveries none.
 
 // The encoder's ceilings: math.ceil of the largest MaxCLL and frame average.
 struct LightCeilings {

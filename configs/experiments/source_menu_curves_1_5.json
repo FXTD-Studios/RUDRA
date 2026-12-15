@@ -1,0 +1,51 @@
+{
+  "name": "source_menu_curves_1_5",
+  "purpose": "1.5 checklist row 17a: the Source menu gains exact-as-possible inverses of the curves the held-out SDRs were most often made with and the menu lacks: ACES 1.3 SDR video (ACES 1), ACES 2.0 SDR 100 nits (ACES 2), ITU-R BT.2390 EETF to 100 nits (BT.2390). No training. The user picks them when they know how the SDR was made; Source: Auto stays the BT.1886 shoulder.",
+  "registered": "2026-12-05, before any engine code for these entries",
+  "evidence_before": {
+    "step20_part1": "reports/step20/curve_aware.md (5 Dec): on Meridian (held out) each frame's own exact inverse beats the shoulder by +4.75 dB PU21 at -3 EV [+3.28, +6.24]; BT.2390, ACES 1 and ACES 2 are 123 of its 223 frames. DISCLOSED: the exact inverses' Meridian numbers were seen before this registration; the table versions below were not scored on Meridian.",
+    "design_study_val": "reports/step20/menu_curves_val.md (tools/step20_menu_curves.py, val splits only: fxtd, moves, polyhaven): against the shoulder at -3 / +3 EV: ACES 1 exact +11.31 / +12.20, as a per-channel neutral-axis table +10.59 / +11.65 (75 units); ACES 2 exact +8.03 / +8.45, table +6.94 / +7.61 (45 units); BT.2390 exact +3.83 / +4.46, table at the frame's own master peak +1.85 / +1.83, table at 1000 nits +1.07 / +1.03, table at 4000 nits -0.26 / -0.35 (84 units).",
+    "existing_aces_entry_val": "The menu's existing ACES entry (core/src/baseline.cpp inverse_aces_approx, a rational fit on sRGB-decoded codes), same val frames: ACES 1 frames +6.87 / +7.22, ACES 2 frames +0.89 [-0.96, +2.59] / +1.12; the new tables +10.59 / +11.65 and +6.94 / +7.61: both entries are added, the existing ACES entry stays as it is (stored sessions)"
+  },
+  "design": {
+    "aces1, aces2": "SourceCurve entries appended (stored indices keep their meaning) whose per-code table is the neutral axis of OpenColorIO's own inverse view transform (tools/step16_curves.invert of a grey ramp at the 256 codes), baked into core as constants with the tool that made them and its OCIO version; applied per channel like every other entry. Not the 3D transform: the val study shows the table keeps 86-94 % of the exact gain.",
+    "bt2390": "Ahmed, 5 Dec 2026: (c) a per-channel neutral-axis table at a 1000-nit master now (val +1.07 dB at -3 EV); a max(R,G,B) engine mode that keeps the ratios (val exact +3.83 dB at the frame's own peak) follows as its own amendment"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) parity: the engine's inverse at every code within 0.01 stop of tools/step16_curves.invert's neutral axis (core test); (2) on the Meridian frames made with each curve, the menu entry beats the shoulder in PU21-PSNR at -3 EV and at +3 EV, 95 % interval by bootstrap over shots (20,000 draws, seed 20261205) above 0, scored by tools/step20_curve_aware.py with the engine's own table; (3) Source: Auto, the default and every existing entry unchanged bit for bit (core tests, NATIVE_TESTS); (4) app, OFX and CLI offer the entries and round-trip their ids (tests)",
+    "fallback": "an entry that fails (2) is not added; the others ship"
+  },
+  "compute": "CPU",
+  "decision_2026_12_05": "BT.2390: table at 1000 nits now, max-RGB mode later (Ahmed, AskUserQuestion)",
+  "status": "closed 5 Dec 2026: ACES 2 PASS, added; ACES 1 and BT.2390 (table) FAIL part (2), not added",
+  "result_2026_12_05": {
+    "part1_parity": "PASS: core check (native source_curve.cpp against configs/source_menu_tables_1_5.json at codes 64/128/200, within 2e-3 stop; forward undoes inverse within 2e-4; increasing at every code); test SourceCurve.Aces2IsTheBakedNeutralAxisAtEachVideoCode",
+    "part2_meridian": {
+      "report": "reports/step20/menu_curves_gate.md (tools/step20_curve_aware.py gate17a)",
+      "aces2_sdr": {
+        "frames": 35,
+        "shots": 24,
+        "pu_-3ev": "+7.28 [+2.72, +11.73]",
+        "pu_+3ev": "+6.82 [+2.87, +10.30]",
+        "verdict": "PASS"
+      },
+      "aces1_sdr": {
+        "frames": 43,
+        "shots": 28,
+        "pu_-3ev": "+5.13 [+2.22, +8.37]",
+        "pu_+3ev": "-1.28 [-4.89, +2.85]",
+        "verdict": "FAIL (+3 EV); the exact ACES 1 inverse was also below the shoulder at +3 EV on Meridian (step20 part 1)"
+      },
+      "bt2390_1000": {
+        "frames": 44,
+        "shots": 28,
+        "pu_-3ev": "+0.27 [-0.37, +0.86]",
+        "pu_+3ev": "+0.44 [-0.01, +0.91]",
+        "verdict": "FAIL; the max(R,G,B) mode stays the later amendment (decision_2026_12_05)"
+      }
+    },
+    "part3_4": "Windows: NATIVE_TESTS (core, app, OFX conform). Every existing entry, the default and Source: Auto unchanged (no edit to their code paths)",
+    "decision": "as registered: ACES 2 (SDR 100 nits) added (core SourceCurve::Aces2Sdr = 10, id aces2_sdr; app Curve menu, action source-aces2_sdr, OFX, Python rudra/source_baseline.py); ACES 1 and BT.2390 not added. Their tables stay in configs/source_menu_tables_1_5.json for the record",
+    "found_on_the_way": "OFX Source choice: Reinhard (3 Dec) had been inserted mid-list, which moved AgX / Camera log / sRGB one index in hosts' saved projects. The plug-in now keeps its own append-only order (1.3.x's nine, then Reinhard, then ACES 2); test OfxProcess.TheSourceChoiceKeepsItsIndicesAcrossVersions"
+  }
+}

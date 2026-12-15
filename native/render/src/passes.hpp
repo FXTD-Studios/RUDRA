@@ -37,8 +37,9 @@ struct CompositeUbo {
     float region[12];   // spec rev 2 (5 Nov 2026), three vec4: [0] x on, y band, z highlight_from, w its softness;
                         // [1] x highlight strength, y shadow_below, z its softness, w shadow strength;
                         // [2] x band low, y band high, z band softness
+    float hue[4];       // 1.5 row 21b (baseline.hpp ShoulderHueKeep): x 1 = the shoulder keeps its hue, y 1 = own codes
 };
-static_assert(sizeof(CompositeUbo) == (3 * 4 + 288 + 32 + 4 + 256 + 12) * sizeof(float));
+static_assert(sizeof(CompositeUbo) == (3 * 4 + 288 + 32 + 4 + 256 + 12 + 4) * sizeof(float));
 static_assert(288 >= 1 + kSourceCurveKnots);
 
 // The View block of shaders/display.frag.
@@ -64,13 +65,15 @@ static_assert(sizeof(ViewUbo) == 108 * sizeof(float));
 
 // The Hold block of shaders/hold.frag (the static hold while playing).
 struct HoldUbo {
-    float hold[4];   // x retention^frames since the previous one shown, y 1: the shot's first frame
+    float hold[4];   // x retention^frames since the previous one shown, y 1: the shot's first frame,
+                     // z 1: bright still pixels held too (1.5 row 20, ShadowSmoother bright_still_hold)
 };
 
-inline HoldUbo hold_ubo(double strength, bool reset) {
+inline HoldUbo hold_ubo(double strength, bool reset, bool bright_still = false) {
     HoldUbo u{};
     u.hold[0] = float(std::clamp(strength, 0.0, 1.0));
     u.hold[1] = reset ? 1.0f : 0.0f;
+    u.hold[2] = bright_still ? 1.0f : 0.0f;
     return u;
 }
 
@@ -128,6 +131,9 @@ inline CompositeUbo composite_ubo(const FrameScalars& scalars, const ModelConsta
                                   rg.band_low, rg.band_high, rg.band_softness, 0.0f};
         std::copy(std::begin(region), std::end(region), u.region);
     }
+    const ShoulderHueKeep hk = shoulder_hue_keep_of(params);   // row 21b, as the CPU composite's baseline
+    u.hue[0] = hk.on ? 1.0f : 0.0f;
+    u.hue[1] = hk.own_codes ? 1.0f : 0.0f;
     return u;
 }
 

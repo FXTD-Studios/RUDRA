@@ -1,0 +1,29 @@
+{
+ "source": "09V.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "pix_fmt": "yuv420p10le",
+ "frames": 97,
+ "read": [
+  0,
+  9,
+  17,
+  26,
+  35,
+  44,
+  52,
+  61,
+  70,
+  79,
+  87,
+  96
+ ],
+ "bits_read": 16,
+ "finder": "frames 12 motion 0.00744 still 0",
+ "spots": [],
+ "scene_undoubted": 0,
+ "scene_doubted": 0,
+ "possible_real": 0
+}

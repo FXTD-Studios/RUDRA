@@ -63,3 +63,10 @@ audits (docs/ai/).
     anything owed to, or required of, people holding those copies, and do the
     LICENSE and NOTICE files cover the 1.0 models (RUDRA ACES 2, AI fill v3)
     being Apache 2.0 too?
+
+## FXTD Studios datasets (5 Dec 2026)
+
+Decided (Ahmed, 5 Dec 2026): the FXTD footage in the training mix is FXTD's own and may be used to train the models
+FXTD ships. Outside FXTD it is named only "FXTD Studios datasets": public notes, model cards and credits name Netflix
+Open Content, Poly Haven, ambientCG and the Blender Foundation (Cosmos Laundromat) with their licences, and FXTD
+Studios datasets for the rest, never the productions behind them. The agreements and releases are kept by FXTD.

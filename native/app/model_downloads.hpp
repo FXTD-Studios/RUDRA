@@ -71,6 +71,15 @@ std::vector<RemoteModel> known_models(std::vector<RemoteModel> all, int* left_ou
 std::vector<RemoteModel> builtin_models();
 void add_missing_builtins(std::vector<RemoteModel>& models);
 inline constexpr const char* kFlorenceModelId = "florence2_base";
+// 1.5 (row 54): the AI fill models this RUDRA runs: v5 (its id or folder names genfill_v5), and v4.3 only where
+// RUDRA_GENFILL_V4=1 turns it on. The published list keeps v3 and v4 for older RUDRAs; this one leaves them out of
+// File > Model packages and Check this computer, so ticking the AI fill setup no longer downloads v3 (262 MB, never
+// used since 1.5) beside v5. A model of any other kind is not affected.
+bool genfill_model_runs_here(const RemoteModel& m);
+void drop_genfill_not_run_here(std::vector<RemoteModel>& models);
+// The download folder an older RUDRA put AI fill v3 in (<root>/rudra_genfill_v3), when it is still there: 1.5 no
+// longer uses it (Check this computer says so, and the log once).
+QString retired_genfill_v3_folder(const QString& root);
 QString default_download_root();     // QSettings models/downloadRoot, else <AppLocalData>/models
 
 // "12.4 MB", "2.1 GB".

@@ -350,6 +350,26 @@ Result<DecodedStill> decode_sdr_file(const std::filesystem::path& path, ExrInput
 
 namespace rudra {
 
+Result<std::vector<std::uint8_t>> read_qa_codes(const std::filesystem::path& source, int width, int height) {
+    try {
+        const auto src = cv::imread(source.string(), cv::IMREAD_UNCHANGED);
+        if (src.empty() || src.depth() != CV_8U || (src.channels() != 3 && src.channels() != 4))
+            return make_error(ErrorCode::ParseError, "Expected 8-bit RGB(A) PNG: " + source.string());
+        if (src.cols != width || src.rows != height)
+            return make_error(ErrorCode::ParseError, "Source dimensions mismatch at " + source.string());
+        std::vector<std::uint8_t> codes(src.total()*3);
+        for (int y = 0; y < height; ++y) {
+            const auto* row = src.ptr<std::uint8_t>(y);
+            for (int x = 0; x < width; ++x)
+                for (int c = 0; c < 3; ++c)
+                    codes[(std::size_t(y)*width+x)*3+c] = row[std::size_t(x)*src.channels()+2-c];
+        }
+        return codes;
+    } catch (const cv::Exception& e) {
+        return make_error(ErrorCode::ParseError, "Cannot decode QA source " + source.string(), e.what());
+    }
+}
+
 SdrImage fit_max_side(const SdrImage& rgb, int max_side) {
     const auto& b = rgb.buffer();
     const int h = b.height(), w = b.width();

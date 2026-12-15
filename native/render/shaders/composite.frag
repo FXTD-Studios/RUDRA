@@ -19,6 +19,7 @@ layout(std140, binding = 0) uniform Composite {
                     // w 1 when the anchor's target has knots
     vec4 anchor[64];   // the anchor's target over the sRGB reading, log2, one per 8-bit code (core anchor_target_knots)
     vec4 region[3];    // spec rev 2: the reconstruction region (render/src/passes.hpp); region[0].x 0 = off
+    vec4 hue;          // 1.5 row 21b: x 1 = the BT.1886 shoulder keeps its hue, y 1 = own codes (core shoulder_hue_keep)
 };
 
 layout(binding = 1) uniform sampler2D sdrShadow;   // rgb SDR code values, a shadow mask
@@ -57,6 +58,55 @@ float curveLog2(float code) {
 float baselineOf(float code) {
     float b = inverseAces(srgbToLinear(code)) * model.z;
     return counts.x >= 2.0 ? b * exp2(curveLog2(code)) : b;
+}
+
+// 1.5 row 21b: core/src/source_curve.cpp shoulder_video_code, shoulder_skin_weight and shoulder_hue_keep, line for line.
+float bt709Oetf(float x) { return x < 0.018 ? 4.5 * x : 1.099 * pow(x, 0.45) - 0.099; }
+float bt709InverseOetf(float v) { return v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1.0 / 0.45); }
+float shoulderCode(float x) {
+    x = clamp(x, 0.0, 1.0);
+    float read = hue.y > 0.5 ? bt709InverseOetf(x) : srgbToLinear(x);
+    return bt709Oetf(clamp(read, 0.0, 0.995));
+}
+float shoulderLog2(float code) {
+    float t = clamp((code - 165.0 / 255.0) / (1.0 - 165.0 / 255.0), 0.0, 1.0);
+    return 2.0 * t * t * t;
+}
+float smooth01(float e0, float e1, float x) {
+    float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+float skinWeight(vec3 c) {
+    float m = max(c.r, max(c.g, c.b)), n = min(c.r, min(c.g, c.b));
+    float sat = m > 1e-6 ? (m - n) / m : 0.0;
+    float d = max(m - n, 1e-9);
+    float h;
+    if (m == c.r) {
+        h = mod((c.g - c.b) / d, 6.0);   // GLSL mod is never negative, as numpy's %
+    } else if (m == c.g) {
+        h = (c.b - c.r) / d + 2.0;
+    } else {
+        h = (c.r - c.g) / d + 4.0;
+    }
+    h *= 60.0;
+    if (h >= 0.0 && h <= 50.0 && sat >= 0.1 && sat <= 0.6) return 1.0;
+    float dh = h <= 50.0 ? (h >= 0.0 ? 0.0 : -h) : h - 50.0;
+    dh = min(dh, 360.0 - h);
+    float ds = sat < 0.1 ? 0.1 - sat : (sat > 0.6 ? sat - 0.6 : 0.0);
+    return (1.0 - smooth01(0.0, 10.0, dh)) * (1.0 - smooth01(0.0, 0.05, ds));
+}
+vec3 hueKept(vec3 s, vec3 v) {
+    vec3 code = vec3(shoulderCode(s.r), shoulderCode(s.g), shoulderCode(s.b));
+    float top = max(code.r, max(code.g, code.b));
+    if (!(top > 165.0 / 255.0)) return v;
+    float a = 0.5 * (1.0 - skinWeight(code));
+    if (!(a > 0.0)) return v;
+    float sTop = shoulderLog2(top);
+    vec3 w = v * vec3(exp2(a * (sTop - shoulderLog2(code.r))), exp2(a * (sTop - shoulderLog2(code.g))),
+                      exp2(a * (sTop - shoulderLog2(code.b))));
+    vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float yRule = dot(w, luma);
+    return yRule > 0.0 ? w * (dot(v, luma) / yRule) : w;
 }
 
 // The anchor's target light of one code (diffuse white 1.0): the sRGB
@@ -121,8 +171,7 @@ float regionGain(vec3 nits, vec2 uv) {
 }
 
 // One colour channel of the reconstruction (the body of the former per-channel loop, unchanged).
-float channelOf(float sc, float fc, bool outside, float gate, float logScale, float logCeiling, float recovery, bool recover) {
-    float base = baselineOf(sc);
+float channelOf(float base, float fc, bool outside, float gate, float logScale, float logCeiling, float recovery, bool recover) {
     if (outside) return base;
     float pl = clamp(log1pAccurate(base * logScale) + fc * gate, 0.0, logCeiling);
     float v = expm1Accurate(pl) / logScale;
@@ -165,9 +214,11 @@ void main() {
     // unrolling failed"), and the viewer then draws nothing on Windows (6 Nov 2026).
     bool outside = regionOn && gate == 0.0;   // outside the region: the baseline itself
     bool recover = control.y > 0.5;
-    vec3 pred = vec3(channelOf(s.r, f.r, outside, gate, logScale, logCeiling, recovery, recover),
-                     channelOf(s.g, f.g, outside, gate, logScale, logCeiling, recovery, recover),
-                     channelOf(s.b, f.b, outside, gate, logScale, logCeiling, recovery, recover));
+    vec3 base = vec3(baselineOf(s.r), baselineOf(s.g), baselineOf(s.b));
+    if (hue.x > 0.5) base = hueKept(s, base);   // row 21b: the CPU baseline's corrected_baseline(..., ShoulderHueKeep)
+    vec3 pred = vec3(channelOf(base.r, f.r, outside, gate, logScale, logCeiling, recovery, recover),
+                     channelOf(base.g, f.g, outside, gate, logScale, logCeiling, recovery, recover),
+                     channelOf(base.b, f.b, outside, gate, logScale, logCeiling, recovery, recover));
     float grade = 1.0;
     if (counts.y > 0.0 || frame.z != 1.0) {
         // The exposure first; the bands read the exposed nits (core/composite.cpp).

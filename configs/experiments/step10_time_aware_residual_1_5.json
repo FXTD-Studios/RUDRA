@@ -1,0 +1,364 @@
+{
+  "name": "step10_time_aware_residual_1_5",
+  "purpose": "RUDRA 1.5 Step 10 (docs/PLAN_1_5.md Phase 3): a time-aware model that learns what the analytic inverse misses, as a gain in log space above the knee only, so the picture below SDR white stays the analytic one. Replaces the learned ACES 2.0 route for everyday SDR; the ACES 2.0 model stays for ACES-made SDR.",
+  "registered": "2026-11-30, before any Step 10 code, baseline or training run",
+  "registered_before_training": true,
+  "status": "closed: failed the gate on 1 Dec 2026 (result_2026_12_01); fallback ships",
+  "prerequisite": "Step 8 data gate passed on the training split alone (reports/data_report_1_5_train.md, 30 Nov 2026: 13/13, 1,966 shots, 0.35 h video). Step 9 closed as level: the curve the model is conditioned on is the fixed BT.1886 shoulder (or the source curve the user set), not a learned one.",
+  "data": {
+    "train": "G:/datasets/corpora/rudra_1_5_mix2 split train: fxtd_camera, moves (Poly Haven camera moves), polyhaven_stills + polyhaven_stills_b, netflix_open_nocturne (CC BY 4.0, attribution per docs/LEGAL_QUESTIONS.md Q1). HdM excluded.",
+    "val": "the same manifests' val split (FXTD val 20 shots, moves val 40)",
+    "test_frozen": "Meridian (netflix_open_manifest.jsonl split test, 143 shots) and the moves test split (49 shots); never seen in training, never used to choose a checkpoint",
+    "loader_note": "mix:v2 records written before 30 Nov 2026 say sdr_encoding 'srgb' even when the codes are BT.1886; the loader reads the encoding from the record's sdr_render via pipeline/sdr_paths.sdr_encoding_of (PR #109 review), never from sdr_encoding alone. Netflix and FXTD HDR luminance in BT.2020, the rest BT.709, as tools/train_shoulder_1_5.py does."
+  },
+  "baselines": {
+    "analytic": "the analytic route with the fixed BT.1886 shoulder (the 1.5 default Source)",
+    "learned_aces2": "today's learned ACES 2.0 route (RUDRA_ACES_2), on the same frames",
+    "hdrtvdm": "HDRTVDM (Guo et al. 2023, paper/evidence/hdrtv1k_hdrtvdm_run.json weights) on HDRTV1K only",
+    "how": "measured before the first training run and written into this file under baselines_measured, with the frame lists (HDRTV1K's 39 frames of paper/, the ten check shots by name) so the gate cannot move afterwards",
+    "frozen_frames": {
+      "file": "configs/compare_set_step10.json",
+      "sha256": "99d60ab3b11356d01b5ce179eb66c17806ffdce600b6cbef3c5775e8ee80d20c",
+      "what": "323 frames frozen 30 Nov 2026 by tools/freeze_step10_set.py: 223 Meridian (up to 2 per test shot) and 100 moves (the middle frame of each test clip), every SDR and HDR file hashed; scored with training/compare_market.py (PU21-PSNR at -3 / +3 EV, CVVDP, paired bootstrap)"
+    },
+    "check_shots": "every movie (.mov, .mp4, .mxf) in D:\\video: the ten check shots of the 1.3 AI fill registrations (research_genfill_v5_learned_20261123.json); the baseline run writes their names and SHA-256 here",
+    "analytic_method": "training/compare_market.py method rudra_bt1886_shoulder (added 30 Nov 2026; same curve as core/source_curve.cpp forward_bt1886_shoulder)"
+  },
+  "model": {
+    "output": "a per-pixel gain in log2 space applied to the analytic master above the shoulder's knee only (code 165 / 255 of max(R,G,B)); exactly zero below it",
+    "time": "a window of about 5 frames, or the previous output warped by optical flow; never one frame alone",
+    "conditioning": "the source curve (one-hot, its own vocabulary; not rudra.sdr2hdr.SOURCE_CURVES)",
+    "losses": "PU21 and HDR-VDP (or its Python stand-in, named in the amendment) on the picture; F2F and t-LPIPS for steadiness; a penalty on any change below the knee",
+    "details_fixed_by": "an amendment registered after the smoke run and before the full run"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) on the frozen test sets, better than the analytic route with the fixed BT.1886 shoulder (the plan's 'analytic and Step 9': Step 9 closed as level, so they are one baseline) in PU21-PSNR at -3 and +3 EV and in ColorVideoVDP (JOD), paired bootstrap 95 % interval of the gain above zero, reported per test set; (2) flicker under 0.10 EV (T-gate p95 on still clipped pixels of the rendered output) on every one of the ten check shots, 02V's 0.118 included; (3) on HDRTV1K's 39 frames, PSNR (code/65535, the literature's convention) at least half the 14.66 dB gap to HDRTVDM closed, i.e. at most 7.33 dB behind HDRTVDM's measured score; (4) below the knee, the master unchanged: max |difference| under 0.01 stop",
+    "report": "per test set and per SDR path, so a win on stand-in curves alone does not pass; the flicker part is measured on the rendered output, never inferred",
+    "fallback": "if the gate fails, 1.5 ships today's routes (analytic with the fixed shoulder; learned ACES 2.0 for ACES-made SDR) and this experiment is recorded as failed",
+    "reported_not_gated": "the learned ACES 2.0 route on the same frames, so the notes can say where the new route stands against it"
+  },
+  "after_pass": "export to the C++ engine; speed on a mid-range GPU; app and OFX route for everyday SDR with the per-region fallback; tried in Resolve and Nuke (Ahmed)",
+  "compute": "GPU runs only at night or when Ahmed says the GPU is free; never alongside another GPU job",
+  "baselines_measured": {
+    "hdrtv1k_39": {
+      "source": "paper/evidence/hdrtv1k_summary.json (paper/gen/tv_macros.tex), the paper's 39 HDRTV1K test frames (frame lists paper/evidence/hdrtv1k_frames_*.json), PSNR on PQ code / 65535 as the literature reports",
+      "hdrtvdm_psnr_pq": 34.66,
+      "rudra_v8_psnr_pq": 19.99,
+      "analytic_psnr_pq": 19.97,
+      "gap_db": 14.66,
+      "gate_threshold_psnr_pq": 27.33,
+      "rule": "the candidate passes part (3) with psnr_pq >= 27.33 dB on the same 39 frames, scored by training/bench_hdrtv1k.py score"
+    },
+    "frozen_frames": {
+      "measured": "2026-12-01",
+      "tool": "tools/step10_baselines.py",
+      "results": {
+        "meridian/analytic_bt1886": {
+          "pu_-3ev": {
+            "mean": 34.876,
+            "n": 220
+          },
+          "pu_+3ev": {
+            "mean": 24.34,
+            "n": 220
+          },
+          "stops_above_140": {
+            "mean": 0.995,
+            "n": 219
+          },
+          "cvvdp": {
+            "mean": 7.688,
+            "n": 220
+          }
+        },
+        "meridian/analytic_shoulder": {
+          "pu_-3ev": {
+            "mean": 34.906,
+            "n": 220
+          },
+          "pu_+3ev": {
+            "mean": 24.625,
+            "n": 220
+          },
+          "stops_above_140": {
+            "mean": 1.07,
+            "n": 219
+          },
+          "cvvdp": {
+            "mean": 7.851,
+            "n": 220
+          }
+        },
+        "meridian/learned_aces2": {
+          "pu_-3ev": {
+            "mean": 36.035,
+            "n": 220
+          },
+          "pu_+3ev": {
+            "mean": 25.561,
+            "n": 220
+          },
+          "stops_above_140": {
+            "mean": 1.132,
+            "n": 219
+          },
+          "cvvdp": {
+            "mean": 7.711,
+            "n": 220
+          }
+        },
+        "moves/analytic_bt1886": {
+          "pu_-3ev": {
+            "mean": 30.326,
+            "n": 92
+          },
+          "pu_+3ev": {
+            "mean": 25.724,
+            "n": 92
+          },
+          "stops_above_140": {
+            "mean": 0.772,
+            "n": 87
+          },
+          "cvvdp": {
+            "mean": 7.332,
+            "n": 92
+          }
+        },
+        "moves/analytic_shoulder": {
+          "pu_-3ev": {
+            "mean": 31.318,
+            "n": 92
+          },
+          "pu_+3ev": {
+            "mean": 26.847,
+            "n": 92
+          },
+          "stops_above_140": {
+            "mean": 0.645,
+            "n": 87
+          },
+          "cvvdp": {
+            "mean": 7.811,
+            "n": 92
+          }
+        },
+        "moves/learned_aces2": {
+          "pu_-3ev": {
+            "mean": 34.01,
+            "n": 92
+          },
+          "pu_+3ev": {
+            "mean": 30.669,
+            "n": 92
+          },
+          "stops_above_140": {
+            "mean": 0.646,
+            "n": 87
+          },
+          "cvvdp": {
+            "mean": 7.981,
+            "n": 92
+          }
+        }
+      }
+    },
+    "check_shots": {
+      "frozen": "2026-12-01",
+      "folder": "D:\\video",
+      "shots": [
+        {
+          "shot": "01V.mp4",
+          "sha256": "7c6bb97ac5d439183c343a64fa82273b2ec8c191dfc417303f370e7f34abaa29",
+          "bytes": 8891455
+        },
+        {
+          "shot": "02V.mp4",
+          "sha256": "6f6753c3767575e0f4b73cfc8d41e5714fb03362dfd887ce67459e85e19e0503",
+          "bytes": 10188383
+        },
+        {
+          "shot": "03V.mp4",
+          "sha256": "3913e296326a13c0ea654583155ce901aa502f37eb08abb71fe8c686eb5d20e2",
+          "bytes": 7793687
+        },
+        {
+          "shot": "04V.mp4",
+          "sha256": "4bc6435dbe48891e913a179efd5452500b202d61325ca85a336ee9fc59d59256",
+          "bytes": 5892209
+        },
+        {
+          "shot": "07V.mp4",
+          "sha256": "ea56410204b186f1a189816fd693d459e434ef03d7bcd9be1963b7adc1d1e01f",
+          "bytes": 8260947
+        },
+        {
+          "shot": "09V.mp4",
+          "sha256": "1d09f11a42987acd8a39ef5307b6309d4fc058ff24d326bea0e2daae206668b7",
+          "bytes": 8637524
+        },
+        {
+          "shot": "fire.mp4",
+          "sha256": "4b307c3bb320a8c1fc73e676dfc85e317999ae5ad00e05d86696f9731e328f96",
+          "bytes": 5560339
+        },
+        {
+          "shot": "Porch.mp4",
+          "sha256": "b129bb778fe00e5e128ec0da1fa6c21278cb99ca5537be6772ced61c87c382d0",
+          "bytes": 6869329
+        },
+        {
+          "shot": "testwindow.mp4",
+          "sha256": "4866d86c8283f5830be8e1fba839ad98be2cffc9f63bb95670c3d6bf62b16cbe",
+          "bytes": 12027319
+        },
+        {
+          "shot": "water.mp4",
+          "sha256": "3d9a7e03d41a6da357ca4828911c6ff39d7af27d8c92d07c134bc2d7706789ab",
+          "bytes": 3004551
+        }
+      ]
+    }
+  },
+  "model_v1": {
+    "registered": "2026-11-30, before the smoke run",
+    "code": "training/step10_model.py (Step10Net), training/step10_data.py (Step10Windows), training/train_step10.py; tests/test_step10_1_5.py",
+    "output": "hdr = analytic_shoulder(codes[t]) * 2^(gain), gain = 4 stops * tanh(head) * smoothstep above code 165 of max(R,G,B) of frame t; one gain for R, G and B; exactly 0 at and below the knee; the head starts at zero, so the untrained model IS the analytic route",
+    "network": "a U-Net (width 32, three halvings, ~0.85 M parameters); one shared encoder per frame, the 5-frame window fused by a 1x1 convolution in frame order; a source-curve input (one class in v1: BT.1886 shoulder, the 1.5 default)",
+    "window": "5 frames, the rebuilt one in the middle, mirrored at a shot's ends; a still (Nocturne, Poly Haven stills, a Meridian test frame) is one frame repeated",
+    "data": "training split of moves (832 clips x 9 frames), fxtd (119 shots), nocturne (1,290 frames, stills), polyhaven stills (2,355), drawn 0.4 / 0.3 / 0.15 / 0.15; 256 px crops, 3 in 4 holding highlights above the knee; flips; the truth put on the analytic route's exposure by the mid-tone (codes 40-110) median, the scorer's rule; validation: a fixed set from the val split",
+    "losses": "PU21 L1 on luminance at -3, 0 and +3 EV over the pixels above the knee; F2F (weight 4): on still pixels above the knee, the change of gain between frames t and t+1 follows the truth's change of log2 ratio. Stand-ins recorded: HDR-VDP (no Python version) and t-LPIPS (needs a network download) are not in v1",
+    "optimiser": "AdamW lr 2e-4 cosine to 0, weight decay 1e-4, grad clip 1, bf16 autocast on CUDA",
+    "smoke": "300 steps, batch 4, val every 100: proves the loop, the losses, saving and the gate scoring; its numbers decide nothing",
+    "full": "60,000 steps, batch 8, val every 2,000 (32 batches), stops at 10 h; checkpoint chosen by the validation PU21 gain over the analytic route only (never by the test sets)",
+    "gate_scoring": "tools/step10_baselines.py score --checkpoint (method step10) on the 323 frozen frames, ColorVideoVDP added as for the baselines; tools/step10_flicker.py on D:\\video; tools/step10_hdrtv1k.py then training/bench_hdrtv1k.py score --every 3 on the paper's 39 HDRTV1K frames"
+  },
+  "amendment_2026_11_30_data": {
+    "registered_before": "the smoke run and the full run (no Step 10 training had run)",
+    "change": "adds source netflix_clips: 9-consecutive-frame clips from Netflix Open Content Chimera (P3-D65 PQ TIFF, 5,057 frames) and Sparks (P3-D65 PQ 4,000-nit EXR master, 13,777 frames), one start every 40 / 48 frames inside unbroken runs (128 + 287 clips before filtering), one mix:v2 SDR grade per clip; clips dropped if incomplete, centre peak below 50 nits, or holding a cut (mean SDR step > 0.12 and > 4x the clip median); 1 in 10 600-frame blocks to val by hash, no test split",
+    "weights": {
+      "moves": 0.35,
+      "fxtd": 0.25,
+      "netflix_clips": 0.15,
+      "nocturne": 0.1,
+      "stills": 0.15
+    },
+    "why": "the only real-camera footage with consecutive frames and a graded HDR master; moves are rendered and fxtd shots are short. Test sets unchanged (Meridian, moves test); Chimera and Sparks are not in any test or compare set",
+    "licence": "CC BY 4.0, Section 3(a)(1) attribution (NOTICE / model card at release); provenance G:/datasets/sources/netflix_chimera/PROVENANCE.json and netflix_sparks/_manifest.json + licence.txt",
+    "tools": [
+      "tools/build_netflix_clips_1_5.py",
+      "training/step10_data.py (SOURCE_WEIGHTS, netflix_clips)"
+    ]
+  },
+  "amendment_2026_12_01_smoke": {
+    "registered_before": "the full run (after the smoke run, as model.details_fixed_by asks)",
+    "smoke_run": "runs/step10_smoke, 300 steps batch 4: the loop, losses, saving, resume and gate scoring work; validation PU21 gain -0.08 dB mean, 0.000 median (the head starts at zero; 300 steps decide nothing); below the knee max 1e-6 stop on the 323 frozen frames (gate part 4 holds by construction); 3.4 s a step",
+    "loader": "the 3.4 s a step was the loader (8 whole 4K frames decoded per sample, in float64, by 8 workers each spreading OpenCV and BLAS over every core). Now: each window of frames is read once (a still's repeated frame once) and gives 4 crops (--crops-per-read 4) through an 8-window shuffle buffer per worker; the HDR is decoded only inside each crop, then brought to the SDR's size; the exposure is fitted at a quarter of the SDR's size (identical gain on the samples checked); one thread per worker. Crop rules, flips, sources and weights unchanged; validation 1 crop per read, the same fixed set as the smoke run's",
+    "full_run": "unchanged from model_v1.full: 60,000 steps, batch 8, AdamW lr 2e-4 cosine to 0, val every 2,000 steps (32 batches), stops at 10 h; checkpoint chosen by the validation PU21 gain only",
+    "losses": "model_v1.losses as written: PU21 L1 above the knee at -3, 0, +3 EV and F2F (weight 4). HDR-VDP and t-LPIPS are not used and have no stand-in; the gate's ColorVideoVDP and flicker parts measure picture and steadiness instead, and the below-knee penalty is unnecessary (the gain is exactly zero there by construction)",
+    "gate_scoring": "as model_v1.gate_scoring, with ColorVideoVDP computed in the run's scoring (the smoke run's was PU21 only) and part (1)'s interval by bootstrap over shots (tools/step10_baselines.py gate)",
+    "loader_full_run_start": "1 Dec, before any full-run result: the first full-run start (8 workers, 4 crops a read) ran 5.8 s a step at batch 8; the corpus disk (G:) delivered about 4.5 MB/s to eight workers reading at random. Restarted in a new run folder with 2 workers and 8 crops a read (loader settings only: sampling rules, weights, steps, schedule and gate unchanged); the first start's partial log is kept, its 60 steps unused.",
+    "pilot_rule": "1 Dec, 00:10 UTC, before any full-run result: 2 workers and 8 crops a read still ran about 4.3 s a step (about 8,500 of 60,000 steps in the 10 h budget). A run that ends on its time budget below 30,000 steps is a pilot: its log (now with the loader wait and the GPU time per step) shows where the time goes; it is not scored against the gate and does not count as the experiment. The gate run is the first that reaches 30,000 steps or more with the settings above, after the loader is fixed; the gate, sets and baselines do not change.",
+    "pilot_result": "1 Dec 00:18 UTC, runs/step10_pilot (2 workers, 8 crops a read): 4.25 s of each 4.48 s step waiting for the loader, 0.23 s of GPU work: the run is bound by reading the corpus from G:. Changed (loader settings only): 4 workers and 32 crops a read, so one window read (a frame and its neighbours, about 13 MB) gives 32 crops and the corpus (about 15,000 frames) is still read about once in 60,000 steps; the shuffle buffer holds 8 windows a worker, so a batch still mixes crops from many windows. The pilot rule above stands: a run under 30,000 steps is a pilot.",
+    "buffer_bug": "1 Dec 06:40 UTC, before any full-run result: the 5-8 s waits and the MemoryError were a bug in the shuffle buffer (it read a window for every crop handed out and grew without bound), not the disk (104 MB/s) or the readers (0.6 s a window of 32 crops on the PC). Fixed; settings unchanged (3 workers, 32 crops a read, 4 windows deep). Every run before it (v1, v1b, pilot, v2, v2b, v3) is a pilot under the rule above."
+  },
+  "result_2026_12_01": {
+    "run": "runs/step10_v4: 60,000 steps, batch 8, 3.3 h (0.19 s a step after the loader fix); checkpoint by validation PU21 gain: step 28,000 (+0.037 dB; most validation points between -0.8 and +0.04 dB, median 0)",
+    "gate_part1": {
+      "meridian/pu_-3ev": {
+        "gain": 0.8506,
+        "ci95": [
+          0.523,
+          1.2078
+        ],
+        "frames": 220,
+        "shots": 142,
+        "pass": true
+      },
+      "meridian/pu_+3ev": {
+        "gain": 0.3802,
+        "ci95": [
+          0.2263,
+          0.5544
+        ],
+        "frames": 220,
+        "shots": 142,
+        "pass": true
+      },
+      "meridian/cvvdp": {
+        "gain": -0.0123,
+        "ci95": [
+          -0.0377,
+          0.0118
+        ],
+        "frames": 220,
+        "shots": 142,
+        "pass": false
+      },
+      "moves/pu_-3ev": {
+        "gain": 0.0195,
+        "ci95": [
+          -0.1138,
+          0.1741
+        ],
+        "frames": 92,
+        "shots": 92,
+        "pass": false
+      },
+      "moves/pu_+3ev": {
+        "gain": 0.0098,
+        "ci95": [
+          -0.1122,
+          0.1535
+        ],
+        "frames": 92,
+        "shots": 92,
+        "pass": false
+      },
+      "moves/cvvdp": {
+        "gain": -0.0382,
+        "ci95": [
+          -0.0721,
+          -0.0112
+        ],
+        "frames": 92,
+        "shots": 92,
+        "pass": false
+      }
+    },
+    "part1_pass": false,
+    "gate_part4_below_knee_max_stops": 1e-06,
+    "verdict": "FAILED: part (1) does not pass. Meridian PU21 gains are real (+0.85 dB at -3 EV, +0.38 dB at +3 EV, intervals above zero) but ColorVideoVDP does not improve there (-0.012 JOD, interval crosses zero), and on the camera moves nothing improves (PU21 +0.02 / +0.01 dB, intervals cross zero) and ColorVideoVDP is worse (-0.038 JOD, interval below zero). Parts (2) flicker and (3) HDRTV1K were not needed for the verdict; flicker is measured for the record.",
+    "fallback": "as registered: 1.5 ships today's routes (analytic with the fixed BT.1886 shoulder; learned ACES 2.0 for ACES-made SDR). Reported, not gated: against the learned ACES 2.0 route Step 10 is level on Meridian and behind on the moves.",
+    "reports": "reports/step10_v4.md, reports/step10_v4.json",
+    "gate_part2_flicker": {
+      "report": "reports/step10_flicker_step10_v4.md / .json (tools/step10_flicker.py, 1 Dec 2026 18:22)",
+      "step10_t_p95": {
+        "01V": 0.122,
+        "02V": 0.124,
+        "03V": 0.165,
+        "04V": 0.077,
+        "07V": 0.072,
+        "09V": 0.09,
+        "fire": 0.118,
+        "Porch": 0.137,
+        "testwindow": 0.122,
+        "water": 0.315
+      },
+      "default_1_5_t_p95": {
+        "01V": 0.121,
+        "02V": 0.12,
+        "03V": 0.148,
+        "04V": 0.074,
+        "07V": 0.071,
+        "09V": 0.089,
+        "fire": 0.117,
+        "Porch": 0.136,
+        "testwindow": 0.121,
+        "water": 0.109
+      },
+      "pass": false,
+      "note": "recorded 2 Dec 2026 (it had been measured but not written here): Step 10 fails part (2) on 7 shots; the 1.5 default (BT.1886 shoulder, analytic) fails the same 7 itself, water worst for Step 10 (0.315 against 0.109)"
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+ "what": "B0: shipped RUDRA 1.5 (rudra-native video -, defaults, HDR10) on BM1's frozen test clips",
+ "clips": 192,
+ "scored": 190,
+ "errors": [],
+ "pu_-3ev_mean": 60.090587653582446,
+ "pu_+3ev_mean": 38.95044036429306
+}

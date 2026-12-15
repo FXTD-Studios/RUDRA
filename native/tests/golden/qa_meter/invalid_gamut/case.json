@@ -1,0 +1,53 @@
+{
+ "case": "invalid_gamut",
+ "encoding": {
+  "primaries": "ap1",
+  "unit_nits": 203.0,
+  "referred": "scene"
+ },
+ "mastering_peak_nits": null,
+ "cuts": null,
+ "source_transfer": null,
+ "source_primaries": null,
+ "frames": [
+  {
+   "frame_number": 0,
+   "rgb": {
+    "file": "f000.rgb.npy",
+    "shape": [
+     96,
+     128,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "235e11109b0a601c783c85d7a297b53452bfd05df37f9a6423711d1c9fda0609"
+   }
+  },
+  {
+   "frame_number": 1,
+   "rgb": {
+    "file": "f001.rgb.npy",
+    "shape": [
+     96,
+     128,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "82f3e034c054bd8cbcf3362eec3cc855521f7049dd43ee70322743e183b5b143"
+   }
+  },
+  {
+   "frame_number": 2,
+   "rgb": {
+    "file": "f002.rgb.npy",
+    "shape": [
+     96,
+     128,
+     3
+    ],
+    "dtype": "<f4",
+    "sha256": "c1e1cb8d9bdbef2ac25a1c106d1f255de110e52f42342d7cdbf17c029f563f86"
+   }
+  }
+ ]
+}

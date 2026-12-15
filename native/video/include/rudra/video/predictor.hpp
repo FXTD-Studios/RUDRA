@@ -7,6 +7,7 @@
 // the network's fields through the composite with preserve_outside and
 // recovery "all", which is forward(...).hdr.
 
+#include <cstdint>
 #include <string>
 
 #include "rudra/core/composite.hpp"
@@ -55,6 +56,7 @@ private:
     InferenceBackend* backend_;
     ModelConstants model_;
     int tile_size_, overlap_;
+    std::uint32_t graded_frames_ = 0;   // 1.5 (5 Dec 2026): Reflection's grain seed, one per frame of the export
 };
 
 }  // namespace rudra

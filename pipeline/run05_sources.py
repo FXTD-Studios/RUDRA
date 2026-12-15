@@ -78,7 +78,8 @@ def main() -> int:
 import re
 from pathlib import PureWindowsPath
 
-FORBIDDEN = ("tears", "tos_", "setd", "sihdr", "si-hdr", "si_hdr")
+from rudra.fxtd_names import aliases as _aliases  # FXTD datasets: the reserved set's real name too
+FORBIDDEN = ("tears", "tos_", *_aliases("setd"), "sihdr", "si-hdr", "si_hdr")
 
 
 def panorama_key(scene_id: str) -> str:

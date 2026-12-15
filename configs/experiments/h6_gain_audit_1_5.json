@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "h5b_sha256":"e9ab2c2703d2c177594ed90c0f8fdeab5907f86c76752d5034bcb4ef3e7b8bb3",
+ "scope":"Diagnostic on the 17 eligible H5b original development trims only. Reconstruct default, hypothetical uncapped slope, code-guarded requested gain, realized constant-chroma projection, rounded RGB16. Include hypothetical intermediate states for attribution only.",
+ "pass":"Reproduce all 17 final p95s to 1e-12 stop and 9174 tail edges. On these exact final tail edges decompose the change in absolute step error by successive stages. Per-frame and pooled sums must telescope to 1e-12 stop. Identify the largest positive contributor only if it accounts for over half of pooled positive increments and leads on a majority of frames with worse p95. Report number of pixels excluded by the luminance knee among H5b unchanged spread-only pixels. No gate changes."
+}

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <list>
 #include <map>
 #include <memory>
@@ -46,6 +47,7 @@ constexpr int kW = 48, kH = 27;
 std::map<std::string, double> g_values;
 // The Mask input (27 Nov 2026): every pixel's weight, or below 0 for nothing connected.
 float g_mask = -1.0f;
+float g_mask_alpha = -1.0f;   // 1.5: the Mask input's alpha apart from its RGB (>= 0), as Resolve hands a picture
 // 1.3.2: the host abandons the render (abort() answers 1 and the source gives no picture), or the source gives none.
 bool g_abort = false, g_no_source = false;
 
@@ -119,7 +121,12 @@ public:
             output_->addReference();
             return output_;
         }
-        if (name_ == "Mask") return new FloatImage(*this, std::vector<float>(std::size_t(kW) * kH * 4, g_mask));
+        if (name_ == "Mask") {
+            std::vector<float> m(std::size_t(kW) * kH * 4, g_mask);
+            if (g_mask_alpha >= 0.0f)
+                for (std::size_t i = 3; i < m.size(); i += 4) m[i] = g_mask_alpha;
+            return new FloatImage(*this, std::move(m));
+        }
         if (g_abort || g_no_source) return nullptr;
         return new FloatImage(*this, source_pixels());
     }
@@ -274,6 +281,7 @@ struct Loaded {
     TestHost host;
     std::unique_ptr<ImageEffect::PluginCache> cache;
     ImageEffect::ImageEffectPlugin* plugin = nullptr;
+    ImageEffect::ImageEffectPlugin* mask_plugin = nullptr;   // 1.5: RUDRA SDR to HDR (Mask), for Resolve
 };
 
 Loaded& loaded() {
@@ -297,6 +305,7 @@ Loaded& loaded() {
         PluginCache::getPluginCache()->addFileToPath(RUDRA_OFX_BUNDLE_DIR);
         PluginCache::getPluginCache()->scanPluginFiles();
         x.plugin = x.cache->getPluginById("com.fxtdstudios.rudra.SdrToHdr");
+        x.mask_plugin = x.cache->getPluginById("com.fxtdstudios.rudra.SdrToHdrMask");
         return x;
     }();
     return l;
@@ -304,9 +313,10 @@ Loaded& loaded() {
 
 // One frame through the plug-in, with these parameter values.
 std::vector<float> render(const std::map<std::string, double>& values, std::vector<std::string>* messages = nullptr,
-                          const char* context = kOfxImageEffectContextFilter, OfxStatus* status = nullptr) {
+                          const char* context = kOfxImageEffectContextFilter, OfxStatus* status = nullptr,
+                          ImageEffect::ImageEffectPlugin* which = nullptr) {
     g_values = values;
-    auto* plugin = loaded().plugin;
+    auto* plugin = which ? which : loaded().plugin;
     if (!plugin) return {};
     std::unique_ptr<ImageEffect::Instance> instance(plugin->createInstance(context, nullptr));
     if (!instance) return {};
@@ -449,6 +459,42 @@ TEST(OfxHost, TheMaskInputIsNukesAndBlendsThePicture) {
         for (std::size_t i = 0; i < got.size(); ++i) ASSERT_EQ(got[i], want[i]) << "mask " << m << ", float " << i;
     }
     g_mask = -1.0f;
+}
+
+// 1.5 (29 Nov 2026): the Mask variant is the same effect, general context only (Resolve's Color page then gives the
+// node a second input), and it reads the mask from that input's luminance: Resolve hands a picture with an opaque alpha.
+TEST(OfxHost, TheMaskVariantTakesItsMaskFromThePicturesLuminance) {
+    auto* mp = loaded().mask_plugin;
+    ASSERT_NE(mp, nullptr) << "com.fxtdstudios.rudra.SdrToHdrMask not in the bundle";
+    EXPECT_EQ(mp->getDescriptor().getProps().getStringProperty(kOfxPropLabel), "RUDRA SDR to HDR (Mask)");
+    const auto& ctx = mp->getContexts();
+    EXPECT_EQ(ctx.count(kOfxImageEffectContextGeneral), 1u);
+    EXPECT_EQ(ctx.count(kOfxImageEffectContextFilter), 0u);
+    const auto src = source_pixels();
+    g_mask = 0.5f;          // the picture: grey 0.5 ...
+    g_mask_alpha = 1.0f;    // ... with an opaque alpha
+    const std::filesystem::path log = std::filesystem::temp_directory_path() / "rudra_ofx_test_logs" / "rudra_ofx.log";
+    std::error_code ec;
+    const std::uintmax_t before = std::filesystem::exists(log, ec) ? std::filesystem::file_size(log, ec) : 0;
+    const auto got = render({}, nullptr, kOfxImageEffectContextGeneral, nullptr, mp);
+    {   // 10 Dec 2026 (row 36): what the second input gave is in the log, for a host where the mask seems to do nothing.
+        std::ifstream f(log, std::ios::binary);
+        f.seekg(std::streamoff(before));
+        const std::string added((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        EXPECT_NE(added.find("Mask (second input): 4 components"), std::string::npos) << added;
+        EXPECT_NE(added.find("weights from its luminance: lowest 0.50, mean 0.50, highest 0.50"), std::string::npos) << added;
+    }
+    rudra_ofx::Settings s;
+    s.mask.assign(std::size_t(kW) * kH, 0.5f);   // the luminance, not the alpha
+    std::vector<float> want(src.size());
+    const std::ptrdiff_t last = std::ptrdiff_t(kH - 1) * kW * 4;
+    ASSERT_EQ(rudra_ofx::render(s, src.data() + last, -kW * 4, want.data() + last, -kW * 4, kW, kH).error, "");
+    ASSERT_EQ(got.size(), want.size());
+    for (std::size_t i = 0; i < got.size(); ++i) ASSERT_EQ(got[i], want[i]) << "float " << i;
+    // The main plug-in, given the same input in Nuke's general context, reads the alpha: all of RUDRA (mask 1).
+    EXPECT_EQ(render({}, nullptr, kOfxImageEffectContextGeneral), render({}));
+    g_mask = -1.0f;
+    g_mask_alpha = -1.0f;
 }
 
 #ifdef RUDRA_OFX_FAKE_ENGINE

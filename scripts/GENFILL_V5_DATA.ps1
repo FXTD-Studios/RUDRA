@@ -113,5 +113,5 @@ if ($Step -in @("all", "build")) {
         ($sum.by_kind | ConvertTo-Json -Compress), ($sum.by_theme | ConvertTo-Json -Compress), ($sum.optics | ConvertTo-Json -Compress))
     if (-not $sum.commercial_clean) { Fail "a clip without a commercial-clean licence" }
     if ($sum.recipe -ne "v5") { Fail "$Clips is not a v5 store" }
-    Write-Host "`nDone. Tell Claude: it reviews the preview clips and the summary before a v5 training run is registered." -ForegroundColor Green
+    Write-Host "`nDone. Next: review the preview clips and the summary before a v5 training run is registered." -ForegroundColor Green
 }

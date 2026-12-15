@@ -58,7 +58,7 @@ Result<std::vector<std::uint16_t>> encode_sequence_frame(const NitsFrame& rgb_ni
 std::vector<std::string> sequence_encode_command(const SequenceTarget& target, int width, int height, double fps,
                                                  double peak_nits, std::optional<int> maxcll, std::optional<int> maxfall,
                                                  double min_nits, const std::filesystem::path& output, bool write_colr,
-                                                 bool prores_metadata);
+                                                 bool prores_metadata, bool hevc_qp4 = false);
 
 // _ffmpeg_supports: `ffmpeg -hide_banner -h kind=name` mentions `flag`; cached.
 bool ffmpeg_supports(const std::string& kind, const std::string& name, const std::string& flag);
@@ -86,6 +86,10 @@ struct SequenceEncodeOptions {
     // Applies to the shoulder and to HLG's scene-light fit.
     PeakFit peak_fit = PeakFit::KeepLuminance;
     std::function<void(const std::string&)> note;   // what the Python prints to stderr
+    // deliver_linear_frames only. Observes the final Rec.2020 master before target encoding.
+    std::function<void(const NitsFrame&, std::size_t)> observe_master;
+    // Experimental high bitrate HEVC delivery, opt-in for HDR10/HLG sequences only.
+    bool hevc_qp4 = false;
 };
 
 // Frames come one at a time from `next` (nullopt at the end), so a long 4K

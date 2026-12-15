@@ -84,6 +84,12 @@ std::string decoder_filter(const InputContract& contract, bool alpha);
 // one video stream, the contract, the clock, alpha, constant frame size.
 Result<VideoSource> open_video_source(const VideoProbe& probe, const VideoArgs& args);
 Result<VideoSource> open_video_source(const std::filesystem::path& file, const VideoArgs& args);
+// 1.5 final (5 Dec 2026): the app's way in. An SDR movie that does not tag its transfer or its primaries (or tags
+// ones the contract does not know) is read as Rec.709, as the Source panel suggests and ffmpeg's own RGB conversion
+// assumes; its matrix and range must still be known (they decide the codes). `assumed` lists what was assumed
+// ("transfer", "primaries"), empty when the movie said everything. The export commands stay strict.
+Result<VideoSource> open_video_source_sdr(const VideoProbe& probe, std::vector<std::string>* assumed = nullptr);
+Result<VideoSource> open_video_source_sdr(const std::filesystem::path& file, std::vector<std::string>* assumed = nullptr);
 
 // 1.3 (23 Nov 2026): whether a limited-range movie holds detail above nominal white ("super-whites", 8-bit
 // codes 236-254), measured on its own luma codes. The Source panel said only that such detail WOULD be
@@ -103,6 +109,10 @@ struct SourceWhiteProbe {
 // The luma depth of a planar YCbCr pix_fmt (yuv420p 8, yuv422p10le 10, yuva444p12le 12, ...); 0 for anything
 // else (full-range yuvj*, semi-planar nv12 / p010, packed, RGB, big-endian).
 int planar_luma_bits(std::string_view pix_fmt);
+// Whether a pix_fmt carries more than 8 bits a sample, from its name alone: yuv420p10le, p010le, y210le, nv20le,
+// gbrp12le, yuv444p16le, gray10le, x2rgb10le, xv30le, rgb48le, rgba64be, gbrpf32le, yuv420p9le. An 8-bit format
+// never ends in such a depth with an endianness (nv16, rgb565le, bgr444le, yuv420p, yuvj422p). 12 Dec 2026.
+bool pix_fmt_above_8_bits(std::string_view pix_fmt);
 // Adds one frame's luma codes (its own depth) to the counts.
 void add_source_white_samples(SourceWhiteProbe& s, const std::uint16_t* luma, std::size_t n);
 // Reads `samples` frames spread over the movie (frame count and rate as the shot knows them), each decoded

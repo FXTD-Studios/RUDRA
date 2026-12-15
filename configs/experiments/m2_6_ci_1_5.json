@@ -1,0 +1,5 @@
+{
+ "registered": "2026-12-15",
+ "change": "Explicit QA CI checks and path triggers on the existing Windows, Linux and macOS matrix.",
+ "pass": "Require native QaReport tests including seven byte comparisons to be discovered and pass. Run Python QA schema and CLI tests against built CLI. Missing binary must fail. Record only platforms actually run. No golden regeneration or edits."
+}

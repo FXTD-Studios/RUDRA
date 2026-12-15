@@ -1,0 +1,982 @@
+{
+ "_note": "Step 24 real-glass scoring set, frozen before the first score. Labels only; the label -> source map is private (configs/local). Scoring reads the source frames by index and the hand mattes under the set root. Never tuned on.",
+ "set_root_env": "RUDRA_REFLECTION_REAL_ROOT",
+ "frozen": "2026-12-06",
+ "glass_shots": 16,
+ "negative_shots": 4,
+ "shots": [
+  {
+   "label": "g01",
+   "kind": "glass",
+   "category": "watch",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 754,
+   "pq": false,
+   "frames": [
+    37,
+    134,
+    231,
+    328,
+    424,
+    521,
+    618,
+    715
+   ],
+   "source_hash": "bd7adb9c574dba3d",
+   "mattes": {
+    "37": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "134": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "231": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "328": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "424": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "521": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "618": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    },
+    "715": {
+     "empty": false,
+     "sha256": "bf4c5b177755a100"
+    }
+   }
+  },
+  {
+   "label": "g02",
+   "kind": "glass",
+   "category": "watch",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 754,
+   "pq": false,
+   "frames": [
+    37,
+    134,
+    231,
+    328,
+    424,
+    521,
+    618,
+    715
+   ],
+   "source_hash": "fcc47c293668bed6",
+   "mattes": {
+    "37": {
+     "empty": false,
+     "sha256": "93cfc5e76504fcbd"
+    },
+    "134": {
+     "empty": false,
+     "sha256": "8808d8a8f695ff0b"
+    },
+    "231": {
+     "empty": false,
+     "sha256": "f8427f7f470cd233"
+    },
+    "328": {
+     "empty": false,
+     "sha256": "f8427f7f470cd233"
+    },
+    "424": {
+     "empty": false,
+     "sha256": "f8427f7f470cd233"
+    },
+    "521": {
+     "empty": false,
+     "sha256": "f8427f7f470cd233"
+    },
+    "618": {
+     "empty": false,
+     "sha256": "f8427f7f470cd233"
+    },
+    "715": {
+     "empty": false,
+     "sha256": "f8427f7f470cd233"
+    }
+   }
+  },
+  {
+   "label": "g03",
+   "kind": "glass",
+   "category": "watch",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 754,
+   "pq": false,
+   "frames": [
+    37,
+    134,
+    231,
+    328,
+    424,
+    521,
+    618,
+    715
+   ],
+   "source_hash": "acd500ade12c5cea",
+   "mattes": {
+    "37": {
+     "empty": false,
+     "sha256": "97cf5b06440c28b9"
+    },
+    "134": {
+     "empty": false,
+     "sha256": "97cf5b06440c28b9"
+    },
+    "231": {
+     "empty": false,
+     "sha256": "0e5a173e5960072a"
+    },
+    "328": {
+     "empty": false,
+     "sha256": "5511b3ff4c37a5d8"
+    },
+    "424": {
+     "empty": false,
+     "sha256": "5511b3ff4c37a5d8"
+    },
+    "521": {
+     "empty": false,
+     "sha256": "5511b3ff4c37a5d8"
+    },
+    "618": {
+     "empty": false,
+     "sha256": "8f5984bd61afcfeb"
+    },
+    "715": {
+     "empty": false,
+     "sha256": "8f5984bd61afcfeb"
+    }
+   }
+  },
+  {
+   "label": "g04",
+   "kind": "glass",
+   "category": "watch",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 754,
+   "pq": false,
+   "frames": [
+    37,
+    134,
+    231,
+    328,
+    424,
+    521,
+    618,
+    715
+   ],
+   "source_hash": "53a34335309b1ddc",
+   "mattes": {
+    "37": {
+     "empty": false,
+     "sha256": "cf0a7b318adaaa07"
+    },
+    "134": {
+     "empty": false,
+     "sha256": "cf0a7b318adaaa07"
+    },
+    "231": {
+     "empty": false,
+     "sha256": "e897d20c13f9a481"
+    },
+    "328": {
+     "empty": false,
+     "sha256": "a6428fe744845cd3"
+    },
+    "424": {
+     "empty": false,
+     "sha256": "d0e5cd009d56fe38"
+    },
+    "521": {
+     "empty": false,
+     "sha256": "4911fce18766ed61"
+    },
+    "618": {
+     "empty": false,
+     "sha256": "3e27a6e6054a22e8"
+    },
+    "715": {
+     "empty": false,
+     "sha256": "8d0847adc5b9d43a"
+    }
+   }
+  },
+  {
+   "label": "g05",
+   "kind": "glass",
+   "category": "shop_window",
+   "bits": 8,
+   "w": 1080,
+   "h": 1920,
+   "fps": 25.0,
+   "n_frames": 415,
+   "pq": false,
+   "frames": [
+    20,
+    73,
+    127,
+    180,
+    233,
+    286,
+    340,
+    393
+   ],
+   "source_hash": "012c4a2d7b56176c",
+   "mattes": {
+    "20": {
+     "empty": false,
+     "sha256": "f8f5b7f7ed7187d4"
+    },
+    "73": {
+     "empty": false,
+     "sha256": "a47b2e469dfd94c0"
+    },
+    "127": {
+     "empty": false,
+     "sha256": "87bf071bc62d05f9"
+    },
+    "180": {
+     "empty": false,
+     "sha256": "0752f1437c7cebb1"
+    },
+    "233": {
+     "empty": false,
+     "sha256": "494d526dab6fc8e4"
+    },
+    "286": {
+     "empty": false,
+     "sha256": "6acba378491957ca"
+    },
+    "340": {
+     "empty": false,
+     "sha256": "b13e65f72c8e9187"
+    },
+    "393": {
+     "empty": true,
+     "sha256": "68a5c797b0bb8370"
+    }
+   }
+  },
+  {
+   "label": "g06",
+   "kind": "glass",
+   "category": "window",
+   "bits": 8,
+   "w": 1280,
+   "h": 720,
+   "fps": 25.0,
+   "n_frames": 1091,
+   "pq": false,
+   "frames": [
+    54,
+    194,
+    334,
+    474,
+    615,
+    755,
+    895,
+    1035
+   ],
+   "source_hash": "9e7e0b05149892db",
+   "mattes": {
+    "54": {
+     "empty": false,
+     "sha256": "d4d6e0c0d65b1939"
+    },
+    "194": {
+     "empty": false,
+     "sha256": "884ab279272ae3ae"
+    },
+    "334": {
+     "empty": false,
+     "sha256": "cf2f2a28609ba647"
+    },
+    "474": {
+     "empty": false,
+     "sha256": "f9b68c78912f4d40"
+    },
+    "615": {
+     "empty": false,
+     "sha256": "f9b68c78912f4d40"
+    },
+    "755": {
+     "empty": false,
+     "sha256": "f9b68c78912f4d40"
+    },
+    "895": {
+     "empty": false,
+     "sha256": "f9b68c78912f4d40"
+    },
+    "1035": {
+     "empty": false,
+     "sha256": "f9b68c78912f4d40"
+    }
+   }
+  },
+  {
+   "label": "g07",
+   "kind": "glass",
+   "category": "window",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 702,
+   "pq": false,
+   "frames": [
+    35,
+    125,
+    215,
+    305,
+    395,
+    485,
+    575,
+    665
+   ],
+   "source_hash": "871d7dfa7289cef0",
+   "mattes": {
+    "35": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "125": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "215": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "305": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "395": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "485": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "575": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    },
+    "665": {
+     "empty": false,
+     "sha256": "d21683bd5337d3dd"
+    }
+   }
+  },
+  {
+   "label": "g08",
+   "kind": "glass",
+   "category": "shop_window",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 23.976,
+   "n_frames": 2625,
+   "pq": false,
+   "frames": [
+    131,
+    806,
+    1143,
+    1480,
+    1817,
+    2155
+   ],
+   "source_hash": "de032da3851def24",
+   "mattes": {
+    "131": {
+     "empty": true,
+     "sha256": "089397efb5d41cd0"
+    },
+    "806": {
+     "empty": false,
+     "sha256": "598dfc2b4c8c9481"
+    },
+    "1143": {
+     "empty": false,
+     "sha256": "68299fd033243d87"
+    },
+    "1480": {
+     "empty": false,
+     "sha256": "68299fd033243d87"
+    },
+    "1817": {
+     "empty": false,
+     "sha256": "68299fd033243d87"
+    },
+    "2155": {
+     "empty": false,
+     "sha256": "9009db130d75ec85"
+    }
+   }
+  },
+  {
+   "label": "g09",
+   "kind": "glass",
+   "category": "screen",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 300,
+   "pq": false,
+   "frames": [
+    15,
+    53,
+    92,
+    130,
+    169,
+    207,
+    246,
+    284
+   ],
+   "source_hash": "3b65f269a47bfe58",
+   "mattes": {
+    "15": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "53": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "92": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "130": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "169": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "207": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "246": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    },
+    "284": {
+     "empty": false,
+     "sha256": "b7a9e5f18aa09026"
+    }
+   }
+  },
+  {
+   "label": "g10",
+   "kind": "glass",
+   "category": "car_window",
+   "bits": 8,
+   "w": 1280,
+   "h": 720,
+   "fps": 30.0,
+   "n_frames": 321,
+   "pq": false,
+   "frames": [
+    16,
+    57,
+    98,
+    139,
+    180,
+    221,
+    262,
+    303
+   ],
+   "source_hash": "cc8e138ebc10a3d9",
+   "mattes": {
+    "16": {
+     "empty": false,
+     "sha256": "7c53a7474a1ed523"
+    },
+    "57": {
+     "empty": false,
+     "sha256": "7c53a7474a1ed523"
+    },
+    "98": {
+     "empty": false,
+     "sha256": "7c53a7474a1ed523"
+    },
+    "139": {
+     "empty": false,
+     "sha256": "7c53a7474a1ed523"
+    },
+    "180": {
+     "empty": false,
+     "sha256": "7c53a7474a1ed523"
+    },
+    "221": {
+     "empty": false,
+     "sha256": "7c53a7474a1ed523"
+    },
+    "262": {
+     "empty": false,
+     "sha256": "48f00b43ee7c88c7"
+    },
+    "303": {
+     "empty": false,
+     "sha256": "f8dde6bbf719fa96"
+    }
+   }
+  },
+  {
+   "label": "g11",
+   "kind": "glass",
+   "category": "car_paint",
+   "bits": 8,
+   "w": 1280,
+   "h": 720,
+   "fps": 29.97,
+   "n_frames": 149,
+   "pq": false,
+   "frames": [
+    7,
+    26,
+    45,
+    64,
+    83,
+    102,
+    121,
+    140
+   ],
+   "source_hash": "22190b5bc9070e49",
+   "mattes": {
+    "7": {
+     "empty": false,
+     "sha256": "5f50cab57fef9e7a"
+    },
+    "26": {
+     "empty": false,
+     "sha256": "f7a8c3b1fdb382bd"
+    },
+    "45": {
+     "empty": false,
+     "sha256": "88f30ba0a982b1c1"
+    },
+    "64": {
+     "empty": false,
+     "sha256": "9f357b312cdf8838"
+    },
+    "83": {
+     "empty": false,
+     "sha256": "83c9a8906be3155e"
+    },
+    "102": {
+     "empty": false,
+     "sha256": "a546936b1f74eb74"
+    },
+    "121": {
+     "empty": false,
+     "sha256": "c5cb214f747caf65"
+    },
+    "140": {
+     "empty": false,
+     "sha256": "30fe0e10ba854ce2"
+    }
+   }
+  },
+  {
+   "label": "g12",
+   "kind": "glass",
+   "category": "phone_screen",
+   "bits": 8,
+   "w": 1280,
+   "h": 720,
+   "fps": 29.97,
+   "n_frames": 763,
+   "pq": false,
+   "frames": [
+    38,
+    136,
+    234,
+    332,
+    429,
+    527,
+    625,
+    723
+   ],
+   "source_hash": "1875ae0d96f211f5",
+   "mattes": {
+    "38": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "136": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "234": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "332": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "429": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "527": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "625": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    },
+    "723": {
+     "empty": false,
+     "sha256": "00f7b7c940324196"
+    }
+   }
+  },
+  {
+   "label": "g13",
+   "kind": "glass",
+   "category": "phone_screen",
+   "bits": 8,
+   "w": 3840,
+   "h": 2160,
+   "fps": 60.0,
+   "n_frames": 561,
+   "pq": false,
+   "frames": [
+    28,
+    100,
+    172,
+    244,
+    315,
+    387,
+    459,
+    531
+   ],
+   "source_hash": "860753cbd6f62505",
+   "mattes": {
+    "28": {
+     "empty": false,
+     "sha256": "5a339bed7a2480aa"
+    },
+    "100": {
+     "empty": false,
+     "sha256": "b05c854bc0178409"
+    },
+    "172": {
+     "empty": false,
+     "sha256": "0ef6d0f3f6cf8994"
+    },
+    "244": {
+     "empty": false,
+     "sha256": "ea596ed47c8b67c4"
+    },
+    "315": {
+     "empty": false,
+     "sha256": "d50969bbb95c3126"
+    },
+    "387": {
+     "empty": false,
+     "sha256": "138bd8e65488aef5"
+    },
+    "459": {
+     "empty": false,
+     "sha256": "c616ac8e2e6f877a"
+    },
+    "531": {
+     "empty": false,
+     "sha256": "e2edfa00b3462674"
+    }
+   }
+  },
+  {
+   "label": "g14",
+   "kind": "glass",
+   "category": "car_window",
+   "bits": 10,
+   "w": 3840,
+   "h": 2160,
+   "fps": 2.0,
+   "n_frames": 49,
+   "pq": true,
+   "frames": [
+    2,
+    8,
+    14,
+    20,
+    27,
+    33,
+    39,
+    45
+   ],
+   "source_hash": "1a31ca65d7bceb7d",
+   "mattes": {
+    "2": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "8": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "14": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "20": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "27": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "33": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "39": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    },
+    "45": {
+     "empty": false,
+     "sha256": "b5adeb7035caff8c"
+    }
+   }
+  },
+  {
+   "label": "g15",
+   "kind": "glass",
+   "category": "mirror",
+   "bits": 10,
+   "w": 3840,
+   "h": 2160,
+   "fps": 2.0,
+   "n_frames": 9,
+   "pq": true,
+   "frames": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "source_hash": "fbb209e34401722b",
+   "mattes": {
+    "0": {
+     "empty": false,
+     "sha256": "ed3c4cf662eb0e9d"
+    },
+    "1": {
+     "empty": false,
+     "sha256": "ed3c4cf662eb0e9d"
+    },
+    "2": {
+     "empty": false,
+     "sha256": "ed3c4cf662eb0e9d"
+    },
+    "3": {
+     "empty": false,
+     "sha256": "35e70bfa1b987684"
+    },
+    "4": {
+     "empty": false,
+     "sha256": "35e70bfa1b987684"
+    },
+    "5": {
+     "empty": false,
+     "sha256": "d4054b2a89a8febf"
+    },
+    "6": {
+     "empty": false,
+     "sha256": "d4054b2a89a8febf"
+    },
+    "7": {
+     "empty": false,
+     "sha256": "e9604b7859cd8919"
+    }
+   }
+  },
+  {
+   "label": "g17",
+   "kind": "glass",
+   "category": "car_paint",
+   "bits": 10,
+   "w": 4096,
+   "h": 2160,
+   "fps": 23.976,
+   "n_frames": 60,
+   "pq": true,
+   "frames": [
+    3,
+    11,
+    18,
+    26,
+    33,
+    41,
+    48,
+    56
+   ],
+   "source_hash": "52222267ff65d483",
+   "mattes": {
+    "3": {
+     "empty": false,
+     "sha256": "38a45f0861fe6b24"
+    },
+    "11": {
+     "empty": false,
+     "sha256": "42ceb83bd2c59ef4"
+    },
+    "18": {
+     "empty": false,
+     "sha256": "68b776c46f4bd156"
+    },
+    "26": {
+     "empty": false,
+     "sha256": "acf9c704e6dd66de"
+    },
+    "33": {
+     "empty": false,
+     "sha256": "ae2cfac5bccd3101"
+    },
+    "41": {
+     "empty": false,
+     "sha256": "a50611f4c899b862"
+    },
+    "48": {
+     "empty": false,
+     "sha256": "a6eb0c0c77fcd541"
+    },
+    "56": {
+     "empty": false,
+     "sha256": "2cf86a0e5483f833"
+    }
+   }
+  },
+  {
+   "label": "n03",
+   "kind": "negative",
+   "category": "bulb",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 30.027,
+   "n_frames": 393,
+   "pq": false,
+   "frames": [
+    19,
+    69,
+    120,
+    170,
+    221,
+    271,
+    322,
+    372
+   ],
+   "source_hash": "96c6c329f44ca6ff"
+  },
+  {
+   "label": "n04",
+   "kind": "negative",
+   "category": "fire",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 292,
+   "pq": false,
+   "frames": [
+    14,
+    51,
+    89,
+    126,
+    164,
+    201,
+    239,
+    276
+   ],
+   "source_hash": "a81b0280df414454"
+  },
+  {
+   "label": "n05",
+   "kind": "negative",
+   "category": "metal_macro",
+   "bits": 8,
+   "w": 1920,
+   "h": 1080,
+   "fps": 25.0,
+   "n_frames": 754,
+   "pq": false,
+   "frames": [
+    37,
+    134,
+    231,
+    328,
+    424,
+    521,
+    618
+   ],
+   "source_hash": "26cc1001f125935a"
+  },
+  {
+   "label": "n06",
+   "kind": "negative",
+   "category": "car_window_clean",
+   "bits": 10,
+   "w": 3840,
+   "h": 2160,
+   "fps": 2.0,
+   "n_frames": 72,
+   "pq": true,
+   "frames": [
+    3,
+    12,
+    21,
+    30,
+    40,
+    49,
+    58,
+    67
+   ],
+   "source_hash": "cf9f7967b2fe6d41"
+  }
+ ]
+}

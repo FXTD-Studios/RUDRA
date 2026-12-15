@@ -1,0 +1,29 @@
+{
+ "source": "water.mp4",
+ "size": [
+  2560,
+  1440
+ ],
+ "pix_fmt": "yuv420p",
+ "frames": 124,
+ "read": [
+  0,
+  11,
+  22,
+  34,
+  45,
+  56,
+  67,
+  78,
+  89,
+  101,
+  112,
+  123
+ ],
+ "bits_read": 8,
+ "finder": "frames 12 motion 0.14179 still 0",
+ "spots": [],
+ "scene_undoubted": 0,
+ "scene_doubted": 0,
+ "possible_real": 0
+}

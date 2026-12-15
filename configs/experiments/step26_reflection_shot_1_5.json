@@ -1,0 +1,29 @@
+{
+ "name": "step26_reflection_shot_1_5",
+ "purpose": "RUDRA 1.5 Step 26: make Reflection 'very good'. The shipped split (core/reflection.hpp, Step 24) works one frame at a time and takes the window's smooth bright layer for the reflection: on the Step 24 test composites Base was further from the known base than the master (0.841 against 0.510 stop, better on 8 of 50), it changed glass-less windows by 0.546 stop, and at 0.5 it flickered past the limit on 6 of 10 check shots. Ahmed asked for it to be made very good (10 Dec 2026) and for the work to run that night.",
+ "registered": "2026-12-10, before any composite of the fresh test set is planned or rendered and before the method is run on any real data (it was run only on synthetic noise images to check the code)",
+ "registered_before_scoring": true,
+ "status": "registered",
+ "method": {
+  "code": "tools/step26_reflection_shot.py (a research prototype in Python: nothing in the app changes)",
+  "idea": "a reflection moves unlike what is behind the glass, and only adds light. Frames around t are lined up on frame t's picture (an ECC homography on band-passed log luminance, from a phase-correlation start); at each pixel of the window the darkest (by luminance) of the lined-up frames is taken for what is under the glass, never above frame t; S = master - that, smoothed by sigma. What does not move against the picture behind (a wall, a sky, a lamp behind the glass) is the same in every lined-up frame and is not taken. refine: one more pass lines the frames' S up on the reflection's own motion and takes the second largest, never above frame t's master nor below its first S, which gives back what the darkest-frame pass left in Base",
+  "apply": "inside the window only, with the app's linear feather (3 % of the frame): out = master - (1 - amount) x S; Base = amount 0",
+  "settings_grid": {"radius": [4, 8], "q": [0], "sigma": [0.0, 1.5], "refine": [0, 1]},
+  "picked_on": "the Step 24 val composites (60 clips; already used to tune the Step 24 detector, never used to score a split): the setting with the lowest mean (Base error - master error). Nothing is picked or tuned on the test set or the check shots"
+ },
+ "data": {
+  "val": "G:/datasets/corpora/rudra_reflection_composites_1_5, split val (Step 24's recipes, seed 20261205)",
+  "test": "a fresh set: 60 recipes planned with seed 20261210 by tools/step24_glass_composites.make_recipe from the moves' test split (plates and reflected scenes from test-split scenes; new pairings, panes, tints, drifts and exposures; about 20 % without a pane), frozen in G:/datasets/corpora/rudra_reflection_composites_step26/recipes_test.jsonl before any is scored. The scenes are the test split's, which Step 24's gate scored the old split on once; this method has never been run on them",
+  "master": "every composite frame through the app's default read and back (BT.1886 shoulder, 8-bit), as Step 24 makes its SDR",
+  "check_shots": "the ten check shots in D:/video, every frame at 960 wide, a centred window (40 % x 40 %) at amount 0.5, against the master: tools/step10_flicker.Meter's T p95, as Step 24's part (4)"
+ },
+ "gate": {
+  "V1": "fresh test composites with a visible reflection: Base - master error (mean |log2 Y| inside the visible reflection, per clip), 95 % bootstrap interval over clips with its upper end below 0, and Base closer than the master on at least 60 % of clips",
+  "V2": "fresh test composites without a pane: Base vs master inside the window, mean change 0.05 stop or less (it leaves glass-less windows alone)",
+  "V3": "the ten check shots: T p95 at amount 0.5 no more than the master's + 0.01 stop on every measurable shot (and under 0.10 unless the master is over it)",
+  "grades": "VERY GOOD: V1, V2 and V3, with Base closer on at least 70 % of clips and mean Base error at most 0.70 x the master's. GOOD: V1, V2 and V3. Otherwise FAIL",
+  "scored_by": "tools/step26_reflection_shot.py test / flicker / report, once (tmp/STEP26_REFLECTION_1_5.cmd)"
+ },
+ "after_pass": "GOOD or VERY GOOD: port it to the engine as the split's shot mode (core/reflection, PORT_PLAN.md stage 2: neighbouring frames in the app's master route and the plug-in's temporal clip access), then score the port through rudra-native on this test set again and on the frozen real-glass set (configs/compare_set_reflection_1_5.json, visually: what it removes inside each hand matte, nothing outside). Experimental comes off only when the port passes the same gate. A still shot (nothing moves against the glass) has nothing to line up: the app says so and Reflection stays a dimmer there.",
+ "after_fail": "Nothing changes in the app; Reflection stays Experimental as a dimmer. The result is recorded here and the next step is the registered model fallback (a small network trained on the Step 24 train composites, one night of GPU)."
+}

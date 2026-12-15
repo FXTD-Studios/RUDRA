@@ -1,0 +1,6 @@
+{
+  "registered": "2026-12-15",
+  "family_sha256": "7ae6a478ef3b95a2c636aba01862151837e915337310d1c3be31d713a6305a5b",
+  "scope": "Explain H2 unchanged eligible highlight pixels using cached development data only. No new correction or candidate scoring.",
+  "pass": "Exactly reproduce eligible support and changed counts for all 85 eligible inputs. Split unchanged pixels exclusively into fallback, both guards, code <=165 only, spread >=0.45 only, other. For original trims label a single guard dominant only if it alone explains over half the unchanged pixels by pooled count and in a majority of eligible shots. Otherwise report no single dominant guard."
+}

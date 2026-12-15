@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rudra-hdr"
-version = "1.3.3"   # the app's version: the packages carry this code in python/
+version = "1.5.0"   # the app's version: the packages carry this code in python/
 description = "Radiometric dynamic-range conditioning and HDR decoder research"
 readme = "README.md"
 requires-python = ">=3.10,<3.14"
@@ -46,7 +46,7 @@ genfill = [
   "ftfy",
   "huggingface-hub>=0.25",
 ]
-test = ["pytest>=8", "scipy>=1.11", "OpenEXR>=3.2", "opencolorio>=2.4", "psutil>=5.9"]
+test = ["pytest>=8", "scipy>=1.11", "OpenEXR>=3.2", "opencolorio>=2.4", "psutil>=5.9", "jsonschema>=4.20,<5"]
 
 [tool.setuptools.packages.find]
 include = ["rudra*", "config*"]

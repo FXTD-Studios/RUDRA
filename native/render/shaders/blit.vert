@@ -10,6 +10,7 @@ layout(std140, binding = 0) uniform Blit {
     vec4 rect;        // left, top, right, bottom in window pixels
     vec4 window;      // width, height in pixels, y-up flag, SDR white (the fragment stage)
     vec4 guides;      // read by blit.frag
+    vec4 dither;      // read by blit.frag (10 Dec 2026: the display dither)
 };
 
 void main() {

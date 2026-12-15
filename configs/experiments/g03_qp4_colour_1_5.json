@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Synthetic development fixture, opt-in QP4, both native CLI targets, same decoding as G03. No scores on reserved material.",
+ "change":"Add a static colour check alongside fades. 256x128 Rec.2020 linear, 24 fps 8 frames. Warm and cool rows from paired fade control, 0.1, 2, 100 and 400 nit columns.",
+ "pass":"At 1000 nits require each patch and RGB channel on the central 16x16 to have p95 absolute log-level error <=0.15 stop and static p95 <=0.10 stop. Verify format and reported mode. Zero and nonfinite values fail."
+}

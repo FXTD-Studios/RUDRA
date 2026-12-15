@@ -59,6 +59,15 @@ curve (native/core/src/source_curve.cpp), with Meridian held out for testing:
     claimed, and no endorsement by Netflix is implied (CC BY 4.0, Section
     2(a)(6)).
 
+Tears of Steel -- (CC) Blender Foundation | mango.blender.org, licensed
+    under the Creative Commons Attribution 3.0 Unported licence (CC BY 3.0,
+    https://creativecommons.org/licenses/by/3.0/legalcode).
+    https://mango.blender.org/
+    RUDRA 1.5 sampled frames from it into its training set and converted
+    them (colour space, resolution, crops). The film is not redistributed,
+    no frame of it is published, and no model in RUDRA 1.5 was trained on
+    it. No endorsement by the Blender Foundation is implied.
+
 Poly Haven HDRIs (CC0)
     https://polyhaven.com/license
 
@@ -76,3 +85,202 @@ in its ffmpeg\ folder. That build is licensed under the GNU General Public
 License version 3 (ffmpeg\LICENSE.txt); where its source is: ffmpeg\SOURCE.txt.
 RUDRA runs it as a separate program and is not linked to it, so RUDRA's own
 licence is unchanged.
+
+------------------------------------------------------------------------
+Third-party software in the RUDRA packages
+------------------------------------------------------------------------
+The desktop app, the command line (rudra-native) and the OFX plug-in are
+built with the components below. Each keeps its own licence; the licence
+texts that must travel with them follow in the next sections. Versions are
+those of RUDRA 1.5.0's release builds.
+
+Qt 6.8.3 (the app's window; Windows, macOS and Linux)
+    (c) The Qt Company Ltd. and other contributors.
+    Licensed under the GNU Lesser General Public License version 3
+    (LGPL-3.0, https://www.gnu.org/licenses/lgpl-3.0.html), with Qt's own
+    third-party components under the licences listed in Qt's documentation
+    (https://doc.qt.io/qt-6/licenses-used-in-qt.html).
+    Qt is linked dynamically: its libraries sit beside RUDRA as separate
+    files and can be replaced by another build of Qt 6.8. Qt's source code:
+    https://download.qt.io/official_releases/qt/6.8/6.8.3/ (or ask FXTD
+    Studios for a copy).
+
+OpenColorIO 2.5.2 (colour management, the ACES 2 Source and the learned
+ACES 2.0 route; all platforms)
+    Copyright Contributors to the OpenColorIO Project. BSD-3-Clause.
+    https://github.com/AcademySoftwareFoundation/OpenColorIO
+    It carries the built-in ACES configs of the OpenColorIO-Config-ACES
+    project (cg-config-v4.0.0_aces-v2.0_ocio-v2.5; Copyright Contributors to
+    the OpenColorIO Project, BSD-3-Clause) and, built into it:
+      yaml-cpp -- Copyright (c) 2008-2015 Jesse Beder. MIT.
+      Expat -- Copyright (c) 1998-2000 Thai Open Source Software Center Ltd
+          and Clark Cooper; Copyright (c) 2001-2025 Expat maintainers. MIT.
+      Imath -- Copyright Contributors to the OpenEXR Project. BSD-3-Clause.
+      pystring -- Copyright (c) 2008-present Contributors to the Pystring
+          project. BSD-3-Clause.
+      minizip-ng -- zlib licence.
+      zlib -- (C) 1995-2022 Jean-loup Gailly and Mark Adler. zlib licence.
+
+ONNX Runtime 1.24.4 (the learned ACES 2.0 model; all platforms)
+    Copyright (c) Microsoft Corporation. MIT.
+    https://github.com/microsoft/onnxruntime
+    Its own third-party notices: ThirdPartyNotices.txt in its release
+    (https://github.com/microsoft/onnxruntime/blob/v1.24.4/ThirdPartyNotices.txt).
+
+DirectML 1.15.4 (Windows: the learned model on any DirectX 12 GPU)
+    Copyright (c) Microsoft Corporation. Redistributed with RUDRA under the
+    Microsoft Software License Terms for Microsoft DirectX Machine Learning
+    (DirectML): LICENSE.txt in its NuGet package,
+    https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4.
+    Use is limited to Windows; it may not be reverse engineered except as
+    those terms allow.
+
+OpenCV 4.14.0 (image reading and processing; all platforms)
+    Copyright the OpenCV authors. Apache License 2.0 (the same text as
+    RUDRA's own LICENSE). https://opencv.org/
+    The Windows package carries OpenCV's prebuilt opencv_world library,
+    which includes libjpeg-turbo (IJG and BSD-style licences), libpng
+    (libpng licence), libtiff (libtiff licence), OpenJPEG (BSD-2-Clause),
+    OpenEXR and Imath (BSD-3-Clause), zlib (zlib licence), protobuf
+    (BSD-3-Clause), FlatBuffers (Apache 2.0), ittnotify (BSD-3-Clause),
+    SoftFloat (BSD-3-Clause) and Intel IPP ICV (Intel's own licence,
+    ippicv-EULA). Their texts are in OpenCV's etc/licenses folder
+    (https://github.com/opencv/opencv/releases/tag/4.14.0).
+    On macOS and Linux, OpenCV (core, imgproc, imgcodecs) is built from
+    source and linked statically with its own zlib, libpng, libjpeg-turbo,
+    libtiff and libwebp (BSD-3-Clause).
+
+OpenEXR 3.3.2 with Imath and libdeflate (EXR compressions; all platforms,
+linked statically)
+    OpenEXR, Imath -- Copyright (c) Contributors to the OpenEXR Project.
+        BSD-3-Clause. https://openexr.com/
+    libdeflate -- Copyright 2016 Eric Biggers. MIT.
+
+zlib 1.3.1 (ZIP and ZIPS EXR masters, where the system has none; linked
+statically)
+    (C) 1995-2022 Jean-loup Gailly and Mark Adler. zlib licence.
+
+nlohmann/json 3.11.3 (settings and reports)
+    Copyright (c) 2013-2022 Niels Lohmann. MIT.
+
+OpenFX SDK 1.5.1 (the OFX plug-in)
+    Copyright (c) 2025, OpenFX and contributors to the OpenFX project.
+    BSD-3-Clause. https://github.com/AcademySoftwareFoundation/openfx
+
+Microsoft Visual C++ runtime (Windows)
+    Copyright (c) Microsoft Corporation. Redistributed under the Visual
+    Studio redistributable terms.
+
+ICU 73.2 (Linux package, lib/libicu*; comes with Qt)
+    Copyright (c) 2016 and later Unicode, Inc. and others. Unicode License
+    (ICU license); the full text, with ICU's third-party parts, is
+    licenses/ICU-73-LICENSE.txt.
+
+Linux package: libraries lib/ takes from the build system (AlmaLinux 8)
+    licenses/system-libraries.txt names each with its package, version and
+    licence, and licenses/system/<package>/ holds that package's licence
+    files. In RUDRA 1.3.3's package these were:
+    xcb-util, xcb-util-cursor, xcb-util-image, xcb-util-keysyms,
+        xcb-util-renderutil, xcb-util-wm (libxcb-icccm), libxcb's randr,
+        render, shape, shm, xfixes and xkb parts, libxkbcommon-x11 -- MIT.
+    libpng 1.6 -- the libpng licence.
+    GnuTLS 3.6 and libtasn1 -- LGPL-2.1-or-later.
+    Nettle (libnettle, libhogweed), GMP, libidn2, libunistring --
+        LGPL-3.0-or-later or GPL-2.0-or-later (used under the LGPL-3.0).
+    p11-kit -- BSD-3-Clause.
+    OpenSSL 1.1.1 (libcrypto) -- the OpenSSL and SSLeay licences. This
+        product includes software developed by the OpenSSL Project for use
+        in the OpenSSL Toolkit (http://www.openssl.org/). This product
+        includes cryptographic software written by Eric Young
+        (eay@cryptsoft.com).
+    Each is a shared library beside RUDRA and can be replaced; their
+    source is in AlmaLinux 8's source packages (https://vault.almalinux.org).
+
+------------------------------------------------------------------------
+Downloaded by RUDRA, not in the packages
+------------------------------------------------------------------------
+RUDRA's own models (RUDRA ACES 2, RUDRA AI fill v5) are downloads in File >
+Model packages, each with its licence shown before it is downloaded
+(Apache 2.0, https://huggingface.co/fxtdstudios/rudra-models).
+
+AI fill's setup downloads, when you ask for it:
+    Wan2.1-VACE-1.3B -- Wan-AI. Apache License 2.0.
+        https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers
+    Florence-2-base -- Microsoft. MIT.
+        https://huggingface.co/florence-community/Florence-2-base
+    Python and the packages AI fill runs on (PyTorch, diffusers,
+    transformers and the others in scripts/genfill_constraints.txt), each
+    under its own licence, from their official sources.
+
+------------------------------------------------------------------------
+MIT License (ONNX Runtime, yaml-cpp, Expat, libdeflate, nlohmann/json)
+------------------------------------------------------------------------
+Copyright (c) the holders named above for each component.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------
+BSD 3-Clause License (OpenColorIO and its ACES configs, Imath, pystring,
+OpenEXR, OpenFX SDK)
+------------------------------------------------------------------------
+Copyright (c) the holders named above for each component.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+------------------------------------------------------------------------
+zlib License (zlib, minizip-ng)
+------------------------------------------------------------------------
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.

@@ -5,6 +5,7 @@
 // when ffmpeg is on PATH; publishing never replaces a file.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -47,6 +48,29 @@ VideoClock clock_of(const json& c) {
                       c["duration"].get<double>(), c["tolerance"].get<double>()};
 }
 }  // namespace
+
+TEST(VideoEncode, Qp1OverridesRateControlOnlyForHevc) {
+    VideoEncodeRequest q;
+    q.hevc_qp1 = true;
+    const VideoClock clk{"24", 96, 0., 4., .0015};
+    for (const auto* fmt : {"hdr10", "hlg"}) {
+        q.format = fmt;
+        if (q.format == "hdr10") q.hdr10plus = "dynamic.json";
+        else q.hdr10plus.reset();
+        auto cmd = encode_command("ffmpeg", q, clk, "spool", "src", "dst.mp4", 950, 230);
+        ASSERT_TRUE(cmd);
+        EXPECT_EQ(std::count(cmd->begin(), cmd->end(), "-crf"), 0);
+        EXPECT_EQ(std::count(cmd->begin(), cmd->end(), "slow"), 1);
+        const auto it = std::find(cmd->begin(), cmd->end(), "-x265-params");
+        ASSERT_NE(it, cmd->end());
+        ASSERT_NE(it+1, cmd->end());
+        EXPECT_TRUE((it+1)->ends_with(":qp=1:psy-rd=0:psy-rdoq=0"));
+        EXPECT_EQ((it+1)->find("dhdr10-info=dynamic.json") != std::string::npos, q.format == "hdr10");
+        EXPECT_EQ((it+1)->find("max-cll=950,230") != std::string::npos, q.format == "hdr10");
+    }
+    q.format = "ffv1rgb16";
+    EXPECT_FALSE(encode_command("ffmpeg", q, clk, "spool", "src", "dst.mkv", 950, 230));
+}
 
 TEST(VideoEncode, CommandIsThePythons) {
     const json idx = master_index();

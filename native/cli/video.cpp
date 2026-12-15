@@ -43,6 +43,7 @@ int cmd_video(const std::vector<std::string>& args) {
     a.input = args[1];
     std::string runtime = "auto", device = "cpu";
     bool have_output = false;
+    bool manual_encoder = false;
     for (std::size_t i = 2; i < args.size(); ++i) {
         const std::string& k = args[i];
         if (i + 1 >= args.size()) return usage_error("argument " + k + ": expected one argument");
@@ -84,8 +85,15 @@ int cmd_video(const std::vector<std::string>& args) {
         } else if (k == "--peak-nits") { if (!number(a.peak_nits)) return usage_error("invalid --peak-nits: " + v); }
         else if (k == "--min-nits") { if (!number(a.min_nits)) return usage_error("invalid --min-nits: " + v); }
         else if (k == "--knee-nits") { if (!number(d)) return usage_error("invalid --knee-nits: " + v); a.knee_nits = d; }
-        else if (k == "--crf") { if (!integer(a.crf)) return usage_error("invalid --crf: " + v); }
+        else if (k == "--hevc-quality") {
+            if (a.hevc_qp1 || v != "qp1") return usage_error("expected --hevc-quality qp1 once");
+            a.hevc_qp1 = true;
+        } else if (k == "--crf") {
+            manual_encoder = true;
+            if (!integer(a.crf)) return usage_error("invalid --crf: " + v);
+        }
         else if (k == "--preset") {
+            manual_encoder = true;
             if (!one_of(v, {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}))
                 return usage_error("invalid --preset: " + v);
             a.preset = v;
@@ -100,6 +108,9 @@ int cmd_video(const std::vector<std::string>& args) {
         } else if (k == "--static-hold") {
             if (!one_of(v, {"on", "off"})) return usage_error("invalid --static-hold: " + v);
             a.static_hold = v;
+        } else if (k == "--bright-hold") {   // 1.5 row 20: the static hold on bright still pixels
+            if (!one_of(v, {"on", "off"})) return usage_error("invalid --bright-hold: " + v);
+            a.bright_hold = v;
         }
         else if (k == "--work-dir") a.work_dir = fs::path(v);
         else if (k == "--grade") a.grade_file = fs::path(v);
@@ -109,6 +120,10 @@ int cmd_video(const std::vector<std::string>& args) {
         else return usage_error("unrecognized argument: " + k);
     }
     if (!have_output) return usage_error("the following arguments are required: --output");
+    if (a.hevc_qp1 && manual_encoder)
+        return usage_error("--hevc-quality qp1 cannot be combined with --crf or --preset");
+    if (a.hevc_qp1 && a.format != "hdr10" && a.format != "hlg")
+        return usage_error("--hevc-quality qp1 requires --format hdr10 or hlg");
 
     auto fail = [](const Error& e) {
         std::fprintf(stderr, "error [%s]: %s\n", to_string(e.code), e.message.c_str());

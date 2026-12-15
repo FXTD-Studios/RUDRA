@@ -1,0 +1,6 @@
+{
+  "registered": "2026-12-15",
+  "change": "Correct native encoder_input_precision_bits from the pixel format requested of FFmpeg. No change to pixels, command, defaults or UI.",
+  "data": "native/tests/golden/video/clips/h264_709.mp4 small synthetic regression fixture. No BM1.",
+  "pass": "Native analytic conversion succeeds and reports 16 for ffv1rgb16 and rgb16mov, and 10 for hdr10. Encoded RGB formats decode as 16 bit. Existing delivery tests pass."
+}

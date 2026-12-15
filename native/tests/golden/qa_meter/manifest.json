@@ -1,0 +1,45 @@
+{
+ "what": "M2 goldens: canonical rudra.qa.hdr_qa reports for deterministic cases",
+ "schema": "rudra.hdr_qa",
+ "version": 2,
+ "seed": 20261215,
+ "config_sha256": "9208946e6923f5115f1c374040c9ed9e4651fd4c08b45c8b06fbf80e08843261",
+ "environment": {
+  "python": "3.13.2",
+  "numpy": "2.5.1",
+  "opencv": "5.0.0",
+  "opencv_optimized": true,
+  "machine": "AMD64",
+  "system": "Windows"
+ },
+ "cases": [
+  {
+   "case": "still_bands",
+   "golden_sha256": "212abb7867f3f733a96f74ce67d48e6d9c6c63d0ca8cca190d1fd744c055d916"
+  },
+  {
+   "case": "invalid_gamut",
+   "golden_sha256": "715dfdbec0cbd5af63516bfc0625dbc0b9f9ec2d84831f75788730fb27d45184"
+  },
+  {
+   "case": "cuts_given",
+   "golden_sha256": "cb68f10194bcd8bb65c824b5a1bc5f914e9e63c3db06f5099300cf7395910428"
+  },
+  {
+   "case": "cuts_detected",
+   "golden_sha256": "8bb955b83606199f708233fd3822ac3024577c0e8cbee78618f40f696e79da35"
+  },
+  {
+   "case": "wide_resize",
+   "golden_sha256": "cdc337a6f8423c5db71a67406db7f1fe3cbbc39f84df37b1daf3143bc929008e"
+  },
+  {
+   "case": "gaps_and_size",
+   "golden_sha256": "0a334e21230419ee334a4ac14bb3745a72679719654a44d66eb9564ea35210c1"
+  },
+  {
+   "case": "provenance",
+   "golden_sha256": "db694f02ec75b78c5d360b89ae3a47d823a944ed54a1b8c1c7de6533e9738a6d"
+  }
+ ]
+}

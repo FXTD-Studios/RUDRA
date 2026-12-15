@@ -3,9 +3,11 @@
 // page's id as its object name and the page's class as its "role", so
 // app/theme/studio.qss styles it the way ui/theme.css styles the element.
 
+#include <QColor>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -16,6 +18,7 @@
 #include <vector>
 
 class QButtonGroup;
+class QKeyEvent;
 
 namespace rudra::app {
 
@@ -105,41 +108,142 @@ protected:
     void paintEvent(QPaintEvent* e) override;
 };
 
+// 1.5 final (Ahmed, 5 Dec 2026: "make the prompt section bigger"): a prompt box of a few lines, wrapped, the whole
+// prompt in sight. `finished` when it loses the focus or on Ctrl+Enter (as a line edit's editingFinished).
+class PromptEdit : public QPlainTextEdit {
+public:
+    explicit PromptEdit(QWidget* parent = nullptr, int lines = 4);
+    QString text() const { return toPlainText().simplified(); }   // one prompt: line breaks are spaces
+    void setText(const QString& t) { setPlainText(t); }
+    std::function<void()> finished;
+
+protected:
+    void focusOutEvent(QFocusEvent* e) override;
+    void keyPressEvent(QKeyEvent* e) override;
+};
+
 // .plabel: a panel label with an optional note on the right.
 QWidget* panel_label(const QString& text, const QString& note = {}, const QString& note_id = {},
                      QWidget* parent = nullptr);
 
-// The timeline's filmstrip (the Pro boards): thumbnails of the shot across
-// its width as frames arrive, the playhead at 0..1, and under it the clipping
-// lane, a mark per measured frame (gold where the SDR clipped highlights,
-// violet where it crushed shadows). A press or a drag seeks.
+// The timeline (1.5, 4 Dec 2026, Ahmed: "a better timeline, like industry level"; direction A of the three mockups,
+// compact, a viewer's scrub bar as in Nuke or Resolve's Color page). One shot, drawn in rows:
+//   ruler     timecode at the shot's rate, frame ticks that thin out with the zoom; the markers' flags on it
+//             (hover for the note, double-click to edit, right-click for colour or remove)
+//   filmstrip thumbnails of the shot as frames arrive; outside in/out dimmed, the in and out edges in gold
+//   lanes     thin bars: clipped highlights, crushed shadows, AI fill, cached (each can be hidden)
+// The in and out points drag by their edges. Ctrl+wheel zooms around the pointer; the wheel pans a zoomed view
+// (+ / - and Shift+Z with focus). A press seeks (seek, 0..1 of the whole shot); right-click is the menu.
+// With focus (a click), I / O / M / J / K / L, the arrows, Home / End go to key_pressed first.
+// Simple (compact): the ruler, the filmstrip and one lane, as before.
+// The name stays ScrubBar: the window, the learned route and the tests know it by it.
 class ScrubBar : public QWidget {
 public:
     explicit ScrubBar(QWidget* parent = nullptr);
     void set_position(double f);
     double position() const { return pos_; }
-    void set_count(int n);                          // frames in the shot; clears thumbnails and marks
+    void set_count(int n);                          // frames in the shot; clears thumbnails, flags, in/out and markers
     int count() const { return count_; }
+    void set_fps(double fps) { fps_ = fps > 0 ? fps : 24.0; update(); }
     void set_thumb(int frame, const QImage& small);
     enum class Lane : std::uint8_t { None, Highlights, Shadows };
     void set_lane(int frame, Lane l);
     Lane lane(int frame) const;
+    // 1.5: what each frame is (a frame can be several).
+    enum Flag : std::uint8_t { Highlights = 1, Shadows = 2, AiFill = 4, Cached = 8, DiskCached = 16 };   // DiskCached: drawn in the cache lane, dimmer
+    void set_flag(int frame, Flag f, bool on);
+    bool has(int frame, Flag f) const;
+    void set_lane_visible(Flag f, bool on);
+    bool lane_visible(Flag f) const { return (lanes_shown_ & f) != 0; }
+    void set_compact(bool on);                      // Simple: ruler, picture and one lane only
+    // The graph's values: % of the picture clipped and crushed at a frame (NaN: not measured yet).
+    void set_measure(int frame, double clipped_pct, double crushed_pct);
+    double clipped_at(int frame) const;
+    double crushed_at(int frame) const;
+    bool compact() const { return compact_; }
+    // In and out (-1: none) and markers.
+    void set_in_out(int in, int out);
+    int in_point() const { return in_; }
+    int out_point() const { return out_; }
+    struct Marker {
+        int frame = 0;
+        QColor colour;
+        QString note;
+        QString who;        // who put it there (the account name)
+        qint64 added = 0;   // when (ms since the epoch)
+    };
+    void set_markers(std::vector<Marker> m);
+    const std::vector<Marker>& markers() const { return markers_; }
+    // 1.5 (10 Dec 2026): the Reflection keys' frames, small diamonds at the ruler's foot (not markers: not edited here).
+    void set_keys(std::vector<int> frames);
+    const std::vector<int>& keys() const { return keys_; }
+    // The view: frames va..vb across the width (fit: 0..count-1).
+    void fit();
+    void zoom_by(double factor, double around = -1.0);   // around a frame (-1: the playhead)
+    void set_zoom(double frames_shown, double around = -1.0);
+    double frames_shown() const { return vb_ - va_; }
+    bool zoomed() const { return count_ > 1 && (va_ > 0.01 || vb_ < count_ - 1 - 0.01); }
     std::function<void(double)> seek;
     std::function<void()> released;   // 1.3.2: the press or drag that sought has ended
-    QSize sizeHint() const override { return {400, 58}; }
-    int frame_at(double x) const;     // 1.3.2: the frame under x (0..count-1)
+    std::function<void(int frame)> mark_in, mark_out, add_marker;
+    std::function<void()> clear_in_out;
+    std::function<void(int in, int out)> in_out_dragged;
+    std::function<void(int index)> edit_marker, remove_marker;
+    std::function<void(int index, QColor c)> recolour_marker;
+    std::function<bool(QKeyEvent* e)> key_pressed;   // true: taken
+    std::function<void()> view_changed;              // zoomed or panned
+    QSize sizeHint() const override { return {400, 172}; }
+    int frame_at(double x) const;     // 1.3.2: the frame under x
+    double x_of(double frame) const;
+    // The rows' tops and heights.
+    struct Row {
+        const char* key;
+        double y, h;
+    };
+    std::vector<Row> rows() const;
+    static QString timecode(int frame, double fps);   // 01:00:00:00 at the frame
 
 protected:
     void paintEvent(class QPaintEvent* e) override;
     void mousePressEvent(class QMouseEvent* e) override;
     void mouseMoveEvent(class QMouseEvent* e) override;
     void mouseReleaseEvent(class QMouseEvent* e) override;
+    void mouseDoubleClickEvent(class QMouseEvent* e) override;
+    void wheelEvent(class QWheelEvent* e) override;
+    void contextMenuEvent(class QContextMenuEvent* e) override;
+    void leaveEvent(QEvent* e) override;
+    void keyPressEvent(class QKeyEvent* e) override;
+    bool event(QEvent* e) override;
 
 private:
-    double pos_ = 0.0;
-    int count_ = 0;
+    int marker_at(const QPointF& p) const;
+    void clamp_view();
+    double pos_ = 0.0, fps_ = 24.0, va_ = 0.0, vb_ = 0.0;
+    int count_ = 0, in_ = -1, out_ = -1, hover_ = -1, drag_ = 0;   // drag_: 0 seek, 1 in, 2 out, 3 overview
+    int selected_marker_ = -1;
+    bool compact_ = false;
+    std::uint8_t lanes_shown_ = Highlights | Shadows | AiFill | Cached;
     std::vector<QImage> thumbs_;
-    std::vector<Lane> lanes_;
+    std::vector<std::uint8_t> flags_;
+    std::vector<float> clipped_, crushed_;
+    std::vector<Marker> markers_;
+    std::vector<int> keys_;
+};
+
+// 1.5: the shuttle in the timeline's bar: J K L as keys, the one in use lit, and the speed (> 2x).
+class ShuttleMeter : public QWidget {
+public:
+    explicit ShuttleMeter(QWidget* parent = nullptr);
+    void set_speed(int speed, bool playing);   // -4..4 frames a tick; playing forward at 0 shows 1x
+    int speed() const { return speed_; }
+    QSize sizeHint() const override { return {124, 28}; }
+
+protected:
+    void paintEvent(class QPaintEvent* e) override;
+
+private:
+    int speed_ = 0;
+    bool playing_ = false;
 };
 
 // The clip bar under the frame stats (paintClipBar): red for what the SDR

@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Finish amendment 1 on existing lossless synthetic dev exports (18 clips x 3), read only. No new rendering. Never include Tears of Steel. Stream RGB48 via exact float64 PQ lookup. Record historical partial rows separately.",
+ "pass": "Require 96 frames and verified timing, transfer, file identity and hold per variant. Match five partial recorded series and lags. Retain 0.01 stop tolerance, last eight settled, every clip candidate minus shipped <=2 frames. Report gaps at 4/8/12. No default selection from missing evidence."
+}

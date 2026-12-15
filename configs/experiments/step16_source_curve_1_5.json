@@ -1,0 +1,69 @@
+{
+  "name": "step16_source_curve_1_5",
+  "purpose": "RUDRA 1.5 Step 16 (docs/PLAN_1_5.md Part S): detect, per shot, which open SDR curve made the footage and undo exactly that one, instead of one fixed shoulder for all. The Step 13 study (reports/step13, 504 pairs) found the making curve explains most of the highlight error (ACES 1 SDR wants about 1.7 stops less than the shoulder, BT.2390 and camera log 0.4 to 1.4 more); Step 13 (light vs surface) is folded in: whether light and surface still differ within one curve is checked after this step.",
+  "registered": "2026-12-02, before any Step 16 code, detector or result",
+  "registered_before_training": true,
+  "status": "closed 2 Dec 2026: gate not reachable at development (val detection 0.29 vs 0.85); not frozen, never scored on test",
+  "scope": "open curves only: ACES 1 SDR, ACES 2.0 SDR 100 nits, BT.2390 tone mapping, Hable, Reinhard, AgX (licence of the copied version checked first), plain clip, BT.1886 and the 1.5 shoulder. ARRI, Sony and RED looks wait for written permission; Resolve's tone mapping is not used.",
+  "method": {
+    "inverses": "exact or numerically inverted per curve, as the training pairs' renderer made them (same parameters), each continuous and monotone; the lock below the knee kept where the curve allows",
+    "detector": "per shot, from the SDR alone (code histogram, highlight roll-off shape, colour behaviour near white); deterministic; shows its reason; below a confidence threshold, falls back to the 1.5 shoulder. Rules or a small classifier on features (CPU); a small model on the GPU only by amendment",
+    "temporal": "one curve per shot, chosen over the shot's frames"
+  },
+  "data": {
+    "development": "train and val splits of the training pairs (rudra_1_5_mix2: polyhaven_stills, Netflix Nocturne, fxtd_camera, moves), whose sdr_curve labels the making curve; codec damage as in the pairs",
+    "held_out": "the test splits of those manifests for detection; configs/compare_set_step10.json Meridian (gated) and moves test (reported) for picture quality"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) detection: on the held-out test pairs of the open curves, the right curve (or a curve whose inverse is within 0.1 stop of it on near-white) for at least 85 % of pairs, macro-averaged over curves; (2) PU21-PSNR at -3 EV on those test pairs better than the 1.5 shoulder, bootstrap over scenes, interval above 0; (3) Meridian frozen frames: PU21-PSNR at -3 and +3 EV not worse than the shoulder (interval's lower end above -0.1 dB); (4) flicker on the check shots at or under 0.10 EV; (5) same input, same output",
+    "fallback": "if the gate fails, the fixed shoulder stays"
+  },
+  "compute": "CPU",
+  "amendment_2026_12_02_build": {
+    "registered_before": "any collection, detector fit or score: written with the code, before a single training pair was read by it",
+    "code": "tools/step16_curves.py (candidates and exact inverses), tools/step16_source_curve.py (features, collect, fit, freeze, score, meridian, flicker, report); tests/test_step16_1_5.py (53 tests: every inverse round-trips through pipeline/sdr_paths.render_codes, error < 0.002 stop where no channel is at 0 or 1; ACES via OCIO median < 0.02 stop on greys; every inverse continuous and monotone)",
+    "agx_licence_check": "done 2 Dec 2026: the pairs' 'agx' is RUDRA's own log2 sigmoid (pipeline/sdr_render.py curve_agx); only the two ends of its log2 range (-12.47, 4.03; Troy Sobotka's AgX configuration has -12.47393 / 4.026069) come from AgX. No AgX LUT, matrix or code is copied, so no licence applies; it is called 'AgX-like'.",
+    "inverses": {
+      "clip": "code^2.4 (the pairs draw clip with the BT.1886 encoding only, so clip IS BT.1886: one inverse, counted as the same curve)",
+      "bt1886 / shoulder": "the app's (core/source_curve.cpp on own codes): code^2.4, and code^2.4 x 2^(2 t^3) above code 165",
+      "reinhard, hable": "exact roots of their quadratics, after the display decode (sRGB or BT.1886)",
+      "agx, camera_log": "exact closed forms (logit of the sigmoid)",
+      "bt2390": "the BT.2390 EETF inverted by bisection on its monotone Hermite segment (identity below KS), on max(R,G,B), ratio kept",
+      "aces1, aces2": "OpenColorIO's built-in studio configs (the pairs' own: v2.2.0 ACES 1.3 / v5.0.0 ACES 2.1), the same DisplayViewTransform in its inverse direction",
+      "grade": "a pair's random grade (half the pairs) is not undone: the SDR alone cannot know it"
+    },
+    "candidates": "37: hable and reinhard white {4, 5.66, 8, 11.2, 16} and agx contrast {0.8, 1, 1.25}, each in sRGB and BT.1886; camera_log contrast {0.8, 1, 1.25}; bt2390 master peak {1000, 4000}; aces1, aces2, clip, bt1886, shoulder",
+    "camera_log": "RUDRA's stand-in camera look is in the pairs and the app's picker, so it is a candidate and a class; it is not one of the registered open curves, so it is reported and left out of part (1)'s macro average (the gate's curve list is unchanged)",
+    "near_white_equivalence": "part (1)'s '0.1 stop on near-white': the largest gap between the chosen and the true inverse (true parameters) over grey codes 230-250, each inverse put on the mid-tone exposure (median of log2 over codes 40-110 at 0). Same curve family counts as right whatever the parameter, as the gate words it",
+    "units": "what the detector decides on: a Netflix or FXTD shot (all frames of a shot share one recipe: checked, 0 mixed), a moves clip, a Poly Haven still pair (each crop has its own recipe). Up to 3 frames per unit, evenly spread",
+    "data": "development: train and val splits of polyhaven_stills, netflix_open (train = Nocturne, 229 shots; it has no val), fxtd_camera (119 + 20 shots, no test), moves (832 + 88 clips). Held out for parts (1), (2), (5): the test splits: polyhaven (264 pairs), netflix_open (Meridian, 143 shots, each through its drawn curve), moves (100 clips). Part (3): the Meridian frozen frames of configs/compare_set_step10.json; part (4): the ten frozen check shots of the Step 10 registration",
+    "features": "26 numbers from the SDR alone at 960 wide, averaged over the unit's frames: code histogram at the top (shares at 255 / 250 / 240 / 230 / 200, pile-up at 255, crowding toward white, brightest code), colour near white (saturation there and in the mid-tones and its drop, all channels clipping together, lowest channel at clip, warm and green bias near white), blacks and toe (shares at 0-2 and 0-8, 0.5 % and 2 % codes, toe shape), luma 10 / 50 / 90 %, detail near white against the upper mid-tones, flat areas at 255, anything near white",
+    "detector": "multinomial logistic regression on standardised features (numpy forward pass; weights in models/step16_detector.json for the engine), one class per (curve, display encoding) in training; classes balanced by integer reweighting; L2 from {1e-3, 3e-3, 1e-2, 3e-2, 1e-1} by val macro detection; each class's inverse = the candidate of its curve and encoding with the best mean PU21 (-3, +3 EV) over that class's training units (scored at 480 wide on each unit's middle frame); fallback threshold on val from 0-0.95 by 0.05: the largest val PU21 -3 EV gain over the shoulder among thresholds with val macro detection >= 0.85, else the best val macro detection. Its reason: the class, the probability and the three features pushing hardest for it",
+    "scoring": "as Step 9 / 10: luminance (BT.2020) PU21-PSNR at -3 and +3 EV after one exposure fitted on max-code 40-110; test frames at 960 wide; part (2) bootstrap over scenes (scene_id), 20,000 draws, seed 20261201, as tools/step10_baselines.cluster_bootstrap; part (3) bootstrap over shots; part (4) Step 10's T measure (tools/step10_flicker.Meter: still pixels at code >= 250, p95 of the frame-to-frame log2 change), one decision per shot from 12 frames; part (5) each test unit decided and inverted twice, outputs compared byte for byte",
+    "order": "collect train + val -> fit -> Ahmed reviews reports/step16/fit.md -> freeze (writes the detector's SHA-256 here) -> score, meridian, flicker -> report. score / meridian / flicker refuse to run before freeze. If val shows the features cannot reach the gate, any change (more features, a small GPU model) comes back here as its own amendment before freeze",
+    "compute": "CPU, Windows (.venv\\Scripts\\python.exe), shardable: tmp\\STEP16.ps1"
+  },
+  "development_2026_12_02": {
+    "data": "collect on train 3,535 units / val 372 (polyhaven, netflix Nocturne, fxtd, moves), 0 skipped, 0 shots with mixed recipes; 369 + 46 units carry no scores (too few mid-tones for the exposure fit, as Steps 9/10) but count for detection",
+    "detector_as_registered": "val macro detection 0.294 at threshold 0 (L2 3e-3); every higher threshold is lower. Per curve on val: aces1 0.11, aces2 0.09, agx 0.33, bt2390 0.45, clip 0.56, hable 0.27, reinhard 0.25 (camera_log 0.18, reported)",
+    "diagnosis": {
+      "same_features_other_models": "balanced logistic regression: train 0.31 / val 0.33; boosted trees: train 1.00 / val 0.25. The 26 global features barely carry the curve: scene content and the +-2 EV render exposure dominate",
+      "damage_is_not_the_cause": "boosted trees on val: ungraded and no codec 0.30 (75 units), graded 0.20, codec 0.23",
+      "physical_cue_tried": "colour constancy under shading (per 8x8 one-surface block, slope of log chromaticity against log luminance after each candidate inverse; single-image radiometric calibration): on clean synthetic scenes (coloured surfaces under smooth shading, every curve, no grade, codec or noise) the lowest-slope candidate is right 0.26-0.45 macro, its misses ~1 stop off on near-white. Not taken further",
+      "reading": "with parameters and exposure free, these curves leave too little trace in an 8-bit SDR to tell apart at 0.85: the gate looks unreachable from the SDR alone, not a tuning problem"
+    },
+    "side_finding_development_only": "a single fixed inverse chosen on train beats the 1.5 shoulder on val: aces2 PU21 -3 EV +1.44 dB [+0.57, +2.31], +3 EV +2.15 [+1.28, +3.03] (scene bootstrap; fxtd +2.50, moves +1.44, polyhaven +1.35); agx:1 -3 EV +1.81. Caution: the pairs' own curve mix (ACES 31 %) favours such a choice; the shoulder's 2 stops are conservative by design. Any change of the default needs its own registration and gates on real footage (Meridian, check shots)",
+    "ceiling": "each val unit's own exact inverse against the shoulder: +6.68 dB at -3 EV",
+    "not_done": "no freeze, no test, Meridian or check-shot scoring; models/step16_detector.json is a development file and is not committed"
+  },
+  "result_2026_12_02": {
+    "decision": "Ahmed, 2 Dec 2026: Step 16 closes with a negative result. Per-shot detection from the SDR alone is not shipped; Source: Auto stays the BT.1886 shoulder. The exact inverses (tools/step16_curves.py) stay as Source choices the user picks when the curve is known",
+    "evidence": "development_2026_12_02 (val only; test splits, Meridian and check shots never read)",
+    "follow_up": "engine: the per-channel inverses (clip/BT.1886, Reinhard, Hable, AgX-like, camera log) fit core/source_curve.cpp's per-code tables directly; BT.2390 (max of R,G,B) and ACES 1/2 (3D, OCIO) need a new mode or a 3D LUT; scheduled with Ahmed, not started",
+    "not_pursued": [
+      "a learned image detector (low odds: boosted trees memorise train, 0.25 val)",
+      "a new fixed default inverse (val side finding) - not registered"
+    ],
+    "follow_up_done_2026_12_02": "Source menu: the per-channel open curves the app lacked are added. Hable (white 11.2), AgX-like (contrast 1) and camera log (contrast 1) were already in the app with the parameters the Step 16 fit chose on train (hable:11.2, agx:1, camera_log:1); Reinhard (white 11.2, the fit's choice for both encodings) is new: native SourceCurve::Reinhard (appended, index 9), exact inverse, 'source-reinhard' action, rudra/source_baseline.py 'reinhard' appended (a non-persistent buffer, so no checkpoint changes). Clip encoded BT.1886 is the app's BT.1886. ACES 1 / ACES 2 (OCIO, 3D) and BT.2390 (max of R,G,B) do not fit the per-code tables and are not added; they would need a new mode. Core tests pass in the cloud (15 core-only of test_source_curve, the new Reinhard test included)"
+  }
+}

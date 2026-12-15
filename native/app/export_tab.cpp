@@ -307,8 +307,11 @@ bool MainWindow::export_frames_to_movie(const QString& format, double fps) {
         return false;
     }
     frames_movie_ = FramesMovie{format, frames_dir, output, name.toStdString(), fps};
-    master();   // the frames first; master_finished hands them to the encoder
-    if (!mastering()) {
+    // the frames first; master_finished hands them to the encoder. 1.5 final: started is a new job, not one still
+    // running: a few small frames can be written before this line, and the movie was then dropped without a word.
+    const MasterJob* before = master_job_.get();
+    master();
+    if (master_job_.get() == before) {
         frames_movie_.reset();
         return false;
     }

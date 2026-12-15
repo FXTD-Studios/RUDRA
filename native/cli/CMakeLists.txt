@@ -1,5 +1,5 @@
 # cli: rudra-native. Core, infer, media and deliver; must link without Qt.
-add_executable(rudra-native main.cpp deliver.cpp ffmpeg_check.cpp)
+add_executable(rudra-native main.cpp deliver.cpp ffmpeg_check.cpp qa.cpp)
 target_link_libraries(rudra-native PRIVATE rudra::rudra_infer rudra::rudra_deliver rudra::rudra_video nlohmann_json::nlohmann_json)
 if(RUDRA_WITH_OPENCV)
   # `master`, `master-check` and `video` need still decode (the spool is PNG).
@@ -28,3 +28,8 @@ rudra_stage_onnxruntime(rudra-native)
 add_executable(clip_fill_probe ../tools/clip_fill_probe.cpp)
 target_link_libraries(clip_fill_probe PRIVATE rudra::rudra_core)
 rudra_warnings(clip_fill_probe)
+
+# Explicit development target only. No change to installed binaries.
+add_executable(sequence_probe EXCLUDE_FROM_ALL ../tools/sequence_probe.cpp)
+target_link_libraries(sequence_probe PRIVATE rudra::rudra_deliver)
+rudra_warnings(sequence_probe)

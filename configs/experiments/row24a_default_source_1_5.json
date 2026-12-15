@@ -1,0 +1,31 @@
+{
+  "name": "row24a_default_source_1_5",
+  "purpose": "1.5 checklist row 24a: should the default Source (today the BT.1886 shoulder) change? On both frozen real-SDR sets the menu's Reinhard scored above the shoulder (reports/step20/realsdr.md, realsdr_meridian.md)",
+  "registered": "2026-12-05, before any frame of the development titles is scored",
+  "honest_note": "The frozen sets have already been scored for every menu entry, so they cannot pick the winner blind. The choice is made on three titles never scored for this question (development set); the frozen sets then confirm it.",
+  "candidates": "the Source menu entries at the app's own parameters (tools/step20_realsdr.MENU): no new curve, no parameter tuned",
+  "data": {
+    "development": "configs/compare_set_realsdr_dev_1_5.json: Nocturne, Sparks, Cosmos Laundromat from G:/datasets/corpora/rudra_netflix_realsdr_20261001 (Dolby Vision trim pass against the HDR master), every 3rd frame, 24 shots",
+    "confirm": [
+      "configs/compare_set_realsdr_meridian_1_5.json (143 shots)",
+      "configs/compare_set_realsdr_1_5.json (Meridian + Sol Levante, 12 shots)"
+    ],
+    "check_shots": "D:/video (10 shots, no HDR truth: flicker, black level and brightness only)"
+  },
+  "scorer": "tools/step16_source_curve.score_pred: luminance PU21-PSNR at -3 and +3 EV after one mid-tone exposure fit; 95 % interval by bootstrap over shots (20,000 draws, seed 20261205)",
+  "choice": "on the development set, the entry with the highest mean of its -3 EV and +3 EV gains against the shoulder, among those whose two lower ends are both above 0",
+  "success_criteria": {
+    "gate": "ALL of: (1) development: a choice exists; (2) Meridian encode: both lower ends above 0; (3) aom set: both lower ends above -0.10 dB; (4) check shots: flicker T p95 no more than the shoulder's + 0.01 stop on every shot",
+    "reported": "each title apart; the brightness change at codes 0.1, 0.45 and 0.9 against the shoulder; on the check shots the share of pixels below code 0.1 and how much brighter they come out (camera video, the most common input, is not a graded HDR trim, and no set here has its truth)",
+    "decision": "a pass is evidence, not the change itself: the default changes the look of every user's footage (shadows and overall brightness), so Ahmed decides after the report. A fail keeps the shoulder as the default."
+  },
+  "compute": "CPU",
+  "result_2026_12_05": {
+    "verdict": "FAIL",
+    "failed": "(1) development: no entry has both lower ends above 0. Best, Reinhard: -3 EV +1.60 [+0.36, +2.87], +3 EV -0.31 [-2.58, +1.72] (1,529 frames, 24 shots). Per title: Sparks +2.81 / +1.62, Nocturne +0.41 / -2.53, Cosmos -0.77 / -0.15",
+    "not_run": "gates (2)-(4) and the check shots: the step stops at (1)",
+    "reading": "Reinhard's lead on Meridian and Sol Levante does not hold on three new titles: it helps the darker end (-3 EV) but not highlights on Nocturne and Cosmos. The shoulder stays the default; Reinhard stays in the menu.",
+    "report": "reports/step20/realsdr_dev.md"
+  },
+  "status": "closed"
+}

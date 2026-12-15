@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Supplemental synthetic checks on the native report builder after the seven canonical comparisons. No new golden files, benchmark material, app or CLI changes.",
+ "data":"Three scalar RGB 32 by 32 Rec.2020 scene-referred frames with unit_nits 203, frame f sample i equal to float32(((i*71+17*f)%127+1)/127) in every channel. Identical 128 Rec.709 source codes, Rec.709 transfer, explicitly no additional cuts. Also compare missing, partial and mismatched inputs, scene/display metadata, and JSON snapshots.",
+ "change":"Use unscaled linear luminance and a double unit scale for source-relative comparisons, retain single-precision frame light for the other QA measures. Add readable render, coverage, source, temporal, structure, gamut, clipping, provenance and metadata sections, including noncomparability. Check fixed native assumptions against the embedded QA configuration. Avoid copying frame arrays in the Markdown formatter.",
+ "pass":"Exact Python six-significant-digit relative global and local changes for the synthetic frames, exact seven full canonical JSON reports, including repeated snapshot after more frames, no check of noncomparable metadata, and explicit missing-source coverage. Require all applicable sections and frame indices in Markdown. No golden or threshold changes."
+}

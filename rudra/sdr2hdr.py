@@ -298,6 +298,16 @@ class SDR2HDROutput:
 # labels), in a fixed order that checkpoints depend on: append, never reorder.
 SOURCE_CURVES: tuple[str, ...] = ("unknown", "aces", "hable", "reinhard", "agx", "camera_log", "clip")
 KNOWN_SOURCE_CURVES = len(SOURCE_CURVES) - 1
+# Labels newer than this vocabulary (PR #109 review): 1.5's mix:v2 records label BT.2390 and Resolve DRT SDR as
+# "bt1886_shoulder" (pipeline/sdr_paths.py SOURCE_CURVE), the app's own curve. Adding it here would widen the
+# CurveHead's conditioning and break every checkpoint's shape, so readers of this vocabulary take it as "unknown"
+# (the blind CurveHead's input). A model that needs the label (1.5 Step 10) registers its own vocabulary.
+SOURCE_CURVE_ALIASES: dict[str, str] = {"bt1886_shoulder": "unknown", "bt1886": "unknown"}
+
+
+def legacy_source_curve(name: str) -> str:
+    """A record's source_curve label in this vocabulary (aliases applied)."""
+    return SOURCE_CURVE_ALIASES.get(str(name), str(name))
 
 
 def source_curve_index(name: str | None) -> int:
@@ -305,7 +315,7 @@ def source_curve_index(name: str | None) -> int:
     if name is None:
         return 0
     try:
-        return SOURCE_CURVES.index(str(name))
+        return SOURCE_CURVES.index(legacy_source_curve(name))
     except ValueError as exc:
         raise ValueError(f"unknown source curve {name!r}; known: {SOURCE_CURVES}") from exc
 

@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "First four FFV1 cases failed preflight, transfer and primaries absent according to ffprobe. Repeat unchanged G09 levels with conform's H.264 MP4 ultrafast CRF 1, explicit setparams and stream tags.",
+ "pass": "Require A1 no unknown colour or assumptions, all frame counts, starts and ends as registered. No detector change."
+}

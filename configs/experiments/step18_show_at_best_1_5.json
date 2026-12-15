@@ -1,0 +1,23 @@
+{
+  "name": "step18_show_at_best_1_5",
+  "purpose": "RUDRA 1.5 Step 18 (docs/PLAN_1_5.md Part S): show it at its best. Deliver presets per screen, so one click sets every choice for where the file is going, and a viewer side that shows the SDR as it was graded (BT.1886 at 100 nits), beside RUDRA's HDR. No picture processing changes: these choose and display; a preset only sets the Deliver tab's existing choices.",
+  "registered": "2026-12-02, before any Step 18 code",
+  "registered_before_training": true,
+  "status": "registered and built 2 Dec 2026 (build_2026_12_02); NATIVE_TESTS.ps1 and Ahmed's renders next",
+  "presets": {
+    "hdr_tv_1000": "HDR TV at 1,000 nits (HDR10): a movie for a movie or a folder (a still for a still), encoding PQ at a 1,000-nit peak, 10-bit, HEVC HDR10 Main 10 where the route writes it (the learned route), else ProRes 422 HQ in PQ; deliver_fit then moves anything the shot and route cannot write to the nearest they can",
+    "phone_web_hlg": "iPhone and YouTube (HLG): a movie (a still for a still), encoding HLG (BT.2100 HLG, 1,000-nit system gamma), 10-bit, ProRes 422 HQ; then deliver_fit",
+    "aces_master": "The ACES master for the colourist: a sequence for a movie or a folder (a still for a still), OpenEXR half float (16-bit), ACES 2065-1 (AP0), no compression (the SMPTE ST 2065-4 container); then deliver_fit",
+    "custom": "any choice that matches no preset; the preset box shows 'Custom' after a choice is changed by hand"
+  },
+  "viewer": "a wipe side or the whole view can show 'SDR as graded (100 nits)': the SDR's codes through BT.1886 (gamma 2.4, black 0) with its white at 100 nits, in Rec.709, no anchor and no input transform. 'SDR (original)' stays as today (the plate as light, its white at 203 nits, the Source picker's reading). One SDR reading at a time: when either side picks 'as graded', every SDR side shows it",
+  "acceptance": "ALL of: (1) unit tests: each preset sets exactly the fields above for a movie, a folder and a still, on both routes, and deliver_fit's result is what the Deliver tab then writes; a preset id that is unknown changes nothing; the preset box reads back the preset a choice matches, or Custom; (2) core test: the 'as graded' light of code c is c^2.4 x 100 / kPeak per channel (white 100 nits, black 0), the clamp and crush flags as the original reading's, and it overrides the input transform; 'SDR (original)' is unchanged, byte for byte, against the reading before the change; (3) NATIVE_TESTS.ps1 green on Windows; (4) on Windows (Ahmed): each preset renders one file from the 09V shot that ffprobe reports with the stated codec, transfer (smpte2084 / arib-std-b67), primaries (bt2020) and, for HDR10, MaxCLL / MaxFALL; the ACES master's EXR header says ACES 2065-1, half, no compression; the viewer's 'SDR as graded' side looks as the SDR does on a 100-nit display (Ahmed's eye)",
+  "not_in_step18": "showcase clips for the website (Ahmed picks, Claude renders and checks them) come after Steps 14, 15 and 17 settle, since they show what those ship",
+  "fallback": "anything that fails stays out of 1.5; nothing else depends on it",
+  "compute": "CPU",
+  "build_2026_12_02": {
+    "presets": "native/app/deliver_choice.hpp/.cpp: deliver_presets, deliver_preset_fields, deliver_with_preset, deliver_preset_of; layout.cpp: the Deliver card's 'For' box (Custom + the three) above Source; deliver_tab.cpp: apply_deliver_preset (set_deliver per field, then the note when the route writes the nearest it can), sync_deliver reads the box back; tests: native/app/tests/test_app.cpp DeliverPreset (3 tests; passed in the cloud against deliver_choice.cpp with the OpenEXR-library calls stubbed)",
+    "viewer": "core/view.hpp/.cpp: ViewParams::sdr_as_graded, kSdrGradedNits = 100, sdr_graded_light_rgba, view_sdr_light honours it first; engine session: 'sdr_graded' is a viewer source; app: 'SDR as graded (100 nits)' in the wipe's A and B boxes (disabled without an SDR, as 'SDR (original)'), main_window maps it to the Sdr source and sets sdr_as_graded; render: the live viewer's SDR-light cache keyed on it too, the parity compositor reads it; tests: native/tests/test_view_graded.cpp (3 tests) and test_view_ocio (7) passed in the cloud against core",
+    "not_compiled_here": "the app, engine and render edits (Qt widgets, QRhi): NATIVE_TESTS.ps1 on Windows is their first build"
+  }
+}

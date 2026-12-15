@@ -1,0 +1,29 @@
+{
+  "what": "BM1 fresh ambientCG camera moves: the settings, written before any fresh panorama is unpacked or rendered",
+  "written": "2026-12-12T21:30+02:00",
+  "approved": "Ahmed, 12 Dec 2026: 4K download (20:48) and rendering on the PC's CPU",
+  "source": "configs/benchmark_hdr_v1/ambientcg_fresh_candidates.json (109 scenes, CC0)",
+  "screen": {
+    "tool": "tools/bm1/fresh_panoramas.py screen",
+    "signature": "tools/audit_holdout_panorama_similarity.py (64x32 area-resized, mean log light, centred unit norm, best circular yaw correlation)",
+    "flag_threshold": 0.98,
+    "against": "every panorama under G:/datasets/sources folders named polyhaven or ambientcg (the fresh one excepted) and G:/rudra_v02/panoramas, and the fresh set itself",
+    "rule": "a flagged panorama stays out of the test set; the screen never certifies independence"
+  },
+  "render": {
+    "tool": "pipeline/render_hdri_moves.py",
+    "clips_per_hdri": 2,
+    "frames": 48,
+    "width": 1280,
+    "height": 720,
+    "hfov": 75.0,
+    "max_upscale": 2.0,
+    "sdr_render": "mix2",
+    "exposure_drift": 0.0,
+    "exposure_jitter": 0.0,
+    "seed": 20261212,
+    "why": "48 frames (2 s at 24 fps) so flicker and other temporal measures have frames to read; mix2 so each clip's SDR comes from one real SDR path of pipeline/sdr_paths.py; 1280x720 from 4K panoramas stays under the 2x upscale limit"
+  },
+  "splits": "every clip of a scene in one split; after the screen and before any scoring, the scenes are split by a seeded hash of the scene name into test (frozen) and competitor (about 20 clips for the head-to-head), recorded in this folder before any tool is run on them",
+  "limits": "camera moves are synthetic motion (no parallax, nothing moving in the scene): never the only evidence for a temporal result (benchmark spec rule 9)"
+}

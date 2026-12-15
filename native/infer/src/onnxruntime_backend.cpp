@@ -45,6 +45,11 @@ Ort::Env& env() {
     // logger mutex is gone, and macOS aborts ("mutex lock failed"). Every
     // session is owned by an object that is gone before exit.
     static Ort::Env e(ORT_LOGGING_LEVEL_ERROR, "rudra");
+    // 9 Dec 2026 (checklist row 64): ONNX Runtime's official Windows builds write telemetry events through
+    // Windows' event tracing, on by default (its docs/Privacy.md); RUDRA has none, so they are turned off for the
+    // process. A no-op elsewhere.
+    static const bool quiet = (e.DisableTelemetryEvents(), true);
+    (void)quiet;
     return e;
 }
 

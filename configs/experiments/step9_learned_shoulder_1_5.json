@@ -1,0 +1,208 @@
+{
+  "name": "step9_learned_shoulder_1_5",
+  "purpose": "RUDRA 1.5 Step 9: a small network that reads an SDR shot and gives one answer per shot (the BT.1886 shoulder's knee, slope / stops and peak, and the source curve), replacing the fixed shoulder (165, +2 stops) in Source: Auto. Registered before any training, with its baselines measured.",
+  "training_use": "commercial-clear only (FXTD own footage + Poly Haven CC0 moves and stills); no Netflix, no HdM (Ahmed, 30 Nov 2026)",
+  "source_basis": "G:/datasets/corpora/rudra_1_5_mix2 (mix:v2: FXTD camera 1,386 pairs / 139 shots, Poly Haven camera moves 9,180 pairs / 510 panoramas, Poly Haven stills re-rendered mix:v2 2,883 pairs / 962 panoramas). Vendor-LUT paths absent until configs/sdr_luts.json exists.",
+  "registered_before_training": true,
+  "registered": "2026-11-29",
+  "prerequisite": "Step 8's data report passes configs/data_gate_1_5.json. PASSED 30 Nov 2026, 13 of 13 (reports/data_report_1_5_commercial.md), after Ahmed matched the gate to the commercial-clear footage (hours 0.2, cameras 2, faces 2 %; see the gate's _note).",
+  "data": {
+    "train": [
+      "G:/datasets/corpora/rudra_1_5_mix2/fxtd_camera/sdr_hdr_manifest.jsonl (split train)",
+      "G:/datasets/corpora/rudra_1_5_mix2/moves/video_manifest_split.jsonl (split train)",
+      "G:/datasets/corpora/rudra_1_5_mix2/polyhaven_stills_manifest.jsonl (split train; splits follow the moves' panorama splits, the 452 panoramas without moves by crc32: 10 % test, 9 % val)"
+    ],
+    "held_out": "val and test rows of the same manifests; the moves' val / test are corpus_v4c's held-out Poly Haven scenes (pipeline/assign_splits.py), the FXTD val is ingest_fxtd_footage's (same shots as rudra_fxtd_camera_20261016). Ahmed's separate held-out set, when chosen, is added as a second test.",
+    "unit": "shot (one answer per shot; frames of a shot never split across train and held-out)"
+  },
+  "baselines": {
+    "tool": "tools/step9_baselines.py",
+    "report": "reports/step9_baselines_1_5.md",
+    "measured_2026_11_29": {
+      "held_out_shots": {
+        "test": 49,
+        "val": 60
+      },
+      "test_pu21_psnr_db": {
+        "plain_bt1886": {
+          "-3ev": 25.33,
+          "+3ev": 20.52
+        },
+        "fixed_shoulder": {
+          "-3ev": 25.42,
+          "+3ev": 20.51
+        },
+        "oracle_per_shot": {
+          "-3ev": 26.8,
+          "+3ev": 21.38
+        }
+      },
+      "val_pu21_psnr_db": {
+        "plain_bt1886": {
+          "-3ev": 28.82,
+          "+3ev": 23.21
+        },
+        "fixed_shoulder": {
+          "-3ev": 29.19,
+          "+3ev": 23.56
+        },
+        "oracle_per_shot": {
+          "-3ev": 30.62,
+          "+3ev": 24.58
+        }
+      },
+      "note": "Step 5's rule-based shoulder was dropped (it did not beat the fixed one), so `fixed_shoulder` is that baseline. Oracle = each shot's best (knee, stops) by mean absolute log error against its own truth: a log-error oracle, close to but not by construction the PU21 ceiling (review_corrections.oracle); not a method."
+    }
+  },
+  "success_criteria": {
+    "gate": "On the test split, beats fixed_shoulder in PU21-PSNR at both -3 EV and +3 EV (tools/step9_baselines.py scoring, same frames), flicker under 0.10 EV (T gate p95 on still clipped pixels across a shot's frames), and nothing changed below the knee (max |difference| below code 140 under 0.01 stop).",
+    "report": "per split and per SDR path (aces1, aces2, bt2390, lut:*, curves) so a win on stand-in curves alone does not pass",
+    "followup": "C++ engine and app: the learned shoulder replaces the fixed one in Source: Auto (core/auto_settings), the fixed one stays the fallback."
+  },
+  "trainer": "tools/train_shoulder_1_5.py (numpy only, CPU): features -> cost table per shot (PU21-PSNR at -3/+3 EV for 500+ candidate (knee, stops), knees limited so code 140 moves < 0.01 stop) -> ridge regression of each candidate's gain over the fixed shoulder, alpha and margin picked on val; keeps the fixed shoulder unless a candidate is predicted to win by the margin. Source curve output not trained (Step 5 suggestion stays).",
+  "trainer_args": [
+    "features <fxtd_camera, moves split, polyhaven_stills manifests> --cache <vm_build>/s9/cache_k.jsonl --part k/2",
+    "fit --cache cache.jsonl --model configs/models/shoulder_1_5.json",
+    "eval <fxtd_camera, moves split> --splits val,test --report reports/step9_shoulder_1_5.md"
+  ],
+  "result_2026_11_30": {
+    "model": "configs/models/shoulder_1_5.json (alpha 0.1, margin 0.1 dB; 1,275 training shots)",
+    "baselines_remeasured_same_day": "fixed test 25.64 / 20.91 dB (registered 29 Nov: 25.42 / 20.51; same tool, re-run with OpenCV 4.10 in the VM, same 49 test shots)",
+    "test_pu21_psnr_db": {
+      "fixed": {
+        "-3ev": 25.64,
+        "+3ev": 20.91
+      },
+      "learned": {
+        "-3ev": 25.99,
+        "+3ev": 21.14
+      },
+      "oracle": {
+        "-3ev": 27.19,
+        "+3ev": 21.8
+      }
+    },
+    "val_pu21_psnr_db": {
+      "fixed": {
+        "-3ev": 29.1,
+        "+3ev": 23.56
+      },
+      "learned": {
+        "-3ev": 29.5,
+        "+3ev": 23.77
+      }
+    },
+    "gate": "PU21 and code-140 parts met: beats fixed on test at both EVs; below code 140 at most 0.009 stop. The flicker part (T-gate p95) was not measured, so the registered gate is not claimed as passed (review_corrections.flicker)",
+    "caveats": [
+      "paired bootstrap 95 % intervals of the gain cross zero (test -3 EV -0.16..+0.81, +3 EV -0.18..+0.62); better on 30 / 29 of 49 shots, worse on 11 / 7",
+      "loses slightly on test aces2, agx and bt2390 (+3 EV); wins mostly on aces1, clip, hable, camera_log",
+      "the test split is Poly Haven camera moves only: no FXTD camera shot is in test (FXTD is in val: 20 shots)"
+    ]
+  },
+  "amendment_2026_11_30": {
+    "registered_before_scoring": true,
+    "why": "Ahmed relies on Netflix Open Content's CC BY 4.0 (docs/LEGAL_QUESTIONS.md Q1, FXTD position 30 Nov 2026); the first result had no real-camera shot in test",
+    "test_added": "G:/datasets/corpora/rudra_1_5_mix2/netflix_open_manifest.jsonl split test = all 143 Meridian shots (1,414 pairs; P3-D65 PQ master converted to BT.2020, mix:v2 SDR). Meridian was also v8's held-out title; never in RUDRA training.",
+    "train_added": "the same manifest's Nocturne shots (229, 1,290 pairs), split train",
+    "luminance": "Netflix HDR is stored in BT.2020 like FXTD's: luminance weights BT.2020 for both (the moves and Poly Haven stills stay BT.709)",
+    "gate_unchanged": "beat fixed at -3 and +3 EV on test; now reported per test set (moves test, Meridian test) as well as pooled; nothing below code 140 over 0.01 stop",
+    "note": "the 30 Nov model (alpha 0.1, margin 0.1) is scored on Meridian first as it is, then refit with Nocturne added and scored again; both reported",
+    "results": {
+      "v1_on_meridian_test": {
+        "shots": 143,
+        "fixed": [
+          33.8,
+          23.97
+        ],
+        "learned": [
+          33.6,
+          23.88
+        ],
+        "gain_ci_-3ev": [
+          -0.5,
+          0.1
+        ],
+        "verdict": "loses slightly (not significant)"
+      },
+      "v2_model": "configs/models/shoulder_1_5.json (version 2: + Nocturne in training; alpha 0.01, margin 0.25 dB; 1,493 training shots). v1 kept at G:/rudra_training/vm_build/s9/shoulder_1_5_v1.json",
+      "v2_pooled_test": {
+        "shots": 192,
+        "fixed": [
+          31.71,
+          23.19
+        ],
+        "learned": [
+          31.91,
+          23.21
+        ],
+        "gain_ci_-3ev": [
+          -0.1,
+          0.5
+        ],
+        "gain_ci_+3ev": [
+          -0.22,
+          0.23
+        ],
+        "gate": "PU21 and code-140 parts met; flicker part not measured (review_corrections.flicker)"
+      },
+      "v2_per_set": {
+        "meridian_test_143": {
+          "fixed": [
+            33.8,
+            23.97
+          ],
+          "learned": [
+            33.97,
+            23.94
+          ]
+        },
+        "moves_test_49": {
+          "fixed": [
+            25.64,
+            20.91
+          ],
+          "learned": [
+            25.9,
+            21.06
+          ]
+        },
+        "fxtd_val_20": {
+          "fixed": [
+            35.31,
+            27.22
+          ],
+          "learned": [
+            34.99,
+            26.91
+          ]
+        },
+        "moves_val_40": {
+          "fixed": [
+            26.0,
+            21.73
+          ],
+          "learned": [
+            26.85,
+            22.27
+          ]
+        }
+      },
+      "reading": "On real camera footage the learned shoulder is level with the fixed one (Meridian +0.17 / -0.03 dB, FXTD val -0.32 / -0.31); its wins come from the Poly Haven camera moves. Worse on bt2390. Also: on Meridian, plain BT.1886 beats the fixed shoulder at -3 EV (34.01 vs 33.80)."
+    }
+  },
+  "decision_2026_11_30": {
+    "by": "Ahmed (FXTD Studios), 30 Nov 2026",
+    "outcome": "CLOSED as level with the fixed roll-off",
+    "ships_in_1_5": "fixed BT.1886 shoulder stays in Source: Auto (core/auto_settings); the learned shoulder is NOT wired into the engine or app",
+    "why": "pooled gate passes by its letter but every gain CI crosses zero; on real camera footage it is level (Meridian test +0.17 / -0.03 dB) or slightly worse (FXTD val -0.32 / -0.31 dB); wins come from Poly Haven camera moves only",
+    "kept_on_file": "configs/models/shoulder_1_5.json (v2), tools/train_shoulder_1_5.py, tests/test_train_shoulder_1_5.py; v1 at G:/rudra_training/vm_build/s9/shoulder_1_5_v1.json",
+    "followup_not_done": "success_criteria.followup (replace fixed in Source: Auto) is dropped for 1.5",
+    "open_lead": "on Meridian plain BT.1886 beats the fixed shoulder at -3 EV (34.01 vs 33.80): worth a rule-level look later, not a 1.5 change",
+    "review_corrections": {
+      "source": "PR #109 review (CodeRabbit), 30 Nov 2026",
+      "flicker": "The registered flicker part of the gate (T-gate p95 on the rendered output across a shot's frames) was NOT measured; 'no flicker (one answer per shot)' only means the shoulder itself is constant per shot. Read result_2026_11_30.gate and v2_pooled_test.gate as: the PU21 and code-140 parts pass; the flicker part is unmeasured. Not re-run: Step 9 is closed and the learned shoulder does not ship.",
+      "luminance": "tools/step9_baselines.py read Meridian's HDR with BT.709 luminance while tools/train_shoulder_1_5.py used BT.2020. The fixed-vs-learned numbers in the amendment come from train_shoulder_1_5.py eval (one rule for both), so that comparison is consistent; only the baselines tool's own Meridian numbers (plain BT.1886 34.01 vs fixed 33.80 at -3 EV) used BT.709 weights. The baselines tool now uses BT.2020 for Netflix too.",
+      "oracle": "The 'oracle' is the grid point with the lowest mean absolute log error above the knee, not the PU21 maximum: a log-error oracle, not a PU21 ceiling."
+    }
+  }
+}

@@ -88,6 +88,7 @@ protected:
 
 TEST_F(HeadroomFrames, SessionPresentationKeepsHeadroomAndRejectsOldGradeSeekAndOwner) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -124,6 +125,7 @@ TEST_F(HeadroomFrames, SessionPresentationKeepsHeadroomAndRejectsOldGradeSeekAnd
 
 TEST_F(HeadroomFrames, PresentationRejectsOutOfOrderFramesAndInvalidControls) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -143,6 +145,7 @@ TEST_F(HeadroomFrames, PresentationRejectsOutOfOrderFramesAndInvalidControls) {
 
 TEST_F(HeadroomFrames, FinalPresentationAndSeekAreSerialized) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -166,6 +169,7 @@ TEST_F(HeadroomFrames, FinalPresentationAndSeekAreSerialized) {
 
 TEST_F(HeadroomFrames, PresentationLateFailureRevokesAlreadyRenderedPreview) {
     Session session(Session::SourceSupport::HeadroomV1);
+    session.set_source("bt1886");   // headroom v1 is BT.1886 only (a new session starts on the shoulder since 1.3.3)
     ASSERT_TRUE(session.set_headroom_policy(kPolicy));
     session.grade.clip_fill = session.anchor = session.carry_chroma = false;
     auto bridge = HeadroomPresentation::create({4 * kFrameBytes, 1}); ASSERT_TRUE(bridge);
@@ -958,7 +962,10 @@ TEST_F(HeadroomFrames, PlaybackRealDecoderBackpressureCancelsAndReapsWithBorrowe
     constexpr std::size_t bytes = 256 * 144 * 3 * sizeof(float);
     auto player = HeadroomPlayback::create({bytes, 1}); ASSERT_TRUE(player);
     auto epoch = (*player)->open(file, kPolicy, ffmpeg, {0, 96}); ASSERT_TRUE(epoch);
-    auto held = (*player)->take(*epoch, 2s); ASSERT_TRUE(held);
+    // Row 51 (7 Dec 2026): the first frame waits up to 30 s. This test is about the cancel within 100 ms and the reap
+    // with a borrowed frame alive, not how fast FFmpeg starts: on a busy machine (a 192 s or 298 s core run) its first
+    // frame came at 2.2 to 2.3 s and the 2 s wait failed the test before it reached what it checks.
+    auto held = (*player)->take(*epoch, 30s); ASSERT_TRUE(held);
     const auto sample = held->pixels().encoded_rgb.at(0, 0, 0);
     std::this_thread::sleep_for(100ms); // real FFmpeg fills its output pipe
     EXPECT_EQ((*player)->stats().pixels.live, bytes);
