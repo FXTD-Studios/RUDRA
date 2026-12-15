@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Opt-in --strict-colour for native deliver, preserving default behavior. Require explicit --source-space and positive finite --nits-scale on all linear inputs, inspect EXR chromaticities on every selected frame including later conflicts, log declared values on success.",
+ "pass": "Missing/duplicate/invalid flags rejected before output. Correct explicit flags accept untagged NPY and EXR, mixed conflicting EXR refused. Legacy command and QA regression unchanged. Matching strict and default explicit delivery decode to identical RGB. Dev only."
+}

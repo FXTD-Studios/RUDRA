@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "finding":"Tagged direct RGB replay matched Artist Workshop HDR10 but separate raw conversion still gave different decoded planes. No quality arms scored.",
+ "change":"Capture YUV through a filter split in the same FFmpeg process as the reference encode. Require direct split encode and raw replay to match previous decoded planes before scoring. Check FFmpeg negotiated input and output formats if either fails. Same gates and data."
+}

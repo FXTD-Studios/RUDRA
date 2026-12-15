@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "previous": "c1_cli_dev_1_5.json FAIL retained in reports/h0/c1.json. The FFV1 fixture came back with color_range=tv despite requesting unknown, so range was implicitly provided to the CLI.",
+ "change": "Replace only the fixture with rawvideo yuv420p AVI. Verify via bundled ffprobe before running that all four identity fields are absent or unknown. Keep the original six checks and all pass conditions.",
+ "scope": "Synthetic dev only. No runtime change."
+}

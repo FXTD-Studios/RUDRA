@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RUDRA input analysis v1",
+  "type": "object",
+  "required": [ "schema", "version", "source", "assumptions", "measured", "to_be_inferred", "not_measured", "frames", "motion_frames" ],
+  "properties": {
+    "schema": {
+      "const": "rudra.input_analysis"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "source": {
+      "type": "object",
+      "required": [ "frames", "width", "height", "colour" ],
+      "properties": {
+        "frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "colour": {
+          "type": "object",
+          "required": [ "transfer", "primaries", "matrix", "range", "unknown", "hdr_source" ],
+          "properties": {
+            "transfer": {
+              "type": "object",
+              "required": [ "value", "how_known", "tag" ],
+              "properties": {
+                "value": {
+                  "type": [ "string", "null" ]
+                },
+                "how_known": {
+                  "enum": [ "unknown", "user", "format", "tagged" ]
+                },
+                "tag": {
+                  "type": [ "string", "null" ]
+                }
+              },
+              "additionalProperties": true
+            },
+            "primaries": {
+              "type": "object",
+              "required": [ "value", "how_known", "tag" ],
+              "properties": {
+                "value": {
+                  "type": [ "string", "null" ]
+                },
+                "how_known": {
+                  "enum": [ "unknown", "user", "format", "tagged" ]
+                },
+                "tag": {
+                  "type": [ "string", "null" ]
+                }
+              },
+              "additionalProperties": true
+            },
+            "matrix": {
+              "type": "object",
+              "required": [ "value", "how_known", "tag" ],
+              "properties": {
+                "value": {
+                  "type": [ "string", "null" ]
+                },
+                "how_known": {
+                  "enum": [ "unknown", "user", "format", "tagged" ]
+                },
+                "tag": {
+                  "type": [ "string", "null" ]
+                }
+              },
+              "additionalProperties": true
+            },
+            "range": {
+              "type": "object",
+              "required": [ "value", "how_known", "tag" ],
+              "properties": {
+                "value": {
+                  "type": [ "string", "null" ]
+                },
+                "how_known": {
+                  "enum": [ "unknown", "user", "format", "tagged" ]
+                },
+                "tag": {
+                  "type": [ "string", "null" ]
+                }
+              },
+              "additionalProperties": true
+            },
+            "unknown": {
+              "type": "array",
+              "items": {
+                "enum": [ "transfer", "primaries", "matrix", "range" ]
+              },
+              "minItems": 0
+            },
+            "hdr_source": {"type": "boolean"}
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {"type": "object"},
+      "minItems": 0
+    },
+    "measured": {
+      "type": "object",
+      "required": [ "cuts", "noise_codes", "levels", "motion" ],
+      "properties": {
+        "cuts": {
+          "type": "object",
+          "required": [ "frames", "count", "rule" ],
+          "properties": {
+            "frames": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 1,
+              "prefixItems": [
+                {
+                  "const": 0
+                }
+              ],
+              "uniqueItems": true
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "rule": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": true
+        },
+        "noise_codes": {"type": "object"},
+        "levels": {"type": "object"},
+        "motion": {"type": "object"}
+      },
+      "additionalProperties": true
+    },
+    "to_be_inferred": {"type": "object"},
+    "not_measured": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [ "what", "why" ],
+        "properties": {
+          "what": {
+            "type": "string",
+            "minLength": 1
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": true
+      },
+      "minItems": 0
+    },
+    "frames": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [ "index" ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": true
+      },
+      "minItems": 0
+    },
+    "motion_frames": {
+      "type": "array",
+      "items": {"type": "object"},
+      "minItems": 0
+    }
+  },
+  "additionalProperties": false
+}

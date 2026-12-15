@@ -7,8 +7,15 @@ rudra_library(rudra_core SOURCES src/baseline.cpp src/fields.cpp src/source_curv
               src/aces_v2.cpp src/aces_lock.cpp src/aces_v2_manifest.cpp src/timecode.cpp src/aces_v2_trims.cpp src/fill_region.cpp src/resample.cpp src/block_grid.cpp src/clean_skies.cpp src/dead_pixels.cpp src/motion_clean.cpp
               src/reflection.cpp src/curve_strip.cpp src/highlight_end.cpp src/corner_track.cpp src/qa_metrics.cpp)
 target_link_libraries(rudra_core PUBLIC rudra::rudra_platform PRIVATE nlohmann_json::nlohmann_json)
+set(QA_CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/../../configs/qa_hdr_report.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${QA_CONFIG}")
+file(READ "${QA_CONFIG}" QA_CONFIG_TEXT)
+file(SHA256 "${QA_CONFIG}" QA_CONFIG_HASH)
+configure_file(src/qa_config.hpp.in qa_config.hpp @ONLY)
+target_sources(rudra_core PRIVATE src/qa_report.cpp)
+set_source_files_properties(src/qa_report.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # M2 (docs/roadmap/RUDRA_M2_QA_PORT_PLAN.md): the QA meter's arithmetic must equal NumPy's bit for bit, so no
 # fused multiply-add in it (GCC and Clang contract by default on some targets; MSVC does not under /fp:precise).
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  set_source_files_properties(src/qa_metrics.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+  set_source_files_properties(src/qa_metrics.cpp src/qa_report.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()

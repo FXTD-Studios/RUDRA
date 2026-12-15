@@ -66,6 +66,7 @@ TEST(VideoGraded, AnAnalyticExportRunsNoModelAndCarriesTheGrade) {
         ASSERT_TRUE(fs::exists(r->output));
         const auto rep = read_json(r->sidecar);
         EXPECT_EQ(rep["reconstruction"], "analytic (no model)");
+        EXPECT_EQ(rep["encoder_input_precision_bits"], 10);
         EXPECT_TRUE(rep["checkpoint"].is_null());
         EXPECT_EQ(rep["recovery_mode"], "all");
         EXPECT_TRUE(rep.contains("qc"));
@@ -74,6 +75,28 @@ TEST(VideoGraded, AnAnalyticExportRunsNoModelAndCarriesTheGrade) {
     // +1 EV on 1 to 400 nits: the frame average rises.
     ASSERT_TRUE(fall_flat && fall_push);
     EXPECT_GT(*fall_push, *fall_flat * 1.3) << *fall_flat << " -> " << *fall_push;
+}
+
+TEST(VideoGraded, RgbMasterReportsActualEncoderInputPrecision) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fresh("precision");
+    for (const std::string format : {"ffv1rgb16", "rgb16mov"}) {
+        VideoConvertArgs a;
+        a.input = kClip;
+        a.output = dir / (format == "ffv1rgb16" ? "master.mkv" : "master.mov");
+        a.format = format;
+        a.audio = "none";
+        a.grade = analytic(0.0);
+        auto r = convert_video(a, nullptr, nullptr);
+        ASSERT_TRUE(r) << r.error().message << " " << r.error().detail;
+        const auto rep = read_json(r->sidecar);
+        EXPECT_EQ(rep["encoder_input_precision_bits"], 16);
+        auto probe = run_tool({"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                               "stream=pix_fmt", "-of", "json", r->output.string()});
+        ASSERT_TRUE(probe) << probe.error().message;
+        EXPECT_EQ(nlohmann::json::parse(*probe)["streams"][0]["pix_fmt"],
+                  format == "ffv1rgb16" ? "gbrp16le" : "rgb48be");
+    }
 }
 
 // 5 Dec 2026: the shot's dead pixel fix reached the viewer and the EXR masters only; the movie export decodes the

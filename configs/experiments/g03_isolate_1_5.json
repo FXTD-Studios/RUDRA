@@ -1,0 +1,7 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Development only. Preserve previous failures. No product default, frozen score, UI or release claim.",
+ "input": "Previous G03 paired delivery fixtures and prior CLI outputs. Fit on artist_workshop and hangar_interior only. Confirm selected arm on basement_boxing_ring and empty_workshop, plus 12-patch fade. Brown studio and modern buildings remain unmeasured.",
+ "method": "Rebuild RGB48 codes using native sequence functions with identical options. Run production scale conversion to limited 420p10. Encode captured bytes using production parameters. Require decoded YUV identity with prior native export and exact round trip through x265 lossless. Compare shipped CRF12, slow CRF6 and slow fixed QP4 with psy-rd and psy-rdoq disabled on identical bytes. Report elapsed encoding time, MP4 bytes, suppression and shadow residual, 10-bit luma and chroma code RMSE against pre-encoder feed.",
+ "gate": "Use paired delivery primary and 3x3 masks and 0.10 stop p95 with >=1000 support unchanged. Require all measurable masks to pass per scene and format, no increase in suppressed changes, changing residual p95 or Y and CbCr RMSE over shipped per pair. Require tags, clock, count, no nonfinite outputs and all existing fade checks. No pass for missing coverage. Lossless is a diagnostic ceiling. Select smallest total bytes qualifying lossy arm before confirmation. If neither qualifies, retain failures and confirm lossless as a diagnostic only. Record time and size as costs with no adoption decision."
+}

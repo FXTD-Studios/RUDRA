@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RUDRA master provenance v1",
+  "type": "object",
+  "required": [ "maxcll_nits", "maxfall_nits", "peak_nits", "resolution", "source_bits", "container", "transfer", "diffuse_white_nits", "app_version", "build_commit" ],
+  "properties": {
+    "maxcll_nits": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "maxfall_nits": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "peak_nits": {
+      "type": "number",
+      "minimum": 0
+    },
+    "resolution": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "source_bits": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "container": {
+      "type": "string",
+      "minLength": 1
+    },
+    "transfer": {
+      "const": "linear"
+    },
+    "diffuse_white_nits": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "app_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "build_commit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_curve": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": true
+}

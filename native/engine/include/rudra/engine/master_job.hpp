@@ -18,6 +18,7 @@
 #include "rudra/core/composite.hpp"
 #include "rudra/core/fields.hpp"
 #include "rudra/core/image.hpp"
+#include "rudra/core/qa_report.hpp"
 #include "rudra/deliver/master.hpp"
 #include "rudra/platform/result.hpp"
 
@@ -39,12 +40,15 @@ using PrepareMasterFrame = std::function<Result<MasterFrame>(std::size_t index)>
 struct MasterProgress {
     std::size_t done = 0, total = 0;   // frames finished, frames in the render
     MasterResult last;                 // the one just saved
+    std::optional<StaticMetadata> running_light;
 };
 
 struct MasterOutcome {
     std::size_t completed = 0, total = 0;
     bool cancelled = false;
     std::optional<Error> error;        // what stopped it, if anything did
+    std::optional<qa::Report> qa_report;
+    std::optional<Error> qa_error;     // Readback failure must not discard a valid render.
 };
 
 class MasterJob {
@@ -66,10 +70,13 @@ public:
     // sequence or a Queue render had the same grain on every frame. Set it before start(). 1.5 (10 Dec 2026): it is the
     // frame the Reflection keys are read at too.
     void set_reflection_seed_from(std::uint32_t first) { reflection_seed_from_ = first; }
+    // Call before start. Reports are returned to the caller only on complete renders.
+    void enable_qa() { measure_qa_ = true; }
 
 private:
     ModelConstants model_;
     MasterRequest request_;
+    bool measure_qa_ = false;
     std::optional<std::uint32_t> reflection_seed_from_;
     std::vector<std::filesystem::path> targets_;
     PrepareMasterFrame prepare_;

@@ -1,0 +1,9 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Development diagnostic only. No default changes, no frozen scores. Preserve all prior outcomes.",
+ "clips": ["artist_workshop","basement_boxing_ring","brown_photostudio_04","empty_workshop","hangar_interior","modern_buildings_night"],
+ "input": "tif_{clip}_4k_0-8_1.shipped.mkv only, PQ16 full RGB 1280x720 24 fps 9 frames from the smoothing development set. First and last repeat the earlier diagnostic, four are additional scenes. No substitution for missing coverage.",
+ "control": "256x128 linear Rec.2020 solid patches of 0.1, 0.5, 2 and 5 nits, in neutral, warm and cool rows. 8 frames flat then 8 steps up of 0.125 stop then 8 down then 8 flat. Evaluate each centre 16x16. 24 fps. Both native formats must pass per patch: p95 absolute still delta <=0.10 stop, p95 absolute level error <=0.15 stop, every median signed step within 0.10 stop of truth. Verify meter rejects 0.20 stop alternation and detects a frozen output on a true fade.",
+ "delivery": "Same linear float32 NPY into strict native deliver, 1000 nits, QA on. Verify digest, frame count, resolution, clock, transfer, BT.2020 NCL limited yuv420p10le, decode with explicit zscale to RGB16 and respective PQ or HLG display at 1000 nits. Compare reported pre-encode MaxRGB between arms. Do not infer codec-only causation from end-to-end results.",
+ "pass": "Reuse g03_natural_pq mask and gate: both master Y 0.05 to 10 inclusive, |delta| <=0.01 stop, log floor 0.005 nit. Require >=1000 pairs per clip else NOT_MEASURED. Per format per eligible clip p95 absolute decoded delta <=0.10 stop. Record p95 absolute delta residual on changing pairs and suppression count at 0.10. Diagnostic subset with all master channels stable to 0.01 stop throughout 3x3, same support and limit. No relabelling. Require matching support across arms."
+}

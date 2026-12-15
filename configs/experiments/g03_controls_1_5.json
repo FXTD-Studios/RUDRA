@@ -1,0 +1,8 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic development controls only, no release scores or changes to the master or delivery settings.",
+ "input": "48 frames, 320x180, 24 fps. Static grey and coloured near-black gradients from 0.05 to 10 nits, then identical chart modulated by +/-0.005 stops on alternate frames. Rec.2020 PQ.",
+ "arms": "Reference RGB16, full RGB 10-bit round, limited-range RGB 10-bit round, limited-range 10-bit YUV444 and YUV420 via zscale, then HEVC 420 CRF12 medium. Each undithered and with native step15 TPDF hash at 1/876. Encode the exact raw YUV420 branch, verify raw dimensions, decode all YUV through identical zscale. Report p95 of absolute consecutive log Y changes and signed-change error relative to master by luminance. No delivery threshold.",
+ "pass": "All 48 frames in every arm, native dither hash anchor matches, RGB16 reference repeated exactly, undithered static quantization and pre-codec YUV branches yield zero temporal change, modulated truth retained as separate control. No inference that any delivery branch is an irreducible floor.",
+ "ffmpeg_sha256": "b1383f5d07470d503edecdaee4bddc5891e986e916a698299b357f79cfe445fd"
+}

@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "First G12 cost run failed both sizes. Optimize the opt-in QA path only. Use independent chunks with integer histogram and invalid/gamut counts, retain ordered paired mean, select the two ranks for p99.98, avoid full duplicate nits planes. Scope limited to CPU report engine.",
+ "pass": "Require all seven golden reports unchanged, parity with complete analyze_frame including 99.98 interpolation, original vs revised report identical excluding output name/digest, raw pixels identical on same G12 ABBAAB fixtures, same <=10% target. No gate, render arithmetic or defaults changed."
+}

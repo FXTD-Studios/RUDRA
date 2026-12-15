@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Diagnostic development only. Original gates and failures stand. No test or training material.",
+ "sample":"Stored shipped mix2 validation lossless masters excluding Tears of Steel. Select 10 highest historical shadow p95 values including insufficient support plus all other validation clips from these same scene IDs. Rank descending (p95, clip). Report selection bias. No new rendering.",
+ "method":"Reproduce exact historical QaMeter shadow p95 and verdict with original PNGs and cuts. At original eligible shadow coordinates, partition by actual decoded input stability using native Rec709 limited FFV1 zscale RGB48. Require all contributing pixels and channels exactly unchanged. Split changed cases into <=1 vs >1 8-bit code equivalent maximum over contributing pixels. Also compute independent HDR truth stability (existing 3x3 RGB, <=0.01 stop, 0.005 nit floor) and intersection. Report counts, p95 and tails >0.10. Known synthetic checks for a changing neighbour and static inputs.",
+ "pass":"Abort on any legacy p95 or verdict mismatch, nonexhaustive partition or misaligned frames. Each subset requires >=1000 pairs, same p95 <=0.10 stop. Unknown is never a pass. Evidence for input confounding if >50% of the previously failed clip's tail has >1 code equivalent input change. No claims about causality or reclassification."
+}

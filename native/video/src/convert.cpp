@@ -205,6 +205,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         return refuse("Invalid smoothing/cut threshold");
     if (a.tile_size < 0 || a.tile_overlap < 0 || (a.tile_size && a.tile_overlap >= a.tile_size))
         return refuse("Invalid tile size/overlap");
+    if (a.hevc_qp1 && profile->codec != "hevc") return refuse("QP1 requires HDR10 or HLG");
     if (!(0 <= a.crf && a.crf <= 51) || !(0 <= a.min_nits && a.min_nits < a.peak_nits))
         return refuse("Invalid mastering/encoding settings");
     if (auto m = master_to_pq(PlanarBuffer(3, 1, 1, 0.0f), a.peak_nits, a.knee_nits); !m) return m.error();
@@ -264,7 +265,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
                                 {"duration", clk.duration}, {"tolerance", clk.tolerance}}},
         {"delivery_format", a.format},
         {"alpha_mode", alpha && a.alpha_mode ? pyjson::Value(*a.alpha_mode) : pyjson::Value()},
-        {"encoder_input_precision_bits", 10},
+        // The RGB master profiles bypass the 10-bit YUV conversion in encode_command.
+        {"encoder_input_precision_bits", (profile->pixel_format == "gbrp16le" || profile->pixel_format == "rgb48be") ? 16 : 10},
         {"alpha_preserved", alpha},
         {"checkpoint", analytic ? pyjson::Value() : pyjson::Value(resolved(package.root).string())},
         {"checkpoint_sha256", analytic ? pyjson::Value() : pyjson::Value(package.source_sha256)},
@@ -456,6 +458,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     if (!staging) return staging.error();
     const fs::path staged = staging->path() / output.filename();
     VideoEncodeRequest er;
+    er.hevc_qp1 = a.hevc_qp1;
+    if (a.hevc_qp1) pyjson::set(report, "hevc_quality", "qp1");
     er.format = a.format, er.preset = a.preset, er.crf = a.crf, er.audio = a.audio;
     er.peak_nits = a.peak_nits, er.min_nits = a.min_nits, er.alpha = alpha;
     // The dynamic HDR metadata, per shot of the export's own cuts (so it changes

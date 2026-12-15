@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Opt-in experimental native sequence deliver only, no default, app, video, frozen score or threshold changes.",
+ "change": "If and only if selected QP4 arm passes the remaining paired checks, add --hevc-quality qp4 to explicit HDR10 and HLG deliver. No adoption as default. Declare selected mode in CLI JSON. Reject unsupported modes, duplicate option and non-HEVC targets.",
+ "pass": "Default command goldens unchanged. Require selected native CLI to match all 10 corresponding confirmed arm decoded YUV hashes exactly (four measurable scenes and synthetic fade in each format), tag verification and QA digest linkage. Default CLI reruns on fade and Artist Workshop must match baseline. Keep prior two zero-support rows unmeasured. Add regression checks for rejection, metadata and bright and dark colour controls. No promotion on failure."
+}

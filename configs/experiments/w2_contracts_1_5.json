@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Publish v1 JSON Schemas for native queue render jobs, persisted queue status, A1 analysis, still master and video provenance. Wire CI tests and document CLI exits.",
+ "pass": "Accept existing queue input and both states, generated A1, master and video from development fixtures. Refuse missing checkpoint/path, empty jobs, malformed hashes and incomplete success state, invalid cut index, missing colour origin, invalid transfer/scale and unsupported video input precision. Test real native outputs. No changes to producers."
+}

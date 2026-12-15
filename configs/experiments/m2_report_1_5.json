@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Native M2 stage 4 report assembly. Pinned QA v2 config. No UI, CLI, default, renderer or reference edits. Dev fixtures only.",
+ "change":"Stream frames into native core, combine integrity, invalid, MaxRGB, clipping, gamut, temporal, structure, provenance and declared metadata. Produce canonical JSON and human-readable Markdown with incomplete coverage explicit. Preserve the raw config SHA-256. Canonical mode normalizes only tool.name and tool.rudra_version.",
+ "pass":"All seven existing QA golden JSON files exactly equal native output byte for byte with indent 1 and final LF, no tolerance and no regenerating. Check Markdown for verdict, missing coverage, check IDs and measurements. Supplemental synthetic checks cover matching, mismatched and noncomparable metadata, source mismatches, repeat reporting, invalid inputs and sparse numbering. Preserve failures. Cross-platform runs and production integration remain separate."
+}

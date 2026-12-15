@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Follow-up after seeing White Studio aggregate pilot. Same selected nine-frame development shot only. Exploratory stress test, cannot qualify product.",
+ "method":"Unchanged FIR pilot. On pixels changed after PQ16 rounding measure absolute log-light error vs truth at 0.005 nit floor. On adjacent non-cut pairs where either endpoint changed and absolute HDR log-light change exceeds 0.10 stop measure p95 absolute temporal error vs truth. Include all changed locations without a second SDR mask. On first decoded RGB change after a changed pixel require exact release. Reproduce pilot aggregate.",
+ "pass":"Require >=1000 samples each for level, motion and release, otherwise incomplete. No increase over shipped in changed-region mean absolute level error >0.01 stop or moving residual p95 >0.02 stop. Zero delayed releases. Any failure stays on record."
+}

@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Additional synthetic overlap and colour controls for M2 stage 3, independent of existing golden files. No render or benchmark.",
+ "data":"Odd 131 by 79 RGB8. For zero-based x,y and phase p=0,1, let t=(17*x+31*y+7*p)%19-9. R=36+x+2*t, G=48+x+y//3+t, B=130-x//2+t. Set every RGB component to 250 on x=61..64, y=30..32. Output luminance is float32 (R+2*G+B+1)/4 with pixel (7,9) set to zero. Run at original indices 0 and 2 with a missing source at 1. Compare sRGB and Rec.2020 primaries, gamma22 and Rec.709 primaries, and both tags absent.",
+ "pass":"Match pinned Python _structure_frame and report fields at six significant digits exactly. Match pixel counts, both frame values, both even-sample medians, minima indices and three verdicts. No source at frame 1 contributes no measurements. No tolerance or threshold changes."
+}

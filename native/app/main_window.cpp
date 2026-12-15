@@ -2363,6 +2363,8 @@ void MainWindow::keyPressEvent(QKeyEvent* e) {
             place_picture_widgets();
             return;
         }
+        set_picture_only(false);   // 15 Dec 2026: nothing open, so Esc leaves full screen
+        return;
     }
     const bool modified = e->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     const bool shift = e->modifiers() & Qt::ShiftModifier;
@@ -3794,6 +3796,17 @@ bool MainWindow::scopes_float() const {
 void MainWindow::set_picture_only(bool on) {
     if (on == picture_only_) return;
     picture_only_ = on;
+    // 15 Dec 2026 (approved Flame-style full screen): the picture fills the screen. The title bar and its controls
+    // go; the timeline floats as a card (sync_simple). Tab, Esc or the rail's Panels button bring the window back.
+    if (QWidget* bar = findChild<QWidget*>("toolbar")) bar->setVisible(!on);
+    if (on) {
+        picture_only_was_max_ = isMaximized();
+        showFullScreen();
+    } else if (isFullScreen()) {
+        if (picture_only_was_max_) showMaximized();
+        else showNormal();
+    }
+    sync_simple();
     dock_picture_widgets(on);   // the panels' cards into the floating widgets, or back home
     sync_ui();
 }

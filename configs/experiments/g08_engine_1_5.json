@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Opt-in engine MasterJob QA snapshots, default disabled. Read saved EXR frames on job thread and expose running light and completed report via callbacks, without writing new files or touching desktop controls.",
+ "pass": "Match saved EXR report at all three frames of synthetic master. No final report on cancellation or failure. Existing job ordering and default disabled behavior unchanged. Run targeted native tests. No automatic UI or Queue behavior changes."
+}

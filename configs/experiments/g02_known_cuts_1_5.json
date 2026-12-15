@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Three initial flat full-frame pulse controls yielded NOT_MEASURED. Record auto-cut sensitivity. Use explicit [] cuts only on guaranteed continuous synthetic controls, keep original automatic cuts for every stored clip. Add separate automatic-cut blind-spot regression.",
+ "pass": "All original 0.20 stop pulse, true change, unknown and coverage criteria apply, auto cut must be recorded as unmeasured rather than pass. No dev relabeling."
+}

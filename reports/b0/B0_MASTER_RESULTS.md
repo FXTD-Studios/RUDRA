@@ -46,22 +46,27 @@ added flicker. That is an open hypothesis, not a measured fact on the test set. 
 unchanged) is not a stillness test above clip. This is recorded, not changed: the gate stays as registered. Changing
 how clipped pixels are judged would be a new metric, and needs Ahmed's approval.
 
-**Shadow band, 9 clips.** These are real master flicker, from RUDRA's own processing:
+**Shadow band, 9 clips.** These are real master flicker, from RUDRA's own processing.
 
-| clip | master p95 | HDR10 p95 | SDR look | SDR damage |
-|---|---|---|---|---|
-| DayEnvironmentHDRI003 0-47 | 0.729 | 3.140 | ACES 1 | none |
-| DayEnvironmentHDRI101 1000-1047 | 0.638 | 2.319 | ACES 1 | none |
-| DayEnvironmentHDRI066 0-47 | 0.523 | 1.548 | Hable | none |
-| NightSkyHDRI003 1000-1047 | 0.479 | 3.066 | camera log | JPEG |
-| DayEnvironmentHDRI069 0-47 | 0.418 | 2.069 | ACES 1 | x264 0.16 bpp |
-| DayEnvironmentHDRI022 1000-1047 | 0.345 | 0.957 | AgX | x265 0.05 bpp (graded) |
-| DayEnvironmentHDRI073 1000-1047 | 0.304 | 1.010 | ACES 1 | none |
-| DayEnvironmentHDRI072 0-47 | 0.297 | 0.886 | AgX | x265 0.11 bpp |
-| DayEnvironmentHDRI102 0-47 | 0.114 | n/a | camera log | JPEG (graded) |
+*Corrected 15 Dec 2026:* the first version of this table had its look and damage columns misaligned. A list in one
+order was paired with clips sorted in another. The values below come from the keyed join in
+`reports/h0/b0_integrity.json` (see `docs/H0_1_5_2026-12-15.md`), which supersedes them.
 
-Five of the nine had no compression in the SDR, so this is not only source noise. The 14 Dec dev diagnosis put shadow
-flicker at 0.025 stop median on the master. These clips are the tail of that distribution.
+| clip | master p95 | HDR10 p95 | SDR look | transfer | SDR damage | graded |
+|---|---|---|---|---|---|---|
+| DayEnvironmentHDRI003 0-47 | 0.729 | 3.140 | ACES 1 | BT.1886 | none | no |
+| DayEnvironmentHDRI101 1000-1047 | 0.638 | 2.319 | ACES 1 | BT.1886 | none | no |
+| DayEnvironmentHDRI066 0-47 | 0.523 | 1.548 | AgX | sRGB | x265 | no |
+| NightSkyHDRI003 1000-1047 | 0.479 | 3.066 | camera log | BT.1886 | JPEG | yes |
+| DayEnvironmentHDRI069 0-47 | 0.418 | 2.069 | camera log | BT.1886 | JPEG | no |
+| DayEnvironmentHDRI022 1000-1047 | 0.345 | 0.957 | AgX | sRGB | x265 | yes |
+| DayEnvironmentHDRI073 1000-1047 | 0.304 | 1.010 | ACES 1 | BT.1886 | x264 | no |
+| DayEnvironmentHDRI072 0-47 | 0.297 | 0.886 | Hable | sRGB | none | no |
+| DayEnvironmentHDRI102 0-47 | 0.114 | 0.350 | ACES 1 | BT.1886 | none | no |
+
+Four of the nine had no compression in the SDR, so this is not only source noise. Five are ACES 1 or AgX looks. The
+14 Dec dev diagnosis put shadow flicker at 0.025 stop median on the master. These clips are the tail of that
+distribution.
 
 **Over the limit but not measured.** The meter left these bands NOT_MEASURED because too few still pixels were in them,
 so they are neither pass nor fail. They are listed so nothing is hidden:

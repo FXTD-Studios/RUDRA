@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Owner approved opt-in CLI reports only, off by default. No app, settings, benchmark, threshold or picture changes.",
+ "change": "--qa-report on for master and deliver. Inspect saved EXR or stream the second pass linear Rec.2020 frames before target encoding. Label the stage and bind the report to the output file SHA-256. Exclusive stem_qa.json/.md publication after success.",
+ "pass": "On synthetic dev fixtures: disabled produces no QA files. EXR report measurements match standalone readback, pixels unchanged. HDR10, HLG, ProRes and FFV1 report count, stage, file hash, known uniform nits and valid schema. Compare enabled/disabled decoded movie pixels. Failed render, invalid flag and existing report collisions must not publish a pair or overwrite evidence. Retain M2 CLI and native regressions."
+}

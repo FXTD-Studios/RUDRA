@@ -1,0 +1,6 @@
+#pragma once
+namespace rudra::qa {
+inline constexpr char kQaConfig[] = R"hdrqa(@QA_CONFIG_TEXT@)hdrqa";
+inline constexpr char kQaConfigHash[] = "@QA_CONFIG_HASH@";
+inline constexpr char kQaVersion[] = "@RUDRA_VERSION_LABEL@";
+}

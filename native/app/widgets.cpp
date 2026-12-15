@@ -145,14 +145,15 @@ void CheckRow::paintEvent(QPaintEvent*) {
     style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
     p.setRenderHint(QPainter::Antialiasing);
     if (!isEnabled()) p.setOpacity(0.35);   // 1.2.8: a switch that cannot be used looks it (Deliver's AI fill)
-    // A 38 x 22 switch: the accent when on, the raised grey when off; a white knob.
+    // A 38 x 22 switch, square-cornered (15 Dec 2026, Flame-style look): the accent when on with a dark knob,
+    // the raised grey when off with a grey knob.
     const QRectF track(width() - 40.0, height() / 2.0 - 11.0, 38.0, 22.0);
     p.setPen(Qt::NoPen);
     p.setBrush(on_ ? palette().color(QPalette::Link) : palette().color(QPalette::Light));
-    p.drawRoundedRect(track, 11, 11);
+    p.drawRoundedRect(track, 2, 2);
     const double kx = on_ ? track.right() - 20.0 : track.left() + 2.0;
-    p.setBrush(palette().color(QPalette::BrightText));
-    p.drawEllipse(QRectF(kx, track.top() + 2.0, 18.0, 18.0));
+    p.setBrush(on_ ? palette().color(QPalette::Window) : palette().color(QPalette::PlaceholderText));
+    p.drawRoundedRect(QRectF(kx, track.top() + 2.0, 18.0, 18.0), 1.5, 1.5);
 }
 
 NoteLabel::NoteLabel(const QString& text, const QString& id, const QString& role, QWidget* parent) : QLabel(text, parent) {

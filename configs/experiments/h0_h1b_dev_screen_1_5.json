@@ -1,0 +1,18 @@
+{
+  "registered": "2026-12-15",
+  "scope": "Development screen only. No val, BM1, competitor, GPU, default, UI, production gate or smoothing rerun. This cannot qualify a product change.",
+  "manifest": "configs/compare_set_realsdr_dev_1_5.json",
+  "manifest_sha256": "13fb7bb9bc031225ea7e92b61b43f22e5876158d6c3f3c09287a78554e9e25e1",
+  "cli_sha256": "afd22ea34519ad7b9ce779a999c213adaa67da13a1100d1f33377620a06f7add",
+  "sample": "Middle listed frame (index n//2) in each of 24 development shots, 320 px wide proportional even height. Hash each pair before rendering. Preserve source attribution in the dev manifest. No raw media published.",
+  "recipe": "Native analytic CLI. 8-bit yuv420p FFV1 input and lossless RGB16 PQ output. Compare every menu setting on the same single frame, independent process per setting. Original trim plus three synthetic looks from each HDR frame. Synthetic Rec.709 linear RGB at 4x input luminance to stress highlights, negative components clamped, no grade or damage. Compare to corresponding unclipped Rec.2020 nits, primary only through 1000 nits. Report brighter regions separately.",
+  "looks": ["aces1", "agx", "camera_log", "real_trim"],
+  "curves": ["bt1886_shoulder", "bt1886", "bt1886_shadows", "aces", "hable", "reinhard", "agx", "camera_log", "clip", "unknown", "aces2_sdr"],
+  "oracle_exclude": ["unknown", "aces2_sdr"],
+  "transfer": "Generate both sRGB and BT.1886 codes from the same display light in each synthetic arm. Compare raw sRGB labelled as Rec.709 against quantized sRGB explicitly converted to BT.1886 and canonical BT.1886, all via the default shoulder. Use canonical BT.1886 for the menu comparison. Approximate Auto with row 72 on the single frame. Do not claim application parity.",
+  "h0": "Physical PU21 at -3, 0, +3 EV. Report raw and one gain per shot (median log truth minus log output ratio, paired max codes 40..110, minimum 50). No frame dropping. Clamp fractions, signed bias, absolute median and p95, bright Delta E ITP colour, contrast and clipping class. Null absent metrics. Check against independent scalar equation within 1e-8, injected gain, local flattening, hue shift and pumping.",
+  "primary": "Absolute median log2 luminance error per shot at truth 203..1000 nits and SDR max code <250 on the canonical input. No exposure fit for this endpoint. At least 50 pixels per shot and 8 shots per look. Equal shot weights. Include all registered renders or abort.",
+  "decision": "For each synthetic look, select lowest mean error curve on other shots only. Continue family-selection research for that look only if mean reduction >=20 percent versus canonical default and lower end of paired shot bootstrap 95 percent interval >0 stops (20000 draws, seed 20261215). Real trims are a separate diagnostic. Report per-shot oracle as an optimistic bound only. No validation claim.",
+  "integrity": "Existing B0 summary audit only. Unique complete IDs, 48 QA frames, exact four band records, config hash, no missing results. Preserve legacy verdicts and report partial coverage. No source lookup or rescore.",
+  "temporal_controls": "Synthetic only, diagnostic alongside unchanged G02. Use current 960-wide code mask >=250, <=2, both positive and no cut. For truth static require local 3x3 RGB change <=0.01 stop. Require 1000 comparisons over >=12 frame pairs. p95 upper histogram edge <=0.10. Inject 0.08 pass and 0.15 fail. On changing truth, require exact tracking to beat frozen and independently perturbed examples by paired change error. Delay harness on arrays must detect 1/3/6 frame delays, fail over 2 and reject unsettled output. No real smoothing candidates scored."
+}

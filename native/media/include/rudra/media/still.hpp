@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "rudra/core/image.hpp"
 #include "rudra/media/exr_input.hpp"
@@ -18,6 +19,9 @@
 #include "rudra/platform/result.hpp"
 
 namespace rudra {
+
+// Stored 8-bit RGB for paired QA. No orientation, rescaling or colour transform.
+Result<std::vector<std::uint8_t>> read_qa_codes(const std::filesystem::path& source, int width, int height);
 
 struct DecodedStill {
     SdrImage rgb;              // display-encoded code values in [0, 1]

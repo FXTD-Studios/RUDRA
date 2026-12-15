@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RUDRA queue state v1",
+  "type": "object",
+  "required": [ "version", "queue_sha256", "jobs" ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "queue_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "jobs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [ "status" ],
+        "properties": {
+          "status": {
+            "enum": [ "pending", "running", "interrupted", "failed", "complete" ]
+          },
+          "identity": {
+            "type": "object",
+            "required": [ "source", "checkpoint" ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "checkpoint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false
+          },
+          "progress": {
+            "type": "object",
+            "required": [ "phase" ],
+            "properties": {
+              "phase": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": true
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "error": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "complete"
+                }
+              }
+            },
+            "then": {
+              "required": [ "identity", "artifacts", "progress" ],
+              "properties": {
+                "progress": {
+                  "properties": {
+                    "phase": {
+                      "const": "complete"
+                    }
+                  }
+                }
+              },
+              "not": {
+                "required": [ "error" ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [ "failed", "interrupted" ]
+                }
+              }
+            },
+            "then": {
+              "required": [ "error" ]
+            }
+          }
+        ]
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false
+}

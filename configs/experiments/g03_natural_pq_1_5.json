@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Two 9-frame 1280x720 PQ16 BT.2020 dev exports tif_artist_workshop and tif_modern_buildings_night 4k_0-8_1.shipped. Compare matched RGB10 limited, YUV444p10, 420p10, x265 CRF12 and native HDR10 from decoded linear NPY. First four via plain G03 controls. Diagnostic only. Reference is the stored lossless master, not physical scene truth.",
+ "pass": "Require 9 frames, native tags/rate, lossless reference identity. Per clip and stage, among adjacent pairs with both master Y >=0.05 nits and <=10 nits, abs master delta <=0.01 stop, require p95 absolute output delta <=0.10 stop (1000 pairs minimum, otherwise unmeasured). Report p95 change residual and fraction suppressed to <=0.10 when master delta >0.10 on same light range. 0.005 nit log floor. Keep all failures. No frozen scoring."
+}

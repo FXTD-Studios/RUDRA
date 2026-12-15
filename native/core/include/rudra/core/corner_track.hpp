@@ -90,11 +90,21 @@ void track_points(const LkPyramid& from, const LkPyramid& to, const std::vector<
                   std::vector<Point2f>& found, std::vector<std::uint8_t>& ok, const CornerTrackOptions& o = {},
                   const std::vector<Point2f>* guess = nullptr);
 
+// T1e. Only source-frame RANSAC inliers count. A compact fit may follow a foreground object.
+struct MotionSupport {
+    int cells = 0;
+    double share() const noexcept { return cells / 40.0; }
+    bool low() const noexcept { return share() < 0.35; }
+};
+MotionSupport motion_support(const std::vector<Point2f>& src, const std::vector<std::uint8_t>& mask,
+                             int width, int height);
+
 struct Homography {
     std::array<double, 9> h{};      // row-major, h[8] = 1: a point of the first frame onto the second
     double inlier_share = 0;        // of the matches it was fitted to
     int matches = 0;                // matches it was fitted to
     int inliers = 0;
+    std::optional<MotionSupport> support; // Only available when the source dimensions are known.
 };
 
 // RANSAC homography from matches src[i] -> dst[i], then refined on the inliers. `inlier_mask`, if given, receives
