@@ -19,7 +19,7 @@ BEGIN
             VALUE "FileDescription", "RUDRA engine and command line"
             VALUE "FileVersion", "@RUDRA_VERSION_LABEL@"
             VALUE "InternalName", "rudra-native"
-            VALUE "LegalCopyright", "Copyright 2026 FXTD Studios. Apache License 2.0."
+            VALUE "LegalCopyright", "Copyright 2026 FXTD Studios. GNU AGPL-3.0."
             VALUE "OriginalFilename", "rudra-native.exe"
             VALUE "ProductName", "RUDRA"
             VALUE "ProductVersion", "@RUDRA_VERSION_LABEL@"

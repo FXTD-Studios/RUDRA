@@ -22,6 +22,11 @@ Drafted 25 Oct 2026 for the ACES v2 release. **Status: draft, to verify against 
 
 Not shipped: GoogleTest (tests only, BSD-3), Python and its packages (research tools only).
 
+RUDRA's code is AGPL-3.0-only from 16 Dec 2026. The non-free libraries above (DirectML, Intel IPP ICV inside
+`opencv_world`, the MSVC runtime) and CUDA in LibTorch builds are covered by the additional permission under AGPL
+section 7 in `NOTICE`, so the packages can be passed on under the AGPL. RUDRA's own models are AGPL-3.0 from the same
+date (Apache 2.0 before).
+
 ## Codecs and formats
 
 - **FFV1 in MKV** (16-bit PQ master video): FFV1 is an open codec (IETF RFC 9043) and Matroska is an open container. Encoding goes through the bundled GPL ffmpeg.exe as a separate process. Record the exact ffmpeg build in each master's provenance.

@@ -14,7 +14,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue">
   <img src="https://img.shields.io/badge/torch-2.x-ee4c2c">
-  <a href="../LICENSE"><img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/licence-Apache%202.0-blue"></a>
+  <a href="../LICENSE"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
   <a href="https://www.fxtdstudios.com"><img alt="www.fxtdstudios.com" src="https://img.shields.io/badge/www-fxtdstudios.com-111"></a>
   <img src="https://github.com/FXTD-Studios/RUDRA/actions/workflows/tests.yml/badge.svg">
   <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/FXTD-Studios/RUDRA?label=release"></a>
@@ -721,12 +721,12 @@ promoting a different recovery policy.
 
 ## Licence
 
-**The code is licensed under the [Apache License 2.0](../LICENSE)**, from
-29 October 2026: you may use it commercially, change it and redistribute it,
-under the licence's terms (keep the [`LICENSE`](../LICENSE) and [`NOTICE`](../NOTICE)
-files, and say what you changed). Copies obtained between 24 September and
-28 October 2026 under the PolyForm Noncommercial License 1.0.0 may be used
-under Apache 2.0 from now on.
+**The code is licensed under the [GNU Affero General Public License v3](../LICENSE)**
+(AGPL-3.0-only), from 16 December 2026: you may use it commercially, change it and
+redistribute it, under the licence's terms (keep the [`LICENSE`](../LICENSE) and
+[`NOTICE`](../NOTICE) files, say what you changed, and offer the complete source under
+the AGPL to whoever receives RUDRA or uses a changed version over a network). Copies
+obtained under the Apache License 2.0 (29 October to 15 December 2026) keep it.
 
 **Models carry their own licence**, shown in the app's Model packages window
 before a download:
@@ -734,8 +734,8 @@ before a download:
 | Model | Licence |
 |---|---|
 | `sdr2hdr_image_v8`, `sdr2hdr_shadow_v1` (Beta 2) | non-commercial ([`checkpoints/LICENSE`](../checkpoints/LICENSE)): one training source allows academic use only, a term FXTD Studios cannot waive |
-| RUDRA ACES 2, the learned ACES 2.0 model (`RUDRA_ACES_2`, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | Apache 2.0 |
-| AI fill v3 (`rudra_genfill_v3`: the LoRA and brightness.json, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | Apache 2.0; its base, Wan2.1-VACE-1.3B, is Apache 2.0 from [Wan-AI](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) |
+| RUDRA ACES 2, the learned ACES 2.0 model (`RUDRA_ACES_2`, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | AGPL-3.0 from 16 Dec 2026 (Apache 2.0 before) |
+| AI fill v3 (`rudra_genfill_v3`: the LoRA and brightness.json, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | AGPL-3.0 from 16 Dec 2026 (Apache 2.0 before); its base, Wan2.1-VACE-1.3B, is Apache 2.0 from [Wan-AI](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) |
 
 Training-data attributions are in [`NOTICE`](../NOTICE). For anything else, contact
 [FXTD Studios](https://www.fxtdstudios.com).

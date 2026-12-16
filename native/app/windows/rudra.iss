@@ -38,14 +38,14 @@ VersionInfoProductName=RUDRA
 VersionInfoProductTextVersion={#AppVersion}
 AppPublisherURL=https://fxtdstudios.com
 AppSupportURL=https://github.com/FXTD-Studios/RUDRA/issues
-AppCopyright=Copyright 2026 FXTD Studios. Apache License 2.0.
+AppCopyright=Copyright 2026 FXTD Studios. GNU AGPL-3.0.
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
-; Shown for information: Apache 2.0 asks for no acceptance, so no "I accept" page.
+; Shown for information: the AGPL-3.0 needs no acceptance to run the program, so no "I accept" page.
 InfoBeforeFile={#SourceDir}\LICENSE
 SetupIconFile=..\icons\rudra.ico
 UninstallDisplayIcon={app}\RUDRA.exe

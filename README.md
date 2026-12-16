@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/FXTD-Studios/RUDRA?label=release"></a>
   <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><img alt="Downloads" src="https://img.shields.io/github/downloads/FXTD-Studios/RUDRA/total?label=downloads"></a>
-  <a href="#licence"><img alt="Licence: Apache 2.0" src="https://img.shields.io/badge/licence-Apache%202.0-blue"></a>
+  <a href="#licence"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555">
 </p>
 
@@ -175,10 +175,19 @@ only when you ask. Details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Licence
 
-Copyright 2026 FXTD Studios. The code and the current models (RUDRA ACES 2,
-AI fill v3, v4 and v5) are licensed under the [Apache License 2.0](LICENSE): free
-for commercial use. Keep the [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) files
-when you redistribute.
+Copyright 2026 FXTD Studios. From 16 December 2026 the code, documentation and
+tools are licensed under the [GNU Affero General Public License, version 3](LICENSE)
+(AGPL-3.0-only). You may use RUDRA commercially, change it and redistribute it; if you
+distribute it, changed or not, or let people use a changed version over a network, you
+must offer them its complete source under the same licence. Keep the
+[`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) files when you redistribute. Copies
+obtained before 16 December 2026 under the Apache License 2.0 keep that licence.
+An additional permission in [`NOTICE`](NOTICE) (AGPL section 7) lets RUDRA be
+distributed with the non-free libraries its packages use: DirectML, Intel IPP (inside
+OpenCV), the Visual C++ runtime and, in LibTorch builds, CUDA.
+
+RUDRA's own models (RUDRA ACES 2, AI fill v3, v4 and v5) are AGPL-3.0 too, from the
+same date; files downloaded before it keep Apache 2.0.
 
 The packages carry no model weights; each model is a download that shows its
 licence first. The older Beta 2 weights (`sdr2hdr_shadow_v1` and its seeds) are

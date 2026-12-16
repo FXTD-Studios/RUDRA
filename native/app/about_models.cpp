@@ -183,7 +183,7 @@ void MainWindow::open_about() {
         {"aboutGuide", "User guide", "Docs and tutorials ↗", QStringLiteral("https://www.fxtdstudios.com/rudra-docs/")},
         {"aboutNotes", "What’s new", "Release notes ↗", QStringLiteral("https://github.com/FXTD-Studios/RUDRA/releases")},
         // 1.2.9: "Apache 2.0 · models · third party ↗" was cut off at "third part" (the grid's first column)
-        {"aboutLicences", "Licences", "Apache 2.0 · third party ↗", QStringLiteral("https://github.com/FXTD-Studios/RUDRA/blob/main/NOTICE")},
+        {"aboutLicences", "Licences", "AGPL-3.0 · third party ↗", QStringLiteral("https://github.com/FXTD-Studios/RUDRA/blob/main/NOTICE")},
         {"aboutIssue", "Report an issue", "GitHub ↗", QStringLiteral("https://github.com/FXTD-Studios/RUDRA/issues")},
         {"aboutUpdates", "Check for updates", "", QString()},
         // 1.2.8: the community, a row of its own under the six
@@ -222,7 +222,7 @@ void MainWindow::open_about() {
     auto* foot = new QWidget(d);
     auto* fh = new QHBoxLayout(foot);
     fh->setContentsMargins(0, 0, 0, 0);
-    fh->addWidget(text(QStringLiteral("© 2026 FXTD Studios · Radiance Research\nCode: Apache License 2.0 · models: their own licences"),
+    fh->addWidget(text(QStringLiteral("© 2026 FXTD Studios · Radiance Research\nCode: GNU AGPL-3.0 · models: their own licences"),
                        "aboutCopyright", "note", foot));
     fh->addStretch(1);
     auto* copy = new QPushButton("Copy details", foot);

@@ -58,7 +58,7 @@ if [ -n "$BUNDLE_MODELS" ]; then
     fail "no model package in dist/models (scripts/native_gate_a.sh exports one), or PUBLIC_RELEASE=1"
   if [ -z "${ALLOW_NONCOMMERCIAL_WEIGHTS:-}" ] &&
      find dist/models | grep -Eq '(^|/)(sdr2hdr_[^/]*|[^/]*shadow_v1[^/]*|[^/]*shadow_s[23][^/]*|[^/]*temporal_v1[^/]*)$'; then
-    fail "dist/models holds non-commercial Beta 2 weights; the bundle is Apache 2.0 (ALLOW_NONCOMMERCIAL_WEIGHTS=1 for an internal build only)"
+    fail "dist/models holds non-commercial Beta 2 weights; the bundle is AGPL-3.0 (ALLOW_NONCOMMERCIAL_WEIGHTS=1 for an internal build only)"
   fi
 fi
 

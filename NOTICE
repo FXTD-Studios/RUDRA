@@ -1,21 +1,47 @@
 RUDRA
 Copyright 2026 FXTD Studios
 
-Licensed under the Apache License, Version 2.0 (see LICENSE). Website:
+Licensed under the GNU Affero General Public License, version 3 (see LICENSE).
+Website:
 https://www.fxtdstudios.com
 
 ------------------------------------------------------------------------
 Code
 ------------------------------------------------------------------------
 The code, documentation and tools in this repository are licensed under the
-Apache License, Version 2.0 (see LICENSE,
-https://www.apache.org/licenses/LICENSE-2.0), from 29 October 2026.
-Commercial use is permitted under its terms.
+GNU Affero General Public License, version 3 only (AGPL-3.0-only; see LICENSE,
+https://www.gnu.org/licenses/agpl-3.0.html), from 16 December 2026.
+Commercial use is permitted under its terms; whoever distributes RUDRA, or lets
+people use a modified version over a network, must offer its complete
+corresponding source under the same licence.
 
-Copies obtained between 24 September and 28 October 2026 under the PolyForm
-Noncommercial License 1.0.0 may be used under the Apache License 2.0 from
-29 October 2026. Copies obtained before 24 September 2026 were already
-released under the Apache License 2.0.
+Earlier licences: Apache License 2.0 until 23 September 2026; PolyForm
+Noncommercial License 1.0.0 from 24 September to 28 October 2026 (those copies
+may be used under the Apache License 2.0 from 29 October 2026); Apache License
+2.0 from 29 October to 15 December 2026. Copies obtained under the Apache
+License 2.0 keep it; versions published from 16 December 2026 are AGPL-3.0.
+
+Additional permission under GNU AGPL version 3 section 7
+
+If you modify this Program, or any covered work, by linking or combining it
+with any of the libraries below (or a modified version of them), containing
+parts covered by the terms of those libraries' own licences, the licensors of
+this Program grant you additional permission to convey the resulting work:
+
+  - Microsoft DirectML (Microsoft Software License Terms for Microsoft
+    DirectX Machine Learning);
+  - Intel Integrated Performance Primitives for OpenCV (Intel IPP ICV, under
+    Intel's ippicv licence), including as built into OpenCV's opencv_world
+    library;
+  - the Microsoft Visual C++ runtime libraries (Visual Studio redistributable
+    terms);
+  - the NVIDIA CUDA runtime and libraries used by builds that carry LibTorch
+    (NVIDIA's licence terms).
+
+The Corresponding Source of such a combination need not include the source
+code of these libraries. This permission covers only these libraries:
+everything else in the combination stays under the GNU AGPL version 3. You
+may remove this permission from your copies of RUDRA, as section 7 allows.
 
 ------------------------------------------------------------------------
 Trained weights

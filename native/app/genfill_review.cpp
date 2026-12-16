@@ -732,7 +732,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
     // it is modal) when it is the only part missing.
     auto* get_lora = box->addButton("Download AI fill v3…", QDialogButtonBox::ActionRole);
     get_lora->setObjectName("genfillGetLora");
-    get_lora->setToolTip("File > Model packages: AI fill v3 (the RUDRA LoRA, Apache 2.0), checked by its SHA-256");
+    get_lora->setToolTip("File > Model packages: AI fill v3 (the RUDRA LoRA, AGPL-3.0), checked by its SHA-256");
     get_lora->setVisible(!found && why.contains("no LoRA"));
     connect(get_lora, &QPushButton::clicked, this, [this] {
         auto* mw = dynamic_cast<MainWindow*>(parentWidget());
