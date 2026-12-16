@@ -25,4 +25,4 @@ default; review every frame it touches.
 - Problems: https://github.com/FXTD-Studios/RUDRA/issues
 - FXTD Studios: https://www.fxtdstudios.com
 
-The code and the 1.0 models are Apache 2.0 (see LICENSE and NOTICE).
+The code and RUDRA's own models are AGPL-3.0-only from 16 Dec 2026 (see LICENSE and NOTICE).

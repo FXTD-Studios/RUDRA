@@ -3,8 +3,9 @@ RUDRA TRAINED WEIGHTS -- NON-COMMERCIAL LICENCE
 
 Copyright 2026 FXTD Studios. All rights reserved.
 
-The CODE in this repository is licensed under the Apache License 2.0
-(see ../LICENSE), from 29 October 2026. The WEIGHTS in this directory are licensed
+The CODE in this repository is licensed under the
+GNU Affero General Public License, version 3 (AGPL-3.0-only; see ../LICENSE),
+from 16 December 2026. The WEIGHTS in this directory are licensed
 separately, as below.
 
 
@@ -109,14 +110,14 @@ does not depend on anyone's permission.
 Every .pt file in this directory, and the corresponding weight files
 published at https://huggingface.co/fxtdstudios/RUDRA. The .json files, the
 checksums and README.md in this directory are under the repository's
-licence (Apache License 2.0, from 29 October 2026).
+licence (GNU AGPL-3.0-only, from 16 December 2026).
 
 None of these weights is in a RUDRA package from 1.0.3 on. Packages 1.0.0 to
 1.0.2 carried sdr2hdr_image_v8 by mistake; it stayed under this licence there
 too. sdr2hdr_image_v8 was withdrawn from this directory and from the Hugging
 Face repository on 30 November 2026, as a precaution. The Open Content
 titles it was trained on are used under CC BY 4.0, with the attribution in
-section 4 (docs/LEGAL_QUESTIONS.md Q1). The 1.0 models (RUDRA ACES 2, AI fill v3) are separate, Apache 2.0, and
+section 4 (docs/LEGAL_QUESTIONS.md Q1). The 1.0 models (RUDRA ACES 2, AI fill v3) are separate, AGPL-3.0 (Apache 2.0 before 16 December 2026), and
 listed in docs/MODELS.md.
 
 

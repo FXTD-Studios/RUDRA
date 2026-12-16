@@ -743,7 +743,7 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
     // it is modal) when it is the only part missing. 7 Dec 2026: AI fill v5 (v3 is retired).
     auto* get_lora = box->addButton("Download AI fill v5…", QDialogButtonBox::ActionRole);
     get_lora->setObjectName("genfillGetLora");
-    get_lora->setToolTip("File > Model packages: AI fill v5 (the RUDRA LoRA, Apache 2.0), checked by its SHA-256");
+    get_lora->setToolTip("File > Model packages: AI fill v5 (the RUDRA LoRA, AGPL-3.0), checked by its SHA-256");
     get_lora->setVisible(!found && genfill_only_model_missing(why));
     connect(get_lora, &QPushButton::clicked, this, [this] {
         auto* mw = dynamic_cast<MainWindow*>(parentWidget());

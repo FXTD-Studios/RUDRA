@@ -68,7 +68,7 @@ head = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
 <a href="#help" data-keywords="faq troubleshooting licence license support about"><span>09</span>Help &amp; answers</a>
 <a href="#privacy" data-keywords="privacy telemetry network update check code signing certificate signpath smartscreen security"><span>10</span>Privacy &amp; signing</a>
 </nav><p id="empty" hidden>No matching topic.</p>
-<div class="sidebar-foot"><span class="dot"></span>Desktop {VER}<br>Windows x64 · macOS · Linux<br><br>Apache 2.0 licence<br>Updated {UPDATED}<br><br><a class="textlink" href="https://www.fxtdstudios.com">www.fxtdstudios.com</a></div></aside>
+<div class="sidebar-foot"><span class="dot"></span>Desktop {VER}<br>Windows x64 · macOS · Linux<br><br>GNU AGPL-3.0 licence<br>Updated {UPDATED}<br><br><a class="textlink" href="https://www.fxtdstudios.com">www.fxtdstudios.com</a></div></aside>
 <main><div class="breadcrumb">FXTD TOOLS &nbsp;/&nbsp; RUDRA &nbsp;/&nbsp; <b id="crumb">INTRODUCTION</b></div>
 '''
 
@@ -143,7 +143,7 @@ models = '''<section class="page" id="models" data-title="Models">
 <details><summary>Where are the models kept?</summary><p>In your user folder (on Windows, <strong>%LOCALAPPDATA%\\FXTD Studios\\RUDRA\\models</strong>). <strong>Show in folder</strong> opens it. To move them, choose another folder in Model packages; RUDRA searches every folder listed there.</p></details>
 <details><summary>Can I use a model I trained?</summary><p>Yes. Export it as a package (a folder with <strong>manifest.json</strong>) and choose <strong>Add folder…</strong> in Model packages. See <a class="textlink" href="#training">Train your model</a>.</p></details>
 <details><summary>No internet on this computer?</summary><p>Download the package on another computer from the model page, copy the folder across, and use <strong>Add folder…</strong>.</p></details>
-<div class="callout"><strong>Model terms.</strong>The app and the 1.0 models are Apache 2.0 (<a class="textlink" href="https://huggingface.co/fxtdstudios/rudra-models">fxtdstudios/rudra-models</a>); each model shows its licence before you download it. Each one shows its licence in Model packages before you download it.</div>
+<div class="callout"><strong>Model terms.</strong>The app and RUDRA's models are AGPL-3.0 (<a class="textlink" href="https://huggingface.co/fxtdstudios/rudra-models">fxtdstudios/rudra-models</a>); each model shows its licence before you download it. Each one shows its licence in Model packages before you download it.</div>
 </section>
 '''
 
@@ -338,7 +338,7 @@ hlp = re.sub(r'<details><summary>Does Beta 2 contain a new model\?.*?</details>'
  '<details><summary>A model download failed.</summary><p>Click <strong>Download</strong> again: it resumes. A file that fails its checksum is deleted and fetched again. Behind a proxy, download on another computer and use <strong>Add folder…</strong>.</p></details>', hlp, flags=re.S)
 hlp = re.sub(r'<details><summary>The command-line version says 0.1.0.*?</details>', '', hlp, flags=re.S)
 hlp = hlp.replace('Can I use Beta 2 commercially?', 'Can I use RUDRA commercially?')
-hlp = re.sub(r'<p>The native code uses PolyForm Noncommercial 1.0.0.*?</p>', '<p>Yes. From 29 October 2026 the RUDRA code is licensed under the Apache License 2.0, which allows commercial use. Each model has its own licence, shown in Model packages before you download it; the Beta 2 weights stay non-commercial because of their training data. Questions: <a class="textlink" href="https://www.fxtdstudios.com">www.fxtdstudios.com</a>.</p>', hlp, flags=re.S)
+hlp = re.sub(r'<p>The native code uses PolyForm Noncommercial 1.0.0.*?</p>', '<p>Yes. From 16 December 2026 the RUDRA code is licensed under the GNU Affero General Public License v3 (AGPL-3.0), which allows commercial use; if you distribute RUDRA, or a changed version, you must offer its source under the same licence. Each model has its own licence, shown in Model packages before you download it; the Beta 2 weights stay non-commercial because of their training data. Questions: <a class="textlink" href="https://www.fxtdstudios.com">www.fxtdstudios.com</a>.</p>', hlp, flags=re.S)
 hlp = hlp.replace(f'<a class="button outline" href="https://github.com/FXTD-Studios/RUDRA/releases/tag/v0.9.0-beta.2">Release notes ↗</a>',
                   f'<a class="button outline" href="{REL}">Release notes ↗</a><a class="button outline" href="https://www.fxtdstudios.com">www.fxtdstudios.com ↗</a>')
 # The help page's release notes button follows the release (it was left on an old tag).

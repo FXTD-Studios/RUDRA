@@ -57,8 +57,11 @@ audits (docs/ai/).
 9. **Dolby Vision and HDR10+ names.** RUDRA writes metadata files labelled
    for Dolby Vision (for `dovi_tool generate`) and HDR10+. May a commercial
    product name them so without certification or a licence?
-10. **Code licence.** Since 29 Oct 2026 the code is Apache 2.0 (it was
-    PolyForm Noncommercial 1.0.0 from 24 Sep to 29 Oct, Apache 2.0 before).
+10. **Code licence.** Since 16 Dec 2026 the code is AGPL-3.0-only (Apache 2.0
+    from 29 Oct to 15 Dec; PolyForm Noncommercial 1.0.0 from 24 Sep to 29 Oct,
+    Apache 2.0 before). NOTICE adds an AGPL section 7 permission for DirectML,
+    Intel IPP ICV, the MSVC runtime and CUDA: is it enough for the Windows
+    package to be passed on under the AGPL?
     Copies taken between 24 Sep and 29 Oct carry the PolyForm terms. Is
     anything owed to, or required of, people holding those copies, and do the
     LICENSE and NOTICE files cover the 1.0 models (RUDRA ACES 2, AI fill v3)

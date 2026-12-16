@@ -37,11 +37,15 @@ protobuf, FlatBuffers, ittnotify, SoftFloat and Intel IPP ICV; their texts are i
 OpenCV 4.14.0 Windows release. The macOS and Linux build (`scripts/native_app.sh`) has only zlib, libpng,
 libjpeg-turbo, libtiff and libwebp in it (`-DBUILD_LIST=core,imgproc,imgcodecs`, OpenEXR, OpenJPEG and FFmpeg off).
 
+RUDRA's code is AGPL-3.0-only from 16 Dec 2026. The non-free libraries above (DirectML, Intel IPP ICV inside
+`opencv_world`, the MSVC runtime) and CUDA in `-WithAcesEngine` builds are covered by the additional permission under
+AGPL section 7 in `NOTICE`, so the packages can be passed on under the AGPL.
+
 ## Downloaded by RUDRA, not in the packages
 
 | What | From | Licence |
 |---|---|---|
-| RUDRA ACES 2, RUDRA AI fill v5 | huggingface.co/fxtdstudios/rudra-models (`dist/hf/models_1_5.json`) | Apache-2.0, shown in Model packages before download |
+| RUDRA ACES 2, RUDRA AI fill v5 | huggingface.co/fxtdstudios/rudra-models (`dist/hf/models_1_5.json`) | AGPL-3.0 from 16 Dec 2026 (Apache-2.0 before), shown in Model packages before download |
 | Wan2.1-VACE-1.3B (AI fill's base model) | `Wan-AI/Wan2.1-VACE-1.3B-diffusers` (`rudra/genfill/setup.py`) | Apache-2.0 |
 | Florence-2-base (Suggest a prompt) | `florence-community/Florence-2-base` | MIT |
 | AI fill's Python, PyTorch (CUDA 12.8 build) and packages | `scripts/genfill_bootstrap.ps1` / `.sh`, `scripts/genfill_constraints.txt` | each its own |
@@ -54,7 +58,7 @@ libjpeg-turbo, libtiff and libwebp in it (`-DBUILD_LIST=core,imgproc,imgcodecs`,
 
 ## Model weights
 
-- RUDRA ACES 2 and RUDRA AI fill v5 are published under Apache 2.0 (`dist/hf/models_1_5.json`, Hugging Face
+- RUDRA ACES 2 and RUDRA AI fill v5 are published under AGPL-3.0 from 16 Dec 2026, Apache 2.0 before (`dist/hf/models_1_5.json`, Hugging Face
   revision 6fd8893). The NOTICE's non-commercial statement covers only the withdrawn Beta 2 weights
   (`sdr2hdr_*`), which no package carries (`package_mac.sh` and `package_linux.sh` refuse them; a public Windows
   package carries no weights).

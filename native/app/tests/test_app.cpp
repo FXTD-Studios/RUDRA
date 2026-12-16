@@ -8303,7 +8303,7 @@ TEST(AppAbout, TheVersionTheMachineAndTheLinks) {
     ASSERT_NE(discord, nullptr);
     EXPECT_EQ(discord->toolTip(), "https://discord.gg/C7aTNFhJeP");
     EXPECT_TRUE(discord->text().startsWith("Join our Discord"));
-    EXPECT_TRUE(w.sheet()->findChild<QLabel*>("aboutCopyright")->text().contains("Apache License 2.0"));
+    EXPECT_TRUE(w.sheet()->findChild<QLabel*>("aboutCopyright")->text().contains("GNU AGPL-3.0"));
     // 1.2.9: no link's text is cut off (the Licences line ended "third part" in 1.2.8). The style's
     // padding is 12 px a side.
     w.sheet()->show();

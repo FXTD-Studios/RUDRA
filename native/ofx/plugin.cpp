@@ -777,7 +777,7 @@ void RudraFactoryT<kMaskVariant>::describe(OFX::ImageEffectDescriptor& desc) {
     desc.setPluginDescription(
         "SDR to scene-linear or PQ HDR by RUDRA (FXTD Studios): the analytic reconstruction, or the learned "
         "ACES 2.0 model through the RUDRA engine installed on this computer, with AI fill (experimental) drawn by "
-        "the RUDRA app's AI fill. Licensed under the Apache License 2.0.");
+        "the RUDRA app's AI fill. Licensed under the GNU Affero General Public License v3.");
     if (!mask_variant_) desc.addSupportedContext(OFX::eContextFilter);   // the Mask variant: general only (Resolve)
     desc.addSupportedContext(OFX::eContextGeneral);
     desc.addSupportedBitDepth(OFX::eBitDepthFloat);

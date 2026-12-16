@@ -76,14 +76,23 @@ def test_the_readme_separates_the_two():
         "the README no longer says the weights are non-commercial")
 
 
-def test_the_code_is_apache():
-    """31 Oct 2026 (1.0.0): the code is Apache 2.0 again (it was PolyForm Noncommercial
-    from 24 Sep). The older HdM-derived checkpoints keep their own licence (checkpoints/LICENSE)."""
+def test_the_code_is_agpl():
+    """16 Dec 2026: the code is AGPL-3.0-only (Apache 2.0 from 29 Oct, PolyForm Noncommercial
+    24 Sep to 28 Oct). The older HdM-derived checkpoints keep their own licence (checkpoints/LICENSE)."""
     body = (REPO / "LICENSE").read_text(encoding="utf-8")
     head = body.lstrip()[:200]
-    assert head.startswith("Apache License") and "Version 2.0" in head, "LICENSE is not Apache 2.0"
+    assert head.startswith("GNU AFFERO GENERAL PUBLIC LICENSE") and "Version 3" in head, "LICENSE is not AGPL-3.0"
     notice = (REPO / "NOTICE").read_text(encoding="utf-8")
     assert "Copyright 2026 FXTD Studios" in notice, "the NOTICE copyright line is gone"
     for path in ("README.md", "checkpoints/LICENSE"):
         text = (REPO / path).read_text(encoding="utf-8")
-        assert "Apache" in text, f"{path} does not name the code's licence"
+        assert "Affero General Public License" in text, f"{path} does not name the code's licence"
+
+
+def test_the_notice_carries_the_agpl_section_7_permission():
+    """16 Dec 2026: the Windows package links DirectML and Intel IPP ICV (inside opencv_world), which are not
+    free software; NOTICE grants the AGPL section 7 permission that lets the packages be passed on."""
+    notice = (REPO / "NOTICE").read_text(encoding="utf-8")
+    assert "Additional permission under GNU AGPL version 3 section 7" in notice
+    for lib in ("DirectML", "Intel IPP ICV", "Visual C++ runtime", "CUDA"):
+        assert lib in notice, f"the section 7 permission does not name {lib}"

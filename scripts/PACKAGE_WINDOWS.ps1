@@ -120,7 +120,7 @@ if ($BundleModels -and -not (Get-ChildItem $Models -Recurse -Filter manifest.jso
 }
 if ($BundleModels -and -not $AllowNonCommercialWeights) {
     $nc = Get-ChildItem $Models -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^sdr2hdr_|shadow_v1|shadow_s[23]|temporal_v1' }
-    if ($nc) { Fail ("dist\models holds non-commercial Beta 2 weights ({0}); the package is Apache 2.0. -AllowNonCommercialWeights for an internal build only" -f (($nc | Select-Object -First 3 | ForEach-Object Name) -join ', ')) }
+    if ($nc) { Fail ("dist\models holds non-commercial Beta 2 weights ({0}); the package is AGPL-3.0. -AllowNonCommercialWeights for an internal build only" -f (($nc | Select-Object -First 3 | ForEach-Object Name) -join ', ')) }
 }
 
 # ---------------------------------------------------------------------------
