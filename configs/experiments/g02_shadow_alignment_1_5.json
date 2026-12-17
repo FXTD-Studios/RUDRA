@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Follow-up after failed zero-offset alignment against clean White Studio (1.07701624 vs 1.07304761 code units one row up). Keep that failure. No shifted scoring or transfer attribution. Test whether stored SDR aligns with replay of its full recorded codec recipe. Same 9 development pairs. Local FFmpeg build and 16-bit reference rounding may differ.",
+ "pass":"Require zero-offset mean absolute RGB code error strictly smaller than each one-pixel cardinal shift on every frame of the replay vs stored and across all frames. Compare clean vs stored and clean vs replay as diagnostics. Include clean self-control and planted one-row shift in tests. No reinterpretation of the original failed clean-alignment check."
+}

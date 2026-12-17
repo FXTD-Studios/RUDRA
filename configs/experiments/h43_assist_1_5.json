@@ -1,0 +1,5 @@
+{
+ "scope":"H43 offline. Same development views and checks as H41. No HDR, original frames or scoring masks in rendering. Replay H41 adjacent. Compare decoded-direction assistance and a sign-preserving control.",
+ "rule":"Start with H41 adjacent. For bright linked pairs where local and 3x3 mean decoded changes agree and both reach half a code, shift the target signed step toward that direction by at most 1/32 stop. For small shipped changes below 1/64 stop limit the shift to 1/128. Keep changes within 0.09375 unless H41 already preserves a larger peak. Control allows only reinforcement of matching signs. The assisted variant can reduce conflicting movement but cannot reverse it. Keep cut resets and PQ bounds.",
+ "decision":"Require all absolute and relative temporal gates, compare moving and stable signed MAE and large counts by look versus H41 and shipped, verify scene 19 on 33 frames for the strongest qualifying variant. No production or frozen changes."
+}

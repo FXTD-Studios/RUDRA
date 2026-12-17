@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-17",
+ "scope":"H26 development only. Verify H25 manifest, input and result hashes. Trace ACES 2.1 scenes 00 and 19. Measure H25 vs H23 changes at middle-frame primary pixels by nearest direction-adjusted run distance and edge p95 with both orientations. Record H25-only high error edges touching a propagated pixel, using H23 p95 as diagnostic threshold.",
+ "variants":"Keep H25 eligibility, luma links, original and truth-assisted inputs, H23 direction and 1000-nit limits. A run requiring H23 projection seeds distance zero. Distances count unlinked enabled boundaries, never crossing disabled frames or cuts. Near retains H25 offsets through distance one then returns to H23. Fade uses the H25 offset magnitude reduced by 0.125 stop per run toward zero, bounded by the H23 constraints. No scoring masks, labels, per-view limits or tuning. Retain post-rounding direction verification.",
+ "integrity":"Recompute H25 on all eligible H18 inputs, preserve 50 views and missing support. Match H25 and shipped bands, motion count and p95 to 1e-9, picture endpoints to 1e-8 and H25 attribution counts. Compare both looks against H9 unchanged.",
+ "decision":"Require both H9 passes, no new motion failures including H23 scenes 06 and 23, no worsening against shipped contrast or hue, strict reduction against H20 luma in both H21 clipped and broader bright error totals. Report all arms, failures and missing evidence. No product or frozen changes."
+}

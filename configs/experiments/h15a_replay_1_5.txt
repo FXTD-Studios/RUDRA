@@ -1,0 +1,7 @@
+H15a replay amendment, before attribution review. The archived H14 hard p95
+on 02_aces1 was 0.00012146141612578987. On fresh inputs H14.measure and
+H15 independently gave 0.00012147331558587382. H15 historical replay fails
+its 1e-9 rule. Keep this recorded. For H15a require the same 1e-9 agreement
+with H14.measure on identical fresh arrays, exact archived counts and
+identical archived motion verdicts. Report maximum historical drift per arm.
+All other H15 rules unchanged.

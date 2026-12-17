@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H19 offline feasibility only, H18 hash-verified panel, all 50 views. Privileged original RGB8 and true HDR required. No shipping changes.",
+ "algorithm":"Same coordinate runs within each shot. Connect consecutive pixels if every original RGB8 channel differs by at most 2. Split at every supplied cut. Disable the entire run if any sample fails H16 extended eligibility. Run arm otherwise uses H16 extended gain per frame. Shared arm uses mean requested log2 gain after +/-2 stop clamp, bounded by strictest MaxRGB 1000 limit across run. Decoded arm repeats shared with RGB16 decoded links at <=514 per channel. PQ16 requantize once. Full run lookahead, no pair-dependent output.",
+ "integrity":"Recompute shipped and H16 extended controls, require H18 band counts, histogram p95 and verdicts plus motion counts and p95 within 1e-9. Check protected pixels, eligibility, peak and supplied-cut isolation. Clips only contain the initial cut. Synthetic cuts cannot validate real detection.",
+ "decision":"Unchanged H9 gate separately per look, both must pass including coverage. Report measured motion failures, new clipped failures, relative regressions, hue and gain. Report H17 excess for five fixed H16 new clipped failures. No tuning or frozen scoring."
+}

@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H18 development panel only. Keep all H16 scene identities, primary support, H9 limits and coverage rules. Record historical drift separately. No renderer change.",
+ "cache":"Save and SHA256 hash original RGB8, true HDR, decoded SDR and shipped light per eligible view before evaluation. Reopen read-only. Require same-cache H16 and H17 exact pair counts, histogram p95 and verdict across every band and arm, including missing. Preserve previous failed replay.",
+ "partition":"H17 extended excess = absolute signed-change error >0.10 on reference change <=0.10. Split by eligibility switch and either endpoint capped, mutually exclusive. Five H16 new clipped failures and 16 highlight regressions fixed by archived rows. Include all views.",
+ "interventions":"On identical pairs compare extended, switch suppressed (both endpoints shipped if eligibility differs), cap removed (restore signed log gain lost at cap, holding PQ rounding residual fixed), and both. Report excess counts, residual p95 and absolute-change histogram gate on full masks. Require extended reconstruction of H17 excess and gate. Pair-local arithmetic only, no claim of renderability or permission to exceed mastering peak."
+}

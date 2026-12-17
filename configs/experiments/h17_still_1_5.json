@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H17 development diagnosis only. H16 shipped, hard and extended, all 50 views, no renderer, meter, thresholds or eligibility changes.",
+ "integrity":"Require H16 identity, primary counts, identical pair masks across outputs, exact archived counts and histogram p95 verdicts for each band and arm. Log score drift. Same full-resolution 480x270 QaMeter rules. Preserve missing measurements.",
+ "metrics":"Signed log2 Y changes on the same coordinates. Report reference absolute p95, output minus reference signed-change absolute p95 and mean signed bias, and counts above 0.10 stop on reference, output and residual. Count residual above 0.10 when reference <=0.10, and output above 0.10 split by reference and residual. Keep nonpositive reference pairs in gate only, disclose counts. Diagnostic p95 uses meter bins.",
+ "attribution":"Overlaps on all valid pairs and excess residuals with reference <=0.10: original and decoded peak crossings of >165 and >=250, change of eligibility, either endpoint capped. Focus on five new extended clipped failures and measured highlight regressions versus shipped above 0.01. Reference movement on virtual pans cannot qualify real static shots."
+}

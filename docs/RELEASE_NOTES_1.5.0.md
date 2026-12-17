@@ -1,6 +1,68 @@
 # RUDRA 1.5
 
+## Engineering checks on 16 December 2026
+
+[H14](G01_H14_FEASIBILITY_2026-12-16.md) failed both truth-assisted
+development checks. Direct correction exceeded the motion limit on 3 of 18
+measured scenes per look. Feathering failed on 16 of 18 for ACES 1.3 and
+18 of 18 for ACES 2.1. Three further scenes per look lacked motion support.
+Neither correction ships. [H16](G01_H16_BOUNDARY_2026-12-16.md) cleared the six measured motion failures using original SDR codes and true HDR luminance. Both looks still failed stillness checks. The shipping cutoff remains unchanged.
+
+[H12](G01_H12_MOTION_2026-12-16.md) identified changes in correction strength
+as the leading contributor to added H11 motion errors. [H13](G01_H13_BOUNDED_2026-12-16.md)
+removed all 90 neutral chart reversals but failed brightness, contrast and
+motion requirements. Eight clipped-band failures remain on this development panel.
+H13 passed both the originally recorded non-crossing count and the stricter
+corrected matched count. No renderer change is enabled.
+
+Both [H11 shot-level corrections](G01_H11_SHOT_2026-12-16.md) failed. With
+recorded metadata, highlight error fell 25.6% against shipped, but nine of
+14 comparable shots failed motion checks versus seven for H10. Five shots
+had insufficient gain support. The SDR-only estimate increased highlight
+error 25.0%. Both corrections remain offline.
+
+All three [H10 highlight experiments](G01_H10_ACES_2026-12-16.md) failed qualification.
+The continuous transition preserved protected input locations on 180 frames and
+reduced highlight error 23.8% with recorded exposure and grade. Contrast and hue
+worsened, and ten motion checks failed. The eight measured clipped failures remain.
+No change is enabled.
+
+Both [H9 highlight corrections](G01_H9_ACES_2026-12-16.md) failed on development
+material. ACES version alone increased highlight error by 18.5%. Recorded exposure
+and grade reduced it by 32.9% but worsened local contrast and failed eight motion
+checks. Both changed protected input locations. Neither is enabled.
+
 ## Engineering checks on 15 December 2026
+
+The [separate shadow tests](G02_LIFT_FILTER_2026-12-15.md) traced White Studio's
+flicker reduction to filtering. The lift missed the brightness target on both
+additional scenes and introduced two adjacent-bin brightness drops on Basement
+Boxing Ring. Filtering alone passed three stability checks. Rostock had only
+313 changed samples and remains incomplete. Neither adjustment is enabled.
+
+The [exposure-fit audit](G02_FIT_AND_STATIC_2026-12-15.md) found a residual 0.146 dB
+loss at +3 EV on White Studio with the shipped fit held fixed. A separate correction
+below decoded code 40 passed White Studio but failed Rostock Arches on shadow
+accuracy and original midtone protection. Both outputs passed the synthetic
+static checks. The prototype remains offline.
+
+The [development reference audit](G02_REFERENCE_AND_CURVES_2026-12-15.md) found seven
+clips above the storage ceiling. Two −3 EV scores changed by more than 0.10 dB
+with float references. One clip lacked exposure fits. Compression alone did not
+explain White Studio. Transfer conversion, the full AgX switch and the shadow-only
+blend failed their registered tests. Shipped settings remain unchanged.
+
+The [G02 accuracy follow-up](G02_SHADOW_ACCURACY_2026-12-15.md) had insufficient shadow
+coverage on eight clips. Ten additional clips passed. Modern Buildings Night failed
+reference integrity before scoring. Its separate full-precision check passed, with
+shipped −3 EV PU21 0.3458 dB below the stored-reference score. The clipped-band
+failure remained at 0.312 stop. White Studio failed clean alignment and passed
+a separate codec replay. Its large shadow brightness error remains unresolved.
+
+The [picture experiments](G02_H8_PICTURE_2026-12-15.md) rejected the decoded-input
+majority explanation on White Studio and failed to qualify AgX on paired FXTD trims.
+An offline shadow filter passed the selected pilot and measured lag controls. Eleven
+additional clips passed and six lacked coverage. The filter remains experimental.
 
 Release remains on hold. The original lossless gate still has 46 failures and 17 unmeasured clips.
 Both longer smoothing settings failed the development lag test on 11 of 18 sequences each.

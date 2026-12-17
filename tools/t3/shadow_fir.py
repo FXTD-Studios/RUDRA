@@ -62,13 +62,13 @@ def local_report(levels, motion, releases, delayed):
     return result
 
 
-def run(path, local=False):
+def run(path, local=False, name=CLIP):
     import master
-    _, clip, old = next(x for x in selection() if x[0] == CLIP)
+    _, clip, old = next(x for x in selection() if x[0] == name)
     storage = hdr_io.HDRStorage.from_dict(json.loads((MANIFEST.parent/"_ingest_config.json").read_bytes())["storage"])
-    meta = json.loads((FOLDER/(CLIP+".shipped.part.mkv.json")).read_bytes())
-    light = master.decode_master(FOLDER/(CLIP+".shipped.mkv"), 1280, 720)
-    actual = decoded(FOLDER/(CLIP+".sdr.mkv"), light.shape)
+    meta = json.loads((FOLDER/(name+".shipped.part.mkv.json")).read_bytes())
+    light = master.decode_master(FOLDER/(name+".shipped.mkv"), 1280, 720)
+    actual = decoded(FOLDER/(name+".sdr.mkv"), light.shape)
     cfg = load_config(None)
     meters = {k: QaMeter(Encoding("rec2020", 1., "display"), cfg, None, None) for k in ("shipped", "candidate")}
     history = ShadowHistory()
@@ -110,6 +110,9 @@ def run(path, local=False):
         last_touched, last_code = touched, code
     report = {}
     for k, meter in meters.items():
+        if name != CLIP:
+            report[k] = dict(bands={b: stats(h, cfg) for b, h in meter.bands.items()}, cuts=meter.cuts)
+            continue
         changes = np.concatenate(residual[k])
         if changes.size < 1000:
             raise ValueError("Insufficient changing shadow support")
@@ -120,6 +123,10 @@ def run(path, local=False):
     for band, val in a["bands"].items():
         if val["result"] != old["verdict"][band] or (None if val["p95"] is None else round(val["p95"], 6)) != old["p95"][band]:
             raise ValueError("Legacy mismatch "+band)
+    if name != CLIP:
+        if not local:
+            raise ValueError("Require local evaluation")
+        return dict(clip=name, **report, local=local_report(local_levels, local_motion, releases, delayed))
     checks = dict(shadows=b["bands"]["shadows"]["result"] == "PASS",
                   equal_support=b["bands"]["shadows"]["pairs"] == a["bands"]["shadows"]["pairs"],
                   no_new_failures=all(v["result"] != "FAIL" or a["bands"][band]["result"] == "FAIL"

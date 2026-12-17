@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-17",
+ "scope":"H27 diagnostic, no candidate. All H26 eligible views, H25 coordinated versus H26 fade. Verify H18 cache and H26 row hashes, per-view H21 bright pair counts and errors, H14 motion counts and p95 plus middle contrast p95 within 1e-8. Retain exclusions.",
+ "transition":"Bright pairs use H21 decoded peaks and broken luma links. Large error = absolute signed log Y change error >0.10 stop. Split into new, recovered, persistent, neither. Record switch and entering/leaving/disabled/both active, changed PQ16 RGB endpoints, nearest changed endpoint distance in runs from actual H26 seed, and distance change. Measure how often absolute change in output step equals 0.125 +/-0.001 stop. Reconcile H26 net change of 9628.",
+ "spatial":"At the same coordinates in both frames compare absolute log contrast error (render minus HDR spatial step) for horizontal and vertical neighbours. Pool incident edges at changed endpoints. Improved or worse if mean changes by more than 0.001 stop, otherwise flat. Report unsupported separately. Use primary-to-primary support across all frames, plus a separate all-positive neighbourhood diagnostic. Report overlap with H14 motion support. No substitution for official middle-frame p95.",
+ "decision":"Use evidence to choose next diagnostic. Do not change release criteria or score frozen media."
+}

@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-16",
+ "scope":"Follow-up after observing higher H9 gate entry counts on 444. Same H10 middle-frame pairs and input masks only, no candidate. No changing the pass criteria.",
+ "method":"Require matched luma, stored 420 RGB48 and exact prior per-clip counts. Partition at-risk original samples for each format by upward peak change <=1, >1 through 2, and >2 8-bit code equivalents. Also measure support shared and exclusive. Report maximum shifts. Test whether the excess entry count on 444 comes primarily from <=1-code peak changes.",
+ "pass":"Require partitions sum to both prior counts. Support small-shift explanation only if total 444 entries exceed 420, <=1-code difference accounts for more than half the net excess and 444 has fewer >2-code entries. This cannot prove a particular rounding implementation or visual superiority."
+}

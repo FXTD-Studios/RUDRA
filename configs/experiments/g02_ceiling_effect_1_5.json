@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "scope":"All seven flagged mix2 development clips only, including the known Modern Buildings Night replay. Existing shipped masters only. No candidate. Compare historical fitted scores with float32 source reprojection using the same step9/10 fit and PU21 per frame. Do not update historical scores.",
+ "pass":"Require identical full stored RGB codes after replay and re-encoding, same recorded fraction above ceiling and relative peak error <=0.001 per frame. Require stored PU21 reproduction within 1e-5 dB and 9 fits per arm. Missing scores are incomplete. Flag reference sensitivity if absolute difference in either clip mean exceeds 0.10 dB. Require all seven valid and within tolerance for equivalence. This includes all quantization differences between float and stored, so use an additional float capped at the same ceiling to isolate peak clipping."
+}

@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-16",
+ "scope":"Support count before candidate scoring only. All 86 mix2 moves development validation clips, excluding Tears of Steel. No frozen, reserved or training data. Middle frame only. Use previous G02 ceiling audit to flag any clip with storage clipping. No renderer output inspected.",
+ "method":"Require same clip membership, aligned stems and frame 4, 203 nit diffuse white. Count truth Y 203..1000 nits with all original SDR channels below code 250, and saturated subset with target Rec2020 spread >=20% of peak. Require >=50 primary pixels per clip and no reference ceiling clipping. Report look and scene support. Need >=8 distinct eligible scenes for a pooled pilot. Do not treat scene-linear references as a display trim."
+}

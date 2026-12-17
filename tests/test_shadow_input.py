@@ -17,6 +17,23 @@ def test_local_support_and_release_failures():
     assert local_report(worse, worse, 1000, 1)["failures"] == ["level", "motion", "release"]
 
 
+def test_width_keeps_failures_even_with_missing_coverage():
+    from tools.t3.fir_width import decision
+
+    def arm():
+        return dict(cuts=[], bands={"shadows": dict(result="PASS", pairs=1000)})
+
+    local = dict(complete=True, failures=[], level_samples=1000, motion_pairs=1000, delayed=0)
+    row = dict(shipped=arm(), candidate=arm(), local=local)
+    assert decision(row)["verdict"] == "PASS"
+    local.update(complete=False, motion_pairs=999, failures=["motion"])
+    assert decision(row)["verdict"] == "INCOMPLETE"
+    row["candidate"]["bands"]["shadows"]["result"] = "FAIL"
+    assert decision(row)["verdict"] == "FAIL"
+    local.update(failures=["level"], delayed=1)
+    assert decision(row)["failures"] == ["shadows", "level", "release"]
+
+
 def test_partition_handles_changed_contributors():
     a = np.full((4, 4, 3), 10000, np.uint16)
     b = a.copy()

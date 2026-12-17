@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Synthetic development control only. Same analytic native CLI and default as g02_shadow_factor. Shipped master vs unchanged g02_anchored_toe. No real or frozen material. Prior failures remain.",
+ "method":"48 continuous frames at 640x360 at 24, 30 and 60 fps. Static neutral patches RGB codes 12,24,36,96,210,255 in upper 120 rows, lower scene with moving bright rectangle over ramp, fixed geometry per frame across rates. Each patch 96x96 with 12 pixel inset on each side. Control on separate moving shadow rectangle over dark base crossing a fixed column. Independent source truth from construction. Require exactly unchanged decoded input for static regions and moving stimulus crossing in the decoded input.",
+ "pass":"Each static region must have >=1000 positive adjacent pairs and p95 absolute log2 luminance change <=0.10 stop separately on both outputs. Require no cut after frame zero, full coverage, zero changes at decoded peak >=40 or 0, and exact release to memoryless lifted PQ16 on every decoded change inside moving shadow ROI. Record p95 and coverage per rate. Tests additional delay only. No real-scene or lag qualification."
+}

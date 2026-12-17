@@ -1,0 +1,8 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H20 offline development only. H18 inputs verified against H19 hashes. All 50 views. Fixed cohort of 11 H19 decoded clipped relative regressions. No frozen scores.",
+ "links":"At each fixed coordinate, O is original RGB8 max absolute channel change <=2 and D decoded RGB16 <=514. Count O only, D only, both, neither on all adjacent pairs, H17 clipped meter pairs, and H14 motion pairs. Partition O only by decoded BT709 nonlinear luma change <=514 vs >514. On clipped pairs count absolute decoded-arm output changes >0.10 stop by category. No inference of codec cause.",
+ "arms":"H19 shared and decoded controls. Intersection O&D removes extra decoded links. Union O|D restores missing original links. Luma uses decoded BT709 Y prime (0.2126,0.7152,0.0722) change <=514 alone. Only links differ. H19 eligibility, reference gain, cap, cut reset and PQ16 unchanged. Privileged inputs still required.",
+ "integrity":"Match H19 controls for all band counts, histogram p95 and verdicts, motion counts and scores within 1e-9. Reconstruct clipped and motion denominators. Preserve exclusions and missing support.",
+ "decision":"H9 gates unchanged per look. Report original 11, new regressions elsewhere, motion failures, active coverage and hue. Neither diagnostic set operation is a shipping rule."
+}

@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H23 diagnostic only. H18 cached inputs, H22 luma baseline and archived five clipped views plus all broken bright pairs. Original eligibility and HDR-assisted gains retained. No product changes.",
+ "rule":"Keep decoded luma links, shot boundaries, eligibility, peak and gain limits fixed. At every active/inactive boundary preserve the sign of shipped log Y change. For a gain moving against the shipped direction allow at most 90% of the absolute shipped log change, retaining 10% before quantization. Force unity for flat boundaries. Intersect both endpoint bounds over each active run, projecting requested log gain toward zero. If PQ16 rounding violates a sign, revert the entire run to shipped. No constraint across cuts.",
+ "audit":"Count two-sided enabled runs, opposite one-sided constraints, gain reductions, fallback runs and absolute log gain lost. Verify all post-rounding switch signs. Report shipped direction vs HDR, reversal, large-error counts at switches and elsewhere, using H22 definitions. Require H22 control bands, coverage, motion p95 within 1e-9 and identical attribution counts.",
+ "decision":"Require strict reduction in total large errors for both populations against luma, no new motion failures, H9 unchanged on both looks including protected pixels, hue, contrast, gain and missing coverage. No tuning or frozen scoring."
+}

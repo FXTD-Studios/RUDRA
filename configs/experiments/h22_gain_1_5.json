@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"Development only. H18 cache, all H21 views. H20 luma links unchanged. Focus = five archived H21 luma relative clipped regressions. Also all bright broken pairs. Keep original/HDR privileges explicit.",
+ "integrity":"Hash manifest and H21 rows. Exact shipped and luma bands, motion counts, p95 within 1e-9, H21 pair, switch, error counts. Keep missing coverage. Reconstruct signed output change = shipped + change of log gain to 1e-9 on all valid pairs.",
+ "attribution":"At eligibility switches, separate reference changes >0.10 from stable. On moving pairs classify opposite sign as reversal, same direction exceeding reference magnitude by >0.10 as overshoot, same direction short by >0.10 (including flat) as undershoot, remainder within tolerance. Count new and fixed reversals vs shipped. Separately classify added gain versus needed change (HDR minus shipped) as opposing, past target, partial, zero or no need. Stratify entering/leaving. Record counts over full masks.",
+ "probe":"No added links. On each enabled luma run adjacent to a disabled run at either end, halve the run log2 gain after peak limiting and before PQ rounding. Other runs unchanged. Never propagate through a cut. Compare full H9 gates, both cohorts absolute signed change error >0.10 counts vs luma, require strict reduction on both and no new motion failures. No threshold or production changes."
+}

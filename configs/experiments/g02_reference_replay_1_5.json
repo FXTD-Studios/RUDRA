@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Reference integrity only. Modern Buildings Night clip 1 from the development supported screen. No candidate scoring. Reproject original EXR with the nine recorded poses at 1280x720. Save separate unclipped float32 arrays, no corpus edits.",
+ "pass":"Require source basename, clip and frame identity, finite nonnegative samples, 203 nit diffuse white, peak within 0.001 relative of metadata, and exact fraction over ceiling. Re-encode via historical storage, require all codes within one count and at least 99.9% exact per frame. Preserve failures, hash source and arrays. A pass verifies numerical replay only."
+}

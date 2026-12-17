@@ -1,0 +1,5 @@
+{
+  "scope":"H48 development only. Same 50 H18 views and 33-frame extension as H47, same thresholds. No ground truth, scene ID, original source codes or look ID in the filter.",
+  "method":"Start at H47 ratio. Also allow H43 damp on linked medium steps [1/64,1/16) with matching local and mean decoded luma changes of at least half a code. Require an adjacent linked, bright transition with the same supported direction. Compare temporal support at the same location and in a 3x3 area. Reset at cuts.",
+  "decision":"Reject any absolute or relative temporal regression against the existing limits. Compare moving and stable signed error and counts to H47 and shipped by look and pooled. Require still, gain and temporal gates before recommending promotion. No production edits."
+}
