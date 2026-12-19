@@ -1,0 +1,16 @@
+{
+  "registered": "2026-12-19",
+  "scope": "Offline development only. No frozen, reserved or test material. Keep production, grading and default behaviour unchanged.",
+  "manifest_sha256": "61f0b53906273d326be381cc2813bb225bbc28dc0a9cd0c67b88ec638800bbe2",
+  "cli_sha256": "3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+  "prior": {
+    "h50_shot/h18": "b284557a7cb060817bbc0e8ce0e96e462a9fef1e82ca6bad5409657a08eec381",
+    "h50_shot/h49": "874dae892aef0070cb28d9879e48d9f793a657f9c4e88bf8fac154b70ead3aee",
+    "h50_shot/fresh": "dec3073b9edf10fe719d0a5a07a549b86af5193a3ca73e32f538bbddcc674675",
+    "h51_motion/fresh": "b09eae0e26a031197381ace4e7cfeb858e6b61f31e86a3df6635c8bbbc5a9945"
+  },
+  "start": 96,
+  "selection": "All four H51 panels with the same H50 shot control, plus train hash ranks 97-128 inclusive. Same H14 nine-frame pans, both ACES looks and support thresholds. Repeat Shanghai Bund for 33 frames.",
+  "method": "Use H51 reciprocal tracking on H50 shot. For bright linked pairs with decoded local luma change at most two codes, count H50 targets above 0.097 stop and shipped steps above 0.10. Disable restoration below 1000 pairs. Per shot allocate up to 2% of these pairs, subtract the H50 count and reduce linearly to zero at 15% strong shipped changes. Rank by H51 score. Require 75% match improvement and local and 3x3 mean decoded luma changes of at least one code in the shipped direction. No HDR, source codes, scene IDs or QA masks. Reset at cuts.",
+  "decision": "Keep H9 checks by panel and look. Require measured clipped p95 <=0.10 and <= shipped +0.01, including the five H48 regressions. Require no temporal regression. Report support gaps. Compare mean absolute error in signed steps on moving and stable clipped pairs against both shipped and H50 shot without pooling across looks or panels. Require no increase versus either. Count changes above 0.10 and large errors. No promotion without all picture and coverage requirements."
+}

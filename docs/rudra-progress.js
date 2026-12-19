@@ -1,32 +1,60 @@
 window.rudraProgress = {
-  "updated": "17 Dec 2026",
+  "updated": "19 Dec 2026",
   "release": "On hold",
-  "latest": "V07",
-  "next": "H49",
-  "title": "Check moving highlights",
-  "detail": "Local review found 36/38 new edits with zero false cuts. Shipped found 19. Edit lists recovered all 40 new shot ranges.",
+  "latest": "H52",
+  "next": "H53",
+  "title": "Protect quiet highlights",
+  "detail": "Shanghai Bund passed both lengths. Studio Kontrast missed the relative limit by 0.002 stop. Moving error improved over H50 but remains above shipped.",
   "source": "REMAINING_1_5_2026-12-15.md",
   "metrics": [
     [
-      "36 / 38",
-      "New edits found in offline review"
+      "98 / 98",
+      "Absolute clipped passes"
     ],
     [
-      "0",
-      "False cuts with local rule"
+      "97 / 98",
+      "Relative clipped passes"
     ],
     [
-      "40 / 40",
-      "New shot ranges from edit lists"
+      "202 / 202",
+      "Primary motion checks passed"
     ]
   ],
   "sections": {
     "Current work": [
       [
+        "H53",
+        "Quiet highlights",
+        "Next",
+        "Limit the earlier H41 boost on quiet shots and recheck all known failures and new scenes."
+      ],
+      [
+        "H52",
+        "Adaptive motion limit",
+        "Complete",
+        "Shanghai Bund passed. Studio Kontrast failed the relative check. Moving accuracy remains below shipped.",
+        "G01_H52_ADAPTIVE_2026-12-19.md"
+      ],
+      [
+        "H51",
+        "Moving highlight detail",
+        "Complete",
+        "Both variants improved motion over H50 on all eight comparisons. The 1% limit still failed on Shanghai Bund at both lengths.",
+        "G01_H51_MOTION_2026-12-19.md"
+      ],
+      [
+        "H50",
+        "Stable highlights",
+        "Complete",
+        "Both versions passed all 56 measured clipped checks. Suppression of genuine changes increased moving error on every panel and look.",
+        "G01_H50_SHOT_2026-12-19.md"
+      ],
+      [
         "H49",
         "Moving highlights",
-        "Next",
-        "Compare moving edges and stable regions on independent paired scenes."
+        "Complete",
+        "Both variants failed relative stability on the same ACES 1.3 sky shot. Edge contrast alone did not separate motion from flicker.",
+        "G01_H49_EDGES_2026-12-19.md"
       ],
       [
         "V08",
@@ -80,8 +108,8 @@ window.rudraProgress = {
         "G01",
         "Highlight reconstruction",
         "Research",
-        "H47 passed measured temporal limits. H48 lowered pooled moving error but failed relative stability. Still requirements remain.",
-        "VALIDATION_1_5_2026-12-17.md"
+        "H52 cleared absolute flicker checks. Relative stability, motion accuracy, gain and coverage remain open.",
+        "G01_H52_ADAPTIVE_2026-12-19.md"
       ],
       [
         "G02",
@@ -181,6 +209,34 @@ window.rudraProgress = {
       ]
     ],
     "Experiments": [
+      [
+        "H52",
+        "Adaptive motion limit",
+        "Complete",
+        "Shanghai Bund passed. Studio Kontrast failed the relative check. Moving accuracy remains below shipped.",
+        "G01_H52_ADAPTIVE_2026-12-19.md"
+      ],
+      [
+        "H51",
+        "Moving highlight detail",
+        "Complete",
+        "Both variants improved motion over H50 on all eight comparisons. The 1% limit still failed on Shanghai Bund at both lengths.",
+        "G01_H51_MOTION_2026-12-19.md"
+      ],
+      [
+        "H50",
+        "Stable highlights",
+        "Complete",
+        "Both versions passed all 56 measured clipped checks. Suppression of genuine changes increased moving error on every panel and look.",
+        "G01_H50_SHOT_2026-12-19.md"
+      ],
+      [
+        "H49",
+        "Moving highlights",
+        "Complete",
+        "Both variants failed relative stability on the same ACES 1.3 sky shot. Edge contrast alone did not separate motion from flicker.",
+        "G01_H49_EDGES_2026-12-19.md"
+      ],
       [
         "V07",
         "Missed camera cuts",
