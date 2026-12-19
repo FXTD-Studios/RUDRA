@@ -194,8 +194,14 @@ An additional permission in [`NOTICE`](NOTICE) (AGPL section 7) lets RUDRA be
 distributed with the non-free libraries its packages use: DirectML, Intel IPP (inside
 OpenCV), the Visual C++ runtime and, in LibTorch builds, CUDA.
 
-RUDRA's own models (RUDRA ACES 2, AI fill v5 and the retired AI fill v3 and v4) are
-AGPL-3.0 too, from the same date; files downloaded before it keep Apache 2.0.
+**Commercial licence.** If the AGPL does not fit your use, for example to build RUDRA's
+code into a closed-source product or service, FXTD Studios also offers the code under a
+separate commercial licence: contact us at [www.fxtdstudios.com](https://www.fxtdstudios.com).
+Before we accept a contribution, we ask its author to agree that FXTD Studios may
+license it under both.
+
+The models keep their own licences: RUDRA ACES 2, AI fill v5 and the retired AI fill
+v3 and v4 are Apache 2.0.
 
 The packages carry no model weights; each model is a download that shows its
 licence first. The older Beta 2 weights (`sdr2hdr_shadow_v1` and its seeds) are

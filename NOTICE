@@ -43,6 +43,12 @@ code of these libraries. This permission covers only these libraries:
 everything else in the combination stays under the GNU AGPL version 3. You
 may remove this permission from your copies of RUDRA, as section 7 allows.
 
+Commercial licence
+
+FXTD Studios also offers RUDRA's code under a separate commercial licence, for
+uses the GNU AGPL version 3 does not allow (for example in a closed-source
+product or service). Contact: https://www.fxtdstudios.com
+
 ------------------------------------------------------------------------
 Trained weights
 ------------------------------------------------------------------------
@@ -227,8 +233,7 @@ Downloaded by RUDRA, not in the packages
 ------------------------------------------------------------------------
 RUDRA's own models (RUDRA ACES 2, RUDRA AI fill v5) are downloads in File >
 Model packages, each with its licence shown before it is downloaded
-(GNU AGPL-3.0 from 16 December 2026, Apache 2.0 before;
-https://huggingface.co/fxtdstudios/rudra-models).
+(Apache 2.0, https://huggingface.co/fxtdstudios/rudra-models).
 
 AI fill's setup downloads, when you ask for it:
     Wan2.1-VACE-1.3B -- Wan-AI. Apache License 2.0.

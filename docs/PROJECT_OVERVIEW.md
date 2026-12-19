@@ -734,8 +734,8 @@ before a download:
 | Model | Licence |
 |---|---|
 | `sdr2hdr_image_v8`, `sdr2hdr_shadow_v1` (Beta 2) | non-commercial ([`checkpoints/LICENSE`](../checkpoints/LICENSE)): one training source allows academic use only, a term FXTD Studios cannot waive |
-| RUDRA ACES 2, the learned ACES 2.0 model (`RUDRA_ACES_2`, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | AGPL-3.0 from 16 Dec 2026 (Apache 2.0 before) |
-| AI fill v3 (`rudra_genfill_v3`: the LoRA and brightness.json, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | AGPL-3.0 from 16 Dec 2026 (Apache 2.0 before); its base, Wan2.1-VACE-1.3B, is Apache 2.0 from [Wan-AI](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) |
+| RUDRA ACES 2, the learned ACES 2.0 model (`RUDRA_ACES_2`, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | Apache 2.0 |
+| AI fill v3 (`rudra_genfill_v3`: the LoRA and brightness.json, [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models)) | Apache 2.0; its base, Wan2.1-VACE-1.3B, is Apache 2.0 from [Wan-AI](https://huggingface.co/Wan-AI/Wan2.1-VACE-1.3B-diffusers) |
 
 Training-data attributions are in [`NOTICE`](../NOTICE). For anything else, contact
 [FXTD Studios](https://www.fxtdstudios.com).

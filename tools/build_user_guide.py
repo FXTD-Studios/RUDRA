@@ -143,7 +143,7 @@ models = '''<section class="page" id="models" data-title="Models">
 <details><summary>Where are the models kept?</summary><p>In your user folder (on Windows, <strong>%LOCALAPPDATA%\\FXTD Studios\\RUDRA\\models</strong>). <strong>Show in folder</strong> opens it. To move them, choose another folder in Model packages; RUDRA searches every folder listed there.</p></details>
 <details><summary>Can I use a model I trained?</summary><p>Yes. Export it as a package (a folder with <strong>manifest.json</strong>) and choose <strong>Add folder…</strong> in Model packages. See <a class="textlink" href="#training">Train your model</a>.</p></details>
 <details><summary>No internet on this computer?</summary><p>Download the package on another computer from the model page, copy the folder across, and use <strong>Add folder…</strong>.</p></details>
-<div class="callout"><strong>Model terms.</strong>The app and RUDRA's models are AGPL-3.0 (<a class="textlink" href="https://huggingface.co/fxtdstudios/rudra-models">fxtdstudios/rudra-models</a>); each model shows its licence before you download it. Each one shows its licence in Model packages before you download it.</div>
+<div class="callout"><strong>Model terms.</strong>The app is AGPL-3.0 and the 1.0 models are Apache 2.0 (<a class="textlink" href="https://huggingface.co/fxtdstudios/rudra-models">fxtdstudios/rudra-models</a>); each model shows its licence before you download it. Each one shows its licence in Model packages before you download it.</div>
 </section>
 '''
 
