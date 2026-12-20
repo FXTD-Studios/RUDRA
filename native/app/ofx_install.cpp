@@ -186,4 +186,65 @@ std::string nuke_init_line() { return "nuke.pluginAddPath(\"./RUDRA\")  # RUDRA'
 
 bool nuke_init_has_rudra(const std::string& init_text) { return init_text.find("pluginAddPath(\"./RUDRA\")") != std::string::npos; }
 
+// ---- The After Effects and Premiere Pro plug-in (20 Dec 2026) ----------------------------------------------------------
+
+fs::path shipped_adobe_plugin(const fs::path& app_dir) {
+    std::error_code ec;
+    const fs::path p = app_dir / "adobe" / "RUDRA.aex";
+    return fs::is_regular_file(p, ec) ? p.lexically_normal() : fs::path();
+}
+
+fs::path system_adobe_dir() {
+    if (fs::path p = env_path("RUDRA_ADOBE_PLUGIN_DIR"); !p.empty()) return p;
+#ifdef _WIN32
+    const fs::path pf = env_path("ProgramFiles");
+    return (pf.empty() ? fs::path("C:\\Program Files") : pf) / "Adobe" / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "FXTD";
+#else
+    return {};
+#endif
+}
+
+OfxInstalled adobe_installed(const fs::path& shipped, const fs::path& installed) {
+    std::error_code ec;
+    if (!fs::is_regular_file(installed, ec)) return OfxInstalled::None;
+    if (fs::file_size(shipped, ec) != fs::file_size(installed, ec) || ec) return OfxInstalled::Older;
+    std::ifstream a(shipped, std::ios::binary), b(installed, std::ios::binary);
+    std::istreambuf_iterator<char> ia(a), ib(b), end;
+    for (; ia != end && ib != end; ++ia, ++ib)
+        if (*ia != *ib) return OfxInstalled::Older;
+    return ia == end && ib == end ? OfxInstalled::Same : OfxInstalled::Older;
+}
+
+std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, const fs::path& dest_dir, const fs::path& error_file) {
+#ifdef _WIN32
+    const std::string script =
+        "$ErrorActionPreference='Stop'; try { New-Item -ItemType Directory -Force -Path " + ps_quote(dest_dir) +
+        " | Out-Null; Copy-Item -LiteralPath " + ps_quote(plugin) + " -Destination " + ps_quote(dest_dir) +
+        " -Force } catch { $_ | Out-String | Set-Content -Encoding UTF8 -LiteralPath " + ps_quote(error_file) + "; exit 1 }";
+    return {"powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script};
+#else
+    (void)error_file;
+    const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && cp -f " + sh_quote(plugin) + " " + sh_quote(dest_dir) + "/";
+#ifdef __APPLE__
+    return {"osascript", "-e", "do shell script " + applescript_string(script) + " with administrator privileges"};
+#else
+    return {"pkexec", "/bin/sh", "-c", script};
+#endif
+#endif
+}
+
+std::vector<std::string> adobe_hosts_running(const std::vector<std::string>& process_names) {
+    static const char* const kHosts[] = {"afterfx", "adobe premiere pro", "adobe media encoder", "aerender"};
+    std::vector<std::string> out;
+    for (const auto& name : process_names) {
+        const std::string n = lower(fs::path(name).filename().string());
+        for (const char* h : kHosts)
+            if (n.rfind(h, 0) == 0 && std::find(out.begin(), out.end(), name) == out.end()) {
+                out.push_back(name);
+                break;
+            }
+    }
+    return out;
+}
+
 }  // namespace rudra::app

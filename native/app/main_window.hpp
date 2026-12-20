@@ -394,6 +394,9 @@ public:
     // Help > Install the OFX plug-in for Resolve and Nuke (ofx_install_ui.cpp, 26 Nov 2026): what happened, also
     // logged; `interactive` asks first and shows it. Public for the tests.
     QString install_ofx(bool interactive = true);
+    // Help > Install the After Effects and Premiere Pro plug-in (ofx_install_ui.cpp, 20 Dec 2026): what happened, also
+    // logged; `interactive` asks first and shows it. Public for the tests.
+    QString install_adobe(bool interactive = true);
     void maybe_open_system_check();
     void refresh_check_attention();
     // The Beta 2 packages found and no longer opened (drop_beta2, at every rescan).

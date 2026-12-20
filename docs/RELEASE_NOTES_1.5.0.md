@@ -424,6 +424,16 @@ A **Queue** tab renders a list of shots, on either route.
   light in BT.1886 codes before anything else sees it. Wide-gamut SDR (P3, Rec.2020) is still flagged, not
   converted. Details: [OFX_PLUGIN.md](OFX_PLUGIN.md).
 
+## After Effects and Premiere Pro (Windows, new)
+
+- **RUDRA SDR to HDR** as an effect for After Effects and Premiere Pro: one plug-in for both, with the same settings and
+  the same picture as the OFX plug-in. In After Effects it works in 8-, 16- and 32-bit projects (HDR output needs
+  32-bit); in Premiere Pro it takes 8-bit or 32-bit float frames. Install it from **Help › Install the After Effects and
+  Premiere Pro plug-in**, which asks for an administrator to copy it into Adobe's shared plug-in folder. Then find it
+  under Effect › FXTD Studios in After Effects, or search RUDRA in Premiere Pro's Effects panel.
+- Windows packages built with Adobe's After Effects SDK carry it. The SDK cannot be shared in the repository, so
+  packages built without it, such as GitHub's, do not; macOS comes later.
+
 ## Reflection (Experimental)
 
 Reflection splits a reflection on glass from what is behind it, inside a region you give: the plug-in's Mask, or a

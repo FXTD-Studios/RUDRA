@@ -60,4 +60,24 @@ std::vector<std::string> ofx_hosts_running(const std::vector<std::string>& proce
 std::string nuke_init_line();
 bool nuke_init_has_rudra(const std::string& init_text);
 
+// ---- Help > Install the After Effects and Premiere Pro plug-in (20 Dec 2026) ----------------------------------------
+// A Windows package built with Adobe's SDK (scripts/PACKAGE_WINDOWS.ps1 -AdobeSdk) carries RUDRA.aex beside the app, in
+// adobe/. Both apps read it from Adobe's shared MediaCore folder, which needs an administrator, as the OFX folder does:
+// <Program Files>\Adobe\Common\Plug-ins\7.0\MediaCore\FXTD\RUDRA.aex. Nothing else is written: the plug-in runs on its own.
+
+// The plug-in this RUDRA carries: <app>/adobe/RUDRA.aex; empty when the package has none (no SDK at build time).
+std::filesystem::path shipped_adobe_plugin(const std::filesystem::path& app_dir);
+// Where After Effects and Premiere Pro read plug-ins on this system (RUDRA_ADOBE_PLUGIN_DIR first, for tests); empty on
+// systems without a RUDRA.aex build (macOS and Linux for now).
+std::filesystem::path system_adobe_dir();
+// The installed RUDRA.aex against the shipped one: Same when the bytes match, Older otherwise (the .aex carries no
+// version file; a different file is replaced), None when there is none.
+OfxInstalled adobe_installed(const std::filesystem::path& shipped, const std::filesystem::path& installed);
+// The command that copies `plugin` (one file) into `dest_dir` as an administrator, replacing the one there (Windows: an
+// elevated powershell.exe's arguments, as elevated_copy_command). `error_file`: where it writes why it failed.
+std::vector<std::string> elevated_file_copy_command(const std::filesystem::path& plugin, const std::filesystem::path& dest_dir,
+                                                    const std::filesystem::path& error_file);
+// After Effects, Premiere Pro and Media Encoder among running processes' names: they hold a loaded plug-in open.
+std::vector<std::string> adobe_hosts_running(const std::vector<std::string>& process_names);
+
 }  // namespace rudra::app

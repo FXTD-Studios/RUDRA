@@ -96,7 +96,12 @@ param(
     [switch]$AllowNonCommercialWeights,
     # 1.2.5: stop after the package folder is built and checked, before the ZIP and the installer.
     # release.yml signs the folder's executables (SignPath), then PACKAGE_WINDOWS_ARCHIVE.ps1 makes both.
-    [switch]$NoArchive
+    [switch]$NoArchive,
+    # 20 Dec 2026: the After Effects and Premiere Pro plug-in (native/adobe), built when Adobe's After Effects SDK is
+    # unpacked here or in tmp\native_deps\AfterEffectsSDK (its licence keeps it out of the repo, so CI builds none);
+    # Help > Install the After Effects and Premiere Pro plug-in copies it. -NoAdobe leaves it out.
+    [string]$AdobeSdk = "",
+    [switch]$NoAdobe
 )
 
 $ErrorActionPreference = "Stop"
@@ -107,6 +112,18 @@ $QtRoot = Join-Path $Deps "Qt\$QtVersion\msvc2022_64"
 $Build = Join-Path $Repo "build\native_release"
 if ($BuildDirectory) { $Build = (Resolve-Path -LiteralPath $BuildDirectory).Path }
 New-Item -ItemType Directory -Force -Path $Deps | Out-Null
+
+# 20 Dec 2026: Adobe's SDK, given or found (the folder holding Examples\Headers\AE_Effect.h).
+$AdobeSdkDir = $null
+if (-not $NoAdobe) {
+    $cands = @()
+    if ($AdobeSdk) { $cands += $AdobeSdk }
+    $cands += (Join-Path $Deps "AfterEffectsSDK\AfterEffectsSDK"), (Join-Path $Deps "AfterEffectsSDK")
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path (Join-Path $c "Examples\Headers\AE_Effect.h"))) { $AdobeSdkDir = (Resolve-Path $c).Path; break }
+    }
+    if ($AdobeSdk -and -not $AdobeSdkDir) { Write-Host "FAILED: -AdobeSdk $AdobeSdk holds no Examples\Headers\AE_Effect.h" -ForegroundColor Red; exit 1 }
+}
 
 function Say($m) { Write-Host "`n== $m" -ForegroundColor Cyan }
 function Fail($m) { Write-Host "FAILED: $m" -ForegroundColor Red; exit 1 }
@@ -306,13 +323,17 @@ if (-not $SkipBuild) {
         $OcioFlags = @("-DRUDRA_WITH_OCIO=ON", "-DOpenColorIO_DIR=$OcioRoot\lib\cmake\OpenColorIO")
     }
     Reset-StaleCMakeCache $Build $tc.Generator
+    $AdobeFlags = if ($AdobeSdkDir) { @("-DRUDRA_BUILD_ADOBE=ON", "-DRUDRA_AE_SDK_DIR=$AdobeSdkDir") } else { @("-DRUDRA_BUILD_ADOBE=OFF") }
+    Write-Host ("After Effects and Premiere Pro plug-in: " + $(if ($AdobeSdkDir) { "built with the SDK in $AdobeSdkDir" } else { "not built (no Adobe SDK)" }))
     $testsFlag = if ($Tests) { "ON" } else { "OFF" }
     & $cmake -S native -B $Build -G $tc.Generator -A x64 `
         "-DRUDRA_BUILD_TESTS=$testsFlag" -DRUDRA_BUILD_CLI=ON -DRUDRA_BUILD_APP=ON -DRUDRA_BUILD_RENDER=ON `
         -DRUDRA_WITH_ONNXRUNTIME=ON "-DONNXRUNTIME_ROOT=$OrtRoot" -DRUDRA_WITH_LIBTORCH=OFF `
-        -DRUDRA_WITH_OPENCV=ON "-DOpenCV_DIR=$CvConfigDir" "-DCMAKE_PREFIX_PATH=$QtRoot" @OcioFlags -DRUDRA_BUILD_OFX=ON -DRUDRA_OPENEXR_FETCH=ON
+        -DRUDRA_WITH_OPENCV=ON "-DOpenCV_DIR=$CvConfigDir" "-DCMAKE_PREFIX_PATH=$QtRoot" @OcioFlags -DRUDRA_BUILD_OFX=ON -DRUDRA_OPENEXR_FETCH=ON `
+        @AdobeFlags
     if ($LASTEXITCODE -ne 0) { Fail "cmake configure" }
     $targets = @("RUDRA", "rudra-native", "rudra_ofx_plugin")   # 26 Nov 2026: the OFX plug-in, installed from Help
+    if ($AdobeSdkDir) { $targets += "rudra_adobe_plugin" }        # 20 Dec 2026: RUDRA.aex, installed from Help
     if ($Tests) { $targets += "rudra_app_tests" }
     & $cmake --build $Build --config Release --parallel --target $targets
     if ($LASTEXITCODE -ne 0) { Fail "build" }
@@ -360,6 +381,16 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Out "ofx\nuke") | Out-Null
 Copy-Item $OfxBundle (Join-Path $Out "ofx") -Recurse -Force
 Copy-Item native\ofx\nuke\* (Join-Path $Out "ofx\nuke") -Force
 Invoke-Sign @((Join-Path $Out "RUDRA.exe"), (Join-Path $Out "rudra-native.exe"), (Join-Path $Out "ofx\RUDRA.ofx.bundle\Contents\Win64\RUDRA.ofx"))
+# 20 Dec 2026: the After Effects and Premiere Pro plug-in, beside the app (adobe\RUDRA.aex), when it was built.
+$Aex = Join-Path $Build "adobe\Release\RUDRA.aex"
+if ($AdobeSdkDir -and $SkipBuild -and -not (Test-Path $Aex)) {
+    Write-Host "No RUDRA.aex in $Build (built without the SDK): this package carries no After Effects and Premiere Pro plug-in"
+} elseif ($AdobeSdkDir) {
+    if (-not (Test-Path $Aex)) { Fail "not built: $Aex (rudra_adobe_plugin)" }
+    New-Item -ItemType Directory -Force -Path (Join-Path $Out "adobe") | Out-Null
+    Copy-Item $Aex (Join-Path $Out "adobe") -Force
+    Invoke-Sign @((Join-Path $Out "adobe\RUDRA.aex"))
+}
 # Qt and its plugins beside the executables.
 & (Join-Path $QtRoot "bin\windeployqt.exe") --release --no-translations (Join-Path $Out "RUDRA.exe")
 if ($LASTEXITCODE -ne 0) { Fail "windeployqt" }

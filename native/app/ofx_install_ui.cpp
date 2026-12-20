@@ -228,4 +228,63 @@ QString MainWindow::install_ofx(bool interactive) {
                   true);
 }
 
+// Help > Install the After Effects and Premiere Pro plug-in (20 Dec 2026, ofx_install.hpp): RUDRA.aex from the package's
+// adobe/ folder into Adobe's shared MediaCore folder, as an administrator. The plug-in reads nothing of RUDRA's.
+QString MainWindow::install_adobe(bool interactive) {
+    const QString app_env = qEnvironmentVariable("RUDRA_ADOBE_APP_DIR");   // tests: a package's adobe/ folder
+    const fs::path app_dir = to_path(app_env.isEmpty() ? QCoreApplication::applicationDirPath() : app_env);
+    const fs::path plugin = shipped_adobe_plugin(app_dir);
+    const QString title = QStringLiteral("After Effects and Premiere Pro plug-in");
+    auto finish = [&](const QString& text, bool ok) {
+        log("Adobe plug-in: " + text);
+        if (interactive) {
+            if (ok) QMessageBox::information(this, title, text);
+            else QMessageBox::warning(this, title, text);
+        }
+        return text;
+    };
+    const fs::path dest = system_adobe_dir();
+    if (dest.empty()) return finish(QStringLiteral("The After Effects and Premiere Pro plug-in is built for Windows only for now."), false);
+    if (plugin.empty())
+        return finish(QStringLiteral("This RUDRA carries no After Effects and Premiere Pro plug-in (a package carries it when it "
+                                     "was built with Adobe's SDK: scripts\\PACKAGE_WINDOWS.ps1 -AdobeSdk)."),
+                      false);
+    if (const auto hosts = adobe_hosts_running(process_names()); !hosts.empty()) {
+        QStringList h;
+        for (const auto& n : hosts) h << QString::fromStdString(n);
+        return finish(QStringLiteral("Close %1 first: an Adobe app that has the plug-in loaded keeps it locked.").arg(h.join(", ")), false);
+    }
+    const fs::path installed = dest / "RUDRA.aex";
+    const OfxInstalled state = adobe_installed(plugin, installed);
+    if (state == OfxInstalled::Same)
+        return finish(QStringLiteral("This RUDRA's plug-in is already in %1. In After Effects: Effect › FXTD Studios › RUDRA SDR "
+                                     "to HDR; in Premiere Pro: search RUDRA in the Effects panel.").arg(from_path(dest)),
+                      true);
+    if (interactive) {
+        const QString what = state == OfxInstalled::None ? QStringLiteral("Install RUDRA SDR to HDR for After Effects and Premiere Pro into %1?")
+                                                         : QStringLiteral("Replace the RUDRA plug-in in %1 with this RUDRA's?");
+        if (QMessageBox::question(this, title,
+                                  what.arg(from_path(dest)) +
+                                      QStringLiteral("\n\nYour computer asks for an administrator to copy it. Close After Effects, "
+                                                     "Premiere Pro and Media Encoder first."),
+                                  QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+            return {};
+    }
+    std::error_code ec;
+    if (writable(dest)) {
+        fs::copy_file(plugin, installed, fs::copy_options::overwrite_existing, ec);
+        if (ec) return finish(QStringLiteral("Could not copy the plug-in into %1: %2").arg(from_path(dest), QString::fromStdString(ec.message())), false);
+    } else {
+        const fs::path err = fs::temp_directory_path(ec) / "rudra_adobe_install_error.txt";
+        if (const QString failed = run_elevated(elevated_file_copy_command(plugin, dest, err), err); !failed.isEmpty())
+            return finish(QStringLiteral("The plug-in was not installed: %1.").arg(failed), false);
+    }
+    if (adobe_installed(plugin, installed) != OfxInstalled::Same)
+        return finish(QStringLiteral("The plug-in is not in %1 after the copy.").arg(from_path(dest)), false);
+    return finish(QStringLiteral("RUDRA SDR to HDR is in %1. Start After Effects or Premiere Pro (again, if one was open): "
+                                 "in After Effects, Effect › FXTD Studios › RUDRA SDR to HDR, in a 32-bit project for HDR; in "
+                                 "Premiere Pro, search RUDRA in the Effects panel.").arg(from_path(dest)),
+                  true);
+}
+
 }  // namespace rudra::app

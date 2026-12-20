@@ -138,6 +138,8 @@ const std::vector<ActionSpec> kActions = {
     {"open-log-folder", "Open log folder", "", "", O::Native, E::Always, ""},
     // 26 Nov 2026: the OFX plug-in the package carries, into Resolve and Nuke (app/ofx_install.hpp).
     {"install-ofx", "Install the OFX plug-in for Resolve and Nuke…", "", "", O::Native, E::Always, ""},
+    // 20 Dec 2026: the After Effects and Premiere Pro plug-in a Windows package built with Adobe's SDK carries.
+    {"install-adobe", "Install the After Effects and Premiere Pro plug-in…", "", "", O::Native, E::Always, ""},
     // 26 Oct 2026: the learned ACES 2.0 model's masters (app/aces_master.hpp).
     {"aces-master", "Learned ACES 2.0 master…", "", "", O::Native, E::Always, "Ctrl+Shift+E"},
     // 28 Oct 2026: the batch queue (app/batch_queue.hpp).
@@ -174,7 +176,7 @@ const std::vector<MenuSpec> kMenus = {
       "-", "still-grab", "still-compare", "-", "colour-management"}},
     {"Window", {"rail-left", "rail-right", "scopes", "-", "zoom-fit", "zoom-actual"}},
     {"Help",
-     {"getting-started", "user-guide", "-", "shortcuts", "about", "first-run", "system-check", "install-ofx", "-", "check-updates", "auto-updates", "open-log-folder"}},
+     {"getting-started", "user-guide", "-", "shortcuts", "about", "first-run", "system-check", "install-ofx", "install-adobe", "-", "check-updates", "auto-updates", "open-log-folder"}},
 };
 
 // The keydown handler: the map, then Space, 1 to 4 and W, which it tests on
