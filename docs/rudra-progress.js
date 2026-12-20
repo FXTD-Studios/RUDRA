@@ -1,23 +1,23 @@
 window.rudraProgress = {
-  "updated": "19 Dec 2026",
+  "updated": "20 Dec 2026",
   "release": "On hold",
   "latest": "RC1",
-  "next": "Windows RC1 run",
-  "title": "RC1 build, CI and packaging checks",
-  "detail": "Seven release blockers fixed and verified on Linux (macOS build, Qt 6-hour hang, torch 2.16 export break, evidence tests in CI, QA goldens off the reference PC, comma-locale numbers in the Mac/Linux app, CLI version). Picture paused by the owner, to be fixed later. G14 and G07 moved to after 1.5. Next: tmp\\claude_rc1\\RUN_ALL_WINDOWS_RC1.cmd on the workstation, then the owner pushes for three-OS CI.",
-  "source": "RC1_STATUS_2026-12-19.md",
+  "next": "Verify RC1 on clean systems and in licensed hosts",
+  "title": "RC1 Windows application audit",
+  "detail": "Reopened queues match direct delivery. The Windows viewer, learned preview restart and Undo were exercised with real inputs. Windows setup was rehearsed without changing system integration. Clean machines, licensed hosts and release CI remain open. Picture work remains paused.",
+  "source": "RC1_APP_AUDIT_2026-12-20.md",
   "metrics": [
     [
-      "7",
-      "RC1 blockers fixed (Linux-verified)"
+      "736 + 105",
+      "Native and conform tests passed"
     ],
     [
-      "2261 / 2256",
-      "Python 3.13 / 3.10 passed, 0 failed"
+      "332 + 1",
+      "Windows app tests passed, including the separate clip test"
     ],
     [
-      "333 / 333",
-      "App tests with still decode"
+      "16 / 16",
+      "Partial colour checks passed"
     ]
   ],
   "sections": {
@@ -26,8 +26,8 @@ window.rudraProgress = {
         "RC1",
         "Build, CI and packaging",
         "Testing",
-        "Fixes in tmp\\claude_rc1\\rc1_fixes_5bca17fd.patch (not committed). Linux: native 824/825, app 333/333, Python 3.13 2261 and 3.10 2256 passed. Waiting: Windows run (QA exit 8, app tests, installer, package check), then three-OS CI after the owner's push.",
-        "RC1_STATUS_2026-12-19.md"
+        "Windows application checks cover Queue, Check, cancellation, Fit, playback, full screen, restart, Undo and delivery. Retest the release revision on all three systems.",
+        "RC1_APP_AUDIT_2026-12-20.md"
       ],
       [
         "G02",
@@ -178,14 +178,15 @@ window.rudraProgress = {
         "G08",
         "Check and Queue",
         "Testing",
-        "Windows native and offscreen checks passed. Five model stand-in tests skipped. Cross-platform CI open. RC1: app suite 333/333 on Linux after the hang fix; Windows app tests and installer run pending."
+        "Windows app and desktop viewer exercised. The real CPU ONNX restart and Undo test and the Windows stand-in engine tests passed. Verify the release revision in CI.",
+        "RC1_APP_AUDIT_2026-12-20.md"
       ],
       [
         "G15",
         "Colour metadata",
         "Testing",
-        "Use an explicit lossy_source for matched direct and batch grades. Automatic selection still differs on H.264.",
-        "../reports/h0/validation_1217/parity.json"
+        "All three lossy_source settings now match on partially tagged H.264. Both routes passed the 16 colour checks. Missing values need explicit consent in the desktop app.",
+        "RC1_APP_AUDIT_2026-12-20.md"
       ],
       [
         "G11",
@@ -197,14 +198,15 @@ window.rudraProgress = {
         "G12",
         "QA overhead",
         "Testing",
-        "One-second QA timing passed at 4.3% HD and 3.5% UHD. Long-shot memory and cancellation remain.",
-        "VALIDATION_1_5_2026-12-17.md"
+        "Repeated 48-frame exports with QA off, on, on, off. Measured overhead was 2.31% HD and 9.53% UHD. Longer shots on a quiet workstation remain open.",
+        "RC1_APP_AUDIT_2026-12-20.md"
       ],
       [
         "G13",
         "Render speed",
         "Testing",
-        "Repeat matched runs and confirm identical image bytes and metadata."
+        "All four exports per size matched file hashes, decoded samples and light levels at HD and UHD. Sustained profiling remains open.",
+        "RC1_APP_AUDIT_2026-12-20.md"
       ],
       [
         "G14",
@@ -627,8 +629,9 @@ window.rudraProgress = {
       [
         "P03",
         "Clean installations",
-        "Pending",
-        "Verify app and installer builds on Windows, Linux and macOS."
+        "Testing",
+        "Rehearsed a Windows file upgrade from 1.3.2 and rollback in isolation. Verify 1.3.3 project migration, system integration and clean installations on all three systems.",
+        "RC1_APP_AUDIT_2026-12-20.md"
       ],
       [
         "P04",

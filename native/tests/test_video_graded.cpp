@@ -49,6 +49,17 @@ MasterRequest analytic(double ev) {
 
 }  // namespace
 
+TEST(VideoGraded, AStoredGradePreservesExplicitFalseAndUnknown) {
+    auto saved = video_grade_json(analytic(0.0));
+    auto grade = video_grade_from_json(saved, "no-probe-needed.mp4");
+    ASSERT_TRUE(grade);
+    EXPECT_FALSE(grade->lossy_source);
+    EXPECT_EQ(grade->source_curve, "unknown");
+    EXPECT_FALSE(video_grade_from_json("{", kClip));
+    EXPECT_FALSE(video_grade_from_json(R"({"lossy_source":"false"})", kClip));
+    EXPECT_FALSE(video_grade_from_json(R"({"rudra_project":1})", kClip));
+}
+
 TEST(VideoGraded, AnAnalyticExportRunsNoModelAndCarriesTheGrade) {
     if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
     const fs::path dir = fresh("analytic");
@@ -183,6 +194,8 @@ TEST(VideoGraded, AnAnalyticQueueNeedsNoPackage) {
     const auto rep = read_json(dir / "out.mp4.json");
     EXPECT_EQ(rep["reconstruction"], "analytic (no model)");
     EXPECT_EQ(rep["grade_file"], fs::weakly_canonical(settings).string());
+    EXPECT_EQ(rep["source_curve"], "bt1886");
+    EXPECT_EQ(rep["lossy_source"], true);
 }
 
 // Temporal consistency (10 Oct 2026): the anchor's hold is a median and moves

@@ -304,6 +304,10 @@ void ExportSheet::refresh() {
     const QString shot = frames.empty() ? QStringLiteral("no shot") : w_->shot_title();
     title_->setText("Export " + shot);
     sub_->setText(QStringLiteral("%1 frame%2 loaded").arg(frames.size()).arg(frames.size() == 1 ? "" : "s"));
+    if (!frames.empty() && is_video_format(picked_)) {
+        const auto& curve = w_->session().grade.source;
+        sub_->setText(sub_->text() + QStringLiteral(" · full shot · ") + QString::fromStdString(curve));
+    }
     const QString dir = w_->findChild<QLineEdit*>("renderDir")->text().trimmed();
     const QString name = w_->findChild<QLineEdit*>("renderName")->text().trimmed();
     const bool prores = is_prores(picked_);

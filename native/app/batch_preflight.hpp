@@ -26,6 +26,7 @@ struct BatchPreflightItem {
     bool missing_source = false;
     QString source_display;         // the job's: bt1886, srgb or gamma22
     QString suggested_display;      // what the shot's tags suggest; "" = no suggestion
+    bool unsupported_range = false;
 };
 
 struct BatchPreflightDrive {

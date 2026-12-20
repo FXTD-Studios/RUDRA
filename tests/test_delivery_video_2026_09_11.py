@@ -111,22 +111,17 @@ def test_prores_states_its_colour_in_both_places_when_the_build_allows(target, t
 @needs_ffmpeg
 @pytest.mark.parametrize("target", ["prores422hq", "prores4444"])
 def test_prores_with_unwritten_frame_headers_is_refused(target, tmp_path):
-    """prores_ks leaves the frame headers unspecified unless they are written.
-
-    This is the failure the frame-header check exists for: the file encodes,
-    plays, and claims nothing about its colour.
-    """
+    """An unspecified frame header fails even when the MOV atom is correct."""
     from rudra.delivery import video as video_mod
-    monkey = video_mod._ffmpeg_supports
-    try:
-        # Pretend this build has no prores_metadata filter, which is exactly
-        # what an older ffmpeg looks like.
-        video_mod._ffmpeg_supports = (
-            lambda kind, name, flag: False if name == "prores_metadata" else monkey(kind, name, flag))
-        with pytest.raises(EncodeError, match="frame header"):
-            encode_sequence(frames(2), tmp_path / "bare", target=target)
-    finally:
-        video_mod._ffmpeg_supports = monkey
+    # Newer encoders copy the filter's colour tags even without prores_metadata.
+    # Set the first frame's three colour fields to "unspecified" explicitly.
+    out = encode_sequence(frames(2), tmp_path / "bare", target=target)
+    data = bytearray(out.read_bytes())
+    start = data.index(b"icpf") + 4 + 14
+    data[start:start + 3] = b"\x02\x02\x02"
+    out.write_bytes(data)
+    with pytest.raises(EncodeError, match="frame header"):
+        video_mod._verify_tags(out, target)
 
 
 @needs_ffmpeg

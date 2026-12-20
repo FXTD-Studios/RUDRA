@@ -74,6 +74,8 @@ param(
     [switch]$NoInstaller,
     [switch]$NoModels,
     [string]$BuildDirectory = "",
+    # Rehearse a release without replacing a prior installer, ZIP or staged tree.
+    [switch]$Isolated,
     [switch]$InstallBuildTools,
     [switch]$NoFfmpeg,
     [string]$FfmpegVersion = "8.1.2",
@@ -363,6 +365,9 @@ $Version = (Get-Item $App).VersionInfo.ProductVersion
 if (-not $Version) { Fail "RUDRA.exe has no version resource" }
 $Name = "RUDRA-$Version-windows-x64"
 $Out = Join-Path $Repo "dist\beta\$Name"
+if ($Isolated) {
+    $Out = Join-Path $Repo ("dist\rehearsal\" + [guid]::NewGuid().ToString('N') + "\$Name")
+}
 if ($NoModels) {
     # A new staging parent for every analytic build: never replace a beta.
     $Out = Join-Path $Repo ("dist\analytic\" + [guid]::NewGuid().ToString('N') + "\$Name")
@@ -509,6 +514,10 @@ if ($FfDir) {
 }
 
 Say "Check the package runs from where it is"
+$versionText = & (Join-Path $Out "rudra-native.exe") version
+if ($LASTEXITCODE -ne 0 -or -not "$versionText".StartsWith("rudra-native $Version ")) {
+    Fail "CLI and app versions differ: $versionText, expected $Version"
+}
 if ($BundleModels) {
     $pkg = Get-ChildItem $OutModels -Directory | Where-Object { Test-Path (Join-Path $_.FullName "manifest.json") } | Select-Object -First 1
     & (Join-Path $Out "rudra-native.exe") info $pkg.FullName | Out-Null

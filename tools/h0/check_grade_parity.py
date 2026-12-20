@@ -1,4 +1,4 @@
-"""Reproduce implicit grade divergence and check both explicit choices."""
+"""Compare effective settings and decoded video, including old queues with omitted defaults."""
 import hashlib
 import json
 from pathlib import Path
@@ -28,9 +28,17 @@ def run(root):
             meta = json.loads(Path(str(dst)+".json").read_bytes())
             if meta["input_contract"] != FIELDS or not meta["qc"]["passed"] or meta["timing"]["frames"] != 4:
                 raise ValueError(stem)
-            rows[stem] = dict(sha256=pixels(dst),clean_skies=meta.get("clean_skies"))
-    parity = {key: rows["video_"+key]["sha256"] == rows["batch_"+key]["sha256"]
+            rows[stem] = dict(sha256=pixels(dst), clean_skies=meta["clean_skies"],
+                              source_curve=meta["source_curve"], lossy_source=meta["lossy_source"],
+                              max_cll=meta["max_cll"], max_fall=meta["max_fall"],
+                              temporal_smoothing=meta["temporal_smoothing"])
+    parity = {key: rows["video_"+key] == rows["batch_"+key]
               for key in ("auto","false","true")}
+    parity["codec_default"] = (rows["video_auto"] == rows["video_true"]
+                               and rows["video_true"]["lossy_source"] is True
+                               and rows["video_false"]["lossy_source"] is False
+                               and rows["video_true"]["sha256"] != rows["video_false"]["sha256"])
+    parity["curve"] = all(r["source_curve"] == base["source_curve"] for r in rows.values())
     return dict(cli=hashlib.sha256(CLI.read_bytes()).hexdigest(), input=hashlib.sha256(src.read_bytes()).hexdigest(),
                 tags=tags, grade=base, rows=rows, parity=parity)
 

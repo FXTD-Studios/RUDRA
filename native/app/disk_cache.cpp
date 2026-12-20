@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -125,7 +126,7 @@ RUDRA_F16C_FN void to_halves_f16c(const float* in, std::uint16_t* out, std::size
     const __m256 k = _mm256_set1_ps(scale);
     for (; i + 8 <= n; i += 8)
         _mm_storeu_si128(reinterpret_cast<__m128i*>(out + i),
-                         _mm256_cvtps_ph(_mm256_mul_ps(_mm256_loadu_ps(in + i), k), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC));
+                         _mm256_cvtps_ph(_mm256_mul_ps(_mm256_loadu_ps(in + i), k), _MM_FROUND_TO_NEAREST_INT));
     for (; i < n; ++i) out[i] = float_to_half(in[i] * scale);
 }
 RUDRA_F16C_FN void to_floats_f16c(const std::uint16_t* in, float* out, std::size_t n, float scale) {
@@ -215,6 +216,7 @@ DiskFrameCache::~DiskFrameCache() {
     }
     wcv_.notify_all();
     rcv_.notify_all();
+    idle_cv_.notify_all();
     if (writer_.joinable()) writer_.join();
     for (auto& t : readers_)
         if (t.joinable()) t.join();
@@ -393,11 +395,14 @@ std::optional<CachedFrame> DiskFrameCache::read(const QString& id, int index) co
         return std::nullopt;
     const std::size_t px = std::size_t(h.width) * std::size_t(h.height);
     const std::size_t planes = 3 + ((h.flags & kBase) ? 3 : 0) + ((h.flags & kSdr) ? 3 : 0) + ((h.flags & kCodes) ? 1 : 0);
+    // Reject partial or incompatible frames before allocating the payload.
+    if ((h.flags & ~(kBase | kSdr | kCodes)) || in.size() != qint64(sizeof(h) + planes * px * 2)) return std::nullopt;
     std::vector<std::uint16_t> data(planes * px);
     if (in.read(reinterpret_cast<char*>(data.data()), qint64(data.size() * 2)) != qint64(data.size() * 2)) return std::nullopt;
     float ls = 0;
     std::memcpy(&ls, &h.reserved[0], 4);
-    if (!(ls > 0)) ls = kNits;
+    if (ls == 0) ls = kNits;   // old headers left this field zero
+    if (!std::isfinite(ls) || ls < 0) return std::nullopt;
     std::size_t at = 0;
     auto planes_of = [&](float scale) {
         PlanarBuffer b(3, h.height, h.width);
@@ -443,10 +448,13 @@ void DiskFrameCache::forget(const QString& id, int index) {
     QFile::remove(QString(path_of(id, index)).replace(QStringLiteral(".rfc"), QStringLiteral(".json")));
 }
 
-void DiskFrameCache::cancel_reads() {
+void DiskFrameCache::cancel_reads(const QString& id) {
     std::lock_guard lk(mu_);
-    for (const Read& r : reads_) reading_.erase({r.id, r.index});
-    reads_.clear();
+    std::erase_if(reads_, [&](const Read& r) {
+        if (r.id != id) return false;
+        reading_.erase({r.id, r.index});
+        return true;
+    });
 }
 
 void DiskFrameCache::reader_loop() {

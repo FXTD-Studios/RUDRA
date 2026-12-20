@@ -117,7 +117,8 @@ Result<VideoProbe> probe_video(const fs::path& file, rudra::stop_token stop, con
     if (!streams) return streams.error();
     auto frames = run_tool({exe, "-v", "error", "-show_streams", "-show_format", "-select_streams", "v:0",
                             "-show_frames", "-show_entries",
-                            "frame=best_effort_timestamp_time,duration_time,pkt_duration_time,width,height:frame_side_data",
+                            "frame=best_effort_timestamp_time,duration_time,pkt_duration_time,width,height,"
+                            "color_transfer,color_primaries,color_space,color_range:frame_side_data",
                             "-of", "json", path}, stop);
     if (!frames) return frames.error();
     auto parsed = parse_video_probe(*streams, *frames);

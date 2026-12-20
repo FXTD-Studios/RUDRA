@@ -34,6 +34,7 @@
 #include "widgets.hpp"
 #include <QPushButton>
 #include "video_queues.hpp"
+#include "export_confirmation.hpp"
 #include "rudra/core/composite.hpp"
 #include "rudra/deliver/master.hpp"
 #include "rudra/engine/master_job.hpp"
@@ -214,12 +215,30 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
     if (from_sheet && export_format != QLatin1String("exr") && shot.kind != "movie")
         return refuse(QStringLiteral("A movie from a folder of frames renders from the Export sheet itself."));
     const bool analytic = from_sheet || !deliver_aces();
+    DeliverChoice choice = deliver_;
+    if (!from_sheet && choice.output == "movie") {
+        if (shot.kind == "still") return refuse(QStringLiteral("A movie needs a movie or a folder of frames. Choose Still."));
+        const auto effective = deliver_effective();
+        if (!confirm_movie_transfer(this, choice, effective)) return refuse(QStringLiteral("Movie export cancelled."));
+        choice = effective;
+    }
+    QJsonObject overrides;
     QString request;
     if (analytic) {
         if (!from_sheet && deliver_learned_wanted())
             return refuse(QStringLiteral("The learned ACES 2.0 model is not ready: load it, or choose Analytic on the Deliver tab."));
         if (session_.grade.headroom_policy != HeadroomPolicy::Disabled)
             return refuse(QStringLiteral("Keep super-whites renders on its own: turn it off to add this shot to the queue."));
+        const bool movie = from_sheet ? export_format != "exr" : deliver_.output == "movie";
+        if (movie && shot.kind == "movie" && shot_video_->stream) {
+            VideoArgs input;
+            if (!confirm_movie_input(this, *shot_video_->stream, input))
+                return refuse(QStringLiteral("Export cancelled. No colour assumptions were saved."));
+            if (input.input_transfer != "auto") overrides["transfer"] = QString::fromStdString(input.input_transfer);
+            if (input.input_primaries != "auto") overrides["primaries"] = QString::fromStdString(input.input_primaries);
+            if (input.input_matrix != "auto") overrides["matrix"] = QString::fromStdString(input.input_matrix);
+            if (input.input_range != "auto") overrides["range"] = QString::fromStdString(input.input_range);
+        }
         MasterRequest mq = master_request();
         mq.mattes = deliver_effective().mattes;
         mq.brackets = deliver_effective().brackets;
@@ -231,9 +250,8 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
             if (auto w = write_mask_set(file, *mq.masks); !w) return refuse(QString::fromStdString(w.error().message));
             mq.masks_file = file.string();
         }
-        request = QString::fromStdString(master_request_json(mq));
+        request = QString::fromStdString(shot.kind == "movie" ? video_grade_json(mq) : master_request_json(mq));
     }
-    DeliverChoice choice = deliver_;
     if (from_sheet) {   // the sheet's export, not the Deliver tab's output
         choice.source = "analytic";
         choice.ai_fill = false;
@@ -244,9 +262,12 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
                            {aces_trims_.strength, aces_trims_.saturation, aces_trims_.peak_nits, aces_trims_.exposure_ev, aces_trims_.contrast});
     if (BatchJob* j = q.find(ids.front())) {   // the conform's timecode and reel, as the Deliver tab has them
         j->analytic = analytic;
+        j->choice.source = analytic ? "analytic" : "aces";
         j->request = request;
+        j->steady = steady_;
+        j->input_overrides = overrides;
         if (from_sheet && export_format != QLatin1String("exr")) j->movie_format = export_format;
-        if (deliver_.output == "still" && shot.kind == "movie") j->first = j->last = current_;
+        if (choice.output == "still" && shot.kind == "movie") j->first = j->last = current_;
         j->timecode = render_timecode();
         j->reel = render_reel();
         j->source_display = aces_source_display_;
@@ -267,7 +288,12 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         return std::function<void()>{};
     };
 #ifdef RUDRA_HAVE_STILL_DECODE
-    auto parsed = master_request_from_json(j.request.toStdString());
+    if (j.shot.sources.empty()) return refuse(QStringLiteral("The job has no source."));
+    const bool export_movie = j.shot.kind == "movie" && j.choice.output == "movie";
+    if (export_movie && j.first >= 0)
+        return refuse(QStringLiteral("Analytic movies export the full shot. Clear the frame range or choose an EXR sequence."));
+    auto parsed = export_movie ? video_grade_from_json(j.request.toStdString(), j.shot.sources.front())
+                               : master_request_from_json(j.request.toStdString());
     if (!parsed) return refuse(QStringLiteral("Its settings could not be read: ") + QString::fromStdString(parsed.error().message));
     MasterRequest q = *parsed;
     q.analytic = true;
@@ -299,38 +325,53 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         const bool prores = format.startsWith(QStringLiteral("prores")), mov16 = format == QLatin1String("rgb16mov");
         const QString ext = format == QLatin1String("ffv1rgb16") ? QStringLiteral(".mkv") : prores || mov16 ? QStringLiteral(".mov") : QStringLiteral(".mp4");
         std::error_code ec;
-        fs::create_directories(shot_dir, ec);
+        if (!fs::create_directories(shot_dir, ec))
+            return refuse(QStringLiteral("Cannot create a new render folder: ") + folder);
         const fs::path output = shot_dir / to_path(name + ext);   // <shot>/<shot>.mov
         fs::path grade = output;
         grade += ".settings.json";
         {
             std::ofstream gf(grade, std::ios::binary);
-            gf << master_request_json(q) << "\n";
+            gf << video_grade_json(q) << "\n";
+            gf.close();
             if (!gf) return refuse(QStringLiteral("Could not write its settings beside the movie."));
         }
-        auto queue = write_export_queue(j.shot.sources.front(), output, {}, format.toStdString(), grade, std::nullopt);
+        VideoArgs input;
+        input.input_transfer = j.input_overrides.value("transfer").toString("auto").toStdString();
+        input.input_primaries = j.input_overrides.value("primaries").toString("auto").toStdString();
+        input.input_matrix = j.input_overrides.value("matrix").toString("auto").toStdString();
+        input.input_range = j.input_overrides.value("range").toString("auto").toStdString();
+        auto queue = write_export_queue(j.shot.sources.front(), output, {}, format.toStdString(), grade,
+                                        j.steady ? kShotHoldSeconds : 0.0, input);
         if (!queue) return refuse(QString::fromStdString(queue.error().message));
         j.out = from_path(output);
         queues_->run({*queue, (j.shot.title + QStringLiteral(" \u2192 ") + format).toStdString()}, queue_options());
         const fs::path qpath = *queue;
         auto timer = std::make_shared<QPointer<QTimer>>(new QTimer(this));
         (*timer)->setInterval(500);
-        connect(*timer, &QTimer::timeout, this, [self, qpath, progress, done, timer, out = j.out] {
+        auto removed = std::make_shared<bool>(false);
+        connect(*timer, &QTimer::timeout, this, [self, qpath, progress, done, timer, removed, out = j.out] {
             if (!self) return;
+            const bool active = self->queues_->active(qpath);
             const QueueJobState s = read_queue_state(qpath);
             progress(s.frames_done, s.frames_total);
             const bool ended = s.status == "complete" || s.status == "failed" || s.status == "interrupted";
-            if (!ended) return;
+            if (!ended && active) return;
             if (*timer) (*timer)->deleteLater();
+            // Waiting jobs have no state file. A runner can also fail before it creates one.
+            if (!ended) {
+                if (*removed) done(QJsonObject{{"ok", true}, {"cancelled", true}});
+                else done(QJsonObject{{"ok", false}, {"error", "The export ended without a final queue state."}});
+                return;
+            }
             QJsonObject reply{{"ok", s.status != "failed"}, {"cancelled", s.status == "interrupted"},
                               {"frames", s.frames_done}, {"out", out}};
             if (s.status == "failed") reply.insert("error", QString::fromStdString(s.error.empty() ? std::string("the export failed") : s.error));
             done(reply);
         });
         (*timer)->start();
-        return [self, qpath] {
-            if (self && self->queues_ && self->queues_->current() == qpath) self->queues_->stop();
-            else if (self && self->queues_) self->queues_->forget(qpath);
+        return [self, qpath, removed] {
+            if (self && self->queues_ && self->queues_->cancel(qpath)) *removed = true;
         };
     }
 

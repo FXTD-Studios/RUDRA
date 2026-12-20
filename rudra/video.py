@@ -709,11 +709,16 @@ def convert_video(args, progress=None):
     return 0
 
 
-def add_arguments(parser):
+def add_arguments(parser, *, native_grade=False):
     parser.add_argument('input',type=Path)
     parser.add_argument('--output',type=Path,required=True)
     parser.add_argument('--checkpoint',type=Path,required=True)
-    parser.add_argument('--format',choices=list(PROFILES),default='hdr10',help='Delivery preset; ProRes uses PQ and requires MOV')
+    formats = list(PROFILES)
+    if native_grade:
+        # Only jobs with an app grade are handed to the native encoder.
+        formats.extend(['ffv1rgb16', 'rgb16mov', 'prores422hq_acescct', 'prores422hq_logc4',
+                        'prores4444_acescct', 'prores4444_logc4'])
+    parser.add_argument('--format',choices=formats,default='hdr10',help='Delivery preset; ProRes uses PQ and requires MOV')
     parser.add_argument('--alpha-mode',choices=['straight'],help='Required declaration for alpha input; unpremultiply before conversion')
     parser.add_argument('--device',default='cpu',help='cpu (default) or cuda; choose explicitly when training shares the GPU')
     parser.add_argument('--input-transfer',choices=['auto','srgb','rec709','gamma22','gamma24'],default='auto')

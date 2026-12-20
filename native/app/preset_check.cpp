@@ -205,10 +205,8 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
     auto finish = [&]() {
         report["verdict"] = all ? "GRABBED" : "FAIL";
         QSaveFile f(a.report);
-        if (f.open(QIODevice::WriteOnly)) {
-            f.write(QJsonDocument(report).toJson());
-            f.commit();
-        }
+        const auto data = QJsonDocument(report).toJson();
+        if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit()) return 1;
         std::printf("  => %s (%s)\n", all ? "GRABBED" : "FAIL", qPrintable(a.report));
         return all ? 0 : 1;
     };
@@ -228,9 +226,18 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
         all = false;
         return finish();
     }
-    for (int guard = 0; w.current_index() < a.frame && guard < a.frame + 2; ++guard) w.run("next");
-    wait_for([&] { return w.presented_index() == w.current_index(); }, a.timeout_ms);
-    report["frame_shown"] = w.current_index();
+    auto fail = [&](const QString& why) {
+        report["problem"] = why;
+        all = false;
+        return finish();
+    };
+    report["frame_count"] = int(w.frame_count());
+    if (a.frame < 0 || std::size_t(a.frame) >= w.frame_count()) return fail("frame outside the movie");
+    auto presented = [&](int index) {
+        return wait_for([&] {
+            return w.current_index() == index && w.presented_index() == index && w.frame_sdr() && !w.frame_proxy();
+        }, a.timeout_ms);
+    };
     auto* v = w.viewer();
     w.showNormal();
     w.raise();
@@ -241,6 +248,38 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
         all = false;
         return finish();
     }
+    if (a.playback) {
+        w.run("first");
+        if (!presented(0)) return fail("first frame did not decode");
+        w.set_playback_realtime(false);
+        w.run("play");
+        // The next tick invalidates presented_index while its successor decodes. Count successful deliveries.
+        const bool advanced = wait_for([&] { return w.playback_stats().shown >= 12; }, a.timeout_ms);
+        if (w.playing()) w.run("play");
+        const auto stats = w.playback_stats();
+        report["played"] = stats.shown;
+        report["skipped"] = stats.skipped;
+        report["seconds"] = stats.seconds;
+        if (!advanced || w.current_index() <= 0) return fail("playback did not advance");
+        if (!presented(w.current_index())) return fail("paused frame failed");
+        w.run("last");
+        if (!presented(int(w.frame_count()) - 1)) return fail("last frame was not delivered");
+        w.run("first");
+        if (!presented(0)) return fail("backward seek failed");
+        const bool maximized = w.isMaximized();
+        w.set_picture_only(true);
+        if (!wait_for([&] { return w.isFullScreen() && v->isExposed(); }, 5000)) return fail("full screen failed");
+        w.run("next");
+        if (!presented(1)) return fail("full screen stepping failed");
+        w.set_picture_only(false);
+        if (!wait_for([&] { return !w.isFullScreen() && w.isMaximized() == maximized && v->isExposed(); }, 5000))
+            return fail("window did not return from full screen");
+        report["fullscreen_roundtrip"] = true;
+    }
+    w.run("first");
+    for (int i = 0; i < a.frame; ++i) w.run("next");
+    if (!presented(a.frame)) return fail("requested frame was not delivered");
+    report["frame_shown"] = w.presented_index();
     for (const char* show : {"sdr", "sdr_graded", "model"}) {
         w.session().set_show(show);
         pump(1500);   // the view parameters reach the viewer and a frame is presented
@@ -249,8 +288,11 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
         v->grab([gs](const ViewerWindow::Grab& g) { gs->g = g; gs->done = true; });
         wait_for([&] { return gs->done; }, 30000);
         QJsonObject o{{"grabbed", gs->done}};
-        if (gs->done && gs->g.width > 0) {
+        if (!v->isExposed() || !w.isVisible() || w.presented_index() != a.frame) return fail("viewer or frame lost");
+        if (gs->done && gs->g.width > 0 && gs->g.height > 0) {
             const auto& g = gs->g;
+            const auto expected = std::size_t(g.width) * g.height * (g.format == "RGBA16F" ? 8 : 4);
+            if (g.bytes.size() < expected) return fail("incomplete viewer readback");
             QImage img;
             if (g.format == "RGBA8") img = QImage(g.bytes.data(), g.width, g.height, g.width * 4, QImage::Format_RGBA8888).copy();
             else if (g.format == "BGRA8") img = QImage(g.bytes.data(), g.width, g.height, g.width * 4, QImage::Format_ARGB32).copy();

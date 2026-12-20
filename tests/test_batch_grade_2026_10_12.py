@@ -21,11 +21,23 @@ Path(str(out) + '.json').write_text(json.dumps({{'qc': {{'passed': True}}}}))
 """
 
 
-def stub(tmp_path):
+def stub(tmp_path, monkeypatch):
     log = tmp_path / 'argv.json'
     exe = tmp_path / 'rudra-native'
     exe.write_text(STUB.format(python=sys.executable, log=str(log)), encoding='utf-8')
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    if os.name == 'nt':
+        # Windows has no shebang dispatch. Keep the real subprocess and
+        # arguments, with the interpreter supplied for this fixture only.
+        run = batch.subprocess.run
+
+        def launch(argv, *args, **kwargs):
+            if Path(argv[0]) == exe:
+                argv = [sys.executable, *argv]
+            return run(argv, *args, **kwargs)
+
+        monkeypatch.setattr(batch.subprocess, 'run', launch)
+    else:
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
     return exe, log
 
 
@@ -40,9 +52,8 @@ def queue(tmp_path, checkpoint, grade, options=None):
     return q
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='the stub is a POSIX script')
 def test_an_analytic_grade_job_runs_in_rudra_native_with_no_package(tmp_path, monkeypatch):
-    exe, log = stub(tmp_path)
+    exe, log = stub(tmp_path, monkeypatch)
     monkeypatch.setenv('RUDRA_NATIVE', str(exe))
     (tmp_path / 'clip.settings.json').write_text(json.dumps({'analytic': True}))
     q = queue(tmp_path, 'clip.settings.json', 'clip.settings.json')
@@ -57,9 +68,8 @@ def test_an_analytic_grade_job_runs_in_rudra_native_with_no_package(tmp_path, mo
     assert state['jobs'][0]['status'] == 'complete'
 
 
-@pytest.mark.skipif(os.name == 'nt', reason='the stub is a POSIX script')
 def test_a_model_grade_job_names_the_package_folder(tmp_path, monkeypatch):
-    exe, log = stub(tmp_path)
+    exe, log = stub(tmp_path, monkeypatch)
     monkeypatch.setenv('RUDRA_NATIVE', str(exe))
     pkg = tmp_path / 'models' / 'sdr2hdr_image_v8'
     pkg.mkdir(parents=True)
@@ -68,6 +78,20 @@ def test_a_model_grade_job_names_the_package_folder(tmp_path, monkeypatch):
     q = queue(tmp_path, 'models/sdr2hdr_image_v8/manifest.json', 'clip.settings.json')
     assert batch.run_queue(q) == 0
     assert json.loads(log.read_text())[1] == str(pkg.resolve())
+
+
+@pytest.mark.parametrize('target', ['ffv1rgb16', 'rgb16mov', 'prores422hq_acescct', 'prores422hq_logc4',
+                                    'prores4444_acescct', 'prores4444_logc4'])
+def test_native_delivery_formats_require_an_app_grade(tmp_path, target):
+    path = queue(tmp_path, 'settings.json', 'settings.json', {'format': target, 'input-transfer': 'rec709'})
+    job, = batch.load_jobs(path)
+    assert job.format == target
+    assert job.native_options['input-transfer'] == 'rec709'
+    spec = json.loads(path.read_text())
+    del spec['jobs'][0]['options']['grade']
+    path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError):
+        batch.load_jobs(path)
 
 
 def test_without_rudra_native_the_job_fails_and_says_why(tmp_path, monkeypatch):

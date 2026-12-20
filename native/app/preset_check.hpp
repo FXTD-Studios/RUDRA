@@ -31,6 +31,7 @@ struct ViewCheckArgs {
     QString movie;
     QString out;
     int frame = 48;
+    bool playback = false;  // --playback-check also exercises the live window before the grabs
     int timeout_ms = 60000;
 };
 

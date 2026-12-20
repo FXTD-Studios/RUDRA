@@ -500,7 +500,9 @@ def encode_sequence(frames, output: Path, target: str = "hdr10", fps: float = 24
             # rejects it ("[Eval] Undefined constant", 23 Sep 2026, Windows).
             # The container/VUI tag below stays bt2020nc, which is its name there.
             "-vf", ("setparams=range=full:color_primaries=bt2020:color_trc=smpte2084:colorspace=0"
-                    if target == "ffv1rgb16" else f"scale=out_color_matrix={SWS_MATRIX}:out_range=tv"),
+                    if target == "ffv1rgb16" else
+                    f"scale=out_color_matrix={SWS_MATRIX}:out_range=tv,"
+                    f"setparams=range=tv:color_primaries={PRIMARIES}:color_trc={TRANSFER_NAME[spec.transfer]}:colorspace={MATRIX}"),
             *spec.codec, "-pix_fmt", spec.pix_fmt,
             "-color_primaries", PRIMARIES, "-colorspace", "rgb" if target == "ffv1rgb16" else MATRIX,
             "-color_trc", TRANSFER_NAME[spec.transfer],

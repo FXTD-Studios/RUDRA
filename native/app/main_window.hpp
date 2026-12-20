@@ -225,6 +225,8 @@ public:
     const std::vector<float>& aces_codes() const { return aces_codes_; }
     QString render_reel() const;
     int aces_shown() const { return aces_shown_; }      // the frame the ACES route last showed (-1: none)
+    const NetworkLinearImage* aces_preview() const { return aces_model_img_.get(); }
+    bool aces_from_disk() const { return aces_from_disk_; }
     QString frame_info() const { return frame_info_; }
     // 12 Nov 2026: the technical readouts (the range line under the viewer's tools, the pipeline bar under
     // the picture, the frame's timings) show only when asked: View > Technical details. A window made in
@@ -1334,6 +1336,7 @@ private:
     // The learned ACES 2.0 route of the main viewer.
     bool aces_view_ = true;
     bool aces_busy_ = false, aces_playing_ = false;
+    bool aces_from_disk_ = false;
     int aces_next_ = -1;            // a frame asked for while one was running
     int aces_shown_ = -1;
     std::unique_ptr<QTemporaryDir> aces_tmp_;

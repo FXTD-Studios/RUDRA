@@ -78,7 +78,7 @@ public:
     void read_async(const QString& id, int index, std::function<void(int index, std::optional<CachedFrame>)> done);
     int reads_pending() const;
     void forget(const QString& id, int index);   // a frame that would not read: gone, so it is made again
-    void cancel_reads();                  // what is queued and not started
+    void cancel_reads(const QString& id);  // queued playback reads for this look only
 
     std::uint64_t used_bytes();           // the whole cache folder
     void clear();                         // every shot (the folder stays)

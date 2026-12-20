@@ -251,7 +251,11 @@ std::vector<std::string> sequence_encode_command(const SequenceTarget& t, int wi
     const bool rgb16 = t.name == "ffv1rgb16" || t.name == "rgb16mov";
     const std::string filter = rgb16
         ? "setparams=range=full:color_primaries=bt2020:color_trc=smpte2084:colorspace=0"
-        : std::string("scale=out_color_matrix=") + kSwsMatrix + ":out_range=tv";
+        // FFmpeg 8 derives the MOV/MP4 colr atom from the filtered frames. Label the
+        // converted samples too, otherwise the VUI and the container can disagree.
+        : std::string("scale=out_color_matrix=") + kSwsMatrix +
+              ":out_range=tv,setparams=range=tv:color_primaries=bt2020:color_trc=" +
+              transfer_name(t.transfer) + ":colorspace=bt2020nc";
     std::vector<std::string> a = {"ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le",
                                   "-s", std::to_string(width) + "x" + std::to_string(height), "-r", pyjson::repr(fps),
                                   "-i", "-", "-vf", filter};

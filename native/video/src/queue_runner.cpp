@@ -116,7 +116,7 @@ QueueRunner make_video_queue_runner(const VideoQueueOptions& o) {
                 return {};
             }
         } else if (args->grade_file) {
-            auto g = read_grade_file(*args->grade_file);
+            auto g = read_grade_file(*args->grade_file, args->input);
             if (!g) return g.error();
             args->grade = std::move(*g);
             if (args->grade->analytic) {   // no model, no package to find

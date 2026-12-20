@@ -1993,15 +1993,15 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
     if (headroom_routed()) return;   // legacy pixels never stand in for the headroom preview
     if (f.index != current_) return;   // the engine already dropped stale ones; this is the UI's own check
     waiting_ = false;
-    if (play_.isActive()) {
-        ++play_shown_;
-        ++play_shown_window_;
-    }
     const QString name = QString::fromStdString(frame_name(std::size_t(f.index)));
     if (f.error) {
         log(name + ": " + QString::fromStdString(f.error->message));
         inspect_source();
         return;
+    }
+    if (play_.isActive()) {
+        ++play_shown_;
+        ++play_shown_window_;
     }
     FrameHeader header;
     header.resolution = QStringLiteral("%1x%2").arg(f.sdr->width()).arg(f.sdr->height()).toStdString();

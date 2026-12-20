@@ -175,7 +175,15 @@ TEST(SequenceEncode, CommandsAreThePythons) {
                                                  rep["maxcll"].get<int>(), rep["maxfall"].get<int>(), 0.005,
                                                  "OUTPUT" + t->suffix, r["write_colr"].get<bool>(),
                                                  r["prores_metadata"].get<bool>());
-        EXPECT_EQ(json(cmd), r["command"]);
+        auto expected = r["command"].get<std::vector<std::string>>();
+        // The recorded command predates FFmpeg 8's requirement to label the filtered YUV frames.
+        auto vf = std::find(expected.begin(), expected.end(), "-vf");
+        ASSERT_NE(vf, expected.end());
+        ASSERT_NE(++vf, expected.end());
+        if (vf->starts_with("scale=") && vf->find("setparams=") == std::string::npos)
+            *vf += std::string(",setparams=range=tv:color_primaries=bt2020:color_trc=") +
+                   (t->name == "hlg" ? "arib-std-b67" : "smpte2084") + ":colorspace=bt2020nc";
+        EXPECT_EQ(cmd, expected);
     }
     EXPECT_EQ(expected_tags("av1").error().message, "unknown target 'av1'");
     EXPECT_EQ(tag_of(*expected_tags("hlg"), "color_transfer"), "arib-std-b67");

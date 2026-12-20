@@ -90,9 +90,27 @@ TEST(VideoProbe, ContractAndClockMatchThePython) {
 TEST(VideoProbe, LiveProbeOfTheClips) {
     if (!find_executable("ffprobe")) GTEST_SKIP() << "ffprobe is not on PATH";
     const json idx = index();
-    for (const auto& c : idx["cases"])
-        expect_matches(c, open_video_source(kDir / "clips" / c["clip"].get<std::string>(),
-                                            args_for(idx["args"][c["args"].get<std::string>()])), "live");
+    for (const auto& c : idx["cases"]) {
+        const auto path = kDir / "clips" / c["clip"].get<std::string>();
+        const auto args = args_for(idx["args"][c["args"].get<std::string>()]);
+        // The recorded ProRes probe omitted range. FFprobe 8 explicitly reports TV
+        // range on this same clip. Require the full corresponding limited-range result.
+        if (c["args"] == "prores4444_straight" && c["clip"] == "prores4444_alpha.mov") {
+            auto probe = probe_video(path);
+            ASSERT_TRUE(probe);
+            ASSERT_EQ(probe->video_streams.size(), 1u);
+            if (probe->video_streams.front().color_range == "tv") {
+                const auto& cases = idx["cases"];
+                const auto it = std::find_if(cases.begin(), cases.end(), [&](const json& row) {
+                    return row["clip"] == c["clip"] && row["args"] == "prores4444_straight_limited";
+                });
+                ASSERT_NE(it, cases.end());
+                expect_matches(*it, open_video_source(*probe, args), "live TV range");
+                continue;
+            }
+        }
+        expect_matches(c, open_video_source(path, args), "live");
+    }
 }
 
 TEST(VideoProbe, Fractions) {

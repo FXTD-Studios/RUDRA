@@ -178,6 +178,8 @@ bool MainWindow::queue_video_export(const QString& format) {
                                    " and zscale support (" + caps->version + ")"));
         return false;
     }
+    VideoArgs input;
+    if (shot_video_->stream && !confirm_movie_input(this, *shot_video_->stream, input)) return false;
     // The export carries what the view and Master EXR use: the reconstruction
     // (analytic or the model), recovery, source curve, calibration or
     // reference, painted masks, anchor and Region EV, in a settings file
@@ -203,7 +205,8 @@ bool MainWindow::queue_video_export(const QString& format) {
     }
     {
         std::ofstream gf(grade, std::ios::binary);
-        gf << master_request_json(q) << "\n";
+        gf << video_grade_json(q) << "\n";
+        gf.close();
         if (!gf) {
             say("Could not write the export's settings: " + from_path(grade));
             return false;
@@ -211,7 +214,7 @@ bool MainWindow::queue_video_export(const QString& format) {
     }
     auto queue = write_export_queue(shot_video_->path, output,
                                     use_model_ ? manifest_->root / "manifest.json" : std::filesystem::path(),
-                                    format.toStdString(), grade, steady_ ? kShotHoldSeconds : 0.0);
+                                    format.toStdString(), grade, steady_ ? kShotHoldSeconds : 0.0, input);
     if (!queue) {
         say(QString::fromStdString(queue.error().message));
         return false;

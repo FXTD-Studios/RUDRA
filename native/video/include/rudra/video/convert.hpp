@@ -123,7 +123,13 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& args, const Mod
                                          InferenceBackend* backend, const VideoConvertHooks& hooks = {});
 #endif
 
-// A master-params JSON file as a grade (its masks_file read too).
-Result<MasterRequest> read_grade_file(const std::filesystem::path& path);
+// With a movie, resolve omitted settings identically for direct and queued exports.
+// Conform and other raw readers keep the master-params defaults.
+Result<MasterRequest> read_grade_file(const std::filesystem::path& path, const std::filesystem::path& movie = {},
+                                      std::vector<std::string>* notes = nullptr);
+Result<MasterRequest> video_grade_from_json(const std::string& text, const std::filesystem::path& movie,
+                                            std::vector<std::string>* notes = nullptr);
+// Unlike the compact master format, a saved movie job must carry explicit false and unknown.
+std::string video_grade_json(const MasterRequest& grade);
 
 }  // namespace rudra

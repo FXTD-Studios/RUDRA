@@ -208,7 +208,8 @@ QJsonObject BatchJob::to_json() const {
                                   {"exposure_ev", exposure_ev}, {"contrast", contrast}}},
             {"timecode", timecode}, {"reel", reel}, {"source_display", source_display}, {"edl", edl}, {"first", first}, {"last", last}, {"maxcll", maxcll},
             {"maxfall", maxfall}, {"status", status}, {"done", done},
-            {"total", total}, {"out", out}, {"error", error}, {"note", note}, {"analytic", analytic}, {"request", request}, {"movie_format", movie_format}};
+            {"total", total}, {"out", out}, {"error", error}, {"note", note}, {"analytic", analytic}, {"request", request},
+            {"steady", steady}, {"input_overrides", input_overrides}, {"movie_format", movie_format}};
 }
 
 std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
@@ -243,7 +244,10 @@ std::optional<BatchJob> BatchJob::from_json(const QJsonObject& o) {
     j.error = o.value("error").toString();
     j.note = o.value("note").toString();
     j.analytic = o.value("analytic").toBool(false);
+    j.choice.source = j.analytic ? "analytic" : "aces";
     j.request = o.value("request").toString();
+    j.steady = o.value("steady").toBool(true);
+    j.input_overrides = o.value("input_overrides").toObject();
     j.movie_format = o.value("movie_format").toString();
     return j;
 }
@@ -338,7 +342,7 @@ int batch_row_output_index(const BatchJob& j, const std::vector<BatchRowOutput>&
         const DeliverChoice& b = outs[i].choice;
         if (a.output != b.output || a.ai_fill != b.ai_fill) continue;
         if (a.output == "movie") {
-            if (j.analytic ? batch_analytic_movie_format(a) == batch_analytic_movie_format(b)
+            if (j.analytic ? (j.movie_format.isEmpty() ? batch_analytic_movie_format(a) : j.movie_format) == batch_analytic_movie_format(b)
                            : (a.codec == b.codec && a.encoding == b.encoding && a.bits == b.bits && a.pq_peak == b.pq_peak))
                 return int(i);
         } else if (j.analytic || (a.image == b.image && a.gamut == b.gamut && a.encoding == b.encoding)) {
@@ -371,6 +375,21 @@ QJsonArray batch_preset_saved(QJsonArray saved, const QString& name, const Deliv
 
 DeliverChoice batch_effective(const BatchJob& j) {
     DeliverChoice c = j.choice;
+    if (j.analytic) {
+        c.source = "analytic";
+        // A sheet export owns its codec. Do not refit it to the learned presets.
+        c.image = "exr32";
+        if (c.output == "movie") {
+            const QString format = j.movie_format.isEmpty() ? batch_analytic_movie_format(c) : j.movie_format;
+            c.codec = format == "hdr10" || format == "hlg" ? QStringLiteral("hevc10") : format.section('_', 0, 0);
+            c.encoding = format == "hlg" ? QStringLiteral("hlg")
+                         : format.contains('_') ? format.section('_', 1) : QStringLiteral("pq");
+            c.bits = format == "ffv1rgb16" || format == "rgb16mov" ? 16 : 10;
+            c.keep_exr = j.shot.kind == "sequence";
+            c.ai_fill = false;
+        }
+        return c;
+    }
     c.source = "aces";
     c = deliver_fit(c, true, j.shot.kind == "movie", j.shot.kind == "sequence");
     // EXR stills and sequences only: the batch has no movie-from-filled-frames step (the Deliver tab has).
@@ -381,8 +400,16 @@ DeliverChoice batch_effective(const BatchJob& j) {
 QString batch_output_text(const BatchJob& j) {
     const DeliverChoice c = batch_effective(j);
     QString t = deliver_pipe_label(c, false);   // the words without "learned ACES 2.0 →"
-    if (j.analytic && c.output != "movie") {   // 1.5 final: the analytic route writes float ACES 2065-1 (or its linear)
-        t = QStringLiteral("ACES 2065-1 EXR, float32");
+    if (j.analytic && c.output == "movie") {
+        const QString format = j.movie_format.isEmpty() ? batch_analytic_movie_format(j.choice) : j.movie_format;
+        const auto grade = QJsonDocument::fromJson(j.request.toUtf8()).object();
+        t = format.toUpper() + QStringLiteral(" · ") + c.encoding.toUpper() + QStringLiteral(" · ") +
+            grade.value("source_curve").toString("bt1886");
+        if (j.first < 0) t += QStringLiteral(" · full shot");
+    } else if (j.analytic) {
+        const auto grade = QJsonDocument::fromJson(j.request.toUtf8()).object();
+        t = grade.value("container").toString() == "linear" ? QStringLiteral("Linear Rec.2020 EXR, float32")
+                                                            : QStringLiteral("ACES 2065-1 EXR, float32");
     } else if (t.isEmpty() || c.output != "movie") {
         if (c.image == "dpx10")
             t = QStringLiteral("DPX 10-bit, ") + deliver_encoding_words(c);
@@ -633,9 +660,11 @@ void BatchQueue::apply(const std::vector<QString>& ids, const DeliverChoice& cho
                        std::optional<BatchTrims> trims) {
     bool any = false;
     for (auto& j : jobs_) {
-        if (j.status == "running" || (!ids.empty() && std::find(ids.begin(), ids.end(), j.id) == ids.end())) continue;
+        if (j.status == "running" || j.status == "filling" ||
+            (!ids.empty() && std::find(ids.begin(), ids.end(), j.id) == ids.end())) continue;
         j.choice = choice;
-        j.choice.source = "aces";
+        j.choice.source = j.analytic ? "analytic" : "aces";
+        j.movie_format.clear();
         if (!render_dir.isEmpty()) j.render_dir = render_dir;
         if (start >= 0) j.start = start;
         if (trims)

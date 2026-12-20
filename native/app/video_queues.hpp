@@ -16,8 +16,15 @@
 #include <vector>
 
 #include "rudra/video/queue_runner.hpp"
+#include "rudra/media/video_probe.hpp"
+
+class QWidget;
 
 namespace rudra::app {
+
+// Offer only missing SDR tags. Explicit HDR, unsupported values and ambiguous
+// formats still go through the normal refusal path.
+bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input);
 
 struct QueueEntry {
     std::filesystem::path queue;
@@ -42,6 +49,9 @@ public:
     // Adds (or re-adds) a queue and runs it after any already waiting.
     void run(const QueueEntry& entry, const VideoQueueOptions& options, bool retry_failed = false);
     void stop();                                   // the running one, as Ctrl+C stops it
+    // Atomically stop this job or remove it before it starts. True if no worker will write its state.
+    bool cancel(const std::filesystem::path& queue);
+    bool active(const std::filesystem::path& queue) const;
     bool running() const { return running_; }
     std::optional<std::filesystem::path> current() const;
     bool waiting(const std::filesystem::path& queue) const;
@@ -80,6 +90,7 @@ private:
 Result<std::filesystem::path> write_export_queue(const std::filesystem::path& movie, const std::filesystem::path& output,
                                                  const std::filesystem::path& package_manifest, const std::string& format,
                                                  const std::filesystem::path& grade = {},
-                                                 std::optional<double> temporal_smoothing = {});
+                                                 std::optional<double> temporal_smoothing = {},
+                                                 const VideoArgs& input = {});
 
 }  // namespace rudra::app

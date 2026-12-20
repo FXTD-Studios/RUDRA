@@ -335,6 +335,16 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
                 self->refresh();
                 return;
             }
+            QStringList changes;
+            for (const auto& issue : sheet.issues)
+                if (issue.kind == "display" || issue.kind == "still") changes << issue.text;
+            if (!changes.isEmpty() &&
+                QMessageBox::question(self, "Confirm queue output", changes.join("\n") + "\nContinue with these settings?",
+                                      QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+                self->status_->setText("Queue unchanged.");
+                self->refresh();
+                return;
+            }
             QString why;
             if (!self->w_->batch_start(&why)) self->status_->setText(why);
             else if (!sheet.issues.empty()) self->status_->setText(batch_preflight_text(sheet));

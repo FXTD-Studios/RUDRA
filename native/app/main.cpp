@@ -154,7 +154,13 @@ int main(int argc, char** argv) {
         va.report = i + 1 < args.size() ? args[i + 1] : QString("rudra-view.json");
         va.movie = value("--movie");
         va.out = value("--out");
-        va.frame = value("--frame", "48").toInt();
+        bool valid_frame = false;
+        va.frame = value("--frame", "48").toInt(&valid_frame);
+        if (!valid_frame || va.frame < 0) return 1;
+        va.playback = args.contains("--playback-check");
+        // Keep the diagnostic on its exact input. An automatic clean can replace the shot mid-play.
+        if (va.playback || args.contains("--no-compression-check") || qEnvironmentVariableIsSet("RUDRA_NO_COMPRESSION_CHECK"))
+            rudra::app::set_auto_clean_for_tests(false);
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, QDir::temp().filePath("rudra-view-settings"));
         QSettings().clear();

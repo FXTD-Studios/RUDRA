@@ -5,11 +5,51 @@
 #include <iterator>
 
 #include <nlohmann/json.hpp>
+#include <QMessageBox>
+#include <QStringList>
 
 #include "rudra/platform/pyjson.hpp"
 
 namespace rudra::app {
 namespace fs = std::filesystem;
+
+bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input) {
+    const auto strict = input_contract(stream, input);
+    if (strict) return true;
+    const auto missing = [](const std::optional<std::string>& tag) {
+        return !tag || tag->empty() || *tag == "unknown" || *tag == "unspecified";
+    };
+    VideoArgs proposed = input;
+    QStringList assumptions;
+    if (missing(stream.color_transfer)) {
+        proposed.input_transfer = "rec709";
+        assumptions << "Rec.709 transfer";
+    }
+    if (missing(stream.color_primaries)) {
+        proposed.input_primaries = "rec709";
+        assumptions << "Rec.709 primaries";
+    }
+    const auto& pix = stream.pix_fmt;
+    if (!pix.starts_with("rgb") && !pix.starts_with("bgr") && !pix.starts_with("gbr")) {
+        if (missing(stream.color_space)) {
+            proposed.input_matrix = "bt709";
+            assumptions << "BT.709 matrix";
+        }
+        if (missing(stream.color_range)) {
+            proposed.input_range = "limited";
+            assumptions << "limited range";
+        }
+    }
+    // A known unsupported tag must not be replaced by an SDR assumption.
+    if (assumptions.isEmpty() || !input_contract(stream, proposed)) return true;
+    if (QMessageBox::question(parent, "Source colour",
+                              QStringLiteral("The movie is missing colour information. Use %1 for this export?")
+                                  .arg(assumptions.join(", ")),
+                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+        return false;
+    input = proposed;
+    return true;
+}
 
 QueueJobState read_queue_state(const fs::path& queue) {
     QueueJobState s;
@@ -122,13 +162,39 @@ void VideoQueues::pump() {
             // Before, the worker left with the others still pending: they read "waiting" with nothing running them
             // until another export was added, then ran before it. Shutting down clears pending_ first, so the loop
             // ends there. A Stop while one waits for the GPU keeps it queued, as before (Batch test of the lanes).
-            cancel_ = false;
+            {
+                std::lock_guard lk(mu_);
+                current_.reset();
+                cancel_ = false;
+            }
             if (finished) finished(next.queue, r);
         }
     });
 }
 
-void VideoQueues::stop() { cancel_ = true; }
+void VideoQueues::stop() {
+    std::lock_guard lk(mu_);
+    if (current_) cancel_ = true;
+}
+
+bool VideoQueues::cancel(const fs::path& queue) {
+    std::lock_guard lk(mu_);
+    if (current_ == queue) {
+        cancel_ = true;
+        return false;
+    }
+    if (!std::erase_if(pending_, [&](const Pending& p) { return p.queue == queue; })) return false;
+    std::erase_if(entries_, [&](const QueueEntry& e) { return e.queue == queue; });
+    return true;
+}
+
+bool VideoQueues::active(const fs::path& queue) const {
+    std::lock_guard lk(mu_);
+    if (current_ == queue) return true;
+    for (const auto& p : pending_)
+        if (p.queue == queue) return true;
+    return false;
+}
 
 std::optional<fs::path> VideoQueues::current() const {
     std::lock_guard lk(mu_);
@@ -160,7 +226,7 @@ void VideoQueues::set_entries(std::vector<QueueEntry> e) {
 
 Result<fs::path> write_export_queue(const fs::path& movie, const fs::path& output, const fs::path& manifest,
                                     const std::string& format, const fs::path& grade,
-                                    std::optional<double> temporal_smoothing) {
+                                    std::optional<double> temporal_smoothing, const VideoArgs& input) {
     const fs::path dir = output.parent_path();
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -168,6 +234,10 @@ Result<fs::path> write_export_queue(const fs::path& movie, const fs::path& outpu
     fs::path queue = dir / (base + ".queue.json");
     for (int n = 2; fs::exists(queue, ec); ++n) queue = dir / (base + " " + std::to_string(n) + ".queue.json");
     pyjson::Dict options{{"format", format}};
+    if (input.input_transfer != "auto") options.emplace_back("input-transfer", input.input_transfer);
+    if (input.input_primaries != "auto") options.emplace_back("input-primaries", input.input_primaries);
+    if (input.input_matrix != "auto") options.emplace_back("input-matrix", input.input_matrix);
+    if (input.input_range != "auto") options.emplace_back("input-range", input.input_range);
     if (!grade.empty()) options.emplace_back("grade", grade.string());
     if (temporal_smoothing) options.emplace_back("temporal-smoothing", *temporal_smoothing);
     const pyjson::Value spec = pyjson::Dict{

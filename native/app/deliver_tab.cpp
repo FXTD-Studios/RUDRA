@@ -40,6 +40,7 @@
 #include "genfill_preview.hpp"
 #include "genfill_swap.hpp"
 #include "genfill_review.hpp"
+#include "export_confirmation.hpp"
 #include "main_window.hpp"
 #include "system_check.hpp"   // genfill_missing_text (1.2.5)
 #include <rudra/core/resample.hpp>
@@ -892,11 +893,12 @@ void MainWindow::deliver_render() {
         say(QStringLiteral("Not rendered: a MOV is made from a movie or a folder of frames. For this still, choose Still."));
         return;
     }
+    const DeliverChoice c = deliver_effective();
+    if (!confirm_movie_transfer(this, deliver_, c)) return;
     if (deliver_aces()) {
         aces_deliver();
         return;
     }
-    const DeliverChoice c = deliver_effective();
     if (c.output == "movie") {
         const QString format = analytic_movie_format(c);
         if (shot_is_video()) {

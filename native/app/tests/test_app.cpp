@@ -4131,6 +4131,20 @@ int main(int argc, char** argv) {
 #endif
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+#ifdef _WIN32
+    // Windows cannot execute the Python shebangs used by the test engines.
+    // Only this test binary forwards their standard streams to Python.
+    const auto args = app.arguments();
+    if (args.size() > 2 && args[1] == "aces-v2-serve" && qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) {
+        const auto script = QFileInfo(args[2]).dir().filePath("rudra-native");
+        QProcess child;
+        child.setProcessChannelMode(QProcess::ForwardedChannels);
+        child.setInputChannelMode(QProcess::ForwardedInputChannel);
+        child.start(qEnvironmentVariable("RUDRA_TEST_PYTHON"), QStringList{script} + args.mid(1));
+        if (!child.waitForFinished(180000) || child.exitStatus() != QProcess::NormalExit) return 1;
+        return child.exitCode();
+    }
+#endif
     app::keep_c_numbers();   // as main.cpp does
     // Settings of their own, never the user's.
     QCoreApplication::setOrganizationName("FXTD Studios (tests)");
@@ -4695,6 +4709,15 @@ TEST(AppHeadroom, ReplacingTheShotReopensOrLeavesTheRoute) {
 #include <QJsonObject>
 
 namespace {
+
+std::filesystem::path stand_in_program(const std::filesystem::path& script) {
+#ifdef _WIN32
+    (void)script;
+    return QCoreApplication::applicationFilePath().toStdU16String();
+#else
+    return script;
+#endif
+}
 
 std::filesystem::path aces_tmp(const std::string& name) {
     const auto d = std::filesystem::temp_directory_path() / ("rudra-app-aces-" + name);
@@ -5438,7 +5461,7 @@ TEST(DeliverPreset, ThePresetBoxReadsBackThePresetOrCustom) {
 
 TEST(Deliver, RendersStillsSequencesAndMoviesThroughTheLoadedModel) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     const auto root = aces_tmp("deliver_route");
@@ -5454,7 +5477,7 @@ TEST(Deliver, RendersStillsSequencesAndMoviesThroughTheLoadedModel) {
     const auto cli = root / "rudra-native";
     write_text(cli, std::string(R"(#!/usr/bin/env python3
 import json, os, struct, sys
-LOG = ")") + log.string() + R"("
+LOG = ")") + log.generic_string() + R"("
 def say(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 if sys.argv[1:2] != ["aces-v2-serve"]: sys.exit(64)
 say({"event": "ready", "device": "cpu", "runtime": "libtorch", "load_ms": 10.0})
@@ -5487,7 +5510,7 @@ for line in sys.stdin:
     EXPECT_EQ(w.findChild<QPushButton*>("btnMaster")->text(), "Master EXR");
     EXPECT_FALSE(find<app::Seg>(w, "deliverSource")->button("aces")->isEnabled());
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -6158,7 +6181,7 @@ TEST(Batch, TheQueueKeepsItsJobsAndBuildsTheirRequests) {
 
 TEST(Batch, RendersEveryShotThroughTheLoadedModel) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     const auto root = aces_tmp("batch_run");
@@ -6169,7 +6192,7 @@ TEST(Batch, RendersEveryShotThroughTheLoadedModel) {
     const auto cli = root / "rudra-native";
     write_text(cli, std::string(R"(#!/usr/bin/env python3
 import json, os, sys
-LOG = ")") + log.string() + R"("
+LOG = ")") + log.generic_string() + R"("
 def say(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 if sys.argv[1:2] != ["aces-v2-serve"]: sys.exit(64)
 say({"event": "ready", "device": "cpu", "runtime": "libtorch", "load_ms": 10.0})
@@ -6193,7 +6216,7 @@ for line in sys.stdin:
     QString why;
     EXPECT_FALSE(w.batch_start(&why));
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -6333,7 +6356,7 @@ TEST(Batch, TheGpuLaneWaitsForAnotherProgramAndAShotThatCannotFitFails) {
     EXPECT_EQ(app::gpu_other_mb_from("", {}), 0);
     EXPECT_EQ(app::gpu_other_mb_from("No devices were found", {}), -1);
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     const auto root = aces_tmp("batch_gpu_lane");
@@ -6362,7 +6385,7 @@ for line in sys.stdin:
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::MainWindow w(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -6480,6 +6503,13 @@ TEST(Batch, AModelExportWaitsWhileTheBatchHasTheGpu) {
     EXPECT_EQ(*vq.current(), *model);
     QTest::qWait(300);
     EXPECT_EQ(ended, 1);   // still waiting
+    vq.run({*analytic, "waiting"}, {}, true);
+    ASSERT_TRUE(vq.waiting(*analytic));
+    EXPECT_TRUE(vq.cancel(*analytic));
+    EXPECT_FALSE(vq.active(*analytic));
+    EXPECT_FALSE(vq.cancel(*analytic));
+    EXPECT_TRUE(vq.active(*model));
+    EXPECT_TRUE(vq.held());
     vq.gpu_lane_busy = false;
     ASSERT_TRUE(wait_for([&] { return ended == 2 && !vq.running(); }));
     EXPECT_FALSE(vq.held());
@@ -6491,6 +6521,150 @@ TEST(Batch, AModelExportWaitsWhileTheBatchHasTheGpu) {
     ASSERT_TRUE(wait_for([&] { return !vq.running(); }));
     EXPECT_TRUE(vq.waiting(*model));
     EXPECT_EQ(ended, 2);
+}
+
+#ifdef RUDRA_HAVE_STILL_DECODE
+TEST(AppVideo, LegacyMovieBatchReopensWithTheSameDecodedFramesAndHoldAsDirect) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "needs ffmpeg";
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    QSettings().clear();
+    QSettings().setValue("batch/file", dir.filePath("batch.json"));
+    QString id, why;
+    {
+        app::MainWindow w(false);
+        w.open_source(QString::fromStdString(movie("h264_709.mp4").string()));
+        w.set_steady_shots(false);
+        w.findChild<QLineEdit*>("renderDir")->setText(dir.path());
+        w.findChild<QLineEdit*>("renderName")->setText("plate");
+        ASSERT_TRUE(w.queue_video_export("ffv1rgb16")) << last_log(w).toStdString();
+        ASSERT_TRUE(wait_for([&] { return !w.video_queues().running(); }, 60000));
+        ASSERT_TRUE(w.batch_add_current(&why, dir.path(), "ffv1rgb16")) << why.toStdString();
+        auto& queue = w.batch_queue();
+        id = queue.jobs().back().id;
+        auto* j = queue.find(id);
+        ASSERT_NE(j, nullptr);
+        EXPECT_EQ(j->first, -1);
+        EXPECT_FALSE(j->steady);
+        auto grade = QJsonDocument::fromJson(j->request.toUtf8()).object();
+        ASSERT_TRUE(grade.value("lossy_source").toBool());
+        grade.remove("lossy_source");   // legacy H.264 job
+        j->request = QString::fromUtf8(QJsonDocument(grade).toJson());
+        queue.touch();
+    }
+    app::MainWindow w(false);
+    w.set_steady_shots(true);   // must not change the job already on disk
+    ASSERT_TRUE(w.batch_queue().find(id));
+    ASSERT_TRUE(w.batch_runner().start(&why)) << why.toStdString();
+    ASSERT_TRUE(wait_for([&] { return !w.batch_runner().running(); }, 60000));
+    const auto* j = w.batch_queue().find(id);
+    ASSERT_NE(j, nullptr);
+    ASSERT_EQ(j->status, "done") << j->error.toStdString();
+    const auto direct = std::filesystem::path(dir.filePath("plate.mkv").toStdU16String());
+    const auto queued = std::filesystem::path(j->out.toStdU16String());
+    ASSERT_NE(direct, queued);
+    std::string hash;
+    for (const auto& file : {direct, queued}) {
+        std::ifstream sidecar(file.string() + ".json");
+        ASSERT_TRUE(sidecar) << file;
+        const auto report = json::parse(sidecar);
+        EXPECT_EQ(report.at("lossy_source"), true);
+        EXPECT_EQ(report.at("temporal_smoothing"), 0.0);
+        auto decoded = run_tool({"ffmpeg", "-v", "error", "-i", file.string(), "-map", "0:v:0",
+                                 "-pix_fmt", "rgb48le", "-f", "hash", "-"});
+        ASSERT_TRUE(decoded) << decoded.error().message;
+        ASSERT_TRUE(decoded->starts_with("SHA256="));
+        if (hash.empty()) hash = *decoded;
+        EXPECT_EQ(hash, *decoded);
+    }
+    QSettings().clear();
+}
+
+TEST(AppVideo, FolderTransferFallbackRequiresConsentBeforeQueueing) {
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    QSettings().clear();
+    QSettings().setValue("batch/file", dir.filePath("batch.json"));
+    app::MainWindow w(false);
+    w.add_files({decode_dir() / "png8_rgb.png", decode_dir() / "png8_rgb.png"});
+    w.set_deliver("source", "analytic");
+    w.set_deliver("output", "movie");
+    w.set_deliver("encoding", "hlg");
+    ASSERT_EQ(w.deliver_effective().encoding, "pq");
+    QString why;
+    for (auto answer : {QMessageBox::Cancel, QMessageBox::Yes}) {
+        QTimer::singleShot(0, &w, [answer] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            ASSERT_TRUE(box);
+            EXPECT_TRUE(box->text().contains("HLG") && box->text().contains("PQ"));
+            box->button(answer)->click();
+        });
+        EXPECT_EQ(w.batch_add_current(&why, dir.path()), answer == QMessageBox::Yes) << why.toStdString();
+        ASSERT_EQ(w.batch_queue().jobs().size(), answer == QMessageBox::Yes ? 1u : 0u);
+    }
+    const auto& job = w.batch_queue().jobs().back();
+    EXPECT_EQ(job.choice.encoding, "pq");
+    EXPECT_TRUE(app::batch_output_text(job).contains("PQ"));
+    EXPECT_EQ(w.deliver_choice().encoding, "hlg");
+    QSettings().clear();
+}
+
+TEST(AppVideo, MissingTagsRequireConsentAndPreserveTheKnownRange) {
+    VideoStreamInfo stream;
+    stream.pix_fmt = "yuv420p";
+    stream.color_range = "pc";
+    stream.color_transfer = "bt709";
+    VideoArgs args;
+    for (auto answer : {QMessageBox::Cancel, QMessageBox::Yes}) {
+        bool asked = false;
+        QTimer::singleShot(0, qApp, [&, answer] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            ASSERT_TRUE(box);
+            asked = true;
+            EXPECT_EQ(box->defaultButton(), box->button(QMessageBox::Cancel));
+            box->button(answer)->click();
+        });
+        EXPECT_EQ(app::confirm_movie_input(nullptr, stream, args), answer == QMessageBox::Yes);
+        QCoreApplication::processEvents();
+        EXPECT_TRUE(asked);
+        EXPECT_EQ(args.input_range, "auto");
+        EXPECT_EQ(args.input_transfer, "auto");
+        EXPECT_EQ(args.input_matrix, answer == QMessageBox::Yes ? "bt709" : "auto");
+        EXPECT_EQ(args.input_primaries, answer == QMessageBox::Yes ? "rec709" : "auto");
+    }
+}
+#endif
+
+TEST(Batch, ChangingAnExportSheetPresetReplacesTheFormatAndKeepsTheGrade) {
+    app::BatchQueue queue(aces_tmp("batch-preset") / "jobs.json");
+    app::DeliverChoice choice;
+    choice.output = "movie";
+    app::BatchShot shot;
+    shot.kind = "movie";
+    shot.sources = {"clip.mp4"};
+    const auto ids = queue.add({shot}, choice, "out", 1001);
+    auto* job = queue.find(ids.front());
+    ASSERT_TRUE(job);
+    job->analytic = true;
+    job->steady = false;
+    job->movie_format = "hlg";
+    job->request = R"({"analytic":true,"lossy_source":false})";
+    auto legacy = job->to_json();
+    legacy.remove("steady");
+    ASSERT_TRUE(app::BatchJob::from_json(legacy)->steady);
+    auto outputs = app::batch_row_outputs(*job);
+    ASSERT_EQ(outputs.size(), 4u);
+    EXPECT_EQ(app::batch_row_output_index(*job, outputs), 2);
+    queue.apply(ids, outputs[1].choice, {}, -1);
+    app::BatchQueue reopened(queue.file());
+    const auto* saved = reopened.find(ids.front());
+    ASSERT_TRUE(saved);
+    EXPECT_TRUE(saved->analytic);
+    EXPECT_FALSE(saved->steady);
+    EXPECT_EQ(saved->choice.source, "analytic");
+    EXPECT_TRUE(saved->movie_format.isEmpty());
+    EXPECT_EQ(app::batch_analytic_movie_format(saved->choice), "hdr10");
+    EXPECT_EQ(saved->request, job->request);
 }
 
 TEST(Batch, QueuesFromRudra13AreReadNeverDroppedSilently) {
@@ -6644,7 +6818,7 @@ TEST(Colorist, TheCurveSteerFollowsTheSourceCurve) {
 #ifdef RUDRA_HAVE_STILL_DECODE
 TEST(Colorist, TheLearnedRouteIsMeasuredTrimmedAndStamped) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     const auto root = aces_tmp("colorist");
@@ -6660,7 +6834,7 @@ TEST(Colorist, TheLearnedRouteIsMeasuredTrimmedAndStamped) {
     const auto cli = root / "rudra-native";
     write_text(cli, std::string(R"(#!/usr/bin/env python3
 import json, os, struct, sys
-LOG = ")") + log.string() + R"("
+LOG = ")") + log.generic_string() + R"("
 def say(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 if sys.argv[1:2] != ["aces-v2-serve"]: sys.exit(64)
 say({"event": "ready", "device": "cpu", "runtime": "libtorch", "load_ms": 10.0})
@@ -6681,7 +6855,7 @@ for line in sys.stdin:
     app::MainWindow w(false);
     EXPECT_TRUE(w.findChild<QWidget*>("acesTrimsCard")->isHidden());   // nothing to trim yet
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -6912,7 +7086,7 @@ M2   A001C003       048.0    01:00:00:05
 // Monitoring, reference stills and the playback proxy on the learned route (28 Oct 2026).
 TEST(Colorist, MonitorStillsAndProxy) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     QSettings().setValue("aces/monitor", "scene");   // HDR 1000 is the default: start from Scene
@@ -6931,7 +7105,7 @@ TEST(Colorist, MonitorStillsAndProxy) {
     const auto cli = root / "rudra-native";
     write_text(cli, std::string(R"(#!/usr/bin/env python3
 import json, os, struct, sys
-LOG = ")") + log.string() + R"("
+LOG = ")") + log.generic_string() + R"("
 def say(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 if sys.argv[1:2] != ["aces-v2-serve"]: sys.exit(64)
 say({"event": "ready", "device": "cpu", "runtime": "libtorch", "load_ms": 10.0})
@@ -6950,7 +7124,7 @@ for line in sys.stdin:
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::MainWindow w(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -7106,7 +7280,7 @@ TEST(Deliver, TheFilePathIsNukeStyle) {
 // The batch's AI fill (29 Oct 2026): after a shot's master, for EXR stills and sequences.
 TEST(Batch, EndsWhenTheEngineDiesMidShot) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     // Review 28 Oct: the replies ran while the engine still read Ready, so the
     // batch sent its next job to the dead process and hung "running" for good.
@@ -7132,7 +7306,7 @@ for line in sys.stdin:
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::MainWindow w(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -7158,7 +7332,7 @@ for line in sys.stdin:
 
 TEST(Batch, OneMasterAtATimeCancelByIdAndQuittingAsks) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     // Review 28 Oct: the shared engine runs one master at a time, is not reloaded
     // under one, cancels the one asked for, and quitting asks before stopping it.
@@ -7191,7 +7365,7 @@ for line in sys.stdin:
     qputenv("RUDRA_TEST_LOG", QByteArray::fromStdString(logf.string()));
     auto w = std::make_unique<app::MainWindow>(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     auto* e = w->aces_engine();
@@ -7241,7 +7415,7 @@ for line in sys.stdin:
 
 TEST(Batch, RunsTheAiFillAfterAShotsMaster) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     const auto root = aces_tmp("batch_ai");
@@ -7264,7 +7438,7 @@ for line in sys.stdin:
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::MainWindow w(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -7445,7 +7619,7 @@ TEST(Deliver, ALearnedRenderIsNeverTheAnalyticLookInItsPlace) {
 #ifdef RUDRA_HAVE_STILL_DECODE
 TEST(Colorist, TrimsAreRememberedPerShotCopiedAndCarryExposureAndContrast) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     // Review 28 Oct: per-shot trims, copy / paste, and exposure and contrast trims reach the render.
     QSettings().clear();
@@ -7463,7 +7637,7 @@ TEST(Colorist, TrimsAreRememberedPerShotCopiedAndCarryExposureAndContrast) {
     const auto cli = root / "rudra-native";
     write_text(cli, std::string(R"(#!/usr/bin/env python3
 import json, struct, sys
-LOG = ")") + log.string() + R"("
+LOG = ")") + log.generic_string() + R"("
 def say(o): sys.stdout.write(json.dumps(o) + "\n"); sys.stdout.flush()
 say({"event": "ready", "device": "cpu", "runtime": "libtorch", "load_ms": 10.0})
 for line in sys.stdin:
@@ -7480,7 +7654,7 @@ for line in sys.stdin:
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::MainWindow w(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -7645,7 +7819,7 @@ TEST(JsonLines, WholeLinesInAnyPiecesAndNothingElse) {
 TEST(Deliver, ATypedTimecodeIsCheckedAtTheMoviesOwnRate) {
     // Review 28 Oct: a 29.97 movie's ;29 frames were refused (checked at 24); frames send their rate.
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     if (QStandardPaths::findExecutable("ffmpeg").isEmpty()) GTEST_SKIP() << "ffmpeg is not on the PATH";
     QSettings().clear();
@@ -7665,7 +7839,7 @@ for line in sys.stdin:
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::MainWindow w(false);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -7928,7 +8102,7 @@ TEST(AppSimple, LookCheckDeliverAndAdvancedGoesToFull) {
 #ifdef RUDRA_HAVE_STILL_DECODE
 TEST(AppSimple, PresetsSetTheDeliverChoice) {
 #ifdef _WIN32
-    GTEST_SKIP() << "the stand-in engine is a Python script, which Windows cannot run as a program";
+    if (!qEnvironmentVariableIsSet("RUDRA_TEST_PYTHON")) GTEST_SKIP() << "set RUDRA_TEST_PYTHON for the Windows test engine";
 #endif
     QSettings().clear();
     app::MainWindow w(false);
@@ -7963,7 +8137,7 @@ for line in sys.stdin:
 )");
     std::filesystem::permissions(cli, std::filesystem::perms::owner_all);
     app::AcesEngine::Config c;
-    c.cli = cli;
+    c.cli = stand_in_program(cli);
     c.package = root / "pkg";
     c.device = "cpu";
     w.aces_engine()->start(c);
@@ -9145,10 +9319,10 @@ TEST(AppColourView, TheViewerOffersTheOcioViewsTheWorkingSpacesAndTheChecks) {
     QSettings st;
     for (const char* k : {"viewer/ocioDisplay", "viewer/ocioView", "viewer/ocioSource", "viewer/working", "viewer/original"})
         st.remove(k);
-    app::MainWindow w(false);
+    app::MainWindow w(true);
     w.show();
     auto* box = w.findChild<QComboBox*>("vtOcio");
-    if (!box || !w.viewer()) GTEST_SKIP() << "the viewer bar is built with the viewer only";
+    ASSERT_TRUE(box && w.viewer());
     // RUDRA's own view first, and by default: nothing changes until a view is picked.
     EXPECT_TRUE(box->itemData(0).toString().isEmpty());
     EXPECT_EQ(box->currentIndex(), 0);
@@ -11520,6 +11694,99 @@ TEST(DiskCache, HalfFloatsRoundTrip) {
     app::halves_to_floats(ah.data(), b.data(), b.size());
     for (int i = 0; i < 1003; ++i) EXPECT_NEAR(b[std::size_t(i)], a[std::size_t(i)], std::fabs(a[std::size_t(i)]) * 1e-3 + 1e-4) << i;
 }
+
+#ifdef RUDRA_HAVE_STILL_DECODE
+TEST(DiskCache, LearnedFrameSurvivesProcessRestartGradeChangeAndUndo) {
+    const QString package = qEnvironmentVariable("RUDRA_TEST_ACES_PACKAGE");
+    if (package.isEmpty()) GTEST_SKIP() << "set RUDRA_TEST_ACES_PACKAGE and RUDRA_NATIVE_VIDEO for local ONNX verification";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    const bool restart = qEnvironmentVariableIsSet("RUDRA_TEST_RESTART_DIR");
+    const QDir dir(restart ? qEnvironmentVariable("RUDRA_TEST_RESTART_DIR") : tmp.path());
+    auto& disk = app::DiskFrameCache::instance();
+    disk.set_root(dir.filePath("frames"));
+    const auto source = dir.filePath("ramp.png");
+    if (!restart) {
+        QImage image(144, 96, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                image.setPixel(x, y, qRgb(std::min(255, 2*x), std::min(255, 3*y), (x + y) % 256));
+        ASSERT_TRUE(image.save(source));
+    }
+    app::MainWindow w(false);
+    app::AcesEngine::Config config;
+    config.cli = qEnvironmentVariable("RUDRA_NATIVE_VIDEO").toStdU16String();
+    config.package = package.toStdU16String();
+    config.device = "cpu";
+    config.runtime = "onnxruntime";
+    w.set_aces_viewer(true);
+    auto* engine = w.aces_engine();
+    ASSERT_TRUE(engine->start(config));
+    ASSERT_TRUE(wait_for([&] { return engine->state() != app::AcesEngine::State::Loading; }, 60000));
+    ASSERT_EQ(engine->state(), app::AcesEngine::State::Ready) << engine->status_text().toStdString();
+    w.open_source(source);
+    ASSERT_TRUE(wait_for([&] { return w.aces_shown() == 0 || !w.problem().isEmpty(); }, 60000));
+    ASSERT_EQ(w.aces_shown(), 0) << w.problem().toStdString();
+    const QString first = w.aces_full_disk_id();
+    auto check = [&](const QString& id, bool restored) {
+        disk.flush();
+        ASSERT_EQ(w.aces_full_disk_id(), id);
+        ASSERT_TRUE(disk.has(id, 0));
+        EXPECT_EQ(w.aces_from_disk(), restored);
+        ASSERT_TRUE(w.aces_preview());
+        const auto& b = w.aces_preview()->buffer();
+        ASSERT_EQ(b.width(), 144);
+        ASSERT_EQ(b.height(), 96);
+        QFile ref(dir.filePath(id + ".f32"));
+        ASSERT_TRUE(ref.open(restored ? QIODevice::ReadOnly : QIODevice::WriteOnly));
+        std::vector<float> expected(b.plane_size());
+        const auto bytes = qint64(expected.size() * sizeof(float));
+        float peak = 0, delta = 0;
+        for (int c = 0; c < 3; ++c) {
+            if (!restored) {
+                ASSERT_EQ(ref.write(reinterpret_cast<const char*>(b.plane(c)), bytes), bytes);
+                continue;
+            }
+            ASSERT_EQ(ref.read(reinterpret_cast<char*>(expected.data()), bytes), bytes);
+            for (std::size_t i = 0; i < expected.size(); ++i) {
+                ASSERT_TRUE(std::isfinite(b.plane(c)[i]) && std::isfinite(expected[i]));
+                peak = std::max(peak, std::abs(expected[i]));
+                delta = std::max(delta, std::abs(expected[i] - b.plane(c)[i]));
+            }
+        }
+        if (restored) {
+            ASSERT_GT(peak, 0.0f);
+            EXPECT_LT(delta, peak * 0.001f);   // half-float ACEScg, viewed in linear Rec.709
+        }
+    };
+    ASSERT_NO_FATAL_FAILURE(check(first, restart));
+    const auto* previous = w.aces_preview();
+    w.session().set_region_enabled(true);
+    const auto changed = w.aces_full_disk_id();
+    ASSERT_NE(first, changed);
+    ASSERT_TRUE(wait_for([&] { return previous != w.aces_preview(); }, 30000)) << w.problem().toStdString();
+    ASSERT_NO_FATAL_FAILURE(check(changed, restart));
+    previous = w.aces_preview();
+    w.run("undo");
+    ASSERT_TRUE(wait_for([&] { return previous != w.aces_preview(); }, 30000)) << w.problem().toStdString();
+    ASSERT_NO_FATAL_FAILURE(check(first, true));
+    if (!restart) {
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("RUDRA_TEST_RESTART_DIR", dir.path());
+        child.setProcessEnvironment(env);
+        child.setProcessChannelMode(QProcess::MergedChannels);
+        child.start(QCoreApplication::applicationFilePath(),
+                    {"--gtest_filter=DiskCache.LearnedFrameSurvivesProcessRestartGradeChangeAndUndo"});
+        ASSERT_TRUE(child.waitForFinished(120000)) << child.readAll().toStdString();
+        ASSERT_EQ(child.exitStatus(), QProcess::NormalExit);
+        EXPECT_EQ(child.exitCode(), 0) << child.readAll().toStdString();
+    }
+    disk.set_root({});
+    QSettings().clear();
+}
+#endif
 
 TEST(DiskCache, AFrameWrittenReadsBackInItsLooksFolder) {
     QTemporaryDir dir;

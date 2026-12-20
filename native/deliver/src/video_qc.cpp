@@ -124,6 +124,17 @@ Result<VideoQcFindings> evaluate_video_qc(std::string_view source_streams_json, 
             errors.push_back(std::string(k) + ": expected unknown, got " + py_str(got));
             continue;
         }
+        // FFprobe 8 may describe the container, even if decoded HEVC frames declare
+        // another transfer. A correct container must never excuse a conflicting frame.
+        if (profile->codec == "hevc" && std::string_view(k).starts_with("color_") && py_equal(got, want)) {
+            for (const auto& frame : frames) {
+                const auto* field = key(frame, k);
+                if (field && field->is_string() && *field != "unknown" && *field != "unspecified" && !py_equal(field, want)) {
+                    got = field;
+                    break;
+                }
+            }
+        }
         if (!py_equal(got, want)) errors.push_back(std::string(k) + ": expected " + py_str(&want) + ", got " + py_str(got));
     }
     if (static_cast<int>(frames.size()) != clock.frames) errors.push_back("Video frame count changed");

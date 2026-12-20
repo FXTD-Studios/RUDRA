@@ -9,6 +9,7 @@
 #include <iterator>
 #include <mutex>
 #include <map>
+#include <nlohmann/json.hpp>
 
 #include "rudra/core/clean_skies.hpp"
 #include "rudra/core/clip_fill.hpp"
@@ -34,11 +35,48 @@ fs::path video_sidecar_path(const fs::path& output) {
     return s;
 }
 
-Result<MasterRequest> read_grade_file(const fs::path& path) {
+std::string video_grade_json(const MasterRequest& grade) {
+    auto j = nlohmann::json::parse(master_request_json(grade));
+    j["source_curve"] = grade.source_curve;
+    j["lossy_source"] = grade.lossy_source;
+    return j.dump(2);
+}
+
+Result<MasterRequest> video_grade_from_json(const std::string& text, const fs::path& movie,
+                                            std::vector<std::string>* notes) {
+    auto grade = master_request_from_json(text);
+    if (!grade) return grade.error();
+    const auto j = nlohmann::json::parse(text);
+    if (!j.contains("source_curve")) {
+        grade->source_curve = "bt1886";
+        if (notes) notes->push_back("Source curve: bt1886, the app's default (give \"source_curve\" in the parameters for another)");
+    }
+    if (!j.contains("lossy_source")) {
+        // A legacy grade only needs the stream description. Do not decode every
+        // frame on the desktop thread just to identify the source codec.
+        auto ffprobe = require_executable("ffprobe");
+        if (!ffprobe) return ffprobe.error();
+        auto streams = run_tool({ffprobe->string(), "-v", "error", "-select_streams", "v:0",
+                                 "-show_streams", "-of", "json", movie.string()});
+        if (!streams) return streams.error();
+        auto p = parse_video_probe(*streams);
+        if (!p) return p.error();
+        if (!p->video_streams.empty()) {
+            const auto& s = p->video_streams.front();
+            grade->lossy_source = is_lossy_video(s.codec_name, s.pix_fmt);
+        }
+        if (grade->lossy_source && notes)
+            notes->push_back("Lossy source: the highlight fill smooths its compression noise, as the app does "
+                             "(\"lossy_source\": false turns it off)");
+    }
+    return grade;
+}
+
+Result<MasterRequest> read_grade_file(const fs::path& path, const fs::path& movie, std::vector<std::string>* notes) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return make_error(ErrorCode::NotFound, "The export's settings file is missing", path.string());
     std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    return master_request_from_json(text);
+    return movie.empty() ? master_request_from_json(text) : video_grade_from_json(text, movie, notes);
 }
 
 
@@ -298,6 +336,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         pyjson::set(report, "grade_file", a.grade_file ? pyjson::Value(resolved(*a.grade_file).string()) : pyjson::Value());
         pyjson::set(report, "residual_strength", g.strength);
         pyjson::set(report, "source_curve", g.source_curve);
+        if (!a.shots) pyjson::set(report, "lossy_source", g.lossy_source);
         pyjson::set(report, "anchored", g.anchor);
         pyjson::set(report, "clean_skies",
                     !clean ? std::string("off")

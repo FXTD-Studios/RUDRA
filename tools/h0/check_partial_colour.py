@@ -1,11 +1,15 @@
 """Exercise real partially tagged input on native analytic video and batch routes."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
-from tools.b0.run import cli_env, REPO
+from tools.b0.run import cli_env as gate_environment, REPO
 
-CLI=REPO/"build/native_gate_b/cli/Release/rudra-native.exe"
+def cli_env():
+    return os.environ.copy() if os.environ.get("RUDRA_NATIVE_VIDEO") else gate_environment()
+
+CLI=Path(os.environ.get("RUDRA_NATIVE_VIDEO", REPO/"build/native_gate_b/cli/Release/rudra-native.exe")).resolve()
 GRADE=REPO/"configs/b0_grade_1_5.json"
 FIELDS=dict(transfer="rec709",primaries="rec709",matrix="bt709",range="limited")
 TAGS=dict(transfer="color_transfer",primaries="color_primaries",matrix="color_space",range="color_range")

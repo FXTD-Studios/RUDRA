@@ -1209,6 +1209,7 @@ bool aces_write_frame_files(const CachedFrame& f, const QString& model_path, con
         std::ofstream out(pq(path), std::ios::binary | std::ios::trunc);
         for (int c = 0; c < channels && out; ++c)
             out.write(reinterpret_cast<const char*>(b.plane(c)), std::streamsize(b.plane_size() * sizeof(float)));
+        out.close();
         return bool(out);
     };
     if (!write(model_path, f.model->buffer(), 3) || !write(base_path, f.base->buffer(), 3)) return false;
@@ -1218,9 +1219,11 @@ bool aces_write_frame_files(const CachedFrame& f, const QString& model_path, con
     {
         std::ofstream out(pq(cp), std::ios::binary | std::ios::trunc);
         if (!f.codes.empty()) out.write(reinterpret_cast<const char*>(f.codes.data()), std::streamsize(f.codes.size() * sizeof(float)));
+        out.close();
+        if (!out) return false;
     }
-    if (f.sdr) (void)write(sp, f.sdr->buffer(), 3);
-    else QFile::remove(sp);
+    if (f.sdr) return write(sp, f.sdr->buffer(), 3);
+    if (QFile::exists(sp) && !QFile::remove(sp)) return false;
     return true;
 }
 }  // namespace
@@ -1277,6 +1280,9 @@ void MainWindow::aces_request(int index) {
     const QString model_path = aces_tmp_->filePath(QStringLiteral("model_%1.f32").arg(index % 2));
     const QString base_path = aces_tmp_->filePath(QStringLiteral("baseline_%1.f32").arg(index % 2));
     aces_busy_ = true;
+    // Undo compares the region with the last foreground request. A disk hit
+    // must advance it too, and background prefetch must leave it alone.
+    aces_region_sent_ = session_.grade.region;
     const QPointer<MainWindow> self(this);
     // 1.5: a full-size frame seen before with this look is on disk: shown from there, the model not asked.
     const bool full = !(aces_playing_ && play_state_->side.load() > 0);
@@ -1287,7 +1293,8 @@ void MainWindow::aces_request(int index) {
             const QString key = aces_cache_key();
             disk.read_async(id, index, [self, index, model_path, base_path, id, key](int, std::optional<CachedFrame> f) {
                 if (!self) return;
-                if (f && f->model && f->base && self->aces_cache_key() == key && aces_write_frame_files(*f, model_path, base_path)) {
+                const bool same = self->aces_cache_key() == key && self->aces_full_disk_id() == id;
+                if (same && f && f->model && f->base && aces_write_frame_files(*f, model_path, base_path)) {
                     QJsonObject o = QJsonDocument::fromJson(f->meta).object();
                     o["ok"] = true;
                     o["width"] = f->model->width();
@@ -1296,19 +1303,28 @@ void MainWindow::aces_request(int index) {
                     self->aces_after_frame(o, index, model_path, base_path);
                     return;
                 }
-                if (!f) DiskFrameCache::instance().forget(id, index);
+                // A corrupt entry (including one with no baseline) must not retry itself forever.
+                if (same) DiskFrameCache::instance().forget(id, index);
                 self->aces_busy_ = false;   // not usable: the model makes it
-                self->aces_request(index);
+                const int next = self->aces_next_ >= 0 ? self->aces_next_ : self->current_;
+                self->aces_next_ = -1;
+                if (self->aces_routed()) self->aces_request(next);
             });
             return;
         }
     }
     QJsonObject req = aces_request_json(index, source, movie, QString());
     if (!full) req["max_side"] = play_state_->side.load();
-    aces_engine_->request(req,
-                          [self, index, model_path, base_path](const QJsonObject& o) {
-                              if (self) self->aces_after_frame(o, index, model_path, base_path);
-                          });
+    const QString key = aces_cache_key();
+    aces_engine_->request(req, [self, index, model_path, base_path, key, full](const QJsonObject& o) {
+        if (!self) return;
+        // Trims debounce their refresh. Never publish the previous result into
+        // the new look, or a playback proxy into the full-resolution cache.
+        const bool now_full = !(self->aces_playing_ && self->play_state_->side.load() > 0);
+        if (self->aces_routed() && (self->aces_cache_key() != key || full != now_full) && self->aces_next_ < 0)
+            self->aces_next_ = self->current_;
+        self->aces_after_frame(o, index, model_path, base_path);
+    });
 }
 
 // One learned frame's request (shared by the view and the playback prefetch, 3 Nov 2026):
@@ -1340,7 +1356,6 @@ QJsonObject MainWindow::aces_request_json(int index, const QString& source, bool
     // 6 Nov 2026: the Reconstruct card's luminance region reaches the learned route too
     // (it showed no change there: the engine never heard of it).
     if (const QJsonObject r = aces_region_field(); !r.isEmpty()) req["reconstruction_region"] = r;
-    aces_region_sent_ = session_.grade.region;
     return req;
 }
 
@@ -1380,11 +1395,12 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
     problem_.clear();
     aces_shown_ = index;
     current_ = index;
+    aces_from_disk_ = o.value("from_disk_cache").toBool();
     aces_model_img_ = std::make_shared<const NetworkLinearImage>(aces_view_image(*model));
     aces_base_img_ = std::make_shared<const NetworkLinearImage>(aces_view_image(*base));
     // 1.5: a full-size frame the model made goes to the disk cache, so seeing it again costs a read (the SDR and
     // codes are added below, once read).
-    const bool to_disk = !o.value("from_disk_cache").toBool() && !(aces_playing_ && play_state_->side.load() > 0) &&
+    const bool to_disk = !aces_from_disk_ && !(aces_playing_ && play_state_->side.load() > 0) &&
                          DiskFrameCache::instance().enabled();
     CachedFrame raw;
     if (to_disk) {
@@ -1502,7 +1518,7 @@ void MainWindow::aces_cache_fresh() {
         aces_cache_side_.assign(frames_.size(), {});
         aces_cache_bytes_ = 0;
         aces_cache_key_ = key;
-        DiskFrameCache::instance().cancel_reads();
+        DiskFrameCache::instance().cancel_reads(aces_disk_id_);
         aces_seq_id_ = sequence_identity();   // once per refresh: a stat per frame
         aces_disk_id_ = aces_disk_id_for(key, aces_seq_id_, QString());
     }
@@ -1561,7 +1577,7 @@ void MainWindow::aces_stream_ahead(int from) {
             break;
         }
     const int fit = frame_bytes ? int(std::min<std::uint64_t>(48, ram_cache_budget_bytes() / 2 / frame_bytes)) : 12;
-    const int ahead = std::clamp(fit, 4, std::min(48, n));
+    const int ahead = std::min(n, std::clamp(fit, 4, 48));
     const QString id = aces_disk_id_, key = aces_cache_key_;
     for (int k = 0; k < ahead; ++k) {
         const int i = (from + k) % n;

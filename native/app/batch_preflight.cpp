@@ -16,6 +16,7 @@
 #include "paths.hpp"
 #include "rudra/core/source_curve.hpp"
 #include "rudra/media/still_metadata.hpp"
+#include "rudra/media/sequence.hpp"
 
 namespace fs = std::filesystem;
 
@@ -46,6 +47,9 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
     QStringList unknown, taken, as_still;
     bool any_fill = false;
     for (const auto& it : items) {
+        if (it.unsupported_range)
+            p.issues.push_back({"range", true, QStringLiteral("%1 needs the full shot for an analytic movie. "
+                                                             "Clear the frame range or choose an EXR sequence.").arg(it.title)});
         if (it.missing_source)
             p.issues.push_back({"missing", false, QStringLiteral("%1: a source file is missing; it will fail on its own.").arg(it.title)});
         if (it.name_taken) taken << it.name;
@@ -121,6 +125,7 @@ double batch_output_bytes_per_pixel(const BatchJob& j) {
         // The EXR masters a movie keeps (keep_exr), for every codec (PR #109 review: only 422 HQ counted them).
         const double masters = c.keep_exr ? (c.image == "exr16" ? 6.0 : 12.0) * 0.7 : 0.0;
         if (c.codec == "hevc10") return 0.06 + masters;
+        if (c.codec == "ffv1rgb16" || c.codec == "rgb16mov") return 6.0 + masters;
         if (c.codec == "prores4444xq") return 1.4 + masters;
         if (c.codec == "prores4444") return 0.95 + masters;
         return 0.65 + masters;   // 422 HQ
@@ -162,8 +167,17 @@ void batch_preflight_gather(const std::vector<const BatchJob*>& jobs, std::vecto
         it.bytes_per_pixel = batch_output_bytes_per_pixel(*j);
         it.source_display = j->source_display.isEmpty() ? QStringLiteral("bt1886") : j->source_display;
         if (j->shot.kind == "movie") {
+            it.unsupported_range = j->analytic && c.output == "movie" && j->first >= 0;
             if (c.output == "still") it.frames = 1;
             else if (j->first >= 0 && j->last >= j->first) it.frames = j->last - j->first + 1;
+            if (j->analytic && !it.missing_source && !j->shot.sources.empty()) {
+                // Count packets as playback does. A check must not decode the whole movie.
+                if (auto seq = open_sequence(from_path(j->shot.sources.front()).toStdString()); seq && seq->stream) {
+                    it.width = seq->stream->width;
+                    it.height = seq->stream->height;
+                    if (it.frames < 0) it.frames = seq->count();
+                }
+            }
         } else {
             it.frames = c.output == "still" ? 1 : int(j->shot.sources.size());
             if (!j->shot.sources.empty() && !it.missing_source) {
