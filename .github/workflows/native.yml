@@ -75,7 +75,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          if [ "$RUNNER_OS" = "macOS" ]; then pip install torch; else pip install torch --index-url https://download.pytorch.org/whl/cpu; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then pip install "torch<2.16"; else pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu; fi
           pip install -e ".[test]"
       - name: Headless Chromium for the viewer oracle (Linux)
         if: runner.os == 'Linux'
@@ -155,7 +155,7 @@ jobs:
       - name: Python side
         run: |
           python -m pip install --upgrade pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[test]" onnx onnxruntime
           sudo apt-get update && sudo apt-get install -y libgtest-dev nlohmann-json3-dev ninja-build libopencv-dev ffmpeg
       - name: Every golden, from this Python
@@ -209,6 +209,7 @@ jobs:
   app:
     name: Qt shell
     runs-on: ubuntu-24.04
+    timeout-minutes: 60   # RC1: a modal no test answered held this job for 6 hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
       - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libgl-dev nlohmann-json3-dev ninja-build

@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
     const std::vector<std::string> ignored_env =
         rudra::app::ignore_foreign_qt_environment(rudra::app::shipped_platforms_dir(rudra::app::executable_dir()));
     QApplication app(argc, argv);
+    rudra::app::keep_c_numbers();   // before anything formats or parses a number (startup.hpp)
     QApplication::setApplicationName("RUDRA");
     QApplication::setOrganizationName("FXTD Studios");
 #ifdef RUDRA_VERSION_LABEL

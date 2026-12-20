@@ -35,7 +35,7 @@ jobs:
           # torch alone from the CPU index: with --index-url its own requirements (setuptools, jinja2,
           # filelock, fsspec, ...) would come from that index's old mirrored copies, which pip-audit
           # flags. --no-deps leaves them to the next line, which takes them from PyPI as they are today.
-          pip install torch --no-deps --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --no-deps --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[genfill,test]"
           pip-audit --local --skip-editable --progress-spinner off --ignore-vuln PYSEC-2026-3804   # as above
 

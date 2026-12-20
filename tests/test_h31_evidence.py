@@ -10,6 +10,7 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+@pytest.mark.local_evidence("reports/h0/h29_trace/result.json")
 def test_h29_trace_sources_and_counts():
     t=h29_trace
     result=read(t.BASE.parent/"h29_trace"/"result.json")
@@ -22,6 +23,7 @@ def test_h29_trace_sources_and_counts():
         assert max(r["adjacent"],r["weight_change"],r["gain_change"])<=r["new"]
 
 
+@pytest.mark.local_evidence("reports/h0/h30_temporal/result.json", "reports/h0/h31_anchor/result.json")
 @pytest.mark.parametrize("run",[h30_temporal,h31_anchor])
 def test_reproduce_decision(run):
     folder=run.panel.BASE.parent/run.__name__.split(".")[-1]

@@ -7,6 +7,7 @@
 // Running the actions changes what the page's handlers change. Step 1: the
 // look resolves (fonts, weights, the sheet) from the static library.
 
+#include <gtest/gtest-spi.h>
 #include <gtest/gtest.h>
 
 #include <condition_variable>
@@ -19,7 +20,9 @@
 #include <QDir>
 #include <QMenu>
 #include <QMenuBar>
+#include <QDialog>
 #include <QMessageBox>
+#include <QTimer>
 #include <QAbstractButton>
 #include <QLabel>
 #include <QLineEdit>
@@ -184,7 +187,9 @@ TEST(AppSourceInspection, StillProfileAndFallbackAreExplicitAndPlainText) {
     EXPECT_FALSE(label->text().contains("no colour profile"));
 }
 
+#include <clocale>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <QTextDocumentFragment>
 
@@ -4018,12 +4023,68 @@ LONG WINAPI rudra_crash_trace(EXCEPTION_POINTERS* ep) {
 }  // namespace
 #endif
 
+namespace {
+int g_modal_grace_s = 60;
+QPointer<QWidget> g_modal_seen;
+QElapsedTimer g_modal_since;
+
+void watch_modal() {
+    QWidget* modal = QApplication::activeModalWidget();
+    if (modal != g_modal_seen) {
+        g_modal_seen = modal;
+        g_modal_since.start();
+        return;
+    }
+    if (!modal || g_modal_since.elapsed() < qint64(g_modal_grace_s) * 1000) return;
+    QString text = modal->windowTitle();
+    if (auto* box = qobject_cast<QMessageBox*>(modal)) text += QStringLiteral(": ") + box->text();
+    ADD_FAILURE() << "a modal " << modal->metaObject()->className() << " was left open " << g_modal_grace_s
+                  << " s with no answer and was closed by the test watchdog: " << text.toStdString();
+    g_modal_seen = nullptr;
+    if (auto* dialog = qobject_cast<QDialog*>(modal)) dialog->reject();
+    else modal->close();
+}
+}  // namespace
+
+TEST(Startup, NumbersStayInTheCLocaleUnderACommaLocale) {
+    const std::string was = std::setlocale(LC_ALL, nullptr);
+    const char* comma = nullptr;
+    for (const char* name : {"de_DE.UTF-8", "de_DE.utf8", "de_DE", "German_Germany.1252", "de-DE"})
+        if (std::setlocale(LC_ALL, name) && std::localeconv()->decimal_point[0] == ',') { comma = name; break; }
+    if (!comma) {
+        std::setlocale(LC_ALL, was.c_str());
+        GTEST_SKIP() << "no comma-decimal locale on this system";
+    }
+    app::keep_c_numbers();
+    EXPECT_EQ(std::strtod("23.976", nullptr), 23.976) << comma;
+    EXPECT_EQ(std::to_string(0.5), "0.500000") << comma;
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%.3f", 1.25);
+    EXPECT_STREQ(buf, "1.250") << comma;
+    std::setlocale(LC_ALL, was.c_str());
+}
+
+TEST(TestHarness, AModalLeftOpenFailsTheTestAndIsClosed) {
+    const int was = g_modal_grace_s;
+    g_modal_grace_s = 1;
+    QTimer watch;
+    QObject::connect(&watch, &QTimer::timeout, [] { watch_modal(); });
+    watch.start(100);
+    QElapsedTimer clock;
+    clock.start();
+    EXPECT_NONFATAL_FAILURE(QMessageBox::information(nullptr, "RUDRA", "nobody answers this"), "nobody answers this");
+    EXPECT_LT(clock.elapsed(), 10000);
+    EXPECT_EQ(QApplication::activeModalWidget(), nullptr);
+    g_modal_grace_s = was;
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     AddVectoredExceptionHandler(1, rudra_crash_trace);
 #endif
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    app::keep_c_numbers();   // as main.cpp does
     // Settings of their own, never the user's.
     QCoreApplication::setOrganizationName("FXTD Studios (tests)");
     QCoreApplication::setApplicationName("rudra_app_tests");
@@ -4046,6 +4107,12 @@ int main(int argc, char** argv) {
                             ("rudra-app-tests-frames-" + std::to_string(QCoreApplication::applicationPid()));
     qputenv("RUDRA_FRAME_CACHE", QByteArray::fromStdString(frames_dir.string()));
     ::testing::InitGoogleTest(&argc, argv);
+    // RC1 (19 Dec 2026): a modal dialog that no test answers blocked the whole offscreen run until the CI job's
+    // 6-hour limit. One left open g_modal_grace_s seconds is now a failure of the running test, with its text, and
+    // is rejected so the run goes on. Tests that answer a dialog do so within milliseconds.
+    QTimer modal_watch;
+    QObject::connect(&modal_watch, &QTimer::timeout, [] { watch_modal(); });
+    modal_watch.start(250);
     return RUN_ALL_TESTS();
 }
 
@@ -5081,6 +5148,11 @@ TEST(AcesMaster, ThePlaybackCacheKeyNamesTheModelThatMadeTheFrames) {
 // 11 Dec 2026 (refactor of the disk cache's folder names): the names are what finds frames already on disk, so they
 // must not change. Written against the code before the refactor; both names are spelt out here on purpose.
 TEST(AcesMaster, TheDiskCacheFoldersKeepTheirNames) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    // RC1 (19 Dec 2026): without still decode open_source says so in a modal box that nothing answers offscreen,
+    // and the Qt shell job (no OpenCV) waited on it until its 6-hour limit (native runs 49652839372, 50095167609).
+    GTEST_SKIP() << "no still decode in this build";
+#else
     QSettings().clear();
     const auto root = aces_tmp("disk-names");
     auto& disk = app::DiskFrameCache::instance();
@@ -5135,6 +5207,7 @@ TEST(AcesMaster, TheDiskCacheFoldersKeepTheirNames) {
     disk.clear();
     disk.set_root(QString());
     QSettings().clear();
+#endif
 }
 
 TEST(AcesMaster, EngineThatCannotLoadSaysWhy) {

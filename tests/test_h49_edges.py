@@ -52,6 +52,7 @@ def test_missing_support_kept_and_view_drift_rejected():
             edges.validate(bad, ["A"])
 
 
+@pytest.mark.local_evidence("reports/h0/h49_edges/result.json")
 def test_saved_panel_reconstructs_both_looks():
     root = Path(__file__).resolve().parents[1] / "reports/h0/h49_edges"
     result = json.loads((root / "result.json").read_bytes())
@@ -73,6 +74,7 @@ def test_saved_panel_reconstructs_both_looks():
                 assert total == clipped["pairs"]
 
 
+@pytest.mark.local_evidence("reports/h0/h49_edges/replay.json")
 def test_replay_matches_h48_and_is_disjoint():
     root = Path(__file__).resolve().parents[1] / "reports/h0"
     replay = json.loads((root / "h49_edges/replay.json").read_bytes())
@@ -94,6 +96,7 @@ def test_replay_matches_h48_and_is_disjoint():
                     assert abs(total - expected[field]) < 1e-8
 
 
+@pytest.mark.local_evidence("reports/h0/h49_edges/stages.json")
 def test_stage_totals_and_failure_membership():
     root = Path(__file__).resolve().parents[1] / "reports/h0"
     stages = json.loads((root / "h49_edges/stages.json").read_bytes())

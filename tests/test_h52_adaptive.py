@@ -52,6 +52,7 @@ def test_cut_and_unmeasured_fallback():
         model.render(light, codes, "bad")
 
 
+@pytest.mark.local_evidence("reports/h0/h52_adaptive/audit.json")
 def test_saved_panel_and_long_checks():
     root = model.h50_report.BASE / "h52_adaptive"
     data = json.loads((root / "audit.json").read_bytes())

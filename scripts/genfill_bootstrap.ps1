@@ -145,7 +145,7 @@ if ($LASTEXITCODE -ne 0) {
         Fail "$free GB free on $([System.IO.Path]::GetPathRoot($Root)), where RUDRA's Python for the AI fill goes: PyTorch and the fill's packages need about 10 GB. Free some space, then press Set up automatically again"
     }
     Step 'Installing PyTorch with CUDA (about 2.5 GB)'
-    & $uv pip install --python $py torch --index-url $index 2>&1 | ForEach-Object { [Console]::Error.WriteLine("$_") }
+    & $uv pip install --python $py "torch<2.16" --index-url $index 2>&1 | ForEach-Object { [Console]::Error.WriteLine("$_") }
     if ($LASTEXITCODE -ne 0) { Fail 'PyTorch did not install (see the log)' }
 }
 Step "Installing the AI fill's Python packages"

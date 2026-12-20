@@ -58,15 +58,18 @@ def verify(module):
             assert r["checks"][k]==module.a.h9_report.temporal(r["shipped"],r[k])
 
 
+@pytest.mark.local_evidence("reports/h0/h44_guard/result.json")
 def test_h44_replay():
     verify(run)
 
 
+@pytest.mark.local_evidence("reports/h0/h45_pixel/result.json")
 def test_h45_replay():
     from tools.h0 import h45_pixel
     verify(h45_pixel)
 
 
+@pytest.mark.local_evidence("reports/h0/h47_coherence/result.json")
 def test_h47_replay():
     from tools.h0 import h47_coherence
     verify(h47_coherence)

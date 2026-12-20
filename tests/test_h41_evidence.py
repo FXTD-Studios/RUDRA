@@ -4,6 +4,7 @@ from tools.h0 import h39_trace, h40_maxima, h41_temporal
 from tools.h0.h40_maxima import a, BASE, trial
 
 
+@pytest.mark.local_evidence("reports/h0/h39_trace/result.json")
 def test_h39_evidence():
     data=json.loads((BASE.parent/"h39_trace/result.json").read_bytes())
     assert data["registration"]==a.screen.digest(h39_trace.REG)
@@ -18,6 +19,7 @@ def test_h39_evidence():
             assert x["p95"]>v["limit"] and x["new"]==x["better"]+x["worse"]+x["ties"]
 
 
+@pytest.mark.local_evidence("reports/h0/h40_maxima/result.json", "reports/h0/h41_temporal/result.json")
 @pytest.mark.parametrize("module",[h40_maxima,h41_temporal])
 def test_peak_reports(module):
     folder=BASE.parent/module.__name__.split(".")[-1]

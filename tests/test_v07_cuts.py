@@ -62,6 +62,7 @@ def test_no_overwrite(tmp_path):
     assert out.read_text()=="existing"
 
 
+@pytest.mark.local_evidence("reports/h0/validation_1217/v07.json")
 def test_replay_accounting():
     data=json.loads(Path("reports/h0/validation_1217/v07.json").read_bytes())
     for key in ("original","separate"):
@@ -74,6 +75,7 @@ def test_replay_accounting():
         result=record["results"]["local"]
         assert result==score(result["starts"],record["truth"])
 
+@pytest.mark.local_evidence("reports/h0/validation_1217/v07b.json")
 def test_fresh_reel_and_edl():
     root=Path("reports/h0/validation_1217")
     data=json.loads((root/"v07b.json").read_bytes())

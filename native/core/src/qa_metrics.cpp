@@ -1,5 +1,6 @@
 #include "rudra/core/qa_metrics.hpp"
 #include "rudra/core/color.hpp"
+#include "rudra/core/decimal.hpp"
 #include "rudra/core/video_predict.hpp"
 
 #include <algorithm>
@@ -20,8 +21,9 @@ std::optional<double> round6(double v) {
     auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::general, 6);
     if (r.ec != std::errc{}) throw std::runtime_error("round6: to_chars failed");
     double out = 0.0;
-    auto p = std::from_chars(buf, r.ptr, out);
-    if (p.ec != std::errc{}) throw std::runtime_error("round6: from_chars failed");
+    // std::from_chars where the toolchain has it, the classic-locale fallback where not (Apple libc++).
+    if (parse_double(std::string_view(buf, static_cast<std::size_t>(r.ptr - buf)), out) != std::errc{})
+        throw std::runtime_error("round6: from_chars failed");
     return out;
 }
 

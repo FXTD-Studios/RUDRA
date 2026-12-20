@@ -9,7 +9,9 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 
+#include "rudra/core/decimal.hpp"
 #include "rudra/core/qa_report.hpp"
 #include "rudra/deliver/exr.hpp"
 #include "rudra/platform/hash.hpp"
@@ -35,7 +37,10 @@ constexpr auto help =
 template<class T> T number(std::string_view s) {
     T value{};
     const auto end = s.data() + s.size();
-    const auto result = std::from_chars(s.data(), end, value);
+    // Floating point through rudra::parse_double: Apple libc++ has no std::from_chars for double.
+    std::from_chars_result result{end, std::errc{}};
+    if constexpr (std::is_floating_point_v<T>) result.ec = parse_double(s, value);
+    else result = std::from_chars(s.data(), end, value);
     if (result.ec != std::errc{} || result.ptr != end || value < 0 || !std::isfinite(double(value)))
         throw Usage("Invalid number: " + std::string(s));
     return value;

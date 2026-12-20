@@ -70,6 +70,7 @@ def test_missing_support_cannot_be_zero_error():
         assert summary["errors"][arm]["moving"]["mae"] is None
 
 
+@pytest.mark.local_evidence("reports/h0/h50_shot/h18/result.json")
 def test_panel_evidence_and_scoring():
     base = report.BASE / "h50_shot"
     cfg = json.loads(model.REG.read_bytes())
@@ -107,6 +108,7 @@ def test_panel_evidence_and_scoring():
     assert len(seen) == 89
 
 
+@pytest.mark.local_evidence("reports/h0/h50_shot/long.json")
 def test_long_evidence():
     data = json.loads((report.BASE / "h50_shot/long.json").read_bytes())
     assert data["registration"] == report.a.screen.digest(model.REG)
@@ -125,6 +127,7 @@ def test_suppression_boundary_and_direction():
     assert groups["moving_other"]["worse"] == 1
 
 
+@pytest.mark.local_evidence("reports/h0/h50_shot/attribution.json")
 def test_attribution_totals():
     root = report.BASE / "h50_shot"
     data = json.loads((root / "attribution.json").read_bytes())

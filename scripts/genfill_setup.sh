@@ -14,7 +14,7 @@ BASE=${RUDRA_GENFILL_BASE:-models/genfill/Wan2.1-VACE-1.3B-diffusers}
 
 [ -x .venv/bin/python ] || "$PY" -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install torch          # PyPI's wheels: Metal (MPS) on a Mac, CUDA on Linux
+.venv/bin/python -m pip install "torch<2.16"        # PyPI's wheels: Metal (MPS) on a Mac, CUDA on Linux
 .venv/bin/python -m pip install -e ".[genfill]" "opencolorio==2.5.2"
 mkdir -p "$(dirname "$BASE")"
 .venv/bin/python -c "from huggingface_hub import snapshot_download as d; d('Wan-AI/Wan2.1-VACE-1.3B-diffusers', local_dir='$BASE')"

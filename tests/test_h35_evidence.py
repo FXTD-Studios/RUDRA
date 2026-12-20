@@ -1,8 +1,11 @@
 """Verify the stability result and the separate moving-HDR regression."""
+import pytest
+
 from tools.h0 import h33_motion as motion, h34_stabilize as trial, h35_peak as peak
 from tools.h0.h34_stabilize import a, json, panel
 
 
+@pytest.mark.local_evidence("reports/h0/h32_floor/result.json")
 def test_protected_reference_partition():
     src=motion.BASE/"result.json"
     floor=json.loads(src.read_bytes())
@@ -16,6 +19,7 @@ def test_protected_reference_partition():
             assert x==v["individual"][k]+v["propagated"][k]
 
 
+@pytest.mark.local_evidence("reports/h0/h25_coordinate/result.json")
 def test_stability_panel_and_motion_cost():
     meta=json.loads((panel.BASE/"result.json").read_bytes())
     old=list(map(json.loads,(panel.BASE/"rows.jsonl").read_text().splitlines()))

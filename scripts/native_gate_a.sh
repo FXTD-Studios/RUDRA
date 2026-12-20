@@ -60,7 +60,7 @@ if ! "$PY" -c "import torch, onnx, onnxruntime, numpy, cv2" 2>/dev/null; then
     "$PY" -m venv "$VENV"
   fi
   "$VENV/bin/python" -m pip install --quiet --upgrade pip
-  "$VENV/bin/python" -m pip install --quiet torch onnx onnxruntime numpy opencv-python-headless
+  "$VENV/bin/python" -m pip install --quiet "torch<2.16" onnx onnxruntime numpy opencv-python-headless
   PY=$VENV/bin/python
 fi
 { read -r TORCH_VERSION; read -r TORCH_ROOT; read -r CUDA_AVAIL; read -r MPS_AVAIL; read -r ABI; } < <("$PY" - <<'PY'

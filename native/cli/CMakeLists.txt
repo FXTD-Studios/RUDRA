@@ -20,8 +20,14 @@ if(WIN32)
   configure_file(windows/rudra-native.rc.in "${CMAKE_CURRENT_BINARY_DIR}/rudra-native.rc" @ONLY)
   target_sources(rudra-native PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/rudra-native.rc")
 endif()
+target_compile_definitions(rudra-native PRIVATE RUDRA_VERSION_LABEL="${RUDRA_VERSION_LABEL}")
 rudra_warnings(rudra-native)
 rudra_stage_onnxruntime(rudra-native)
+if(RUDRA_BUILD_TESTS)
+  # RC1: `rudra-native version` names the release, not 0.1.0.
+  add_test(NAME cli.VersionIsTheRelease COMMAND rudra-native version)
+  set_tests_properties(cli.VersionIsTheRelease PROPERTIES PASS_REGULAR_EXPRESSION "^rudra-native ${RUDRA_VERSION_LABEL} \\(model contract")
+endif()
 
 # clip_fill_probe (17 Oct 2026): the shipped clip fill as a file-in/file-out tool, for
 # PeakNet's data and native scoring (training/peaknet/). Core only, no Qt, no OpenCV.

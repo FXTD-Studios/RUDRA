@@ -46,4 +46,11 @@ QString app_log_path();
 // panel queues them to its own). Empty clears it. Debug and info messages are only in the file.
 void set_app_log_sink(std::function<void(bool error, const QString& message)> sink);
 
+// RC1 (19 Dec 2026): on macOS and Linux, QApplication sets the C locale from the user's (Qt calls setlocale(LC_ALL,
+// "")), and with a comma-decimal locale std::strtod read "23.976" as 23 and std::to_string(0.5) wrote "0,500000", in
+// the frame rates, filter arguments and JSON the app passes on. Call right after constructing QApplication: numbers
+// in C and C++ go back to the "C" locale, as Qt's documentation advises. QLocale (what the interface shows) is not
+// affected. Windows never changes it; the call is harmless there.
+void keep_c_numbers();
+
 }  // namespace rudra::app

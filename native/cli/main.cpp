@@ -755,7 +755,8 @@ int main(int argc, char** argv) {
     }
     if (args.empty()) { usage(); return 64; }
     if (args[0] == "version") {
-        std::printf("rudra-native 0.1.0 (model contract %d.x)\n", kSupportedContractMajor);
+        // RC1 (19 Dec 2026): the release's version, as RUDRA.exe and the version resource give it (it said 0.1.0).
+        std::printf("rudra-native %s (model contract %d.x)\n", RUDRA_VERSION_LABEL, kSupportedContractMajor);
         return 0;
     }
     if (args[0] == "ffmpeg-check") return cmd_ffmpeg_check(std::vector<std::string>(args.begin() + 1, args.end()));

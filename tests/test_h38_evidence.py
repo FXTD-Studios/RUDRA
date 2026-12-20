@@ -7,6 +7,7 @@ from tools.h0 import h36_motion, h37_agreement, h38_strength
 from tools.h0.h36_motion import a, BASE, trial
 
 
+@pytest.mark.local_evidence("reports/h0/h36_motion/result.json", "reports/h0/h37_agreement/result.json", "reports/h0/h38_strength/result.json")
 @pytest.mark.parametrize("stage",[h36_motion,h37_agreement,h38_strength])
 def test_published_evidence(stage):
     folder=BASE.parent/stage.__name__.split(".")[-1]

@@ -98,6 +98,7 @@ if(RUDRA_BUILD_TESTS)
   endif()
   rudra_stage_onnxruntime(rudra_app_tests)
   include(GoogleTest)
-  gtest_discover_tests(rudra_app_tests TEST_PREFIX "app." PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+  # RC1 (19 Dec 2026): each test gets 300 s (the longest takes about 20 s), so a hang fails one test, not the job.
+gtest_discover_tests(rudra_app_tests TEST_PREFIX "app." PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300
                        DISCOVERY_MODE PRE_TEST)
 endif()

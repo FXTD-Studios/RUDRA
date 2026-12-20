@@ -71,6 +71,7 @@ def test_independent_shots_and_single_frame(mode):
         model.render(light, c, "unknown")
 
 
+@pytest.mark.local_evidence("reports/h0/h51_motion/audit.json")
 def test_saved_evidence_and_independent_clipped_checks():
     from tools.h0 import h51_audit
     folder = report.BASE / "h51_motion"

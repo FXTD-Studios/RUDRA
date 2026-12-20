@@ -15,7 +15,7 @@ classifiers = ["License :: OSI Approved :: GNU Affero General Public License v3"
 # reading crafted files. The AI fill's exact versions: scripts/genfill_constraints.txt.
 dependencies = [
   "numpy>=1.26,<3",
-  "torch>=2.6",
+  "torch>=2.6,<2.16",   # 2.16 (17 Dec 2026) removed torch.jit.script/trace/load: tools/export_model.py and Gate A
   "safetensors>=0.4",
   "PyYAML>=6",
   "tqdm>=4.66",

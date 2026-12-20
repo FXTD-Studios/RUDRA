@@ -1,6 +1,8 @@
 """Reconcile development measurements with their stored comparison arms."""
 import json
 
+import pytest
+
 from tools.h0 import h42_error as diag, h43_assist as run
 
 ROOT=diag.BASE.parent
@@ -10,6 +12,7 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
+@pytest.mark.local_evidence("reports/h0/h42_error/result.json")
 def test_attribution_and_comparison():
     trace=read(ROOT/"h42_error/result.json")
     report=read(ROOT/"h43_assist/result.json")
@@ -39,6 +42,7 @@ def test_attribution_and_comparison():
     assert all(report[k]==v for k,v in run.trial.report(rows,run.ARMS).items())
 
 
+@pytest.mark.local_evidence("reports/h0/h42_error/long.json")
 def test_long_control_replayed():
     old=read(ROOT/"h42_error/long.json")
     new=read(ROOT/"h43_assist/long.json")

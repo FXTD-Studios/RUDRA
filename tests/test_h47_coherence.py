@@ -1,7 +1,10 @@
+import pytest
+
 from tools.h0 import h46_cost as cost, h47_coherence as model
 from tools.h0.h34_stabilize import a, np, json
 
 
+@pytest.mark.local_evidence("reports/h0/h46_cost/result.json")
 def test_trace_matches_both_saved_populations():
     trace=json.loads((cost.BASE/"h46_cost/result.json").read_bytes())
     assert a.screen.digest(cost.REG)==trace["registration"]

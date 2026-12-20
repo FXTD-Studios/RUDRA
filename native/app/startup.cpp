@@ -10,6 +10,7 @@
 #include <QtGlobal>
 
 #include <cctype>
+#include <clocale>
 #include <cstdio>
 #include <memory>
 
@@ -158,6 +159,10 @@ QString app_log_path() {
     LogState& s = state();
     QMutexLocker lock(&s.mutex);
     return s.file ? s.file->fileName() : QString();
+}
+
+void keep_c_numbers() {
+    std::setlocale(LC_NUMERIC, "C");
 }
 
 }  // namespace rudra::app
