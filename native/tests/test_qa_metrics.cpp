@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <optional>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -20,6 +23,31 @@
 // (tests/golden/qa_meter, tools/emit_qa_golden.py) come in with the later slices.
 
 using namespace rudra::qa;
+
+// The RC1 cross-machine rule (20 Dec 2026; tests/qa_agree.py has the same): values the Python meter wrote agree when
+// within 1e-6 + 2e-5 * |x|, and pixel counts within 1 in 10,000 or one pixel. GitHub's Windows runners land a few last
+// bits apart in this float32 work (0.0431137 against 0.0431142). RUDRA_QA_GOLDEN_EXACT=1 asks for equality, as on the
+// machine that wrote the goldens. Verdicts, frame indices and other integers stay exact.
+bool qa_exact() {
+    const char* v = std::getenv("RUDRA_QA_GOLDEN_EXACT");
+    return v && std::string(v) == "1";
+}
+double qa_value(double v) { return v; }
+double qa_value(const std::optional<double>& v) { return v ? *v : std::numeric_limits<double>::quiet_NaN(); }
+template <class A, class E>
+::testing::AssertionResult qa_agrees(const char* a_text, const char* e_text, const A& a, const E& e, bool pixels) {
+    const double x = qa_value(a), want = double(e);
+    const double limit = pixels ? std::max(1.0, 1e-4 * std::abs(want)) : 1e-6 + 2e-5 * std::abs(want);
+    if (qa_exact() ? x == want : std::abs(x - want) <= limit) return ::testing::AssertionSuccess();
+    return ::testing::AssertionFailure() << a_text << " is " << x << ", " << e_text << " is " << want
+                                         << (qa_exact() ? " (exact asked)" : " (beyond the cross-machine rule)");
+}
+template <class A, class E>
+::testing::AssertionResult qa_near(const char* at, const char* et, const A& a, const E& e) { return qa_agrees(at, et, a, e, false); }
+template <class A, class E>
+::testing::AssertionResult qa_pixels(const char* at, const char* et, const A& a, const E& e) { return qa_agrees(at, et, a, e, true); }
+#define EXPECT_QA_NEAR(a, e) EXPECT_PRED_FORMAT2(qa_near, a, e)
+#define EXPECT_QA_PIXELS(a, e) EXPECT_PRED_FORMAT2(qa_pixels, a, e)
 
 TEST(QaMetrics, Round6IsPythonsSixSignificantDigits) {
     const std::vector<std::pair<double, double>> cases = {
@@ -270,8 +298,8 @@ TEST(QaMetrics, OutputExposureMatchesAreaResizeStrips) {
             tagged.add(s.w, s.h, light, codes, f == 0);
             output.add(s.w, s.h, light, {}, f == 0);
             if (f) {
-                EXPECT_EQ(tagged.exposure_change(), s.changes[f-1]);
-                EXPECT_EQ(output.exposure_change(), s.changes[f-1]);
+                EXPECT_QA_NEAR(tagged.exposure_change(), s.changes[f-1]);
+                EXPECT_QA_NEAR(output.exposure_change(), s.changes[f-1]);
             }
         }
         EXPECT_EQ(tagged.analysis_width(), 960);
@@ -337,7 +365,7 @@ TEST(QaMetrics, OutputExposureMatchesEveryGoldenFrame) {
             meter.add(w, h, y, {}, cut);
             if (rec.contains("exposure_change")) {
                 ASSERT_TRUE(meter.exposure_change());
-                EXPECT_EQ(*meter.exposure_change(), rec.at("exposure_change").get<double>());
+                EXPECT_QA_NEAR(*meter.exposure_change(), rec.at("exposure_change").get<double>());
             } else {
                 EXPECT_FALSE(meter.exposure_change());
             }
@@ -345,8 +373,8 @@ TEST(QaMetrics, OutputExposureMatchesEveryGoldenFrame) {
         }
         const auto result = meter.output_exposure();
         EXPECT_EQ(result.comparisons, want.at("comparisons").get<std::int64_t>());
-        EXPECT_EQ(result.p95, want.at("p95").get<double>());
-        EXPECT_EQ(result.maximum, want.at("max").get<double>());
+        EXPECT_QA_NEAR(result.p95, want.at("p95").get<double>());
+        EXPECT_QA_NEAR(result.maximum, want.at("max").get<double>());
     }
 }
 
@@ -514,10 +542,10 @@ TEST(QaMetrics, StructureMatchesAllPythonCases) {
             codes.reserve(source->data.size());
             for (float value : source->data) codes.push_back(static_cast<std::uint8_t>(value));
             const auto frame = meter.add(index, w, h, light, codes);
-            EXPECT_EQ(frame.pixels, rec.at("structure_pixels").get<std::size_t>());
+            EXPECT_QA_PIXELS(frame.pixels, rec.at("structure_pixels").get<std::size_t>());
             if (rec.contains("detail_ratio")) {
-                EXPECT_EQ(frame.detail_ratio, rec.at("detail_ratio").get<double>());
-                EXPECT_EQ(frame.correlation, rec.at("structure_correlation").get<double>());
+                EXPECT_QA_NEAR(frame.detail_ratio, rec.at("detail_ratio").get<double>());
+                EXPECT_QA_NEAR(frame.correlation, rec.at("structure_correlation").get<double>());
             } else {
                 EXPECT_FALSE(frame.detail_ratio);
                 EXPECT_FALSE(frame.correlation);
@@ -531,13 +559,13 @@ TEST(QaMetrics, StructureMatchesAllPythonCases) {
         if (expected.contains("detail_ratio")) {
             const auto& d = expected.at("detail_ratio");
             const auto& c = expected.at("correlation");
-            EXPECT_EQ(result.pixels_mean, expected.at("pixels_mean").get<double>());
-            EXPECT_EQ(result.ratio_min, d.at("min").get<double>());
-            EXPECT_EQ(result.ratio_median, d.at("median").get<double>());
-            EXPECT_EQ(result.ratio_max, d.at("max").get<double>());
+            EXPECT_QA_PIXELS(result.pixels_mean, expected.at("pixels_mean").get<double>());
+            EXPECT_QA_NEAR(result.ratio_min, d.at("min").get<double>());
+            EXPECT_QA_NEAR(result.ratio_median, d.at("median").get<double>());
+            EXPECT_QA_NEAR(result.ratio_max, d.at("max").get<double>());
             EXPECT_EQ(result.ratio_min_frame, d.at("min_frame").get<std::size_t>());
-            EXPECT_EQ(result.correlation_min, c.at("min").get<double>());
-            EXPECT_EQ(result.correlation_median, c.at("median").get<double>());
+            EXPECT_QA_NEAR(result.correlation_min, c.at("min").get<double>());
+            EXPECT_QA_NEAR(result.correlation_median, c.at("median").get<double>());
             EXPECT_EQ(result.correlation_min_frame, c.at("min_frame").get<std::size_t>());
         } else {
             EXPECT_FALSE(result.pixels_mean);
@@ -601,7 +629,7 @@ TEST(QaMetrics, StillBandsMatchPythonReports) {
             const auto& expected_frame = report.at("frames").at(index);
             if (expected_frame.contains("exposure_change")) {
                 ASSERT_TRUE(meter.exposure_change());
-                EXPECT_EQ(*meter.exposure_change(), expected_frame.at("exposure_change").get<double>());
+                EXPECT_QA_NEAR(*meter.exposure_change(), expected_frame.at("exposure_change").get<double>());
             } else {
                 EXPECT_FALSE(meter.exposure_change());
             }
@@ -615,12 +643,12 @@ TEST(QaMetrics, StillBandsMatchPythonReports) {
         const auto& ev = temporal.at("source_relative_exposure");
         EXPECT_EQ(result_ev.comparisons, ev.at("comparisons").get<std::size_t>());
         if (ev.contains("p95")) {
-            EXPECT_EQ(result_ev.mean, ev.at("mean").get<double>());
-            EXPECT_EQ(result_ev.p95, ev.at("p95").get<double>());
-            EXPECT_EQ(result_ev.maximum, ev.at("max").get<double>());
+            EXPECT_QA_NEAR(result_ev.mean, ev.at("mean").get<double>());
+            EXPECT_QA_NEAR(result_ev.p95, ev.at("p95").get<double>());
+            EXPECT_QA_NEAR(result_ev.maximum, ev.at("max").get<double>());
             EXPECT_EQ(result_ev.max_frame, ev.at("max_frame").get<std::size_t>());
-            EXPECT_EQ(result_ev.local_p95, ev.at("local_p95").get<double>());
-            EXPECT_EQ(result_ev.local_maximum, ev.at("local_max").get<double>());
+            EXPECT_QA_NEAR(result_ev.local_p95, ev.at("local_p95").get<double>());
+            EXPECT_QA_NEAR(result_ev.local_maximum, ev.at("local_max").get<double>());
         } else {
             EXPECT_FALSE(result_ev.p95);
         }
@@ -636,10 +664,10 @@ TEST(QaMetrics, StillBandsMatchPythonReports) {
             SCOPED_TRACE(keys[i]);
             const auto& want = temporal.at("still_pixel_flicker").at(keys[i]);
             const auto result = meter.report(i);
-            EXPECT_EQ(result.pixels, want.at("pixels").get<std::int64_t>());
-            EXPECT_EQ(result.p50, want.at("p50").get<double>());
-            EXPECT_EQ(result.p95, want.at("p95").get<double>());
-            EXPECT_EQ(result.maximum, want.at("max").get<double>());
+            EXPECT_QA_PIXELS(result.pixels, want.at("pixels").get<std::int64_t>());
+            EXPECT_QA_NEAR(result.p50, want.at("p50").get<double>());
+            EXPECT_QA_NEAR(result.p95, want.at("p95").get<double>());
+            EXPECT_QA_NEAR(result.maximum, want.at("max").get<double>());
             const auto verdict = result.verdict;
             const std::string label = verdict == StillVerdict::Pass ? "PASS" :
                                       verdict == StillVerdict::Fail ? "FAIL" : "NOT_MEASURED";
