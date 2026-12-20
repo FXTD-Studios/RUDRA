@@ -31,7 +31,7 @@ def select(delta, base, eligible, quality, count):
     return result
 
 
-def render(light, codes, mode, cuts=(0,)):
+def render(light, codes, mode, cuts=(0,), *, step_guard=h50_shot.guard):
     if mode == "shot":
         return h50_shot.render(light, codes, mode, cuts)
     if mode != "adaptive" or any(i < 0 or i >= len(light) for i in cuts):
@@ -40,7 +40,7 @@ def render(light, codes, mode, cuts=(0,)):
 
     def shot(i, j):
         def guard(delta, step, local, mean, bright, take, linked, variant):
-            base = h50_shot.guard(delta, step, local, mean, bright, take, linked, "shot")
+            base = step_guard(delta, step, local, mean, bright, take, linked, "shot")
             support = bright & linked & (abs(local) <= 2)
             count = budget(delta, base, support)
             sign = np.sign(delta)
