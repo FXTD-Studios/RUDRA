@@ -1,0 +1,38 @@
+{
+ "what": "G02 shadow band: diagnose and qualify a fix on 48-frame development camera moves, never on BM1's test or competitor clips",
+ "registered": "2026-12-19T19:30+02:00",
+ "decision": "Ahmed, 19 Dec 2026: fix the picture blockers for 1.5; keep the clipped band as a documented limit; real-footage stability (G04) released as not verified",
+ "why_a_new_panel": "The 9 test FAILs are a tail of 48-frame ambientCG moves. The 9-frame mix2 val clips cannot show it: tools/t3/diagnose.py measured master shadow p95 on 8 of 20 val clips, median 0.025, none over 0.10. The 18-clip G02 selection is spent (it chose the pilot).",
+ "panel": {
+  "source": "G:/datasets/sources/polyhaven_skies_4k (Poly Haven, CC0, 4K): a different library from BM1's ambientCG test scenes; BM1's fresh screen compared every test panorama with every panorama under folders named polyhaven at the 0.98 signature threshold",
+  "pick": "tools/t3/g02_dev48.py pick: panoramas with ground (no *_puresky), ranked by sha256('g02-dev48-20261219' + stem), the lowest 48",
+  "render": "pipeline/render_hdri_moves.py as configs/benchmark_hdr_v1/fresh_render.json (2 clips per panorama, 48 frames, 1280x720, hfov 75, max upscale 2, mix2 SDR, no exposure drift or jitter), seed 20261219",
+  "inputs": "8-bit 4:2:0 FFV1, BT.709 tags, at 24, 30 and 60 fps (B0 v2's input format)",
+  "cli": "rudra-native video - --format ffv1rgb16 --grade configs/b0_grade_1_5.json --input-transfer rec709 --input-primaries rec709 (B0 master's command), from the RC1 tree",
+  "smoke": "two panoramas outside the pick (clarens_night_01, aarfontein_dusk) were used only to make the tools run; they are not in the panel"
+ },
+ "phase_a_diagnosis": "Render every clip shipped at 24 fps and score with B0 master's scorer. For every clip whose shadow band FAILs, and as many passing clips with shadow support, render each variant switching one part: shadow_filter on, clean_skies off, static hold off. This names the cause; nothing is chosen from the test set.",
+ "candidate_rule": "A candidate is fixed in a dated amendment to this file before phase B runs. It may use only what the renderer sees (the SDR codes, its own output, cuts); no truth, no per-clip setting, no shot names.",
+ "phase_b_pass": {
+  "flicker": "every panel render at 24, 30 and 60 fps: shadow band not FAIL where measured; no band FAILs that passed shipped; the shadow band's measured pairs within 1% of shipped (support kept)",
+  "picture": "panel mean PU21 at -3 and +3 EV no more than 0.10 dB below shipped; per clip no more than 0.5 dB below",
+  "local": "per render with at least 1000 samples: shadow mean absolute log2 error against the truth at most +0.01 stop over shipped; shadow motion p95 (error change where the truth moves over 0.10 stop) at most +0.02 stop over shipped",
+  "lag": "tools/t3/fir_lag.py's 18 synthetic controls: at most 2 frames extra settling",
+  "cuts": "scene cuts identical to shipped",
+  "coverage": "renders with too few shadow samples are counted and reported apart, never as passes; qualification needs at least 20 panel clips with a measured shadow band",
+  "limit": "0.10 stop, unchanged"
+ },
+ "after": "Only if phase B passes: the candidate becomes the default (owner approval given on 19 Dec for a fix that passes this), then BM1's frozen test set is rendered and scored once (P02). If it fails, G02's shadow band stays FAIL and is reported.",
+ "not_allowed": "no limit, band, clip or frame dropped or changed after a render; no tuning on BM1 test or competitor clips; NOT_MEASURED is never a pass",
+ "phase_a_result": {
+  "date": "2026-12-20",
+  "shipped_24fps": "96 clips: shadows 18 PASS, 3 FAIL (dry_cracked_lake 1000-1047: 0.151; moonless_golf 0-47: 0.96; syferfontein_18d_clear 0-47: 4.0, the histogram's cap), 75 NOT_MEASURED; clipped 15 FAIL, 15 PASS, 66 NOT_MEASURED",
+  "ablation": "none of shadow_filter, no_clean, no_static clears any of the 3 FAILs (no_static makes them worse and fails one control); shadow_filter lowers the 4 controls' shadow p95 (0.032 to 0.019, 0.055 to 0.048, 0.036 to 0.020, 0.011 to 0.008) with PU21, level and motion unchanged to 3 decimals",
+  "evidence": "G:/datasets/g02_dev48_1_5/g02_dev48_scores.jsonl, g02_phase_a_clips.json"
+ },
+ "amendment_1": {
+  "date": "2026-12-20T08:30+02:00",
+  "hypothesis": "the shadow tail comes from the input's 4:2:0 chroma: the meter judges stillness by the 8-bit RGB frames, but RUDRA reads 4:2:0 YUV, where a pixel whose RGB code is unchanged can still change colour as the pan moves its neighbours; near black a small change is several stops",
+  "phase_a2": "the 3 FAIL and 4 control clips of phase A, rendered shipped from the same 8-bit frames as 4:4:4 FFV1 (variant yuv444_in) and scored the same way. Diagnosis only: 4:4:4 is not what users deliver; a candidate fix must work on 4:2:0 input and is registered in a further amendment"
+ }
+}

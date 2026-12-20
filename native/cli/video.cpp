@@ -108,6 +108,9 @@ int cmd_video(const std::vector<std::string>& args) {
         } else if (k == "--static-hold") {
             if (!one_of(v, {"on", "off"})) return usage_error("invalid --static-hold: " + v);
             a.static_hold = v;
+        } else if (k == "--shadow-filter") {   // G02: the short shadow filter (ShadowCodeFilter)
+            if (!one_of(v, {"on", "off"})) return usage_error("invalid --shadow-filter: " + v);
+            a.shadow_filter = v;
         } else if (k == "--bright-hold") {   // 1.5 row 20: the static hold on bright still pixels
             if (!one_of(v, {"on", "off"})) return usage_error("invalid --bright-hold: " + v);
             a.bright_hold = v;

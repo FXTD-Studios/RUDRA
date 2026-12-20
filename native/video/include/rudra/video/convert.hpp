@@ -49,6 +49,9 @@ struct VideoConvertArgs {
     // pixels that hold still (ShadowSmoother bright_still_hold); "off": as before. Its default follows
     // kBrightStillHoldDefault (off until the row's gate passes).
     std::string bright_hold = kBrightStillHoldDefault ? "on" : "off";
+    // G02 (RC1, 19 Dec 2026): "on": the short shadow filter (ShadowCodeFilter) after the holds; "off": as before.
+    // Off by default until configs/experiments/g02_shadow_filter_native_1_5.json passes.
+    std::string shadow_filter = "off";
     // "on": a PQ master gets its dynamic HDR metadata per shot beside it
     // (<name>_hdr10plus.json, _dovi_generate.json, _hdr_analysis.json,
     // _hdr10plus_scenes.json), and HDR10 carries HDR10+ when this ffmpeg's x265

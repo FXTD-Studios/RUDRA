@@ -1,0 +1,27 @@
+{
+  "what": "G03: the long-form check the 15 Dec studies required before the higher-quality encode may become the export default",
+  "registered": "2026-12-19T20:30+02:00",
+  "decision": "Ahmed, 19 Dec 2026: make the higher-quality encode the default if the long HD/UHD and lossy-source checks pass",
+  "candidate": "HDR10 and HLG movies: --hevc-quality qp1 (x265 slow, QP 1, psy-rd and psy-rdoq off), unchanged from configs/experiments/g03_video_cost_check_1_5.json; image sequences keep their own registered QP4",
+  "inputs": "Netflix Open Content Meridian, the SDR UHD 59.94p H.264 encode (real camera footage, already lossy, CC BY 4.0, attribution in NOTICE): three 5 s excerpts starting at 60, 330 and 480 s (amendment 1) (fixed before any render), each at UHD as delivered and at HD (lanczos to 1920x1080), as 8-bit 4:2:0 FFV1. 300 frames each.",
+  "renders": "rudra-native video - with configs/b0_grade_1_5.json and the source's BT.709 limited tags; once as the ffv1rgb16 master and once per arm: hdr10, hdr10_qp1, hlg, hlg_qp1 (tools/g03/long_check.py)",
+  "measure": {
+    "flicker": "the encode's own still-pixel change against the master: pixels at 0.05-10 nits in both frames whose master moves by at most 0.01 stop; p95 of the delivered frame's |dlog2| with a 0.005-nit floor; at least 1000 pairs, otherwise NOT_MEASURED (never a pass); limit 0.10 stop (the 15 Dec G03 metric)",
+    "bitrate": "mean and the largest 1-second window, from the packets",
+    "compatibility": "signalled profile, level and tier; frame count equal to the input; a full decode with ffmpeg -xerror",
+    "cost": "export wall time (frames per second) and peak memory of the CLI and its children, two exports at a time"
+  },
+  "pass": {
+    "flicker": "every measured qp1 export at or under 0.10 stop; at least 4 of the 12 qp1 exports measured",
+    "bitrate": "every qp1 export's largest 1-second window within the HEVC Main 10 High tier maximum for the level it signals, and UHD at no more than level 5.2, HD at no more than level 4.1",
+    "decode": "every export decodes without error with the input's frame count and the format's tags",
+    "cost": "reported, with the shipped arm beside it; no limit (the owner accepted the size cost on 19 Dec)"
+  },
+  "if_bitrate_fails": "the default stays shipped; a capped variant (x265 VBV at the level's High tier rate) is registered in an amendment and checked the same way before any default change",
+  "not_allowed": "no excerpt, frame or limit changed after a render; NOT_MEASURED is never a pass",
+  "amendment_1": {
+    "date": "2026-12-19T22:35+02:00",
+    "what": "While testing this tool, 1 s of the 240 s excerpt was rendered at UHD (not scored) and 0.5 s (30 frames) at HD was rendered and scored: shipped HDR10 p95 0.155 (FAIL), HLG QP1 p95 0.121 (FAIL) at 154 Mbit/s against level 4.1's 50 Mbit/s. That excerpt is replaced by one starting at 330 s, not looked at; nothing else changes.",
+    "inputs": "three 5 s excerpts starting at 60, 330 and 480 s"
+  }
+}

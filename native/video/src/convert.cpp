@@ -201,7 +201,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         return make_error(ErrorCode::Unsupported, "This FFmpeg build needs " + profile->encoder + " and zscale support");
     if (!(0 <= a.shadow_smoothing && a.shadow_smoothing < 1) || !(0 < a.cut_threshold && a.cut_threshold <= 1) ||
         !(0 <= a.temporal_smoothing && a.temporal_smoothing <= 10) || (a.static_hold != "on" && a.static_hold != "off") ||
-        (a.bright_hold != "on" && a.bright_hold != "off"))
+        (a.bright_hold != "on" && a.bright_hold != "off") || (a.shadow_filter != "on" && a.shadow_filter != "off"))
         return refuse("Invalid smoothing/cut threshold");
     if (a.tile_size < 0 || a.tile_overlap < 0 || (a.tile_size && a.tile_overlap >= a.tile_size))
         return refuse("Invalid tile size/overlap");
@@ -251,6 +251,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     const double retention =
         a.shadow_smoothing != 0.0 ? a.shadow_smoothing : retention_for(video->clock.fps, a.temporal_smoothing);
     ShadowSmoother smoother(retention, a.cut_threshold, a.static_hold == "on", a.bright_hold == "on");
+    ShadowCodeFilter shadow_filter;
     const auto started = std::chrono::steady_clock::now();
     auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
 
@@ -289,6 +290,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
                                         : pyjson::List{}},
     };
     if (a.bright_hold == "on") pyjson::set(report, "bright_hold", a.bright_hold);   // 1.5 row 20; off: the report as before
+    if (a.shadow_filter == "on") pyjson::set(report, "shadow_filter", a.shadow_filter);   // G02; off: the report as before
     if (graded) {
         // What made the picture: the app's settings, the file they came from.
         const MasterRequest& g = a.shots ? a.shots->base : *a.grade;
@@ -367,6 +369,9 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
                 pred->hdr = NetworkLinearImage(
                     smoother.hold_pixels(std::move(luma), std::move(peak), linear, pred->hdr.buffer()));
             }
+            // G02: the short shadow filter, on the frame as the holds left it; a cut or a new shot empties it.
+            if (a.shadow_filter == "on")
+                pred->hdr = NetworkLinearImage(shadow_filter.apply(rgb.buffer(), pred->hdr.buffer(), pred->cut || shot_start));
             std::pair<std::vector<double>, std::vector<double>> exposure{
                 exposure_cells(linear, height, width), exposure_cells(hdr_luminance(pred->hdr.buffer()), height, width)};
             pyjson::Value flicker, local;

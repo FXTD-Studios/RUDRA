@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "rudra/core/baseline.hpp"
@@ -362,6 +364,60 @@ std::vector<float> video_tile_blend(int y, int x, int th, int tw, int h, int w, 
     for (int r = 0; r < th; ++r)
         for (int c = 0; c < tw; ++c) blend[std::size_t(r) * std::size_t(tw) + std::size_t(c)] = wy[std::size_t(r)] * wx[std::size_t(c)];
     return blend;
+}
+
+PlanarBuffer ShadowCodeFilter::apply(const PlanarBuffer& codes, const PlanarBuffer& hdr, bool cut, std::size_t* changed) {
+    const int h = hdr.height(), w = hdr.width();
+    const std::size_t n = std::size_t(h) * std::size_t(w);
+    if (changed) *changed = 0;
+    if (cut || (!history_.empty() && (history_.back().height != h || history_.back().width != w))) history_.clear();
+    // Y = rgb @ W2020 in float64, as NumPy does for a float32 frame times a float64 vector.
+    constexpr double kR = 0.2627, kG = 0.6780, kB = 0.0593;
+    Frame now;
+    now.height = h, now.width = w;
+    now.code.resize(3 * n);
+    for (int c = 0; c < 3; ++c) std::memcpy(now.code.data() + std::size_t(c) * n, codes.plane(c), n * sizeof(float));
+    now.log.resize(n);
+    now.positive.resize(n);
+    std::vector<double> total(n);
+    std::vector<std::uint8_t> keep(n), count(n, 1);
+    const float* r = hdr.plane(0); const float* g = hdr.plane(1); const float* b = hdr.plane(2);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double y = kR * double(r[i]) + kG * double(g[i]) + kB * double(b[i]);
+        now.log[i] = std::log2(std::max(y, 1e-12));
+        now.positive[i] = y > 0.0;
+        total[i] = now.log[i];
+        // The largest of the 16-bit codes over 65535 in double, as the pilot divides its uint16 codes (64/255 exactly
+        // on the limit, which float32 rounds below it).
+        const auto u16 = [](float v) { return double(std::lround(double(v) * 65535.0)); };
+        const double peak = std::max({u16(now.code[i]), u16(now.code[n + i]), u16(now.code[2 * n + i])}) / 65535.0;
+        keep[i] = peak > kShadowFilterLow && peak < kShadowFilterHigh && now.positive[i];
+    }
+    for (auto old = history_.rbegin(); old != history_.rend(); ++old) {
+        for (std::size_t i = 0; i < n; ++i) {
+            if (!keep[i]) continue;
+            const bool same = old->code[i] == now.code[i] && old->code[n + i] == now.code[n + i] &&
+                              old->code[2 * n + i] == now.code[2 * n + i];
+            if (!(old->positive[i] && same && std::fabs(now.log[i] - old->log[i]) <= kShadowFilterSpan)) {
+                keep[i] = 0;
+                continue;
+            }
+            total[i] += old->log[i];
+            ++count[i];
+        }
+    }
+    PlanarBuffer out = hdr;
+    std::size_t touched = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (count[i] <= 1) continue;
+        const double gain = std::exp2(total[i] / count[i] - now.log[i]);
+        for (int c = 0; c < 3; ++c) out.plane(c)[i] = float(double(out.plane(c)[i]) * gain);
+        ++touched;
+    }
+    if (changed) *changed = touched;
+    if (history_.size() == 2) history_.erase(history_.begin());
+    history_.push_back(std::move(now));
+    return out;
 }
 
 }  // namespace rudra

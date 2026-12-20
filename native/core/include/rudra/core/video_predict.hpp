@@ -4,6 +4,7 @@
 // float32 as the Python's tensors are; the smoother's weight is a Python float
 // (double). The network itself runs through infer (engine/video_predictor).
 
+#include <cstdint>
 #include <map>
 #include <span>
 #include <string>
@@ -93,6 +94,30 @@ inline constexpr double kStaticBrightStill = 2.0 / 255.0 + 1e-6;
 inline constexpr double kStaticBrightHdrStill = 0.25, kStaticBrightHdrMoved = 0.50;
 // Whether exports and playback hold bright still pixels: off until row 20's gate passes.
 inline constexpr bool kBrightStillHoldDefault = false;
+
+// G02's short shadow filter (RC1, 19 Dec 2026; tools/t3/shadow_fir.py ShadowHistory, configs/experiments/
+// g02_shadow_fir_1_5.json). In the shadows (largest code > 0.02 and < 64/255) a pixel whose decoded SDR codes are
+// identical to the frame before takes the mean of its log2 HDR luminance over that run of frames, at most three
+// (this one and two before), all channels scaled by the same gain. A frame whose luminance differs by more than 0.5
+// stop from an earlier one ends the run there; a cut, a new shot or a change of size empties the history. Only
+// shadow pixels the source shows as unchanged are touched, so a change in the source is followed at once.
+class ShadowCodeFilter {
+public:
+    // `codes`: 3 x h x w full-range SDR code values in [0, 1] (rgb_from_frame); `hdr`: 3 x h x w linear Rec.2020
+    // (any scale). Returns the filtered `hdr`; `changed`, when given, gets the number of pixels it changed.
+    PlanarBuffer apply(const PlanarBuffer& codes, const PlanarBuffer& hdr, bool cut, std::size_t* changed = nullptr);
+    void reset() { history_.clear(); }
+
+private:
+    struct Frame {
+        int height = 0, width = 0;
+        std::vector<float> code;      // 3 planes, as given
+        std::vector<double> log;      // log2(max(Y, 1e-12))
+        std::vector<std::uint8_t> positive;
+    };
+    std::vector<Frame> history_;      // oldest first, at most two
+};
+inline constexpr double kShadowFilterLow = 0.02, kShadowFilterHigh = 64.0 / 255.0, kShadowFilterSpan = 0.5;
 
 // exp(-1/(fps*seconds)), the retention of a hold with that time constant; 0
 // for 0 seconds. `fps` as ffprobe gives it ("24", "30000/1001").
