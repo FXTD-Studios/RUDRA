@@ -519,6 +519,27 @@ the edge reversal and hue checks, and two frames lost over 1 dB at 0 EV. It rema
 ordering of adjacent pixels across 96 development frames. Both increased local contrast and
 colour errors and lost 1.46 dB on one original frame. Neither is enabled.
 
+## Known limits in 1.5
+
+These are measured, and they are why the release checks list them. Nothing here was hidden by changing a check.
+
+- **Fully clipped highlights can change from frame to frame on a moving camera.** Where the SDR is clipped flat (code
+  255) and the camera moves, the SDR shows no change, but the real scene behind the clip does change, and RUDRA follows
+  it. The flicker check treats an unchanged SDR pixel as a still one, so it counts these as flicker: 38 of the 192
+  frozen test clips fail it in the clipped band (p95 0.10 to 0.37 stop). On 185 development scenes the true HDR itself
+  fails the same check on 109 of 118 measured views, so most of this is real scene change, not added flicker. A
+  stabilizer that passes the check (H53) was not adopted, because it also flattens real motion inside the clip.
+  Owner decision, 19 December 2026 ([G02 status](G02_STATUS_2026-12-19.md)).
+- **Highlight reconstruction is unchanged from the shipped curve.** More than 50 development candidates (H9 to H54)
+  for bringing back moving detail inside clipped highlights each lost accuracy somewhere else, so none ships. Learning
+  it in the model is planned after 1.5.
+- **Stability on real camera footage is not yet verified.** The stability checks run on camera moves rendered from
+  HDR panoramas, where the true HDR is known. Locked-off real footage of lamps, windows and shiny surfaces, which would
+  confirm the result on real cameras, has not been shot. Measure your own shots with **Check** before delivery.
+- **HDR scopes on a measured display and the comparison with other tools come after 1.5.** The scopes are checked
+  against RUDRA's own numbers, not yet against a calibrated HDR display, and no comparison with other tools is
+  published.
+
 ## What is not in 1.5
 
 - **A retrained highlight model.** A highlight model that reads the source curve as an input was not trained for 1.5:

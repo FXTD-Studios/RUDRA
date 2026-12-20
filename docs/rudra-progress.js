@@ -1,32 +1,61 @@
 window.rudraProgress = {
   "updated": "19 Dec 2026",
   "release": "On hold",
-  "latest": "H52",
-  "next": "H53",
-  "title": "Protect quiet highlights",
-  "detail": "Shanghai Bund passed both lengths. Studio Kontrast missed the relative limit by 0.002 stop. Moving error improved over H50 but remains above shipped.",
-  "source": "REMAINING_1_5_2026-12-15.md",
+  "latest": "RC1",
+  "next": "Windows RC1 run",
+  "title": "RC1 build, CI and packaging checks",
+  "detail": "Seven release blockers fixed and verified on Linux (macOS build, Qt 6-hour hang, torch 2.16 export break, evidence tests in CI, QA goldens off the reference PC, comma-locale numbers in the Mac/Linux app, CLI version). Picture paused by the owner, to be fixed later. G14 and G07 moved to after 1.5. Next: tmp\\claude_rc1\\RUN_ALL_WINDOWS_RC1.cmd on the workstation, then the owner pushes for three-OS CI.",
+  "source": "RC1_STATUS_2026-12-19.md",
   "metrics": [
     [
-      "98 / 98",
-      "Absolute clipped passes"
+      "7",
+      "RC1 blockers fixed (Linux-verified)"
     ],
     [
-      "97 / 98",
-      "Relative clipped passes"
+      "2261 / 2256",
+      "Python 3.13 / 3.10 passed, 0 failed"
     ],
     [
-      "202 / 202",
-      "Primary motion checks passed"
+      "333 / 333",
+      "App tests with still decode"
     ]
   ],
   "sections": {
     "Current work": [
       [
+        "RC1",
+        "Build, CI and packaging",
+        "Testing",
+        "Fixes in tmp\\claude_rc1\\rc1_fixes_5bca17fd.patch (not committed). Linux: native 824/825, app 333/333, Python 3.13 2261 and 3.10 2256 passed. Waiting: Windows run (QA exit 8, app tests, installer, package check), then three-OS CI after the owner's push.",
+        "RC1_STATUS_2026-12-19.md"
+      ],
+      [
+        "G02",
+        "Master stability",
+        "Next",
+        "Clipped 38: development evidence complete (truth fails the gate on 109/118 dev views); kept as a documented limit under option 1. Shadow 9: qualify the three-frame filter on independent scenes on Windows. 17 unmeasured need G04 footage.",
+        "G02_STATUS_2026-12-19.md"
+      ],
+      [
+        "G01-D",
+        "Clipped motion gate",
+        "Complete",
+        "Option 1 chosen 19 Dec: keep the registered 0.10-stop gate. H53 is the stability reference. Clipped moving error 0.6–7.6% above shipped is a recorded 1.5 limit. Option 3 deferred to after 1.5.",
+        "G01_H54_MOTION_2026-12-19.md"
+      ],
+      [
+        "H54",
+        "Motion fidelity diagnosis",
+        "Complete",
+        "Truth fails the gate on 109/118 views. 69% of suppressed strong changes were genuine. A perfect selector still misses shipped on 3 panels. SDR flow direction raises stable error. No candidate promoted.",
+        "G01_H54_MOTION_2026-12-19.md"
+      ],
+      [
         "H53",
         "Quiet highlights",
-        "Next",
-        "Limit the earlier H41 boost on quiet shots and recheck all known failures and new scenes."
+        "Complete",
+        "118/118 absolute and relative passes. Studio Kontrast 0.025 against 0.031. Moving error above shipped and H52 on 12/12. Stability reference only.",
+        "G01_H53_QUIET_2026-12-19.md"
       ],
       [
         "H52",
@@ -107,27 +136,28 @@ window.rudraProgress = {
       [
         "G01",
         "Highlight reconstruction",
-        "Research",
-        "H52 cleared absolute flicker checks. Relative stability, motion accuracy, gain and coverage remain open.",
-        "G01_H52_ADAPTIVE_2026-12-19.md"
+        "Paused",
+        "Clipped gate kept (owner decision 19 Dec). H53 passes all 118 clipped checks. Clipped-motion limit recorded for 1.5. Gain and coverage still fail 12/12 and H53 is not promoted. Real-footage confirmation under G04. Picture paused by the owner on 19 Dec; fixed after the release-engineering work.",
+        "G01_H54_MOTION_2026-12-19.md"
       ],
       [
         "G02",
         "Master stability",
         "Failed",
-        "Resolve 46 failures and 17 unmeasured clips across 192 masters."
+        "Clipped 38: development evidence complete (truth fails the gate on 109/118 dev views); kept as a documented limit under option 1. Shadow 9: qualify the three-frame filter on independent scenes on Windows. 17 unmeasured need G04 footage. Picture paused by the owner on 19 Dec; fixed after the release-engineering work.",
+        "G02_STATUS_2026-12-19.md"
       ],
       [
         "G04",
         "Real light stability",
         "Footage",
-        "Capture locked shots of clipped lights, windows and reflections with moving controls."
+        "Capture locked shots of clipped lights, windows and reflections with moving controls. Picture paused by the owner on 19 Dec; fixed after the release-engineering work."
       ],
       [
         "G09",
         "Cut detection",
         "Failed",
-        "Offline review missed two of 38 new edits. Production still misses 19. Use a verified edit list.",
+        "Offline review missed two of 38 new edits. Production still misses 19. Use a verified edit list. Picture paused by the owner on 19 Dec; fixed after the release-engineering work.",
         "G09_V07_2026-12-17.md"
       ],
       [
@@ -148,7 +178,7 @@ window.rudraProgress = {
         "G08",
         "Check and Queue",
         "Testing",
-        "Windows native and offscreen checks passed. Five model stand-in tests skipped. Cross-platform CI open."
+        "Windows native and offscreen checks passed. Five model stand-in tests skipped. Cross-platform CI open. RC1: app suite 333/333 on Linux after the hang fix; Windows app tests and installer run pending."
       ],
       [
         "G15",
@@ -160,8 +190,8 @@ window.rudraProgress = {
       [
         "G11",
         "AI fill precision",
-        "GPU review",
-        "Inspect changed pixels, motion, peak accuracy, memory and speed before adoption."
+        "Paused",
+        "Inspect changed pixels, motion, peak accuracy, memory and speed before adoption. Picture paused by the owner on 19 Dec; fixed after the release-engineering work."
       ],
       [
         "G12",
@@ -179,8 +209,8 @@ window.rudraProgress = {
       [
         "G14",
         "HDR scopes",
-        "Hardware",
-        "CPU scope and offscreen checks passed. GPU and calibrated display checks remain."
+        "After 1.5",
+        "CPU scope and offscreen checks passed. GPU and calibrated display checks remain. Moved to after 1.5 by the owner on 19 Dec; not verified in 1.5, no claims."
       ],
       [
         "G16",
@@ -192,8 +222,8 @@ window.rudraProgress = {
       [
         "G07",
         "Final comparison",
-        "Access",
-        "Keep 20 clips reserved for four tools. Obtain access and permission before uploads."
+        "After 1.5",
+        "Keep 20 clips reserved for four tools. Obtain access and permission before uploads. Moved to after 1.5 by the owner on 19 Dec; not verified in 1.5, no claims."
       ],
       [
         "G05",
@@ -209,6 +239,20 @@ window.rudraProgress = {
       ]
     ],
     "Experiments": [
+      [
+        "H54",
+        "Motion fidelity diagnosis",
+        "Complete",
+        "Truth fails the gate on 109/118 views. 69% of suppressed strong changes were genuine. A perfect selector still misses shipped on 3 panels. SDR flow direction raises stable error. No candidate promoted.",
+        "G01_H54_MOTION_2026-12-19.md"
+      ],
+      [
+        "H53",
+        "Quiet highlights",
+        "Complete",
+        "118/118 absolute and relative passes. Studio Kontrast 0.025 against 0.031. Moving error above shipped and H52 on 12/12. Stability reference only.",
+        "G01_H53_QUIET_2026-12-19.md"
+      ],
       [
         "H52",
         "Adaptive motion limit",
@@ -578,7 +622,7 @@ window.rudraProgress = {
         "P02",
         "Frozen evaluation",
         "Pending",
-        "Freeze settings and criteria before the single approved scoring run."
+        "Freeze settings and criteria before the single approved scoring run. Waits for the picture fix."
       ],
       [
         "P03",
