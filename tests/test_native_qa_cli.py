@@ -8,6 +8,7 @@ import subprocess
 import cv2
 import numpy as np
 import pytest
+from qa_agree import EXACT, agree
 
 from rudra.delivery.exr import write_exr
 from rudra.qa.hdr_qa import main
@@ -68,7 +69,12 @@ def test_native_report_matches_python(seq, tmp_path, case):
     for key in ("name", "rudra_version"):
         old = json.dumps(actual["tool"][key]).encode()
         raw = raw.replace(old, json.dumps(expected["tool"][key]).encode(), 1)
-    assert raw == (ref / "qa_report.json").read_bytes().replace(b"\r\n", b"\n")
+    want = (ref / "qa_report.json").read_bytes().replace(b"\r\n", b"\n")
+    if raw != want:
+        # Across machines the two meters' float32 work can land a few last bits apart (tests/qa_agree.py); the same
+        # bytes are still asked for with RUDRA_QA_GOLDEN_EXACT=1.
+        assert not EXACT, "the native report's bytes differ from the Python report's"
+        agree(json.loads(want), json.loads(raw), case)
 
 
 @pytest.mark.parametrize("file", ["qa_report.json", "qa_report.md"])

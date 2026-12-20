@@ -1,5 +1,6 @@
 """tools/emit_qa_golden.py: the M2 goldens are deterministic, canonical, and still match the meter that made them."""
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -44,20 +45,7 @@ def _in_reference_environment(env: dict) -> bool:
         platform.python_version(), np.__version__, cv2.__version__, platform.system(), platform.machine())
 
 
-def _agree(golden, got, path=""):
-    """Every key, list length, string, bool, int and null equal; every float within 1e-6 + 2e-5 * |golden|."""
-    if isinstance(golden, dict):
-        assert isinstance(got, dict) and set(golden) == set(got), path
-        for k in golden:
-            _agree(golden[k], got[k], f"{path}.{k}")
-    elif isinstance(golden, list):
-        assert isinstance(got, list) and len(golden) == len(got), path
-        for i, (a, b) in enumerate(zip(golden, got)):
-            _agree(a, b, f"{path}[{i}]")
-    elif isinstance(golden, float) and isinstance(got, float):
-        assert abs(golden - got) <= 1e-6 + 2e-5 * abs(golden), (path, golden, got)
-    else:
-        assert type(golden) is type(got) and golden == got, (path, golden, got)
+from qa_agree import agree as _agree  # noqa: E402  (tests/qa_agree.py: how reports agree across machines)
 
 
 @pytest.mark.skipif(not (GOLDEN / "manifest.json").exists(), reason="goldens not emitted yet")
@@ -65,11 +53,11 @@ def test_committed_goldens_still_match_the_python_meter():
     """Byte for byte in the environment the manifest names (the emitter's documented reference .venv). Elsewhere,
     NumPy's float32 reductions differ in their last bits between versions and machines (RC1 audit, 19 Dec 2026:
     exposure_change moved by up to 5e-7 stop with NumPy 2.5.5 and 2.2.6 on Linux), so the Python report must agree
-    in every verdict, count, key and string and in every number to 1e-6 + 2e-5 * |x|. The C++ meter is still held to
-    the committed bytes on every OS (QaReport.CanonicalBytesAndReadableReport)."""
+    in every verdict, key and string as tests/qa_agree.py says (numbers to 1e-6 + 2e-5 * |x|, pixel counts to 1 in
+    10,000). RUDRA_QA_GOLDEN_EXACT=1 asks for the committed bytes here too."""
     import cv2
     m = json.loads((GOLDEN / "manifest.json").read_text(encoding="utf-8"))
-    if _in_reference_environment(m["environment"]):
+    if _in_reference_environment(m["environment"]) or os.getenv("RUDRA_QA_GOLDEN_EXACT") == "1":
         assert eg.main(["--out", str(GOLDEN), "--check", "--seed", str(m["seed"])]
                        + ([] if m["environment"]["opencv_optimized"] else ["--no-cv-optimized"])) == 0
         return

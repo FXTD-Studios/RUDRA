@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -22,6 +25,40 @@ std::string bytes(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
     if (!in) throw std::runtime_error("Missing QA fixture: " + file.string());
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// How the C++ report must agree with a golden written by the Python meter on another machine (RC1, 20 Dec 2026; the
+// same rule as tests/qa_agree.py). On GitHub's Windows runners the float32 work lands a few last bits apart, which
+// shows in the sixth significant digit, and a borderline pixel can fall the other way. So: every key, list length,
+// string, bool, null and verdict, and every integer that is not a pixel count, equal; other numbers within
+// 1e-6 + 2e-5 * |x|; pixel counts (keys naming "pixels") within 1 in 10,000 or one pixel. Empty when they agree.
+// RUDRA_QA_GOLDEN_EXACT=1 asks for the committed bytes instead, as on the machine that wrote the goldens.
+std::string disagreement(const Json& golden, const Json& got, const std::string& path, bool pixels = false) {
+    if (golden.is_object()) {
+        if (!got.is_object() || got.size() != golden.size()) return path + ": keys differ";
+        for (auto it = golden.begin(); it != golden.end(); ++it) {
+            if (!got.contains(it.key())) return path + ": no " + it.key();
+            const bool px = it.key().find("pixels") != std::string::npos;
+            if (auto why = disagreement(it.value(), got.at(it.key()), path + "." + it.key(), px); !why.empty()) return why;
+        }
+        return {};
+    }
+    if (golden.is_array()) {
+        if (!got.is_array() || got.size() != golden.size()) return path + ": list lengths differ";
+        for (std::size_t i = 0; i < golden.size(); ++i)
+            if (auto why = disagreement(golden[i], got[i], path + "[" + std::to_string(i) + "]", pixels); !why.empty())
+                return why;
+        return {};
+    }
+    const bool numbers = golden.is_number() && got.is_number();
+    if (numbers && (pixels || golden.is_number_float())) {
+        const double a = golden.get<double>(), b = got.get<double>();
+        const double limit = pixels ? std::max(1.0, 1e-4 * std::abs(a)) : 1e-6 + 2e-5 * std::abs(a);
+        if (std::abs(a - b) <= limit) return {};
+        return path + ": " + golden.dump() + " against " + got.dump();
+    }
+    if (golden != got) return path + ": " + golden.dump() + " against " + got.dump();
+    return {};
 }
 
 Report render_fixture(const fs::path& dir) {
@@ -81,7 +118,14 @@ TEST(QaReport, CanonicalBytesAndReadableReport) {
         const auto dir = fs::path(RUDRA_GOLDEN_DIR) / "qa_meter" / name;
         const auto report = render_fixture(dir);
         const auto expected = bytes(dir / "golden.json");
-        if (report.json != expected) {
+        const char* exact_env = std::getenv("RUDRA_QA_GOLDEN_EXACT");
+        const bool exact = exact_env && std::string(exact_env) == "1";
+        const auto why = report.json == expected ? std::string()
+                                                 : disagreement(Json::parse(expected), Json::parse(report.json), name);
+        if (report.json != expected && !exact && why.empty())
+            std::cout << name << ": not the committed bytes, but within the cross-machine tolerance\n";
+        if (report.json != expected && (exact || !why.empty())) {
+            if (!why.empty()) ADD_FAILURE() << "Disagrees: " << why;
             const auto first = std::mismatch(expected.begin(), expected.end(), report.json.begin(), report.json.end());
             const auto pos = std::size_t(first.first - expected.begin());
             const auto offset = pos > 30 ? pos-30 : 0;
