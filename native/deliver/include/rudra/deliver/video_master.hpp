@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <utility>
 
 #include "rudra/core/image.hpp"
 #include "rudra/core/measure.hpp"
@@ -29,6 +30,11 @@ struct SpoolFrame {
     VideoFrameLight light;
     std::optional<FrameStats> stats;   // analyze_frame of the mastered nits, when asked for
 };
+
+// Pack encoded planes and their corresponding display light.
+Result<SpoolFrame> pack_video_frame(std::pair<PlanarBuffer, PlanarBuffer> encoded, int index,
+                                    const std::string& format, std::span<const std::uint16_t> alpha,
+                                    bool analyze, bool dither);
 
 // `hdr` in the network convention (1.0 = 10 000 nits). `alpha` is the decoded
 // frame (height x width x 4, RGBA) when the source carries alpha; its fourth

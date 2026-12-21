@@ -7,6 +7,15 @@
 #include "theme.hpp"
 #include "aces_engine.hpp"
 #include "widgets.hpp"
+#include "playback.hpp"
+#include "rudra/core/corner_track.hpp"
+#include "rudra/core/video_predict.hpp"
+#include "rudra/media/sequence.hpp"
+#include "rudra/media/still.hpp"
+#include <QProgressDialog>
+#include <QStatusBar>
+#include <atomic>
+#include <future>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -269,7 +278,21 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_autokey_->setToolTip("On: any change to the window, its points or Reflection keys the frame on screen. Off: a "
                               "change on a key frame edits that key; between keys it moves every key by the same amount");
     refl_autokey_->setChecked(QSettings().value("reflection/autokey", true).toBool());
-    into->addWidget(refl_autokey_);
+    auto* tracking = new QHBoxLayout();
+    tracking->addWidget(refl_autokey_, 1);
+    refl_track_back_ = new QPushButton(QStringLiteral("\u2039 Track"), parent);
+    refl_track_forward_ = new QPushButton(QStringLiteral("Track \u203a"), parent);
+    refl_track_back_->setObjectName("reflTrackBack");
+    refl_track_forward_->setObjectName("reflTrackForward");
+    for (auto* button : {refl_track_back_, refl_track_forward_}) {
+        tracking->addWidget(button);
+        const int direction = button == refl_track_back_ ? -1 : 1;
+        button->setToolTip(tr("Follow texture inside this window %1 until the next key, range boundary or weak match. "
+                              "Review the keys after tracking. Undo removes the whole pass.")
+                               .arg(direction < 0 ? tr("backward") : tr("forward")));
+        connect(button, &QPushButton::clicked, this, [this, direction] { track_reflection(direction); });
+    }
+    into->addLayout(tracking);
     connect(refl_autokey_, &QCheckBox::toggled, this, [this](bool on) {
         QSettings().setValue("reflection/autokey", on);
         sync_reflection_card();
@@ -418,12 +441,25 @@ void MainWindow::sync_reflection_card() {
     refl_next_key_->setEnabled(usable && !r.keys.empty() && r.keys.back().frame > here);
     refl_clear_keys_->setEnabled(r.enabled && !r.keys.empty());
     refl_autokey_->setEnabled(usable);
+#ifdef RUDRA_HAVE_STILL_DECODE
+    const bool trackable = usable && !use_model_ && !aces_routed() && !headroom_routed();
+#else
+    constexpr bool trackable = false;
+#endif
+    refl_track_back_->setEnabled(trackable && here > 0);
+    refl_track_forward_->setEnabled(trackable && here + 1 < int(frames_.size()));
     if (!reflection_keys_usable()) refl_keys_note_->setText(QStringLiteral("Keys are for a shot of more than one frame."));
     else if (r.keys.empty())
         refl_keys_note_->setText(QStringLiteral("No keys: one window for the whole shot. Add key to make the window follow the glass."));
     else {
         QStringList at;
-        for (const auto& k : r.keys) at << QString::number(k.frame + 1);
+        for (const auto& k : r.keys) {
+            if (at.size() == 8 && r.keys.size() > 10) {
+                at << QStringLiteral("\u2026") << QString::number(r.keys.back().frame + 1);
+                break;
+            }
+            at << QString::number(k.frame + 1);
+        }
         refl_keys_note_->setText(QStringLiteral("%1 key%2, at frame%2 %3. %4")
                                      .arg(int(r.keys.size()))
                                      .arg(r.keys.size() == 1 ? QString() : QStringLiteral("s"))
@@ -949,6 +985,157 @@ void MainWindow::edit_reflection_here(bool undo_step, const std::function<void(R
     }
     if (undo_step) session_.set_reflection(r);
     else session_.reflection_input(r);
+}
+
+namespace {
+#ifdef RUDRA_HAVE_STILL_DECODE
+struct TrackingFrame {
+    int width = 0, height = 0;
+    std::vector<std::uint8_t> pixels;
+    Grey8 view() const { return {pixels.data(), width, height, width}; }
+};
+
+TrackingFrame tracking_luma(const SdrImage& image) {
+    const double scale = std::min(1.0, 960.0 / std::max(image.width(), image.height()));
+    TrackingFrame frame;
+    frame.width = std::max(1, int(std::lround(image.width() * scale)));
+    frame.height = std::max(1, int(std::lround(image.height() * scale)));
+    std::optional<PlanarBuffer> reduced;
+    if (scale < 1) reduced = area_resize(image.buffer(), frame.height, frame.width);
+    const auto rgb = (reduced ? *reduced : image.buffer()).span();
+    const int n = frame.width * frame.height;
+    frame.pixels.resize(n);
+    for (int i = 0; i < n; ++i) {
+        const float y = 0.2126f*rgb[i] + 0.7152f*rgb[i+n] + 0.0722f*rgb[i+2*n];
+        frame.pixels[i] = std::uint8_t(std::clamp(y, 0.f, 1.f)*255.f + 0.5f);
+    }
+    return frame;
+}
+
+struct TrackProgress {
+    std::atomic<bool> cancelled{false};
+    std::atomic<int> done{0};
+};
+struct TrackResult {
+    std::vector<ReflectionKey> keys;
+    QString reason;
+};
+#endif
+}  // namespace
+
+void MainWindow::track_reflection(int direction) {
+#ifdef RUDRA_HAVE_STILL_DECODE
+    const auto original = session_.grade.reflection;
+    if (!original.enabled || !reflection_keys_usable() || use_model_ || aces_routed() || headroom_routed()) return;
+    if (playing() || waiting_ || !current_frame_ || refl_drawing_ || refl_editing_) {
+        statusBar()->showMessage(tr("Pause on a frame and finish drawing or editing before tracking."), 6000);
+        return;
+    }
+    const int start = reflection_key_frame();
+    const int lo = scrub_ ? std::max(0, scrub_->in_point()) : 0;
+    const int hi = scrub_ && scrub_->out_point() >= 0 ? std::min(scrub_->out_point(), int(frames_.size())-1)
+                                                     : int(frames_.size())-1;
+    int end = direction > 0 ? hi : lo;
+    bool anchor = false;
+    for (const auto& key : original.keys) {
+        if (key.frame == start) anchor = true;
+        if (direction > 0 && key.frame > start) end = std::min(end, key.frame-1);
+        if (direction < 0 && key.frame < start) end = std::max(end, key.frame+1);
+    }
+    if (start < lo || start > hi || (end-start)*direction <= 0) {
+        statusBar()->showMessage(tr("No unkeyed frames in that direction within the shot range."), 6000);
+        return;
+    }
+    auto progress = std::make_shared<TrackProgress>();
+    const auto paths = std::make_shared<const std::vector<std::filesystem::path>>(frames_);
+    const auto here = reflection_here();
+    auto work = [paths, movie = shot_video_, exr = exr_input_, fps = play_fps(), progress,
+                 start, end, direction, window = here.window]() mutable {
+        TrackResult out;
+        std::unique_ptr<MovieFeeder> feeder;
+        if (movie && direction > 0 && !movie->variable_rate) {
+            auto f = MovieFeeder::start(movie->path, fps, start, int(paths->size()), 960, 2, movie->stream);
+            if (f) feeder = std::move(*f);
+        }
+        TrackingFrame previous;
+        for (int i = start; !progress->cancelled && i != end+direction; i += direction) {
+            TrackingFrame frame;
+            if (feeder) {
+                if (auto rgb = feeder->take(i)) frame = tracking_luma(*rgb);
+                else feeder.reset();
+            }
+            if (frame.pixels.empty()) {
+                auto path = ensure_frame_file(paths->at(std::size_t(i)));
+                if (path) {
+                    auto decoded = decode_sdr_file(*path, exr);
+                    if (decoded) frame = tracking_luma(decoded->rgb);
+                }
+            }
+            if (frame.pixels.empty()) {
+                out.reason = QStringLiteral("Could not read frame %1.").arg(i+1);
+                break;
+            }
+            if (i != start) {
+                if (!track_reflection_window(previous.view(), frame.view(), window)) {
+                    out.reason = QStringLiteral("Lost the match at frame %1. Adjust the window there to continue.").arg(i+1);
+                    break;
+                }
+                out.keys.push_back({i, window, 1.0});
+                ++progress->done;
+            }
+            previous = std::move(frame);
+        }
+        return out;
+    };
+    // The worker owns only snapshot data. Cancel or a changed shot discards the entire pass.
+    std::shared_ptr<std::future<TrackResult>> task;
+    try {
+        task = std::make_shared<std::future<TrackResult>>(std::async(std::launch::async, std::move(work)));
+    } catch (const std::exception& e) {
+        statusBar()->showMessage(tr("Tracking could not start. %1").arg(QString::fromUtf8(e.what())), 10000);
+        return;
+    }
+    auto* dialog = new QProgressDialog(tr("Tracking the reflection window"), tr("Cancel"), 0, std::abs(end-start), this);
+    dialog->setObjectName("reflTrackProgress");
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setAutoClose(false);
+    dialog->setAutoReset(false);
+    dialog->setMinimumDuration(0);
+    connect(dialog, &QProgressDialog::canceled, dialog, [progress] { progress->cancelled = true; });
+    connect(dialog, &QObject::destroyed, [progress] { progress->cancelled = true; });
+    auto* timer = new QTimer(dialog);
+    connect(timer, &QTimer::timeout, dialog, [this, timer, task, dialog, progress, paths, original, start, here, anchor] {
+        if (task->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            if (!progress->cancelled) dialog->setValue(progress->done.load());
+            return;
+        }
+        timer->stop();
+        dialog->hide();
+        dialog->deleteLater();
+        if (progress->cancelled || frames_ != *paths || !(session_.grade.reflection == original)) return;
+        TrackResult result;
+        try { result = task->get(); }
+        catch (const std::exception& e) { result.reason = QString::fromUtf8(e.what()); }
+        const int count = int(result.keys.size());
+        if (count) {
+            ReflectionState r = original;
+            if (!anchor) r.keys.push_back({start, here.window, here.amount});
+            for (auto& k : result.keys) {
+                k.amount = reflection_amount_at(original.keys, k.frame, original.amount);
+                r.keys.push_back(std::move(k));
+            }
+            sort_reflection_keys(r.keys);
+            session_.set_reflection(r);
+        }
+        const QString message = tr("Reflection tracked %1 frames. %2").arg(count).arg(result.reason).trimmed();
+        statusBar()->showMessage(message, 10000);
+        log(message);
+    });
+    timer->start(60);
+    dialog->show();
+#else
+    (void)direction;
+#endif
 }
 
 void MainWindow::reflection_toggle_key() {

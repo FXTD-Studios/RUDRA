@@ -74,6 +74,11 @@ add_subdirectory(platform)
 add_subdirectory(core)
 add_subdirectory(infer)
 add_subdirectory(media)
+# Qt collects the renderer's runtime dependencies when it finalizes the
+# desktop executable. Both sibling directories need the imported targets.
+if(RUDRA_BUILD_RENDER)
+  find_package(Qt6 6.6 REQUIRED COMPONENTS Gui ShaderTools)
+endif()
 add_subdirectory(render)
 add_subdirectory(deliver)
 add_subdirectory(video)

@@ -570,7 +570,7 @@ void MainWindow::apply_deliver_preset(const QString& key) {
     set_deliver("source", learned ? "aces" : "analytic");
     if (key == "master") {
         set_deliver("output", many ? "sequence" : "still");
-        if (deliver_.image == "dpx10") set_deliver("image", "exr16");
+        if (deliver_.encoded_image()) set_deliver("image", "exr16");
         set_deliver("gamut", "ap0");
         log("Deliver: Grading master — ACES 2065-1 EXR");
     } else if (key == "hdr10") {

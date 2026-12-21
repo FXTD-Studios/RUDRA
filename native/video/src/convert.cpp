@@ -5,7 +5,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <fstream>
+#include "rudra/core/shadow_patch.hpp"
 #include <iterator>
 #include <mutex>
 #include <map>
@@ -49,7 +51,7 @@ Result<MasterRequest> video_grade_from_json(const std::string& text, const fs::p
     const auto j = nlohmann::json::parse(text);
     if (!j.contains("source_curve")) {
         grade->source_curve = "bt1886";
-        if (notes) notes->push_back("Source curve: bt1886, the app's default (give \"source_curve\" in the parameters for another)");
+        if (notes) notes->push_back("Source curve: bt1886, the CLI default (give \"source_curve\" in the parameters for another)");
     }
     if (!j.contains("lossy_source")) {
         // A legacy grade only needs the stream description. Do not decode every
@@ -239,8 +241,10 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         return make_error(ErrorCode::Unsupported, "This FFmpeg build needs " + profile->encoder + " and zscale support");
     if (!(0 <= a.shadow_smoothing && a.shadow_smoothing < 1) || !(0 < a.cut_threshold && a.cut_threshold <= 1) ||
         !(0 <= a.temporal_smoothing && a.temporal_smoothing <= 10) || (a.static_hold != "on" && a.static_hold != "off") ||
-        (a.bright_hold != "on" && a.bright_hold != "off") || (a.shadow_filter != "on" && a.shadow_filter != "off"))
+        (a.bright_hold != "on" && a.bright_hold != "off" && a.bright_hold != "adaptive") || (a.shadow_filter != "on" && a.shadow_filter != "off" && a.shadow_filter != "patch"))
         return refuse("Invalid smoothing/cut threshold");
+    if (a.bright_hold == "adaptive" && (a.static_hold != "on" || (a.temporal_smoothing == 0 && a.shadow_smoothing == 0)))
+        return refuse("Adaptive bright hold needs static hold and nonzero smoothing");
     if (a.tile_size < 0 || a.tile_overlap < 0 || (a.tile_size && a.tile_overlap >= a.tile_size))
         return refuse("Invalid tile size/overlap");
     if (a.hevc_qp1 && profile->codec != "hevc") return refuse("QP1 requires HDR10 or HLG");
@@ -258,6 +262,12 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     auto video = open_video_source(*probe, va);
     if (!video) return video.error();
     const bool alpha = video->alpha;
+    const bool patch = a.shadow_filter == "patch";
+    const auto& input = video->contract;
+    if (patch && (alpha || !profile->log.empty() || video->stream.pix_fmt != "yuv420p" ||
+                  input.matrix != "bt709" || input.range != "limited" ||
+                  input.transfer != "rec709" || input.primaries != "rec709"))
+        return refuse("Shadow patch requires limited BT.709 yuv420p Rec.709 SDR input and PQ or HLG delivery");
     const int width = video->stream.width, height = video->stream.height, total = video->clock.frames;
     if (a.shots)
         if (auto v = validate_shot_grades(*a.shots, total); !v) return v.error();
@@ -327,8 +337,9 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         {"warnings", a.shadow_smoothing != 0.0 ? pyjson::List{"Scalar shadow smoothing is not validated temporal reconstruction"}
                                         : pyjson::List{}},
     };
-    if (a.bright_hold == "on") pyjson::set(report, "bright_hold", a.bright_hold);   // 1.5 row 20; off: the report as before
-    if (a.shadow_filter == "on") pyjson::set(report, "shadow_filter", a.shadow_filter);   // G02; off: the report as before
+    if (a.bright_hold != "off") pyjson::set(report, "bright_hold", a.bright_hold);   // 1.5 row 20; off: the report as before
+    if (patch) pyjson::set(report, "flicker_measurement", "before mastering and shadow patch");
+    if (a.shadow_filter != "off") pyjson::set(report, "shadow_filter", a.shadow_filter);   // G02; off: the report as before
     if (graded) {
         // What made the picture: the app's settings, the file they came from.
         const MasterRequest& g = a.shots ? a.shots->base : *a.grade;
@@ -338,6 +349,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         pyjson::set(report, "source_curve", g.source_curve);
         if (!a.shots) pyjson::set(report, "lossy_source", g.lossy_source);
         pyjson::set(report, "anchored", g.anchor);
+        if (clean_sdr && base_request->protect_texture) pyjson::set(report, "protect_texture", true);
+        if (clean_sdr && base_request->protect_black) pyjson::set(report, "protect_black", true);
         pyjson::set(report, "clean_skies",
                     !clean ? std::string("off")
                            : std::string(clean_sdr ? (clean_temporal ? "deband and temporal denoise (8-bit lossy source)"
@@ -364,6 +377,81 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     {
         auto decoder = VideoDecoder::open(source, *video, spool / "decode.log");
         if (!decoder) return decoder.error();
+        auto write_frame = [&](const SpoolFrame& sf, int index, bool cut, double weight,
+                               pyjson::Value flicker, pyjson::Value local) -> Result<void> {
+            if (sf.stats) stats.push_back(*sf.stats);
+            frames.push_back(pyjson::Dict{{"index", index}, {"shadow_weight", weight},
+                                          {"max_cll", sf.light.max_cll}, {"frame_average", sf.light.frame_average},
+                                          {"flicker_ev", flicker}, {"local_flicker_ev", local}});
+            lights.push_back(sf.light);
+            if (cut) cuts.push_back(index);
+            if (spool_space_low(spool, frame_bytes)) return make_error(ErrorCode::IoError, "Working disk is full");
+            if (auto w = write_png16(spool / spool_frame_name(index), sf.packed, width, height, sf.channels); !w)
+                return w.error();
+            if (index % 10 == 0 || index + 1 == total) {
+                if (hooks.progress) hooks.progress({"inference", index + 1, total});
+                if (hooks.print) {
+                    char line[96];
+                    std::snprintf(line, sizeof line, "Frame %d/%d, %.2f fps", index + 1, total,
+                                  (index + 1) / std::max(elapsed(), 0.001));
+                    hooks.print(line);
+                }
+            }
+            return {};
+        };
+
+        // Preserve original limited-range Y. RGB clipping loses near-black source differences.
+        std::unique_ptr<Process> luma_decoder;
+        if (patch) {
+            auto pipe = Process::start({ffmpeg->string(), "-v", "error", "-xerror", "-nostdin", "-noautorotate",
+                                        "-i", source.string(), "-map", "0:v:0", "-vf", "extractplanes=y",
+                                        "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"}, spool / "shadow-luma.log");
+            if (!pipe) return pipe.error();
+            luma_decoder = std::move(*pipe);
+        }
+        struct Pending {
+            int index;
+            bool cut;
+            double weight;
+            pyjson::Value flicker, local;
+            std::pair<PlanarBuffer, PlanarBuffer> encoded;
+            std::vector<ShadowPixel> rgb, pq;
+            std::vector<std::uint8_t> y;
+        };
+        ShadowPatchFilter filter;
+        std::deque<Pending> window;
+        std::size_t current = 0;
+        auto drain = [&](bool flush) -> Result<void> {
+            // Keep two unmodified neighbours on each side, clipped to this shot.
+            while (current + (flush ? 0 : 2) < window.size()) {
+                if (hooks.cancel && hooks.cancel->load()) return make_error(ErrorCode::Cancelled, "Cancelled");
+                std::vector<ShadowFrameView> views;
+                for (const auto& f : window) views.push_back({f.rgb, f.y, f.pq});
+                const auto corrected = filter.apply(views, current, width, height);
+                auto& f = window[current];
+                auto encoded = std::move(f.encoded);
+                for (std::size_t i = 0; i < corrected.size(); ++i)
+                    for (int ch = 0; ch < 3; ++ch) {
+                        const auto v = corrected[i][ch];
+                        if (v == f.pq[i][ch]) continue;
+                        encoded.first.plane(ch)[i] = float(v) / 65535.f;
+                        encoded.second.plane(ch)[i] = static_cast<float>(shadow_nits(v));
+                    }
+                if (a.format == "hlg") encoded = encode_mastered_hlg(encoded.second, a.peak_nits);
+                auto sf = pack_video_frame(std::move(encoded), f.index, a.format, {}, dynamic, clean_dither);
+                if (!sf) return sf.error();
+                if (auto w = write_frame(*sf, f.index, f.cut, f.weight, f.flicker, f.local); !w) return w.error();
+                if (++current > 2) {
+                    window.pop_front();
+                    --current;
+                }
+            }
+            if (flush) {
+                window.clear();
+                current = 0;
+            }
+            return {};
+        };
         for (int index = 0; index < total; ++index) {
             if (hooks.cancel && hooks.cancel->load()) return make_error(ErrorCode::Cancelled, "Cancelled");
             auto frame = (*decoder)->next();
@@ -394,9 +482,7 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
                     (void)w;
                     if (cut || shot_start) temporal_clean.reset();
                 }
-                PlanarBuffer x = rgb.buffer();
-                clean_skies_sdr(x, clean_temporal ? &temporal_clean : nullptr);
-                cleaned.emplace(std::move(x));
+                cleaned.emplace(clean_skies_frame(rgb, *base_request, 8, clean_temporal ? &temporal_clean : nullptr));
             }
             auto pred = predict(cleaned ? *cleaned : rgb, c.transfer, c.primaries, smoother, index);
             if (!pred) return pred.error();
@@ -406,7 +492,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
             if (smoother.static_hold()) {
                 auto [luma, peak] = source_code_luma(rgb.buffer(), c.primaries);
                 pred->hdr = NetworkLinearImage(
-                    smoother.hold_pixels(std::move(luma), std::move(peak), linear, pred->hdr.buffer()));
+                    smoother.hold_pixels(std::move(luma), std::move(peak), linear, pred->hdr.buffer(),
+                                         a.bright_hold == "adaptive" ? &rgb.buffer() : nullptr));
             }
             // G02: the short shadow filter, on the frame as the holds left it; a cut or a new shot empties it.
             if (a.shadow_filter == "on")
@@ -436,28 +523,42 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
                 }
             }
             previous_exposure = std::move(exposure);
+            if (patch) {
+                if (pred->cut || shot_start) {
+                    if (auto r = drain(true); !r) return r.error();
+                }
+                const auto px = pred->hdr.buffer().span();
+                if (std::any_of(px.begin(), px.end(), [](float v) { return !std::isfinite(v) || v < 0.f; }))
+                    return refuse("Invalid HDR pixels at frame " + std::to_string(index));
+                auto enc = master_to_pq(pred->hdr.buffer(), a.peak_nits, a.knee_nits);
+                if (!enc) return enc.error();
+                Pending f{index, pred->cut, pred->shadow_weight, flicker, local, std::move(*enc), {}, {}, {}};
+                const auto n = std::size_t(width) * height;
+                f.y.resize(n);
+                if (luma_decoder->read(f.y) != n) return refuse("Incomplete shadow luma at frame " + std::to_string(index));
+                f.rgb.resize(n);
+                f.pq.resize(n);
+                for (std::size_t i = 0; i < n; ++i)
+                    for (int ch = 0; ch < 3; ++ch) {
+                        f.rgb[i][ch] = frame->data[3 * i + ch];
+                        const float v = f.encoded.first.plane(ch)[i];
+                        if (!std::isfinite(v)) return refuse("Invalid shadow PQ code");
+                        f.pq[i][ch] = static_cast<std::uint16_t>(std::clamp(v, 0.f, 1.f) * 65535.f + .5f);
+                    }
+                window.push_back(std::move(f));
+                if (auto r = drain(false); !r) return r.error();
+                continue;
+            }
             auto sf = master_video_frame(pred->hdr, index, a.format, a.peak_nits, a.knee_nits,
                                          alpha ? std::span<const std::uint16_t>(frame->data) : std::span<const std::uint16_t>(),
                                          dynamic, clean_dither);
             if (!sf) return sf.error();
-            if (sf->stats) stats.push_back(*sf->stats);
-            frames.push_back(pyjson::Dict{{"index", index}, {"shadow_weight", pred->shadow_weight},
-                                          {"max_cll", sf->light.max_cll}, {"frame_average", sf->light.frame_average},
-                                          {"flicker_ev", flicker}, {"local_flicker_ev", local}});
-            lights.push_back(sf->light);
-            if (pred->cut) cuts.push_back(index);
-            if (spool_space_low(spool, frame_bytes)) return make_error(ErrorCode::IoError, "Working disk is full");
-            if (auto w = write_png16(spool / spool_frame_name(index), sf->packed, width, height, sf->channels); !w)
-                return w.error();
-            if (index % 10 == 0 || index + 1 == total) {
-                if (hooks.progress) hooks.progress({"inference", index + 1, total});
-                if (hooks.print) {
-                    char line[96];
-                    std::snprintf(line, sizeof line, "Frame %d/%d, %.2f fps", index + 1, total,
-                                  (index + 1) / std::max(elapsed(), 0.001));
-                    hooks.print(line);
-                }
-            }
+            if (auto w = write_frame(*sf, index, pred->cut, pred->shadow_weight, flicker, local); !w) return w.error();
+        }
+        if (patch) {
+            std::uint8_t extra;
+            if (luma_decoder->read({&extra, 1}) || luma_decoder->wait() != 0) return refuse("Shadow luma decoder mismatch");
+            if (auto r = drain(true); !r) return r.error();
         }
         if (auto done = (*decoder)->finish(); !done) return done.error();
     }

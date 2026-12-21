@@ -703,7 +703,7 @@ void usage() {
                  "       rudra-native master <package|analytic> <image> --out <file.exr> [--runtime ...] [--device ...] [--params JSON] [--qa-report on|off]\n"
                  "       rudra-native master-check <package> <golden-dir> [--runtime ...] [--device ...]\n"
                  "       rudra-native master-compare <package> <workflow-report.json> [--runtime ...] [--device ...]\n"
-                 "       rudra-native video <package> <input> --output <file> [rudra/video.py options] [--grade FILE] [--shots FILE]\n"
+                 "       rudra-native video <package> <input> --output <file> [rudra/video.py options] [--grade FILE] [--shots FILE] [--bright-hold off|on|adaptive]\n"
                  "                          [--hevc-quality qp1]  experimental high bitrate HDR10/HLG, replaces --crf and --preset\n"
                  "                          [--runtime ...] [--device ...]\n"
                  "       rudra-native conform <movie> (--edl FILE | --fcpxml FILE | --detect) --output <shots.json> [--base FILE]\n"

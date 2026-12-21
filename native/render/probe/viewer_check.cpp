@@ -28,6 +28,7 @@
 #include <QJsonObject>
 #include <QTextStream>
 #include <QTimer>
+#include <QScreen>
 
 #include <algorithm>
 #include <cctype>
@@ -122,7 +123,9 @@ int main(int argc, char** argv) {
     QCommandLineOption report_opt("report", "write a JSON report", "file");
     QCommandLineOption card_opt("card", "Gate B through the viewer's display pass (HDR swapchain)");
     QCommandLineOption dump_opt("dump", "write the grab and the expected picture of every failing case (PPM)", "dir");
-    cli.addOptions({api_opt, golden_opt, report_opt, card_opt, dump_opt});
+    QCommandLineOption screen_opt("screen", "display index from rudra-hdr-probe --list-screens", "index");
+    QCommandLineOption from_opt("from-screen", "start on this display before moving to --screen", "index");
+    cli.addOptions({api_opt, golden_opt, report_opt, card_opt, dump_opt, screen_opt, from_opt});
     cli.process(app);
     QTextStream out(stdout);
     const bool card = cli.isSet(card_opt);
@@ -175,6 +178,10 @@ int main(int argc, char** argv) {
 
     const auto info = [&] {
         const ViewerStatus s = win.status();
+        if (const auto* screen = win.screen()) {
+            report["screen"] = screen->name();
+            report["screen_model"] = screen->model();
+        }
         report["backend"] = QString::fromStdString(s.backend);
         report["swapchain"] = QString::fromStdString(s.swapchain);
         report["peak_nits"] = s.target.peak_nits;
@@ -200,9 +207,19 @@ int main(int argc, char** argv) {
 
     auto check_card = [&](const ViewerWindow::Grab& g) {
         const ViewerStatus s = info();
+        // SDR simulation codes cannot be interpreted as physical HDR luminance.
+        if (s.target.path == OutputPath::SdrPqSimulation) {
+            no_hdr = true;
+            report.remove("peak_nits");
+            report["patches"] = QJsonArray{};
+            report["verdict_note"] = "SDR swapchain: no HDR output on this screen and API";
+            finish();
+            return;
+        }
         out << "Gate B through the viewer: " << QString::fromStdString(s.backend) << ", swapchain "
             << QString::fromStdString(s.swapchain) << " (" << QString::fromStdString(g.format) << "), display peak "
             << s.target.peak_nits << " nits (from " << QString::fromStdString(s.peak_from) << ")\n";
+        report["peak_from"] = QString::fromStdString(s.peak_from);
         const PlacedRect r = place(win.viewport(), {double(win.width()), double(win.height())}, {kCardW, kCardH});
         const double dpr = win.devicePixelRatio();
         // Each patch must read as its own luminance up to the display's peak and
@@ -222,14 +239,6 @@ int main(int argc, char** argv) {
                                        {"swapchain_nits", std::round(n * 10) / 10}, {"ok", ok}});
         }
         report["patches"] = patches;
-        const bool hdr = s.target.path != OutputPath::SdrPqSimulation;
-        report["peak_from"] = QString::fromStdString(s.peak_from);
-        if (!hdr) {
-            no_hdr = true;
-            report["verdict_note"] = "SDR swapchain: this API offers no HDR format here";
-            finish();
-            return;
-        }
         pass = all_exact && s.target.peak_nits > 2.0 * 203.0 && s.peak_from != "placeholder";
         report["verdict_note"] = s.peak_from == "placeholder" ? "the swapchain reports Qt's placeholder peak, not the display's"
                                  : pass ? "every patch at its luminance up to the display peak and clipped above it, "
@@ -387,9 +396,32 @@ int main(int argc, char** argv) {
     });
     nudge.start();
 
+    auto select_screen = [&](const QCommandLineOption& option) {
+        bool valid = false;
+        const int index = cli.value(option).toInt(&valid);
+        const auto screens = QGuiApplication::screens();
+        if (!valid || index < 0 || index >= screens.size()) {
+            out << "Invalid display index. Use rudra-hdr-probe --list-screens.\n";
+            return false;
+        }
+        QScreen* screen = screens[index];
+        win.setScreen(screen);
+        win.setPosition(screen->availableGeometry().center() - QPoint(win.width() / 2, win.height() / 2));
+        return true;
+    };
+    const bool moving = cli.isSet(from_opt);
+    if (moving && (!cli.isSet(screen_opt) || !select_screen(from_opt))) return 2;
+    if (!moving && cli.isSet(screen_opt) && !select_screen(screen_opt)) return 2;
     win.show();
     win.raise();
-    QTimer::singleShot(300, [&] { next(); });   // exposed and a few frames presented
+    QTimer::singleShot(300, [&] {
+        if (!moving) return next();
+        report["initial_swapchain"] = QString::fromStdString(win.status().swapchain);
+        report["initial_frames"] = double(win.status().frames);
+        if (win.screen()) report["initial_screen"] = win.screen()->name();
+        if (!select_screen(screen_opt)) return QCoreApplication::exit(2);
+        QTimer::singleShot(500, [&] { next(); });
+    });
     // A check that stops making progress says where, in the report too.
     QTimer::singleShot(90000, [&] {
         const ViewerStatus s = win.status();

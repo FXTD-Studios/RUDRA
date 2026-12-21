@@ -1634,9 +1634,10 @@ namespace {
 std::tuple<const ReflectionKey*, const ReflectionKey*, double> keys_around(const std::vector<ReflectionKey>& keys, int frame) noexcept {
     if (frame <= keys.front().frame) return {&keys.front(), &keys.front(), 0.0};
     if (frame >= keys.back().frame) return {&keys.back(), &keys.back(), 0.0};
-    std::size_t i = 1;
-    while (i < keys.size() && keys[i].frame < frame) ++i;
-    const ReflectionKey &a = keys[i - 1], &b = keys[i];
+    // Tracked shots can have a key on every frame.
+    const auto it = std::lower_bound(keys.begin(), keys.end(), frame,
+                                     [](const ReflectionKey& k, int f) { return k.frame < f; });
+    const ReflectionKey &a = *(it - 1), &b = *it;
     const double t = b.frame > a.frame ? double(frame - a.frame) / double(b.frame - a.frame) : 0.0;
     return {&a, &b, t};
 }

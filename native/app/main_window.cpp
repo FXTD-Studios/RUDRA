@@ -130,6 +130,7 @@ namespace rudra::app {
 struct MainWindow::FeederSlot {
     std::mutex mu;
     std::shared_ptr<MovieFeeder> feeder;
+    std::atomic<bool> analytic_proxy{false};
 };
 
 namespace {
@@ -286,7 +287,7 @@ MainWindow::MainWindow(bool with_viewer, bool headroom_capable)
         statusBar()->showMessage(
             QStringLiteral("Playing %1 fps of %2").arg(play_shown_window_).arg(play_fps(), 0, 'f', 3) +
             (use_model_ ? (side > 0 ? QStringLiteral(" \u00b7 model at %1 px").arg(side) : QStringLiteral(" \u00b7 model at full size"))
-                        : QStringLiteral(" \u00b7 analytic")) +
+                        : (frame_proxy_ ? QStringLiteral(" \u00b7 analytic proxy") : QStringLiteral(" \u00b7 analytic"))) +
             (play_skipped_ ? QStringLiteral(" \u00b7 %1 skipped").arg(play_skipped_) : QString()));
         play_shown_window_ = 0;
     });
@@ -1098,13 +1099,20 @@ void MainWindow::session_changed(std::uint32_t what) {
             v.view_gamma = session_.view_gamma;
             v.wipe_left = source(session_.wipe_left);
             v.wipe_right = source(session_.wipe_right);
-            // 1.5 Step 18: one SDR reading at a time; "as graded" on any side shows every SDR side that way.
-            // 10 Dec 2026: "sdr_203" is the same plain reading at 203 nits; it wins when both are asked for.
+            // Keep the single-reading path for ordinary views. Mixed SDR wipes override it per side.
             auto shows = [&](const char* src) {
-                return session_.show == src || (session_.wipe && (session_.wipe_left == src || session_.wipe_right == src));
+                // A hidden single-view selection must not override either visible wipe source.
+                return session_.wipe ? session_.wipe_left == src || session_.wipe_right == src
+                                     : session_.show == src;
             };
             v.sdr_as_graded = shows("sdr_graded") || shows("sdr_203");
             v.sdr_graded_nits = shows("sdr_203") ? kSdrPlacedNits : kSdrGradedNits;
+            const auto reading = [](const auto& key) {
+                return key == "sdr_203" ? SdrReading::Placed203 :
+                       key == "sdr_graded" ? SdrReading::Graded100 : SdrReading::Curve;
+            };
+            v.sdr_readings = {reading(session_.wipe_left), reading(session_.wipe_right)};
+            if (!v.mixed_sdr()) v.sdr_readings = {};
             v.clamp_zebra = session_.clamp_zebra;
             v.clip_zebra = session_.clip_zebra;
             v.show_changes = session_.show_changes;
@@ -1559,6 +1567,14 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
     // 10 Dec 2026: the viewer shows Clean skies where the master applies it (deliver clean_skies_applies: the analytic
     // route, the switch on, an 8-bit source), so an artifact the master does not have is not judged on screen.
     engine_clean_skies_ = session_.grade.clean_skies && !use_model_;
+    EngineOptions playback_options;
+    // Full-resolution analytic lookahead can hold the worker for longer than
+    // the whole playback budget. The sequential feeder takes over on Play.
+    if (shot_video_ && !backend && engine_clip_.enabled) {
+        playback_options.read_ahead = 0;
+        playback_options.play_ahead = 5;
+        playback_options.wrap_read_ahead = false;
+    }
     engine_ = std::make_unique<FrameEngine>(
         [files, sizes = source_sizes_, side = preview_max_side_, slot = feeder_slot_, exr = exr_input_,
          dead = dead_fix_, clean = engine_clean_skies_](int i) -> Result<SdrImage> {
@@ -1614,9 +1630,17 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
             return make_error(ErrorCode::Unsupported, "This build has no still decode (RUDRA_WITH_OPENCV=OFF).");
 #endif
         },
-        [backend, mu = backend_mutex_, play = play_state_, clip = engine_clip_](const SdrImage& sdr) -> Result<FrameResult> {
+        [backend, mu = backend_mutex_, play = play_state_, slot = feeder_slot_, clip = engine_clip_](const SdrImage& sdr) -> Result<FrameResult> {
             // The analytic reconstruction runs no network: its fields are the
             // clip fill's (core/clip_fill.hpp), or none when that is off.
+            if (!backend && slot->analytic_proxy && play->playing.load()) {
+                const int h = sdr.height(), w = sdr.width();
+                const double scale = std::min(1.0, 160.0 / std::max(h, w));
+                auto small = area_resize(sdr.buffer(), std::max(1, int(std::lround(h * scale))),
+                                               std::max(1, int(std::lround(w * scale))));
+                auto fields = clip_fill_fields(SdrImage(std::move(small)), kAnalyticConstants, clip);
+                return FrameResult{FrameScalars{}, resize_fields(fields, h, w), false, true};
+            }
             if (!backend)
                 return FrameResult{FrameScalars{}, clip.enabled ? clip_fill_fields(sdr, kAnalyticConstants, clip)
                                                                 : analytic_fields(sdr.height(), sdr.width()),
@@ -1639,7 +1663,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
             // One untiled pass, as the Studio's preview; the master job shares the backend.
             std::lock_guard lock(*mu);
             return infer_frame(*backend, sdr, TileConfig{0, 0});
-        });
+        }, playback_options);
     QPointer<MainWindow> self(this);
     // A frame the engine before this one finished (another model's, or
     // frames since closed) is not shown.
@@ -1805,7 +1829,9 @@ void MainWindow::toggle_play() {
         if ((scrub_->in_point() >= 0 || scrub_->out_point() >= 0) && (current_ < lo || current_ >= hi)) step_to(lo);
     }
     btn_play_->set_glyph(IconButton::Glyph::Pause);
+    play_.setTimerType(Qt::PreciseTimer);
     play_.setInterval(std::max(1, int(std::lround(1000.0 / play_fps()))));
+    play_tick_missed_ = false;
     play_state_->playing = true;
     engine_->set_playing(true);
     play_t0_ = std::chrono::steady_clock::now();
@@ -1831,6 +1857,7 @@ void MainWindow::start_feeder(int at) {
     std::lock_guard lock(feeder_slot_->mu);
     if (feeder_slot_->feeder) feeder_slot_->feeder->stop();
     feeder_slot_->feeder.reset();
+    feeder_slot_->analytic_proxy = false;
 #ifdef RUDRA_HAVE_STILL_DECODE
     if (!shot_video_ || at >= int(frames_.size())) return;
     // 11 Dec 2026 (audit C3): a movie whose frames are not evenly spaced plays through the per-frame path, which fetches
@@ -1841,10 +1868,20 @@ void MainWindow::start_feeder(int at) {
     }
     // 11 Dec 2026: the stream the shot read when it opened, so starting the decoder reads nothing of the movie here (the
     // UI thread, at every Play and every turn of the loop); an untagged movie plays through it too (playback.cpp).
-    auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), preview_max_side_, 8,
+    int side = preview_max_side_;
+    const bool proxy = realtime_ && !use_model_ && engine_clip_.enabled && playback_side() > 0;
+    if (proxy) {
+        side = std::min(playback_side(), 512);
+        if (preview_max_side_ > 0) side = std::min(side, preview_max_side_);
+    }
+    auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), side, 8,
                                 shot_video_->stream);
     if (f) {
-        if ((*f)->scaled()) played_scaled_ = true;
+        if (proxy || (*f)->scaled()) {
+            played_scaled_ = true;
+            if (engine_ && !waiting_) engine_->set_sequence(int(frames_.size()));
+        }
+        feeder_slot_->analytic_proxy = proxy;
         feeder_slot_->feeder = std::move(*f);
     }
     else log("playback decodes frame by frame: " + qs(f.error().message).replace(QRegularExpression(QStringLiteral("; specify --input-\\w+")), QStringLiteral(": the movie does not say it")));
@@ -1868,9 +1905,15 @@ void MainWindow::halt_playback() {
     play_state_->playing = false;
     if (engine_) engine_->set_playing(false);
     if (feeder_slot_) {
+        feeder_slot_->analytic_proxy = false;
         std::lock_guard lock(feeder_slot_->mu);
         if (feeder_slot_->feeder) feeder_slot_->feeder->stop();   // releases a loader waiting in take()
         feeder_slot_->feeder.reset();
+    }
+    if (played_scaled_ && engine_) {
+        // Discard both scaled pixels and playback-only analytic fields.
+        engine_->set_sequence(int(frames_.size()));
+        played_scaled_ = false;
     }
     if (was) {
         statusBar()->clearMessage();
@@ -1910,12 +1953,6 @@ void MainWindow::stop_playback() {
                 .arg(st.shown / st.seconds, 0, 'f', 1)
                 .arg(play_fps(), 0, 'f', 3)
                 .arg(st.skipped ? QStringLiteral(", %1 skipped to keep time").arg(st.skipped) : QString()));
-    // The frames ffmpeg made small while playing are not the paused path's
-    // pixels: dropped, so where it stopped (and any scrub back) decodes as before.
-    if (played_scaled_ && engine_) {
-        played_scaled_ = false;
-        engine_->set_sequence(int(frames_.size()));
-    }
     // Where it stopped: the frame again, at full size if it was a playback proxy.
     step_to(current_);
 }
@@ -1939,20 +1976,29 @@ void MainWindow::play_tick() {
     // 1.5: the shuttle's speed (L again: 2x, 4x) and the in/out range.
     const int speed = std::max(1, tl_shuttle_speed());
     int next = current_ + speed;
-    if (realtime_) {
-        // Keep time: the frame the clock has reached, skipping those the model has not.
-        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - play_t0_).count();
-        const int due = play_from_ + int(t * play_fps() * speed);
-        if (due > next) {
-            play_skipped_ += due - next;
-            next = due;
-        }
-    }
     const int lo = scrub_ ? std::max(0, scrub_->in_point()) : 0;
     const int hi = scrub_ && scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1;
+    if (realtime_ && play_shown_ > 0) {
+        // Keep time: the frame the clock has reached, skipping those the model has not.
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - play_t0_).count();
+        // Give a late proxy frame half a frame of slack to catch up after UI
+        // jitter. Schedule against the media clock so rounded timer intervals
+        // (42 ms at 24 fps, 33 ms at 30 fps) cannot accumulate drift.
+        const bool proxy = feeder_slot_->analytic_proxy && speed == 1;
+        const double position = t * play_fps() * speed;
+        const int due = play_from_ + int(position - (proxy ? 0.5 : 0.0));
+        if (due > next) {
+            play_skipped_ += std::max(0, std::min(due, hi + 1) - next);
+            next = due;
+        }
+        if (proxy) {
+            const double remaining = std::clamp(next + 1 - play_from_ - position, 0.25, 1.25);
+            play_.start(std::max(1, int(std::lround(remaining * 1000.0 / play_fps()))));
+        }
+    }
     if (next > hi) {
         if (!tl_loop()) {   // 1.5: Loop off: it stops at the out point (or the last frame)
-            step_to(hi);
+            current_ = hi;   // stop_playback requests the paused frame once
             stop_playback();
             shuttle_ = 0;
             sync_timeline_bar();
@@ -1962,19 +2008,27 @@ void MainWindow::play_tick() {
         next = lo;
         play_t0_ = std::chrono::steady_clock::now();
         play_from_ = next;
-        start_feeder(next + 1);
+        start_feeder(next);
     }
     step_to(next);
 }
 
 void MainWindow::set_playback_side(int side) {
+    const bool restart = play_.isActive() && shot_video_ && !use_model_ && engine_clip_.enabled &&
+                         realtime_ && (side > 0) != (playback_side() > 0);
+    if (restart) stop_playback();
     play_state_->side = std::max(0, side);
+    if (restart) toggle_play();
     QSettings().setValue("playback/side", play_state_->side.load());
     sync_checks();
 }
 
 void MainWindow::set_playback_realtime(bool on) {
+    const bool restart = play_.isActive() && shot_video_ && !use_model_ && engine_clip_.enabled &&
+                         playback_side() > 0 && on != realtime_;
+    if (restart) stop_playback();
     realtime_ = on;
+    if (restart) toggle_play();
     QSettings().setValue("playback/realtime", on);
     sync_checks();
 }
@@ -1991,7 +2045,8 @@ void MainWindow::set_steady_shots(bool on) {
 
 void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
     if (headroom_routed()) return;   // legacy pixels never stand in for the headroom preview
-    if (f.index != current_) return;   // the engine already dropped stale ones; this is the UI's own check
+    if (f.index != current_) return;
+    if (!use_model_ && f.fields && f.fields->proxy && !play_.isActive()) return;
     waiting_ = false;
     const QString name = QString::fromStdString(frame_name(std::size_t(f.index)));
     if (f.error) {
@@ -2000,6 +2055,13 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
         return;
     }
     if (play_.isActive()) {
+        if (!play_shown_ && realtime_) {
+            // Anchor the media clock on the first delivery after decoder startup.
+            play_t0_ = std::chrono::steady_clock::now();
+            play_from_ = current_;
+            play_tick_missed_ = false;
+            play_.start();
+        }
         ++play_shown_;
         ++play_shown_window_;
     }
@@ -4773,7 +4835,7 @@ QString MainWindow::write_render_qc(const QString& folder, const std::vector<std
     r.settings["deliver_output"] = c.output;
     r.settings["deliver_format"] = c.output == "movie" ? c.codec : c.image;
     r.settings["deliver_colour"] = c.gamut;
-    if (!c.encoding.isEmpty() && (c.output == "movie" || c.image == "dpx10")) r.settings["deliver_encoding"] = c.encoding;   // only where it applies
+    if (!c.encoding.isEmpty() && (c.output == "movie" || c.encoded_image())) r.settings["deliver_encoding"] = c.encoding;   // only where it applies
     if (c.encoding == "pq") r.settings["pq_peak_nits"] = c.pq_peak;
     const QString path = write_qc_report(r, c.pq_peak > 0 ? c.pq_peak : 1000);
     last_qc_ = std::make_shared<QcReport>(r);   // 1.3: for the AI fill's own report

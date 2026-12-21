@@ -117,6 +117,11 @@ std::string clip_fill_text(const MasterRequest& q) {
         std::snprintf(b, sizeof b, "; peak %.0f nits at (%.3f, %.3f)", c.nits, c.x, c.y);
         t += b;
     }
+    if (q.clip_fill_large_max_ev != ClipFillOptions{}.large_max_ev) {
+        char b[64];
+        std::snprintf(b, sizeof b, "; large dome limit %.6g EV", q.clip_fill_large_max_ev);
+        t += b;
+    }
     if (q.highlight_detail != 1.0) {
         char b[64];
         std::snprintf(b, sizeof b, "; near-clip detail x%.2f", q.highlight_detail);
@@ -155,6 +160,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         r.anchor = j.value("anchor", true);
         r.anchor_knee = j.value("anchor_knee", 0.9);
         r.carry_chroma = j.value("carry_chroma", true);
+        r.shoulder_sdr_chroma = j.value("shoulder_sdr_chroma", false);
         r.chroma_knee = j.value("chroma_knee", 0.99);
         r.settle_grain = j.value("settle_grain", true);
         r.source_space = j.value("source_space", std::string("rec709"));
@@ -200,12 +206,19 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
         if (!valid_output_size(r.output_size))
             return make_error(ErrorCode::InvalidArgument, "output_size is source, 2x, uhd or hd", r.output_size);
         r.clip_fill = j.value("clip_fill", true);
+        r.clip_fill_large_max_ev = j.value("clip_fill_large_max_ev", r.clip_fill_large_max_ev);
+        if (!std::isfinite(r.clip_fill_large_max_ev) || r.clip_fill_large_max_ev < 0.0 ||
+            r.clip_fill_large_max_ev > ClipFillOptions{}.large_max_ev)
+            return make_error(ErrorCode::InvalidArgument, "clip_fill_large_max_ev must be between 0 and 1.5 stops",
+                              std::to_string(r.clip_fill_large_max_ev));
         r.highlight_detail = j.value("highlight_detail", 1.0);
         r.lossy_source = j.value("lossy_source", false);
         r.clip_fill_legacy_residual = j.value("clip_fill_legacy_residual", false);
         r.clip_fill_partial_lift_shared = j.value("clip_fill_partial_lift_shared", true);   // 7 Dec 2026: on (row 24b)
         r.clip_fill_partial_lift_soft_stops = j.value("clip_fill_partial_lift_soft_stops", 0.05);
         r.clean_skies = j.value("clean_skies", true);
+        r.protect_black = j.value("protect_black", false);
+        r.protect_texture = j.value("protect_texture", false);
         if (j.contains("reflection")) {   // 1.5 (5 Dec 2026)
             const auto& rj = j.at("reflection");
             ReflectionRequest& rf = r.reflection;
@@ -310,6 +323,7 @@ std::string master_request_json(const MasterRequest& q) {
     if (q.source_curve != "unknown") j["source_curve"] = q.source_curve;
     if (q.own_codes) j["own_codes"] = true;   // 24 Nov 2026
     if (!q.shoulder_hue_keep) j["shoulder_hue_keep"] = false;   // row 21b: on unless asked off
+    if (q.shoulder_sdr_chroma) j["shoulder_sdr_chroma"] = true;
     if (!q.exr_half) j["exr_half"] = false;
     if (q.exr_zip) j["exr_zip"] = true;
     if (q.exr_zip && q.exr_zip_lines == 1) j["exr_zip_lines"] = 1;   // 1.3: ZIPS
@@ -329,12 +343,16 @@ std::string master_request_json(const MasterRequest& q) {
         j["reference"] = nlohmann::json::parse(reference_fit_json(q.reference));
     if (!q.masks_file.empty()) j["masks_file"] = q.masks_file;
     if (!q.clip_fill) j["clip_fill"] = false;
+    if (q.clip_fill_large_max_ev != ClipFillOptions{}.large_max_ev)
+        j["clip_fill_large_max_ev"] = q.clip_fill_large_max_ev;
     if (q.highlight_detail != 1.0) j["highlight_detail"] = q.highlight_detail;
     if (q.lossy_source) j["lossy_source"] = true;
     if (q.clip_fill_legacy_residual) j["clip_fill_legacy_residual"] = true;
     if (!q.clip_fill_partial_lift_shared) j["clip_fill_partial_lift_shared"] = false;
     if (q.clip_fill_partial_lift_soft_stops != 0.05) j["clip_fill_partial_lift_soft_stops"] = q.clip_fill_partial_lift_soft_stops;
     if (!q.clean_skies) j["clean_skies"] = false;
+    if (q.protect_black) j["protect_black"] = true;
+    if (q.protect_texture) j["protect_texture"] = true;
     if (q.reflection.enabled) {   // 1.5 (5 Dec 2026)
         const ReflectionRequest& rf = q.reflection;
         j["reflection"] = {{"window", {{"shape", rf.window.free ? "free" : rf.window.ellipse ? "ellipse" : "rectangle"}, {"cx", rf.window.cx}, {"cy", rf.window.cy},
@@ -371,6 +389,7 @@ std::string master_request_json(const MasterRequest& q) {
 ClipFillOptions clip_fill_options(const MasterRequest& q) {
     ClipFillOptions o;
     o.enabled = q.clip_fill;
+    o.large_max_ev = q.clip_fill_large_max_ev;
     o.overrides = q.clip_peaks;
     o.detail_gain = q.highlight_detail;
     o.legacy_residual = q.clip_fill_legacy_residual;
@@ -393,7 +412,24 @@ bool clean_skies_applies(const MasterRequest& q, int source_bits) { return q.ana
 SdrImage clean_skies_frame(const SdrImage& sdr, const MasterRequest& q, int source_bits, TemporalClean* temporal) {
     if (!clean_skies_applies(q, source_bits)) return sdr;
     PlanarBuffer x = sdr.buffer();
-    clean_skies_sdr(x, temporal);
+    clean_skies_sdr(x);
+    if (q.protect_texture) restore_line_texture(x, sdr.buffer());
+    if (temporal) temporal->apply(x);
+    if (q.protect_black) {
+        // Use one weight for RGB so a saturated channel does not shift hue.
+        // Keep the denoiser history independent of the final blend.
+        const auto& input = sdr.buffer();
+        for (std::size_t i = 0; i < x.plane_size(); ++i) {
+            const float top = std::max({input.plane(0)[i], input.plane(1)[i], input.plane(2)[i]});
+            if (top >= 1.0f / 255.0f) continue;
+            const float t = std::max(top, 0.0f) * 255.0f;
+            const float weight = t * t * (3.0f - 2.0f * t);
+            for (int c = 0; c < 3; ++c) {
+                const float v = input.plane(c)[i];
+                x.plane(c)[i] = v + weight * (x.plane(c)[i] - v);
+            }
+        }
+    }
     return SdrImage(std::move(x));
 }
 
@@ -401,7 +437,11 @@ namespace {
 // The sidecar's and the EXR's words for it (analytic masters only).
 std::string clean_skies_text(const MasterRequest& q, int source_bits) {
     if (!q.clean_skies) return "off";
-    return source_bits == 8 ? "on: 8-bit source debanded before the Source curve" : "on: nothing to do on a deeper source";
+    if (source_bits != 8) return "on: nothing to do on a deeper source";
+    std::string text = q.protect_black ? "on: 8-bit source debanded with source black protected"
+                                       : "on: 8-bit source debanded before the Source curve";
+    if (q.protect_texture) text += "; fine lines protected";
+    return text;
 }
 }  // namespace
 
@@ -514,8 +554,37 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     // The colour carry reads the SDR through the same curve (1.3.1, 25 Nov 2026).
     const std::vector<float> target_knots = anchor_target_knots(cp);
     if (q.anchor) anchor_to_sdr(g.nits, sdr, q.anchor_knee, kAnchorSoftness, settle_hold, target_knots);
+    if (q.shoulder_sdr_chroma && (!q.carry_chroma || cp.source != SourceCurve::Bt1886Shoulder ||
+                                  !cp.calibration.empty() || !cp.reference.empty()))
+        return make_error(ErrorCode::InvalidArgument,
+                          "shoulder_sdr_chroma requires bt1886_shoulder and carry_chroma without a calibration or reference",
+                          q.source_curve);
+    // Keep the ordinary shoulder and grain pass as the luminance reference. Its
+    // internal Rec.2020 weights differ from the physical Y of Rec.709 input.
+    std::optional<NitsFrame> alternative;
+    if (q.shoulder_sdr_chroma) {
+        CompositeParams plain;
+        plain.source = SourceCurve::Bt1886;
+        plain.own_codes = cp.own_codes;
+        alternative = g.nits;
+        carry_source_chroma(*alternative, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma,
+                            anchor_target_knots(plain));
+    }
     if (q.carry_chroma) carry_source_chroma(g.nits, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma, target_knots);
     if (q.settle_grain) settle_highlight_grain(g.nits, sdr, q.anchor_knee);
+    if (alternative) {
+        const auto space = primaries_of(q.source_space);
+        if (!space) return space.error();
+        const auto weights = normalized_primary_matrix(*space)[1];
+        for (std::size_t i = 0; i < g.nits.plane_size(); ++i) {
+            const auto luminance = [&](const NitsFrame& rgb) {
+                return weights[0] * rgb.plane(0)[i] + weights[1] * rgb.plane(1)[i] + weights[2] * rgb.plane(2)[i];
+            };
+            const double from = luminance(*alternative), to = luminance(g.nits);
+            if (from <= 1e-6 || to <= 1e-6) continue;
+            for (int c = 0; c < 3; ++c) g.nits.plane(c)[i] = alternative->plane(c)[i] * (to / from);
+        }
+    }
     // 1.5 (5 Dec 2026): Reflection inside the drawn window, on the master at 0 EV, before the Region EV and Exposure (as
     // the plug-in does). Glass below 0 EV applies the exposure with the reflection's own fall, then takes it back out,
     // so apply_region_ev applies Exposure once for every pixel.
@@ -601,6 +670,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     if (q.analytic) provenance.emplace_back("rudra:reconstruction", "analytic (no model)");
     if (resized) provenance.emplace_back("rudra:outputSize", output_size_note(q.output_size, nits.width(), nits.height()));
     if (q.region.enabled) provenance.emplace_back("rudra:reconstructionRegion", region_to_json(q.region).dump());
+    if (q.shoulder_sdr_chroma) provenance.emplace_back("rudra:chromaSource", "bt1886");
     if (!q.exr_half) provenance.emplace_back("rudra:sampleType", "float32");
     if (q.analytic) provenance.emplace_back("rudra:clipFill", clip_fill_text(q));
     if (q.analytic) provenance.emplace_back("rudra:cleanSkies", clean_skies_text(q, source_bits));
@@ -816,6 +886,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     };
     if (!q.checkpoint_sha256.empty()) sidecar_dict.emplace_back("checkpoint_sha256", q.checkpoint_sha256);
     if (!source_sha.empty()) sidecar_dict.emplace_back("source_sha256", source_sha);
+    if (q.shoulder_sdr_chroma) sidecar_dict.emplace_back("shoulder_sdr_chroma", true);
     if (*source != SourceCurve::Unknown) sidecar_dict.emplace_back("source_curve", q.source_curve);
     if (q.exposure_ev != 0.0) sidecar_dict.emplace_back("exposure_ev", q.exposure_ev);
     if (resized)

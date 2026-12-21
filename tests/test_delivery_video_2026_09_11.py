@@ -68,7 +68,12 @@ def test_every_target_encodes_and_is_tagged(target, tmp_path):
     out = encode_sequence(frames(), tmp_path / "shot", target=target, fps=24.0,
                           peak_nits=1000.0, maxcll=3600, maxfall=400)
     assert out.is_file() and out.stat().st_size > 0
-    assert probe(out, "stream=pix_fmt")["streams"][0]["pix_fmt"] == TARGETS[target].pix_fmt
+    # FFmpeg's ProRes 4444 decoder returns a 12-bit surface even though
+    # prores_ks takes a 10-bit input. Check the two contracts separately.
+    if target == "prores4444":
+        assert TARGETS[target].pix_fmt == "yuv444p10le"
+    decoded = "yuv444p12le" if target == "prores4444" else TARGETS[target].pix_fmt
+    assert probe(out, "stream=pix_fmt")["streams"][0]["pix_fmt"] == decoded
 
     want_trc = "smpte2084" if TARGETS[target].transfer == "pq" else "arib-std-b67"
     if "prores_ks" in TARGETS[target].codec:

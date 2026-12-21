@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rudra/core/corner_track.hpp"
+#include "rudra/core/reflection.hpp"
 #include "rudra/platform/npy.hpp"
 
 // T1's motion module against the OpenCV calls it ports. The golden (tests/golden/corner_track) holds three synthetic
@@ -20,6 +21,39 @@
 
 using namespace rudra;
 namespace fs = std::filesystem;
+
+TEST(ReflectionTracking, FollowsLocalPanForOneHundredFramesAndStopsOnLoss) {
+    constexpr int w = 352, h = 160;
+    auto frame = [](int f) {
+        std::vector<std::uint8_t> px(352 * 160);
+        for (int y = 0; y < 160; ++y) for (int x = 0; x < 352; ++x) {
+            // A textured pane moving right against a stationary textured background.
+            const int u = (x >= 24+f && x < 202+f && y >= 8 && y < 152) ? x-f : x+400;
+            unsigned n = unsigned(u + 997*y) * 2654435761u;
+            n ^= n >> 16;
+            px[y*352+x] = std::uint8_t(n * 2246822519u >> 24);
+        }
+        return px;
+    };
+    auto grey = [](const auto& pixels) { return Grey8{pixels.data(), 352, 160, 352}; };
+    auto a = frame(0);
+    ReflectionWindow r;
+    r.cx = 112.f / w; r.w = 96.f / w; r.h = 84.f / h;
+    double worst = 0;
+    for (int f = 1; f <= 100; ++f) {
+        auto b = frame(f);
+        ASSERT_TRUE(track_reflection_window(grey(a), grey(b), r)) << f;
+        worst = std::max(worst, std::hypot(double(r.cx*w - (112+f)), double(r.cy*h - 80)));
+        a.swap(b);
+    }
+    RecordProperty("max_drift_px", std::to_string(worst));
+    EXPECT_LE(worst, 1.0);
+    const auto original = r;
+    std::vector<std::uint8_t> blank(w*h);
+    EXPECT_FALSE(track_reflection_window(grey(a), grey(blank), r));
+    EXPECT_EQ(r, original);
+    EXPECT_FALSE(track_reflection_window(grey(blank), grey(blank), r));
+}
 
 namespace {
 

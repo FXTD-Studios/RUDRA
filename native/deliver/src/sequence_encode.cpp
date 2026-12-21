@@ -28,7 +28,6 @@ namespace {
 constexpr double kWhiteNits = 203.0;   // DIFFUSE_WHITE_NITS
 const char* kPrimaries = "bt2020";
 const char* kMatrix = "bt2020nc";
-const char* kSwsMatrix = "bt2020";
 
 std::string transfer_name(const std::string& t) {
     if (t == "pq") return "smpte2084";
@@ -138,8 +137,8 @@ const std::vector<SequenceTarget>& sequence_targets() {
          "16-bit lossless RGB FFV1, Rec.2020 PQ."},
         {"rgb16mov", {"-c:v", "rawvideo"}, "rgb48be", ".mov", "pq",
          "16-bit uncompressed RGB QuickTime (b48r), Rec.2020 PQ. Lossless, large."},
-        {"prores4444", {"-c:v", "prores_ks", "-profile:v", "4444", "-qscale:v", "5"}, "yuv444p12le", ".mov", "pq",
-         "12-bit ProRes 4444, Rec.2020 PQ. The finishing format."},
+        {"prores4444", {"-c:v", "prores_ks", "-profile:v", "4444", "-qscale:v", "5"}, "yuv444p10le", ".mov", "pq",
+         "ProRes 4444, 10-bit input, Rec.2020 PQ."},
         {"prores422hq", {"-c:v", "prores_ks", "-profile:v", "3", "-qscale:v", "9"}, "yuv422p10le", ".mov", "pq",
          "10-bit ProRes 422 HQ, Rec.2020 PQ. The review format."},
         {"hdr10", {"-c:v", "libx265", "-preset", "slow", "-crf", "12"}, "yuv420p10le", ".mp4", "pq",
@@ -208,8 +207,14 @@ Result<std::vector<std::uint16_t>> encode_sequence_frame(const NitsFrame& in, co
     if (target.transfer == "pq") {
         for (int c = 0; c < 3; ++c)
             for (std::size_t i = 0; i < n; ++i) {
-                const float coded = pq_oetf(static_cast<float>(std::clamp(rgb.plane(c)[i], 0.0, 10000.0)));
-                out[i * 3 + std::size_t(c)] = static_cast<std::uint16_t>(std::clamp(coded, 0.0f, 1.0f) * 65535.0f + 0.5f);
+                const auto j = i * 3 + std::size_t(c);
+                if (fit == PeakFit::KeepLuminance) {
+                    out[j] = static_cast<std::uint16_t>(pq_oetf64(rgb.plane(c)[i]) * 65535.0 + 0.5);
+                } else {
+                    // Preserve the float32 reference path for --peak-fit scale.
+                    const float coded = pq_oetf(static_cast<float>(std::clamp(rgb.plane(c)[i], 0.0, 10000.0)));
+                    out[j] = static_cast<std::uint16_t>(std::clamp(coded, 0.0f, 1.0f) * 65535.0f + 0.5f);
+                }
             }
     } else if (target.transfer == "hlg") {
         // video.hlg_code: hlg_inverse_ootf in float64 on luminance, with the
@@ -253,8 +258,10 @@ std::vector<std::string> sequence_encode_command(const SequenceTarget& t, int wi
         ? "setparams=range=full:color_primaries=bt2020:color_trc=smpte2084:colorspace=0"
         // FFmpeg 8 derives the MOV/MP4 colr atom from the filtered frames. Label the
         // converted samples too, otherwise the VUI and the container can disagree.
-        : std::string("scale=out_color_matrix=") + kSwsMatrix +
-              ":out_range=tv,setparams=range=tv:color_primaries=bt2020:color_trc=" +
+        // Keep the packed RGB input at 16 bits. swscale alone raises neutral
+        // patches by up to three limited-range codes at 10 bits.
+        : "format=gbrp16le,zscale=matrixin=gbr:matrix=2020_ncl:rangein=full:range=limited:dither=none,format=" +
+              t.pix_fmt + ",setparams=range=tv:color_primaries=bt2020:color_trc=" +
               transfer_name(t.transfer) + ":colorspace=bt2020nc";
     std::vector<std::string> a = {"ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le",
                                   "-s", std::to_string(width) + "x" + std::to_string(height), "-r", pyjson::repr(fps),
@@ -334,13 +341,13 @@ std::optional<ColourTags> container_colr(const fs::path& path) {
                       {"color_space", name_of(kProMatrix, int(be16(d, at + 12)))}};
 }
 
-Result<ColourTags> colour_tags(const fs::path& path) {
+static Result<ColourTags> probe_tags(const fs::path& path, const SequenceTarget* expected) {
     const std::vector<std::string> keys = {"color_primaries", "color_transfer", "color_space"};
     if (!find_executable("ffprobe"))
         return encode_error("ffprobe is not on PATH, so the colour tags of " + path.filename().string() +
                             " cannot be checked. Install ffmpeg (it ships ffprobe) or pass verify_tags=False.");
     const std::vector<std::string> base = {"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                                           "stream=color_primaries,color_transfer,color_space", "-of", "json",
+                                           "stream=color_primaries,color_transfer,color_space,pix_fmt", "-of", "json",
                                            path.string()};
     std::vector<std::string> with_optional = base;
     with_optional.insert(with_optional.begin() + 1, {"-show_optional_fields", "always"});
@@ -354,6 +361,13 @@ Result<ColourTags> colour_tags(const fs::path& path) {
             const auto j = nlohmann::json::parse(done->out);
             nlohmann::json stream = nlohmann::json::object();
             if (j.contains("streams") && j["streams"].is_array() && !j["streams"].empty()) stream = j["streams"][0];
+            if (expected) {
+                // ProRes 4444 decodes to a 12-bit surface even with a 10-bit encoder input.
+                const std::string wanted = expected->pix_fmt == "yuv444p10le" ? "yuv444p12le" : expected->pix_fmt;
+                const auto actual = stream.value("pix_fmt", "unknown");
+                if (actual != wanted)
+                    return encode_error(path.filename().string() + " decoded as " + actual + ", expected " + wanted);
+            }
             ColourTags out;
             for (const auto& k : keys) {
                 std::string v = "unknown";
@@ -368,6 +382,8 @@ Result<ColourTags> colour_tags(const fs::path& path) {
     const auto ls = lines_of(strip(last_err));
     return encode_error("ffprobe could not read " + path.filename().string() + ": " + (ls.empty() ? "no output" : ls.back()));
 }
+
+Result<ColourTags> colour_tags(const fs::path& path) { return probe_tags(path, nullptr); }
 
 Result<void> verify_sequence_tags(const fs::path& path, const std::string& target, std::string* note) {
     auto want = expected_tags(target);
@@ -385,7 +401,7 @@ Result<void> verify_sequence_tags(const fs::path& path, const std::string& targe
                                 "). Resolve and FCP read those headers, so this file would come up as the wrong colour "
                                 "with nothing reporting it. The file is still at " + path.string() + ". Build: " +
                                 ffmpeg_version() + ". Pass --no-verify-tags to accept it.");
-        auto shown = colour_tags(path);
+        auto shown = probe_tags(path, t);
         if (!shown) return shown.error();
         if (!mismatch(*want, *shown).empty() && note) {
             std::string dict = "{";
@@ -398,7 +414,7 @@ Result<void> verify_sequence_tags(const fs::path& path, const std::string& targe
         }
         return {};
     }
-    auto got = colour_tags(path);
+    auto got = probe_tags(path, t);
     if (!got) return got.error();
     const std::string bad = mismatch(*want, *got);
     if (!bad.empty())
@@ -492,13 +508,13 @@ Result<fs::path> encode_sequence(const std::function<std::optional<NitsFrame>()>
         return encode_error("ffmpeg closed its input after " + std::to_string(written) + " frame(s) but reported success: " +
                             (said.empty() ? std::string("no output") : said));
     }
-    fs::rename(partial, output, ec);
-    if (ec) return encode_error("the encoded file could not be moved to " + output.string() + ": " + ec.message());
     if (o.verify_tags) {
         std::string note;
-        if (auto v = verify_sequence_tags(output, o.target, &note); !v) return v.error();
+        if (auto v = verify_sequence_tags(partial, o.target, &note); !v) return v.error();
         if (!note.empty() && o.note) o.note(note);
     }
+    fs::rename(partial, output, ec);
+    if (ec) return encode_error("the encoded file could not be moved to " + output.string() + ": " + ec.message());
     return output;
 }
 

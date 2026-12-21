@@ -494,6 +494,52 @@ TEST(ClipFillLossy, LossyMoviesAreKnownByCodecAndBitDepth) {
 #include "rudra/engine/project.hpp"
 #include "rudra/engine/session.hpp"
 
+TEST(ClipFillSettings, LargeDomeLimitLeavesSmallLightsAndManualPeaksAlone) {
+    const SdrImage sdr = render(sky(96, 128, true));
+    MasterRequest q;
+    q.clip_fill_large_max_ev = 0.0;
+    auto limited = clip_fill_options(q);
+    limited.large_fraction = 0.1;
+    auto normal = limited;
+    normal.large_max_ev = 1.5;
+    const auto small = reconstruct_clipped(sdr, kEv, limited);
+    const auto ref = reconstruct_clipped(sdr, kEv, normal);
+    ASSERT_FALSE(small.regions.empty());
+    EXPECT_TRUE(std::equal(small.gain_log2.span().begin(), small.gain_log2.span().end(),
+                           ref.gain_log2.span().begin(), ref.gain_log2.span().end()));
+
+    limited.large_fraction = normal.large_fraction = 0.001;
+    const auto capped = reconstruct_clipped(sdr, kEv, limited);
+    const auto automatic = reconstruct_clipped(sdr, kEv, normal);
+    const auto biggest = [](const ClipFill& f) {
+        return *std::max_element(f.regions.begin(), f.regions.end(),
+                                 [](const auto& a, const auto& b) { return a.pixels < b.pixels; });
+    };
+    ASSERT_FALSE(capped.regions.empty());
+    ASSERT_FALSE(automatic.regions.empty());
+    EXPECT_TRUE(biggest(capped).large);
+    EXPECT_LT(biggest(capped).peak_nits, biggest(automatic).peak_nits);
+    limited.overrides.push_back({0.5, 0.3, 2500.0});
+    const auto manual = reconstruct_clipped(sdr, kEv, limited);
+    ASSERT_FALSE(manual.regions.empty());
+    EXPECT_TRUE(biggest(manual).overridden);
+    EXPECT_NEAR(biggest(manual).peak_nits, 2500.0, 2500.0 * 0.08);
+}
+
+TEST(ClipFillSettings, LargeDomeLimitIsOptionalAndBounded) {
+    MasterRequest q;
+    EXPECT_EQ(clip_fill_options(q).large_max_ev, 1.5);
+    EXPECT_EQ(master_request_json(q).find("clip_fill_large_max_ev"), std::string::npos);
+    for (const double cap : {0.0, 0.5, 1.5}) {
+        q.clip_fill_large_max_ev = cap;
+        const auto back = master_request_from_json(master_request_json(q));
+        ASSERT_TRUE(back);
+        EXPECT_EQ(clip_fill_options(*back).large_max_ev, cap);
+    }
+    EXPECT_FALSE(master_request_from_json(R"({"clip_fill_large_max_ev":-0.01})"));
+    EXPECT_FALSE(master_request_from_json(R"({"clip_fill_large_max_ev":1.51})"));
+}
+
 TEST(ClipFillSettings, TheRequestJsonCarriesThemOnlyWhenNotTheDefault) {
     MasterRequest q;
     EXPECT_EQ(master_request_json(q).find("clip_"), std::string::npos);   // masters before 12 Oct read the same

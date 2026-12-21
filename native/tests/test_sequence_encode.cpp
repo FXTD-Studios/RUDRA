@@ -114,7 +114,7 @@ TEST(SequenceEncode, Ffv1RetainsRgb16CodesAndHdrTags) {
     for (int c = 0; c < 3; ++c)
         for (std::size_t i = 0; i < frame.plane_size(); ++i)
             frame.plane(c)[i] = 10000.0 * ((i * (c + 1)) % frame.plane_size()) / (frame.plane_size() - 1);
-    auto expected = encode_sequence_frame(frame, *target, 10000, Primaries::Rec2020, false);
+    auto expected = encode_sequence_frame(frame, *target, 10000, Primaries::Rec2020, false, PeakFit::KeepLuminance);
     ASSERT_TRUE(expected);
     const fs::path work = fs::temp_directory_path() / "rudra-native-ffv1-rgb16-test";
     fs::create_directories(work);
@@ -165,7 +165,7 @@ TEST(SequenceEncode, OptInQp4KeepsTransferAndMetadataWithoutCrf) {
     }
 }
 
-TEST(SequenceEncode, CommandsAreThePythons) {
+TEST(SequenceEncode, CommandsMatchReferenceWithPreciseLimitedRangeConversion) {
     const json idx = index();
     for (const auto& r : idx["runs"]) {
         SCOPED_TRACE(r["target"].get<std::string>());
@@ -180,8 +180,9 @@ TEST(SequenceEncode, CommandsAreThePythons) {
         auto vf = std::find(expected.begin(), expected.end(), "-vf");
         ASSERT_NE(vf, expected.end());
         ASSERT_NE(++vf, expected.end());
-        if (vf->starts_with("scale=") && vf->find("setparams=") == std::string::npos)
-            *vf += std::string(",setparams=range=tv:color_primaries=bt2020:color_trc=") +
+        if (vf->starts_with("scale="))
+            *vf = "format=gbrp16le,zscale=matrixin=gbr:matrix=2020_ncl:rangein=full:range=limited:dither=none,format=" +
+                   t->pix_fmt + ",setparams=range=tv:color_primaries=bt2020:color_trc=" +
                    (t->name == "hlg" ? "arib-std-b67" : "smpte2084") + ":colorspace=bt2020nc";
         EXPECT_EQ(cmd, expected);
     }
@@ -437,6 +438,39 @@ TEST(PeakFit, TheDeliveryKeepsASaturatedPixelsLuminance) {
     for (int c = 0; c < 3; ++c) EXPECT_EQ(keep->plane(c)[2], scale->plane(c)[2]);   // inside the peak: untouched
     // Luminance past the knee: the shoulder rolls it off in both, and nothing goes over the peak.
     for (int c = 0; c < 3; ++c) EXPECT_LE(keep->plane(c)[3], 1000.0);
+}
+
+TEST(PeakFit, SaturatedRampStaysAtWhiteWhenTheShoulderRoundsToPeak) {
+    NitsFrame in(1, 3);
+    for (int c = 0; c < 3; ++c)
+        for (int i = 0; i < 3; ++i)
+            in.plane(c)[i] = c == 1 ? 6000.0 + 2000.0 * i : 0.0;
+    auto keep = shoulder_to_peak(in, 1000, PeakFit::KeepLuminance);
+    auto scale = shoulder_to_peak(in, 1000, PeakFit::Scale);
+    ASSERT_TRUE(keep && scale);
+    for (int c = 0; c < 3; ++c) {
+        EXPECT_NEAR(keep->plane(c)[0], 1000.0, 0.01);
+        EXPECT_NEAR(keep->plane(c)[1], 1000.0, 0.01);
+        EXPECT_NEAR(keep->plane(c)[2], 1000.0, 0.01);
+        EXPECT_NEAR(scale->plane(c)[2], c == 1 ? 1000.0 : 0.0, 0.01);
+    }
+    double scene[3] = {0.8, 1.1, 0.9};
+    fit_to_peak(scene, 1.0, 1.0, PeakFit::KeepLuminance);
+    for (double channel : scene) EXPECT_EQ(channel, 1.0);
+}
+
+TEST(PeakFit, NeutralPqCodesIncreaseThroughTheShoulder) {
+    NitsFrame in(1, 10001);
+    for (int c = 0; c < 3; ++c)
+        for (int i = 0; i <= 10000; ++i) in.plane(c)[i] = i;
+    const auto* target = find_sequence_target("ffv1rgb16");
+    ASSERT_NE(target, nullptr);
+    for (double peak : {1000.0, 2000.0, 4000.0}) {
+        auto codes = encode_sequence_frame(in, *target, peak, Primaries::Rec2020, true, PeakFit::KeepLuminance);
+        ASSERT_TRUE(codes);
+        for (std::size_t i = 3; i < codes->size(); i += 3)
+            ASSERT_GE((*codes)[i], (*codes)[i - 3]) << peak << " nits, input " << i / 3;
+    }
 }
 
 TEST(PeakFit, HlgKeepsTheSceneLuminanceOfASaturatedPixel) {

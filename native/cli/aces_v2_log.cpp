@@ -59,9 +59,18 @@ Result<AcesLogOptions> parse_aces_log(const std::string& curve, const std::strin
         return o.movie() ? make_error(ErrorCode::InvalidArgument, "Choose one movie format.", formats) : Result<void>{};
     };
     while (std::getline(ss, f, ',')) {
+        if (f == "prores4444xq_12" || f == "dnxhr_hqx_12" || f == "dnxhr_444_12") {
+            o.movie12 = true;
+            f.resize(f.size() - 3);
+        }
         if (f == "tiff16") o.tiff16 = true;
-        else if (f == "dpx10") o.dpx10 = true;
-        else if (f == "prores4444xq" || f == "prores4444" || f == "prores422hq") {
+        else if (f == "dpx10" || f == "dpx12" || f == "dpx16") {
+            if (o.dpx_bits) return make_error(ErrorCode::InvalidArgument, "Choose one DPX depth.", formats);
+            o.dpx_bits = f == "dpx12" ? 12 : f == "dpx16" ? 16 : 10;
+        } else if (f == "dnxhr_hqx" || f == "dnxhr_444") {
+            if (auto r = one_movie(); !r) return r.error();
+            o.dnx = f;
+        } else if (f == "prores4444xq" || f == "prores4444" || f == "prores422hq") {
             if (auto r = one_movie(); !r) return r.error();
             o.prores = f.substr(6);
         } else if (f == "mov16") {
@@ -73,7 +82,7 @@ Result<AcesLogOptions> parse_aces_log(const std::string& curve, const std::strin
             o.hevc10 = true;
         } else if (!f.empty())
             return make_error(ErrorCode::InvalidArgument,
-                              "Unknown format (tiff16, dpx10, prores4444xq, prores4444, prores422hq, mov16, hevc10).", f);
+                              "Unknown format (tiff16, dpx10, dpx12, dpx16, dnxhr_hqx, dnxhr_444, prores4444xq, dnxhr_444_12, dnxhr_hqx_12, prores4444xq_12, prores4444, prores422hq, mov16, hevc10).", f);
     }
     return o;
 }
@@ -130,11 +139,13 @@ Result<std::unique_ptr<AcesLogWriter>> AcesLogWriter::open(const AcesLogOptions&
     w->dpx_dir_ = o.flat ? out_dir : out_dir / (dir + "_dpx");
     std::error_code ec;
     if (o.tiff16) fs::create_directories(w->dir_, ec);
-    if (!ec && o.dpx10) fs::create_directories(w->dpx_dir_, ec);
+    if (!ec && o.dpx_bits) fs::create_directories(w->dpx_dir_, ec);
     if (ec) return make_error(ErrorCode::IoError, "The copies' folder could not be made.", out_dir.string());
-    if (o.dpx10 || o.movie()) {
-        auto ff = require_executable("ffmpeg");
+    if (o.movie()) {
+        auto ff = require_executable(o.movie12 ? "rudra-12" : "ffmpeg");
         if (!ff) return ff.error();
+        auto probe = require_executable("ffprobe");
+        if (!probe) return probe.error();
     }
     return w;
 }
@@ -150,6 +161,28 @@ PlanarBuffer AcesLogWriter::codes(const PlanarBuffer& acescg) const {
     if (!o_.pq) return aces_log_codes(acescg, *o_.curve);
     PlanarBuffer out = aces_v2::view_forward(*display_, acescg);
     for (float& v : out.span()) v = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+    return out;
+}
+
+std::vector<std::uint16_t> AcesLogWriter::yuv12(const PlanarBuffer& codes, bool bt2020, bool hqx) {
+    const double kr = bt2020 ? 0.2627 : 0.2126;
+    const double kb = bt2020 ? 0.0593 : 0.0722;
+    const auto n = codes.plane_size();
+    const std::size_t step = hqx ? 2 : 1;
+    std::vector<std::uint16_t> out(n + 2 * (n / step));
+    // In 4:2:2 average each horizontal pair before rounding chroma.
+    for (std::size_t i = 0; i + step <= n; i += step) {
+        double cb = 0, cr = 0;
+        for (std::size_t j = i; j < i + step; ++j) {
+            const double r = codes.plane(0)[j], g = codes.plane(1)[j], b = codes.plane(2)[j];
+            const double y = kr * r + (1 - kr - kb) * g + kb * b;
+            out[j] = static_cast<std::uint16_t>(std::lround(256 + 3504 * y));
+            cb += (b - y) / (1 - kb);
+            cr += (r - y) / (1 - kr);
+        }
+        out[n + i / step] = static_cast<std::uint16_t>(std::lround(2048 + 1792 * cb / step));
+        out[n + n / step + i / step] = static_cast<std::uint16_t>(std::lround(2048 + 1792 * cr / step));
+    }
     return out;
 }
 
@@ -176,15 +209,26 @@ std::vector<std::string> AcesLogWriter::movie_arguments(const AcesLogOptions& o,
     // HEVC: a ProRes 4444 XQ intermediate first (the light level is known only at the end).
     const std::string prores = o.hevc10 ? std::string("4444xq") : o.prores;
     const std::string profile = prores == "4444xq" ? "5" : prores == "422hq" ? "3" : "4";
-    // ProRes 4444 is 12-bit; with alpha, prores_ks takes yuva444p10le only (every build).
-    const std::string pix = prores == "422hq" ? "yuv422p10le" : alpha && prores != "422hq" ? "yuva444p10le" : "yuv444p12le";
+    // The bundled prores_ks accepts ten-bit samples even for the 4444 profiles.
+    // Strict pixel format disables FFmpeg's automatic fallback to 10-bit.
+    const std::string strict12 = o.dnx == "dnxhr_hqx" ? "+yuv422p12le" : alpha && o.dnx.empty() ? "+yuva444p12le" : "+yuv444p12le";
+    const std::string pix = o.movie12 ? strict12 : prores == "422hq" ? "yuv422p10le" : alpha && prores != "422hq" ? "yuva444p10le" : "yuv444p10le";
     std::string vf = std::string("scale=out_color_matrix=") + (o.pq && !sdr ? "bt2020" : "bt709") +
                      ":out_range=tv:flags=accurate_rnd+full_chroma_int";
-    if (o.pq) vf += ",setparams=range=tv:color_primaries=" + prim + ":color_trc=" + trc + ":colorspace=" + matrix;
-    std::vector<std::string> a = {"-vf", vf, "-c:v", "prores_ks", "-profile:v", profile, "-qscale:v", "1", "-vendor", "apl0",
+    if (o.movie12) vf.clear();  // Already planar, with no RGB48 or swscale intermediate.
+    if (o.pq || o.movie12) {
+        if (!vf.empty()) vf += ",";
+        vf += "setparams=range=tv:color_primaries=" + prim + ":color_trc=" + trc + ":colorspace=" + matrix;
+    }
+    if (!o.dnx.empty()) {
+        return {"-vf", vf, "-c:v", "dnxhd", "-profile:v", o.dnx, "-pix_fmt",
+                o.movie12 ? strict12 : o.dnx == "dnxhr_hqx" ? "yuv422p10le" : "yuv444p10le", "-colorspace", matrix,
+                "-color_range", "tv", "-color_primaries", prim, "-color_trc", trc, "-f", "mxf"};
+    }
+    std::vector<std::string> a = {"-vf", vf, "-c:v", "prores_ks", "-profile:v", profile, "-qscale:v", "1", "-vendor", o.movie12 ? "RUDR" : "apl0",
                                   "-pix_fmt", pix, "-colorspace", matrix, "-color_range", "tv",
                                   "-color_primaries", prim, "-color_trc", trc, "-movflags", "+write_colr"};
-    if (alpha && pix == "yuva444p10le") a.insert(a.end(), {"-alpha_bits", "16"});
+    if (alpha && (pix == "yuva444p10le" || pix == "+yuva444p12le")) a.insert(a.end(), {"-alpha_bits", "16"});
     if (o.pq)
         a.insert(a.end(), {"-bsf:v", "prores_metadata=color_primaries=" + prim + ":color_trc=" + trc + ":colorspace=" + matrix});
     return a;
@@ -204,6 +248,48 @@ std::vector<std::string> AcesLogWriter::hevc_arguments(double maxcll, double max
             "-colorspace", "bt2020nc", "-color_range", "tv"};
 }
 
+// FFmpeg's 1664-byte generic header leaves no room for the film and TV
+// headers. Reserve them before writing any pixels, including on tiny frames.
+static Result<void> write_rgb_dpx(const fs::path& file, const PlanarBuffer& codes, int depth) {
+    const int w = codes.width(), h = codes.height();
+    const std::uint64_t bytes = 2048 + codes.plane_size() * (depth == 10 ? 4ull : 6ull);
+    if (bytes > UINT32_MAX) return make_error(ErrorCode::InvalidArgument, "DPX exceeds 4 GiB.", file.string());
+    std::vector<unsigned char> data(std::size_t(bytes), 0);
+    auto put = [&](std::size_t at, unsigned v, int count = 4) {
+        for (int i = 0; i < count; ++i) data[at+i] = static_cast<unsigned char>(v >> (8*i));
+    };
+    std::memcpy(data.data(), "XPDS", 4);
+    put(4, 2048);
+    std::memcpy(data.data()+8, "V2.0", 4);
+    put(16, unsigned(bytes));
+    put(24, 1664);
+    put(28, 384);
+    put(660, 0xffffffffu);  // no encryption
+    put(770, 1, 2);
+    put(772, w);
+    put(776, h);
+    const unsigned max_code = (1u << depth)-1;
+    put(792, max_code);
+    put(796, 0x3f800000u);  // reference high quantity 1.0
+    data[800] = 50;        // RGB
+    data[803] = static_cast<unsigned char>(depth);
+    put(804, depth == 16 ? 0 : 1, 2);  // filled method A
+    put(808, 2048);
+    put(1628, 1);
+    put(1632, 1);
+    put(1920, 0xffffffffu);
+    for (std::size_t i = 0; i < codes.plane_size(); ++i) {
+        auto sample = [&](int c) { return unsigned(std::lround(double(codes.plane(c)[i]) * max_code)); };
+        if (depth == 10) put(2048+4*i, (sample(0)<<22) | (sample(1)<<12) | (sample(2)<<2));
+        else for (int c = 0; c < 3; ++c) put(2048+6*i+2*c, sample(c) << (16-depth), 2);
+    }
+    std::ofstream out(file, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(data.data()), std::streamsize(bytes));
+    out.close();
+    if (!out) return make_error(ErrorCode::IoError, "Unable to write RGB DPX.", file.string());
+    return {};
+}
+
 Result<void> stamp_dpx_header(const fs::path& dpx, const std::string& timecode, double fps, const std::string& reel,
                               int transfer, int colorimetric) {
     std::fstream f(dpx, std::ios::in | std::ios::out | std::ios::binary);
@@ -211,6 +297,11 @@ Result<void> stamp_dpx_header(const fs::path& dpx, const std::string& timecode, 
     if (!f.read(magic, 4)) return make_error(ErrorCode::IoError, "The DPX cannot be opened to stamp it.", dpx.string());
     const bool big = std::string(magic, 4) == "SDPX";
     if (!big && std::string(magic, 4) != "XPDS") return make_error(ErrorCode::ParseError, "Not a DPX file.", dpx.string());
+    unsigned char offset[4]{};
+    f.read(reinterpret_cast<char*>(offset), 4);
+    std::uint32_t start = 0;
+    for (int i = 0; i < 4; ++i) start = (start << 8) | offset[big ? i : 3-i];
+    if (!f || start < 2048) return make_error(ErrorCode::ParseError, "Missing DPX film and TV headers.", dpx.string());
     auto put32 = [&](std::streamoff at, std::uint32_t v) {
         unsigned char b[4];
         for (int i = 0; i < 4; ++i) b[i] = static_cast<unsigned char>(big ? v >> (24 - 8 * i) : v >> (8 * i));
@@ -274,45 +365,37 @@ Result<void> AcesLogWriter::write(const PlanarBuffer& acescg, const std::string&
         const auto px = alpha ? with_alpha(bgr, alpha) : to_u16(codes, bgr);
         if (auto r = write_png16(tif, px, w, h, alpha ? 4 : 3); !r)
             return make_error(ErrorCode::IoError, "The 16-bit TIFF could not be written.", tif.string());
+        const auto check = read_png16(tif);
+        if (!check || check->width != w || check->height != h || check->data != px)
+            return make_error(ErrorCode::IoError, "TIFF failed 16-bit pixel readback.", tif.string());
     }
-    if (o_.dpx10) {
-        // One ffmpeg per frame: RGB 16-bit in, 10-bit DPX out (gbrp10le), the frame's own name.
-        auto ff = require_executable("ffmpeg");
-        if (!ff) return ff.error();
+    if (o_.dpx_bits) {
+        const int depth = o_.dpx_bits;
         const fs::path dpx = dpx_dir_ / (fs::path(name).stem().string() + ".dpx");
-        const fs::path elog = dpx_dir_ / "ffmpeg.log";
-        auto p = Process::start_writer({ff->string(), "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le",
-                                        "-s", std::to_string(w) + "x" + std::to_string(h), "-i", "pipe:0", "-frames:v", "1",
-                                        "-pix_fmt", "gbrp10le", dpx.string()},
-                                       elog);
-        if (!p) return p.error();
-        // Rounded to the 10-bit codes first: ffmpeg's 16-to-10-bit step truncates.
-        PlanarBuffer q = codes;
-        for (float& v : q.span()) v = std::nearbyint(v * 1023.0f) / 1023.0f;
-        const int rgb[3] = {0, 1, 2};
-        const auto px = to_u16(q, rgb);
-        const bool sent = (*p)->write({reinterpret_cast<const std::uint8_t*>(px.data()), px.size() * 2});
-        (*p)->close_input();
-        if (!sent || (*p)->wait() != 0)
-            return make_error(ErrorCode::IoError, "The 10-bit DPX could not be written.", dpx.string());
+        if (auto r = write_rgb_dpx(dpx, codes, depth); !r) return r;
         const std::string tf = o_.pq ? o_.display_target().transfer : "";
         const int code = tf == "sdr" ? 6 : 0;   // BT.709 for the SDR pass; user-defined otherwise
         if (auto st = stamp_dpx_header(dpx, timecode, fps_, reel_, code, code); !st) return st.error();
-        std::error_code ec;
-        if (fs::exists(elog, ec) && fs::file_size(elog, ec) == 0) fs::remove(elog, ec);
+        std::ifstream check(dpx, std::ios::binary);
+        check.seekg(803);
+        if (check.get() != depth || fs::file_size(dpx) != 2048 + codes.plane_size() * (depth == 10 ? 4 : 6))
+            return make_error(ErrorCode::IoError, "DPX failed depth or size verification.", dpx.string());
     }
     if (o_.movie()) {
         if (!ffmpeg_) {
             if (!o_.mov16 && (w % 2 || h % 2))
-                return make_error(ErrorCode::InvalidArgument, "ProRes needs even frame dimensions; use the TIFFs or the 16-bit movie.", name);
-            auto ff = require_executable("ffmpeg");
+                return make_error(ErrorCode::InvalidArgument, "This codec needs even frame dimensions.", name);
+            if (!o_.dnx.empty() && (w < 256 || h < 120))
+                return make_error(ErrorCode::InvalidArgument, "DNxHR needs at least 256 by 120 pixels.", name);
+            auto ff = require_executable(o_.movie12 ? "rudra-12" : "ffmpeg");
             if (!ff) return ff.error();
             log_ = movie_.parent_path() / (movie_.stem().string() + "_ffmpeg.log");
             // Written beside as <stem>.part.<ext> (an intermediate .mov for HEVC), renamed when whole.
             part_ = movie_.parent_path() / (movie_.stem().string() + ".part" + (o_.hevc10 ? std::string(".mov") : movie_.extension().string()));
             alpha_ = alpha && movie_takes_alpha(o_);   // decided on the first frame
             std::vector<std::string> argv = {
-                ff->string(), "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", alpha_ ? "rgba64le" : "rgb48le",
+                ff->string(), "-hide_banner", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt",
+                o_.movie12 ? (alpha_ ? "yuva444p12le" : o_.dnx == "dnxhr_hqx" ? "yuv422p12le" : "yuv444p12le") : alpha_ ? "rgba64le" : "rgb48le",
                 "-s", std::to_string(w) + "x" + std::to_string(h), "-r", fps_text(fps_), "-i", "pipe:0"};
             for (auto& a : movie_arguments(o_, alpha_)) argv.push_back(std::move(a));
             // The source's timecode and reel (a QuickTime tmcd track), for the conform.
@@ -327,7 +410,20 @@ Result<void> AcesLogWriter::write(const PlanarBuffer& acescg, const std::string&
         if (w != width_ || h != height_)
             return make_error(ErrorCode::InvalidArgument, "Frames of different sizes cannot share one movie.", name);
         const int rgb[3] = {0, 1, 2};
-        const auto px = alpha_ ? with_alpha(rgb, alpha) : to_u16(codes, rgb);
+        if (o_.movie12 && !o_.prores.empty() && alpha && !alpha_)
+            return make_error(ErrorCode::InvalidArgument, "Alpha appeared after the first XQ frame. Use a consistent RGBA sequence.", name);
+        auto px = o_.movie12 ? yuv12(codes, o_.pq && std::string(o_.display_target().transfer) != "sdr",
+                                           o_.dnx == "dnxhr_hqx")
+                                   : alpha_ ? with_alpha(rgb, alpha) : to_u16(codes, rgb);
+        if (o_.movie12 && alpha_) {
+            // The helper expands 12-bit straight alpha to the ProRes 16-bit alpha plane.
+            const auto n = codes.plane_size();
+            px.resize(4 * n, 4095);
+            if (alpha) {
+                for (std::size_t i = 0; i < n; ++i)
+                    px[3 * n + i] = static_cast<std::uint16_t>(std::lround(std::clamp(alpha->plane(0)[i], 0.0f, 1.0f) * 4095.0f));
+            }
+        }
         if (!ffmpeg_->write({reinterpret_cast<const std::uint8_t*>(px.data()), px.size() * 2}))
             return make_error(ErrorCode::IoError, "ffmpeg stopped while writing the movie.", log_.string());
     }
@@ -364,6 +460,48 @@ Result<void> AcesLogWriter::finish(double maxcll, double maxfall) {
         fs::remove(part_, ec);
         part_ = hevc_part;
     }
+    // Inspect the actual essence before publishing. A 12-bit ProRes decoder
+    // surface does not establish 12-bit input precision.
+    auto probe = require_executable("ffprobe");
+    if (!probe) return probe.error();
+    auto info = run_process({probe->string(), "-v", "error", "-select_streams", "v:0",
+                             "-show_entries", "stream=codec_name,profile,pix_fmt,width,height,color_primaries,color_transfer,color_space:format_tags=operational_pattern_ul",
+                             "-of", "json", part_.string()});
+    if (!info || info->exit_code != 0)
+        return make_error(ErrorCode::IoError, "Movie verification failed.", part_.string());
+    const auto report = nlohmann::json::parse(info->out, nullptr, false);
+    if (!report.contains("streams") || !report["streams"].is_array() || report["streams"].empty() ||
+        !report["streams"].front().is_object())
+        return make_error(ErrorCode::IoError, "No video stream found.", part_.string());
+    const auto& stream = report["streams"].front();
+    const auto pix = stream.value("pix_fmt", "");
+    const auto codec = stream.value("codec_name", "");
+    const auto profile = stream.value("profile", "");
+    bool matches = false;
+    if (!o_.dnx.empty()) {
+        const bool hqx = o_.dnx == "dnxhr_hqx";
+        matches = codec == "dnxhd" && profile == (hqx ? "DNXHR HQX" : "DNXHR 444") &&
+                  pix == (o_.movie12 ? (hqx ? "yuv422p12le" : "yuv444p12le") : (hqx ? "yuv422p10le" : "yuv444p10le")) && report.contains("format") &&
+                  report["format"].contains("tags") &&
+                  report["format"]["tags"].value("operational_pattern_ul", "") == "060e2b34.04010101.0d010201.01010900";
+    } else if (o_.hevc10) matches = codec == "hevc" && pix == "yuv420p10le" && profile == "Main 10";
+    else if (o_.mov16) matches = codec == "rawvideo" && pix == "rgb48be";
+    else {
+        const bool hq = o_.prores == "422hq";
+        matches = codec == "prores" && profile == (hq ? "HQ" : o_.prores == "4444xq" ? "XQ" : "4444") &&
+                  pix == (hq ? "yuv422p10le" : alpha_ ? "yuva444p12le" : "yuv444p12le");
+    }
+    if (!matches || stream.value("width", 0) != width_ || stream.value("height", 0) != height_)
+        return make_error(ErrorCode::IoError, "Encoded profile, pixel format or dimensions differ from the request.", info->out);
+    if (o_.pq) {
+        const std::string tf = o_.display_target().transfer;
+        const bool sdr = tf == "sdr";
+        if (stream.value("color_primaries", "") != (sdr ? "bt709" : "bt2020") ||
+            stream.value("color_transfer", "") != (sdr ? "bt709" : tf == "hlg" ? "arib-std-b67" : "smpte2084") ||
+            stream.value("color_space", "") != (o_.mov16 ? "gbr" : sdr ? "bt709" : "bt2020nc"))
+            return make_error(ErrorCode::IoError, "Encoded movie colour tags differ from the display target.", info->out);
+    }
+    verified_pixel_format_ = pix;
     fs::rename(part_, movie_, ec);
     if (ec) return make_error(ErrorCode::IoError, "The finished movie could not be put in place.", movie_.string());
     if (fs::exists(log_, ec) && fs::file_size(log_, ec) == 0) fs::remove(log_, ec);
@@ -376,10 +514,11 @@ nlohmann::json AcesLogWriter::provenance() const {
         files.push_back({{"kind", "alpha"},
                          {"note", std::string("the source's alpha, straight (log codes are not premultiplied): ") +
                                       (o_.tiff16 ? "in the 16-bit TIFFs (RGBA); " : "") +
-                                      (o_.movie() ? (alpha_ ? "in the movie (10-bit: ffmpeg's ProRes encoder takes alpha as yuva444p10le)" : "not in the movie (this format has no alpha)") : "") +
-                                      (o_.dpx10 ? "; not in the DPX (RGB only)" : "")}});
+                                      (o_.movie() ? (alpha_ && o_.movie12 ? "in the movie (12-bit straight alpha expanded to 16-bit)" : alpha_ ? "in the movie (10-bit: ffmpeg's ProRes encoder takes alpha as yuva444p10le)" : "not in the movie (this format has no alpha)") : "") +
+                                      (o_.dpx_bits ? "; not in the DPX (RGB only)" : "")}});
     if (o_.tiff16) files.push_back({{"kind", "16-bit TIFF per frame (lossless)"}, {"folder", dir_.filename().string()}});
-    if (o_.dpx10) files.push_back({{"kind", "10-bit DPX per frame (RGB)"}, {"folder", dpx_dir_.filename().string()}});
+    if (o_.dpx_bits) files.push_back({{"kind", std::to_string(o_.dpx_bits) + "-bit DPX per frame (RGB)"},
+                                      {"bits", o_.dpx_bits}, {"folder", dpx_dir_.filename().string()}});
     const std::string tf = o_.pq ? o_.display_target().transfer : "";
     const std::string tags = !o_.pq      ? "primaries and transfer unknown (no codes for the log)"
                              : tf == "hlg" ? "BT.2020 primaries, ARIB STD-B67 (HLG)"
@@ -396,13 +535,23 @@ nlohmann::json AcesLogWriter::provenance() const {
         files.push_back({{"kind", "Uncompressed RGB 16-bit QuickTime (b48r, lossless)"}, {"file", movie_.filename().string()},
                          {"fps", fps_}, {"bits", 16}, {"timecode", timecode_}, {"reel", reel_},
                          {"tags", "RGB, full range; " + tags}});
+    else if (!o_.dnx.empty())
+        files.push_back({{"kind", o_.dnx == "dnxhr_hqx" ? "DNxHR HQX 4:2:2" : "DNxHR 444 4:4:4"},
+                         {"file", movie_.filename().string()}, {"bits", o_.movie12 ? 12 : 10}, {"container", "MXF OP1a"},
+                         {"fps", fps_}, {"timecode", timecode_}, {"tags", tags}});
     else if (!o_.prores.empty())
-        files.push_back({{"kind", o_.prores == "4444xq" ? "ProRes 4444 XQ, 12-bit 4:4:4 (lossy)"
-                                  : o_.prores == "4444" ? "ProRes 4444, 12-bit 4:4:4 (lossy)"
+        files.push_back({{"kind", o_.movie12 ? "ProRes 4444 XQ, 12-bit input 4:4:4 (lossy)"
+                                  : o_.prores == "4444xq" ? "ProRes 4444 XQ, 10-bit input 4:4:4 (lossy)"
+                                  : o_.prores == "4444" ? "ProRes 4444, 10-bit input 4:4:4 (lossy)"
                                                         : "ProRes 422 HQ, 10-bit 4:2:2 (lossy)"},
                          {"file", movie_.filename().string()}, {"fps", fps_}, {"timecode", timecode_}, {"reel", reel_},
-                         {"bits", o_.prores == "4444xq" || o_.prores == "4444" ? 12 : 10},
+                         {"bits", o_.movie12 ? 12 : 10}, {"encoder_input_bits", o_.movie12 ? 12 : 10},
                          {"tags", std::string(o_.pq && tf != "sdr" ? "BT.2020" : "BT.709") + " YCbCr matrix, limited range; " + tags}});
+    if (o_.movie12) {
+        files.back()["encoder_input_bits"] = 12;
+        files.back()["encoder"] = "rudra-12 experimental";
+    }
+    if (!verified_pixel_format_.empty()) files.back()["verified_pixel_format"] = verified_pixel_format_;
     if (o_.pq) {
         const AcesDisplayTarget& t = o_.display_target();
         const std::string peak = std::to_string(int(t.peak_nits));

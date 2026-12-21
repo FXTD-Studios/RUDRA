@@ -78,6 +78,8 @@ param(
     [switch]$Isolated,
     [switch]$InstallBuildTools,
     [switch]$NoFfmpeg,
+    # Internal opt-in directory holding the verified rudra-12.exe and pristine FFmpeg archive.
+    [string]$ExperimentalCodec12 = "",
     [string]$FfmpegVersion = "8.1.2",
     # The pinned build's SHA-256 (GyanD/codexffmpeg release asset, its digest on GitHub, 11 Nov 2026).
     # 8.1.2 replaces 7.1.1, which has CVE-2025-9951 (JPEG 2000 decoder); gyan.dev has no later 7.1 build.
@@ -107,6 +109,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if ($ExperimentalCodec12) {
+    if ($PublicRelease -or $NoFfmpeg) { throw "Experimental 12-bit packaging requires an internal build with FFmpeg." }
+    $ExperimentalCodec12 = (Resolve-Path -LiteralPath $ExperimentalCodec12).Path
+}
 $Repo = Split-Path -Parent $PSScriptRoot
 Set-Location $Repo
 $Deps = Join-Path $Repo "tmp\native_deps"
@@ -511,6 +517,10 @@ if ($FfDir) {
         "libraries listed in README.txt; FXTD Studios will also provide the corresponding source",
         "on request (https://github.com/FXTD-Studios/RUDRA/issues) for three years from this release."
     ) | Set-Content -Encoding utf8 (Join-Path $OutFf "SOURCE.txt")
+}
+
+if ($ExperimentalCodec12) {
+    & (Join-Path $Repo "tools/codec12/stage.ps1") -Artifacts $ExperimentalCodec12 -Destination $OutFf
 }
 
 Say "Check the package runs from where it is"

@@ -76,7 +76,7 @@ public:
     // bright_still_hold (1.5 row 20).
     virtual Result<std::vector<PlanarBuffer>> hold_sequence(const std::vector<SdrImage>& sdr,
                                                             const std::vector<PlanarBuffer>& hdr, double retention,
-                                                            bool bright_still = false) = 0;
+                                                            bool bright_still = false, bool adaptive = false) = 0;
     virtual Result<PlanarBuffer> view_values(const NetworkLinearImage& model, const NetworkLinearImage& baseline,
                                              const ViewParams& params, GpuPrecision precision,
                                              const SdrImage* sdr = nullptr) = 0;

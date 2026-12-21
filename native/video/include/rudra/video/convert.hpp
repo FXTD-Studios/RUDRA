@@ -48,8 +48,10 @@ struct VideoConvertArgs {
     // 1.5 row 20 (configs/experiments/row20_bright_still_hold_1_5.json): "on": the static hold also holds bright
     // pixels that hold still (ShadowSmoother bright_still_hold); "off": as before. Its default follows
     // kBrightStillHoldDefault (off until the row's gate passes).
+    // "adaptive": export-only RGB motion detection and gain rate limit on still highlights.
     std::string bright_hold = kBrightStillHoldDefault ? "on" : "off";
     // G02 (RC1, 19 Dec 2026): "on": the short shadow filter (ShadowCodeFilter) after the holds; "off": as before.
+    // "patch" is the experimental two-frame lookahead on the PQ master.
     // Off by default until configs/experiments/g02_shadow_filter_native_1_5.json passes.
     std::string shadow_filter = "off";
     // "on": a PQ master gets its dynamic HDR metadata per shot beside it

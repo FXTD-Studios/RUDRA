@@ -59,6 +59,48 @@ void deband_sdr(PlanarBuffer& rgb01, double tau_codes, int radius) {
     }
 }
 
+void restore_line_texture(PlanarBuffer& clean, const PlanarBuffer& source) {
+    const int w = source.width(), h = source.height();
+    if (w < 5 || h < 5 || source.channels() != 3 || clean.channels() != 3 ||
+        clean.width() != w || clean.height() != h) return;
+    std::vector<float> luma(source.plane_size());
+    for (std::size_t i = 0; i < luma.size(); ++i)
+        luma[i] = 255.0f * (0.2126f * source.plane(0)[i] + 0.7152f * source.plane(1)[i] +
+                            0.0722f * source.plane(2)[i]);
+
+    // A monotone staircase has no local peaks or troughs. Require an extremum of
+    // the same sign on five adjacent scanlines to reject isolated noise.
+    const auto support = [&](std::ptrdiff_t i, std::ptrdiff_t across, std::ptrdiff_t along) {
+        float strength = 1.0f;
+        const float sign = luma[i] > luma[i - across] ? 1.0f : -1.0f;
+        for (int offset : {0, -1, 1, -2, 2}) {
+            const auto j = i + offset * along;
+            const float a = sign * (luma[j] - luma[j - across]);
+            const float b = sign * (luma[j] - luma[j + across]);
+            strength = std::min(strength, std::min(a, b));
+            if (strength <= 0.5f) return 0.0f;
+        }
+        return std::clamp((strength - 0.5f) * 2.0f, 0.0f, 1.0f);
+    };
+    for (int y = 2; y < h - 2; ++y) {
+        for (int x = 2; x < w - 2; ++x) {
+            const auto i = std::ptrdiff_t(y) * w + x;
+            float keep = 0.0f;
+            for (int d : {1, 2, 4, 8}) {
+                if (x >= d && x + d < w) keep = std::max(keep, support(i, d, w));
+                if (y >= d && y + d < h) keep = std::max(keep, support(i, d * std::ptrdiff_t(w), 1));
+                if (keep >= 1.0f) break;
+            }
+            if (keep > 0.0f) {
+                for (int c = 0; c < 3; ++c) {
+                    float& v = clean.plane(c)[i];
+                    v += keep * (source.plane(c)[i] - v);
+                }
+            }
+        }
+    }
+}
+
 void TemporalClean::apply(PlanarBuffer& rgb01) {
     if (!(s_ > 0.0) || rgb01.empty()) return;
     const std::size_t n = rgb01.span().size();

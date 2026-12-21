@@ -7,7 +7,7 @@
 //             reconstruction (Master EXR and the movie exports, as before).
 //   output    "still" (the frame on screen), "sequence" (every loaded frame,
 //             one file each) or "movie" (one MOV).
-//   image     a still or a sequence: "exr32", "exr16" or "dpx10".
+//   image     a still or a sequence: "exr32", "exr16" "dpx10", "dpx12", "dpx16" or "tiff16".
 //   gamut     an EXR: "ap0" (ACES 2065-1) or "acescg" (AP1); the analytic
 //             source's other choice is "linear" (Rec.2020 scene linear).
 //   encoding  a DPX or a movie: "logc4", "acescct", "pq" (at pq_peak), "hlg" or "sdr"
@@ -56,12 +56,20 @@ struct DeliverChoice {
     // "rle", "piz", "pxr24", "b44", "b44a", "dwaa", "dwab"), on both routes and for ACES 2065-1 too, which is then
     // no longer the SMPTE ST 2065-4 container (uncompressed) and says so in its header.
     QString exr_compression = "zip";
+    bool dpx() const { return image == "dpx10" || image == "dpx12" || image == "dpx16"; }
+    bool encoded_image() const { return dpx() || image == "tiff16"; }
+    bool supports_movie12() const { return codec == "prores4444xq" || dnx(); }
+    bool dnx() const { return codec == "dnxhr_hqx" || codec == "dnxhr_444"; }
+    QString image_label() const {
+        return dpx() ? QStringLiteral("DPX %1-bit").arg(image.right(2)) : QStringLiteral("TIFF 16-bit");
+    }
     bool operator==(const DeliverChoice&) const = default;
 };
 
 // What the analytic source can write, for a shot that is a movie, a folder of
 // frames or a still: the choice moved to the nearest one it can (EXR 32-bit,
 // a 16-bit movie in PQ, a folder's movie in PQ). The learned source takes all.
+bool movie12_available();
 DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bool shot_folder);
 
 // 1.5 Step 18 (2 Dec 2026): Deliver presets per screen (configs/experiments/step18_show_at_best_1_5.json). A preset

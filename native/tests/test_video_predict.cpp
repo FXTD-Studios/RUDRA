@@ -217,6 +217,100 @@ TEST(VideoPredict, InsideClippedHighlightsTheHdrsOwnChangeDecides) {
 // 1.5 row 20 (configs/experiments/row20_bright_still_hold_1_5.json): with bright_still_hold, a pixel bright in either
 // frame whose largest code moved by at most 2 codes is held as a still pixel, even across the clip threshold, until its
 // HDR's own change reaches 0.25 EV (released fully at 0.50); one that moved more is held as before, here not at all.
+TEST(VideoPredict, AdaptiveChromaIsLimitedToStationaryClippedWhites) {
+    const int h = 8, w = 8;
+    const std::vector<double> luma(h*w, 0.9), peak(h*w, 1.0), light(h*w, 0.8);
+    PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer rgb(3, h, w, 1.0f);
+    rgb.at(1, 2, 2) = 0.5f;
+    const PlanarBuffer grey(3, h, w, 0.1f);
+    PlanarBuffer tinted = grey;
+    for (int j = 0; j < h*w; ++j) {
+        tinted.plane(0)[j] += 0.05f;
+        tinted.plane(1)[j] -= 0.05f * 0.2627f / 0.6780f;
+    }
+    ShadowSmoother sm(0.75, 0.15, true);
+    sm.update(thumb, 1.0);
+    sm.hold_pixels(luma, peak, light, grey, &rgb);
+    sm.update(thumb, 1.0);
+    const auto out = sm.hold_pixels(luma, peak, light, tinted, &rgb);
+    EXPECT_NEAR(out.at(0, 3, 3), 0.1125, 1e-5);
+    EXPECT_NEAR(out.at(0, 2, 2), 0.15, 1e-5);
+    for (auto& v : thumb.span()) v = 1.0f;
+    sm.update(thumb, 1.0);
+    EXPECT_FLOAT_EQ(sm.hold_pixels(luma, peak, light, tinted, &rgb).at(0, 3, 3), tinted.at(0, 3, 3));
+}
+
+TEST(VideoPredict, AdaptiveNearWhiteToleratesNoiseButReleasesOnMotion) {
+    constexpr int h = 8, w = 8;
+    const std::vector<double> luma(h*w, 0.98), peak(h*w, 252.0/255), light(h*w, 0.8);
+    const PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer rgb(3, h, w, 252.0f/255);
+    const PlanarBuffer a(3, h, w, 0.1f), b(3, h, w, 0.2f);
+    ShadowSmoother sm(0.75, 0.15, true);
+    rgb.at(1, 3, 5) = 0.6f;
+    sm.update(thumb, 1.0);
+    sm.hold_pixels(luma, peak, light, a, &rgb);
+    rgb.at(2, 3, 3) = 248.0f/255;
+    rgb.at(2, 3, 4) = 244.0f/255;
+    rgb.at(2, 3, 5) = 248.0f/255;
+    sm.update(thumb, 1.0);
+    const auto out = sm.hold_pixels(luma, peak, light, b, &rgb);
+    EXPECT_NEAR(out.at(0, 3, 3), 0.1 * std::exp2(0.06), 1e-6);
+    EXPECT_FLOAT_EQ(out.at(0, 3, 4), 0.2f);
+    EXPECT_GT(out.at(0, 3, 5), out.at(0, 3, 3));
+}
+
+TEST(VideoPredict, AdaptiveHoldReleasesCoherentWhiteFlashButKeepsIsolatedNoise) {
+    constexpr int h = 8, w = 8;
+    const PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    const PlanarBuffer a(3, h, w, 0.1f), b(3, h, w, 0.2f);
+    const std::vector<double> light(h*w, 0.8);
+    ShadowSmoother sm(0.75, 0.15, true);
+    auto step = [&](bool flash) {
+        PlanarBuffer rgb(3, h, w, 251.0f/255);
+        std::vector<double> codes(h*w, 251.0/255);
+        if (flash) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    if (x >= 4 && !(x == 6 && y == 6)) continue;
+                    codes[y*w + x] = 1.0;
+                    for (int c = 0; c < 3; ++c) rgb.at(c, y, x) = 1.0f;
+                }
+        }
+        sm.update(thumb, 1.0);
+        return sm.hold_pixels(codes, codes, light, flash ? b : a, &rgb);
+    };
+    step(false);
+    const auto on = step(true);
+    EXPECT_FLOAT_EQ(on.at(0, 2, 2), 0.2f);
+    EXPECT_FLOAT_EQ(on.at(0, 0, 0), 0.2f);
+    EXPECT_NEAR(on.at(0, 6, 6), 0.1 * std::exp2(0.06), 1e-6);
+    EXPECT_FLOAT_EQ(step(false).at(0, 2, 2), 0.1f);
+}
+
+TEST(VideoPredict, AdaptiveHoldChecksEveryChannelAndResetsOnCuts) {
+    const int h = 8, w = 8;
+    const std::vector<double> luma(h*w, 0.9), peak(h*w, 1.0), light(h*w, 0.8);
+    PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer rgb(3, h, w, 1.0f);
+    const PlanarBuffer a(3, h, w, 0.1f), b(3, h, w, 0.2f);
+    ShadowSmoother sm(0.75, 0.15, true);
+    sm.update(thumb, 1.0);
+    sm.hold_pixels(luma, peak, light, a, &rgb);
+    rgb.at(2, 3, 3) = 0.8f;
+    sm.update(thumb, 1.0);
+    const auto held = sm.hold_pixels(luma, peak, light, b, &rgb);
+    EXPECT_FLOAT_EQ(held.at(0, 3, 3), 0.2f);
+    EXPECT_NEAR(held.at(0, 3, 4), 0.1 * std::exp2(0.06), 1e-6);
+    for (auto& v : thumb.span()) v = 1.0f;
+    ASSERT_TRUE(sm.update(thumb, 1.0).second);
+    EXPECT_FLOAT_EQ(sm.hold_pixels(luma, peak, light, b, &rgb).at(0, 3, 4), 0.2f);
+    sm.update(thumb, 1.0);
+    const PlanarBuffer flash(3, h, w, 0.01f);
+    EXPECT_FLOAT_EQ(sm.hold_pixels(luma, peak, light, flash, &rgb).at(0, 3, 4), 0.01f);
+}
+
 TEST(VideoPredict, BrightStillPixelsAreHeldWhenAskedFor) {
     const int h = 16, w = 16;
     const std::size_t n = std::size_t(h) * w;

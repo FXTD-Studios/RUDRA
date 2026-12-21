@@ -19,7 +19,7 @@ std::string with_app_defaults(const std::string& params_json, const std::filesys
     if (!j.is_object() || j.contains("rudra_project")) return params_json;
     if (!j.contains("source_curve")) {
         j["source_curve"] = "bt1886";
-        if (notes) notes->push_back("Source curve: bt1886, the app's default (give \"source_curve\" in the parameters for another)");
+        if (notes) notes->push_back("Source curve: bt1886, the CLI default (give \"source_curve\" in the parameters for another)");
     }
     if (!j.contains("lossy_source") && (lossy_movie || is_lossy_still_path(source.string()))) {
         j["lossy_source"] = true;

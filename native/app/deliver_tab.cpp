@@ -257,7 +257,7 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
             const QSignalBlocker b(mode);
             mode->setCurrentIndex(value == "still" ? 0 : 1);
         }
-    } else if (key == "image" && (value == "exr32" || value == "exr16" || value == "dpx10")) {
+    } else if (key == "image" && (value == "exr32" || value == "exr16" || value == "dpx10" || value == "dpx12" || value == "dpx16" || value == "tiff16")) {
         deliver_.image = value;
         st.setValue("deliver/image", value);
     } else if (key == "gamut" && (value == "ap0" || value == "acescg" || value == "linear" || value == "rec709")) {
@@ -274,11 +274,19 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
     } else if (key == "pq_peak" && (value == "1000" || value == "2000" || value == "4000")) {
         deliver_.pq_peak = value.toInt();
         st.setValue("deliver/pqPeak", deliver_.pq_peak);
-    } else if (key == "bits" && (value == "10" || value == "16")) {
+    } else if (key == "bits" && (value == "10" || value == "12" || value == "16")) {
         deliver_.bits = value.toInt();
+        if (deliver_.bits == 12 && !deliver_.supports_movie12()) {
+            deliver_.codec = "prores4444xq";
+            st.setValue("deliver/codec", deliver_.codec);
+        }
         st.setValue("deliver/bits", deliver_.bits);
-    } else if (key == "codec" && (value == "prores422hq" || value == "prores4444" || value == "prores4444xq" || value == "hevc10")) {
+    } else if (key == "codec" && (value == "prores422hq" || value == "prores4444" || value == "prores4444xq" || value == "hevc10" || value == "dnxhr_hqx" || value == "dnxhr_444")) {
         deliver_.codec = value;
+        if (deliver_.bits == 12 && !deliver_.supports_movie12()) {
+            deliver_.bits = 10;
+            st.setValue("deliver/bits", 10);
+        }
         st.setValue("deliver/codec", value);
     } else if (key == "brackets") {   // RUDRA 1.1 priority 4
         deliver_.brackets = value == "1" || value == "true";
@@ -434,7 +442,7 @@ void MainWindow::sync_deliver() {
     out->set_on(c.output);
     out->button("movie")->setEnabled(movie_shot || folder);
     out->button("movie")->setVisible(movie_shot || folder);   // 1.2.6: a choice this shot cannot take is not offered
-    out->button("movie")->setToolTip(movie_shot || folder ? QStringLiteral("One QuickTime movie of every frame")
+    out->button("movie")->setToolTip(movie_shot || folder ? QStringLiteral("One movie file for the selected frames (MOV, MP4 or MXF)")
                                                           : QStringLiteral("For a movie or a folder of frames; a single still goes out as a still"));
     out->button("sequence")->setEnabled(!frames_.empty());
     out->button("sequence")->setVisible(!frames_.empty());
@@ -445,27 +453,42 @@ void MainWindow::sync_deliver() {
         const QSignalBlocker b(image);
         image->setCurrentIndex(image->findData(c.image));
     }
-    const bool exr = !movie && c.image != "dpx10";
+    const bool exr = !movie && !c.encoded_image();
     show("deliverGamutRow", exr);
     if (auto* gamut = dynamic_cast<Seg*>(findChild<QWidget*>("deliverGamut"))) {
         gamut->button("linear")->setVisible(!aces);
         gamut->button("rec709")->setVisible(!aces);   // RUDRA 1.1: the analytic master writes it too
         gamut->set_on(c.gamut);
     }
-    // A movie: 10-bit ProRes or 16-bit uncompressed RGB.
+    // Leave the default depth selector unchanged on systems without the helper.
     show("deliverBitsRow", movie);
-    if (auto* bits = dynamic_cast<Seg*>(findChild<QWidget*>("deliverBits"))) bits->set_on(QString::number(c.bits));
+    if (auto* bits = dynamic_cast<Seg*>(findChild<QWidget*>("deliverBits"))) {
+        bits->button("12")->setVisible(aces && movie && (c.bits == 12 || movie12_available()));
+        bits->set_on(QString::number(c.bits));
+    }
     const bool analytic_hlg = !aces && movie && c.encoding == "hlg";   // 1.5: the export queue's HLG, HEVC 10-bit
-    show("deliverCodecRow", movie && c.bits == 10 && !analytic_hlg);
+    show("deliverCodecRow", movie && c.bits != 16 && !analytic_hlg);
     if (auto* codec = findChild<QComboBox*>("deliverCodec")) {
         const QSignalBlocker b(codec);
-        // ProRes 4444 XQ and HDR10 HEVC: the learned engine's only.
-        if (auto* v = qobject_cast<QListView*>(codec->view()))
-            for (const char* k : {"prores4444xq", "hevc10"})
-                if (const int i = codec->findData(QString::fromLatin1(k)); i >= 0) v->setRowHidden(i, !aces);
+        auto* view = qobject_cast<QListView*>(codec->view());
+        auto* model = qobject_cast<QStandardItemModel*>(codec->model());
+        for (int i = 0; i < codec->count(); ++i) {
+            DeliverChoice option = c;
+            option.codec = codec->itemData(i).toString();
+            const bool allowed = c.bits == 12 ? option.supports_movie12()
+                                : aces || (!option.supports_movie12() && option.codec != "hevc10");
+            if (view) view->setRowHidden(i, !allowed);
+            if (model && model->item(i)) model->item(i)->setEnabled(allowed);
+            if (option.supports_movie12()) {
+                const QString label = codec->itemText(i);
+                QString updated = label;
+                updated.replace(c.bits == 12 ? "10-bit" : "12-bit", c.bits == 12 ? "12-bit" : "10-bit");
+                if (updated != label) codec->setItemText(i, updated);
+            }
+        }
         codec->setCurrentIndex(codec->findData(c.codec));
     }
-    const bool encoded = movie || (aces && c.image == "dpx10");
+    const bool encoded = movie || (aces && c.encoded_image());
     show("deliverEncodingRow", encoded);
     if (auto* enc = dynamic_cast<Seg*>(findChild<QWidget*>("deliverEncoding"))) {
         enc->set_on(c.encoding);
@@ -521,7 +544,7 @@ void MainWindow::sync_deliver() {
                                                   "nothing invented. The model runs at the source size."));
     }
     {   // 1.3 (24 Nov 2026): EXR compression, where an EXR is written; ACES 2065-1 is uncompressed by its standard
-        const bool exr = c.output == "movie" ? (aces && c.keep_exr) : c.image != "dpx10";
+        const bool exr = c.output == "movie" ? (aces && c.keep_exr) : !c.encoded_image();
         show("deliverExrCompressionRow", exr);
         if (auto* zc = findChild<QComboBox*>("deliverExrCompression")) {
             const QSignalBlocker b(zc);
@@ -716,13 +739,16 @@ void MainWindow::sync_deliver() {
     const QString shown_name = name.isEmpty() ? QStringLiteral("<name>") : name;
     if (aces) {
         const int start = findChild<QSpinBox*>("renderStart")->value();
-        const QString ext = movie ? QStringLiteral(".mov") : c.image == "dpx10" ? QStringLiteral(".dpx") : QStringLiteral(".exr");
-        note = movie ? QStringLiteral("Writes %1.mov into the File's folder").arg(shown_name)
+        const QString ext = "." + render_ext(c);
+        note = movie ? QStringLiteral("Writes %1%2 into the File's folder").arg(shown_name, ext)
                      : QStringLiteral("Writes %1%2%3%4%5 into the File's folder")
                            .arg(shown_name, render_separator_)
                            .arg(start + (c.output == "still" ? std::max(current_, 0) : 0), render_padding_, 10, QChar('0'))
                            .arg(ext)
                            .arg(c.output == "sequence" ? QStringLiteral(" …") : QString());
+        if (movie && c.bits == 12)
+            note += c.dnx() ? QStringLiteral(". Experimental 12-bit colour, no alpha")
+                            : QStringLiteral(". Experimental 12-bit XQ with straight alpha when present");
         if (movie && c.bits == 16) note += QStringLiteral(". Uncompressed: large files, lossless");
         if (c.ai_fill)
             note += QSettings().value("genfill/replaceInMaster", true).toBool()
@@ -750,6 +776,9 @@ void MainWindow::sync_deliver() {
             brief += QStringLiteral(", at %1 \u00d7 %2.").arg(o.width).arg(o.height);
             if (note != brief && !note.contains(QStringLiteral(" into the File's folder"))) note = brief;
         }
+        if (movie && aces && c.bits == 12)
+            brief += c.dnx() ? QStringLiteral("\nExperimental 12-bit · No alpha")
+                             : QStringLiteral("\nExperimental 12-bit · Straight alpha if present");
         n->setText(brief);
         n->setToolTip(brief == note ? QString() : note);
         n->setVisible(!note.isEmpty());
@@ -792,6 +821,8 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
     if (name.isEmpty()) name = clean_name(QFileInfo(shot_title()).completeBaseName());
     if (name.isEmpty()) name = QStringLiteral("master");
     const DeliverChoice c = deliver_effective();
+    if (c.output == "movie" && c.bits == 12 && !movie12_available())
+        return refuse(QStringLiteral("12-bit export needs rudra-12. Install the helper or select another depth."));
     // Into the folder of the File path, as Nuke's Write writes (29 Oct 2026): made when
     // Create directories is on, and nothing in it replaced (the engine checks every file).
     const fs::path out = to_path(dir);
@@ -890,7 +921,7 @@ void MainWindow::deliver_render() {
     }
     // 1.5: a MOV chosen for a single still is refused on both routes (the learned one used to write an EXR still instead)
     if (deliver_.output == "movie" && !shot_is_video() && frames_.size() <= 1) {
-        say(QStringLiteral("Not rendered: a MOV is made from a movie or a folder of frames. For this still, choose Still."));
+        say(QStringLiteral("Choose Still for this image. Movie requires a video or a folder of frames."));
         return;
     }
     const DeliverChoice c = deliver_effective();
@@ -906,7 +937,7 @@ void MainWindow::deliver_render() {
         } else if (shot_is_frame_folder()) {
             export_frames_to_movie(format, c.fps);
         } else {
-            say(QStringLiteral("A MOV is made from a movie or a folder of frames; a single still goes out as a still."));
+            say(QStringLiteral("Movie requires a video or a folder of frames. Choose Still for one image."));
         }
         return;
     }
@@ -1127,7 +1158,7 @@ void MainWindow::aces_deliver_finished(const QJsonObject& o, const QString& out)
             std::vector<std::filesystem::path> masters;
             std::error_code ec;
             for (const auto& e : std::filesystem::directory_iterator(to_path(out), ec))
-                if (e.path().extension() == ".exr" || e.path().extension() == ".dpx") masters.push_back(e.path());
+                if (e.path().extension() == ".exr" || e.path().extension() == ".dpx" || e.path().extension() == ".tif") masters.push_back(e.path());
             std::sort(masters.begin(), masters.end());
             if (const QString qc = write_render_qc(out, masters, QStringLiteral("Learned ACES 2.0"), learned); !qc.isEmpty())
                 text += QStringLiteral(" \u00b7 QC: ") + QFileInfo(qc).fileName();
@@ -1231,7 +1262,7 @@ void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& f
     const int total = int(exrs.size());
     status->setText(QStringLiteral("Making the movie from the AI-filled frames…"));
     status->show();
-    render_progress(QStringLiteral("AI-filled MOV"), 0, total);
+    render_progress(QStringLiteral("AI-filled movie"), 0, total);
     btn_master_->setToolTip("Click to stop the movie (the filled EXR frames stay)");
     const QPointer<MainWindow> self(this);
     aces_deliver_id_ = -1;

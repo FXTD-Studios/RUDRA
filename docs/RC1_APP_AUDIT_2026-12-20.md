@@ -6,6 +6,8 @@ The automatic H.264 grade now matches across export routes. The learned preview 
 
 ## 1. Delivery and Queue
 
+The [Reflection window tracking guide](RC1_REFLECTION_TRACKING.md) covers the subsequent application update and its verification scope.
+
 A four-frame H.264 fixture had primaries, matrix and range but lacked a transfer tag. Both paths received the same explicit Rec.709 transfer and the same BT.1886 shoulder grade. The old automatic path produced different decoded hashes. They matched the two explicit settings below. The corrected Queue uses the existing direct-video codec inference when a saved job omits `lossy_source`. Explicit false still wins. Still-image and renderer defaults are unchanged.
 
 | Saved setting | Direct MaxCLL / MaxFALL in nits | Queue MaxCLL / MaxFALL in nits | Decoded RGB48 SHA-256 prefix |
@@ -22,6 +24,8 @@ A four-frame H.264 fixture had primaries, matrix and range but lacked a transfer
 - All [18 format checks](../reports/rc1_app_audit/queue-formats/results.json) agreed across direct export, native Queue and Python Queue. They cover FFV1, uncompressed RGB16 MOV and both ACEScct and LogC4 in ProRes 422 HQ and 4444. The packaged Python client also successfully verified and skipped all three completed native jobs.
 
 ## 2. Desktop and cache
+
+**Follow-up.** The [real-time playback fix](RC1_PLAYBACK_2026-12-20.md) sustained 720p24 and 1080p30 on the Windows review clips with a temporary analytic proxy. The original viewer checks below predate the fix.
 
 - **332 passed, one skipped** in the full Windows Qt run. The remaining `CleanCompression` case passed separately with a local 02V SDR segment encoded to H.264 at CRF 28. The 11 Python stand-in cases ran on Windows, including the engine-exit and Stop paths. The colour-view test constructed the viewer.
 - **736 native and 105 conform tests passed.** One disabled timing test stayed disabled. All 36 targeted CTest checks passed, including the canonical QA report and release version. All 30 required local evidence replays passed.

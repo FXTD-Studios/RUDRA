@@ -619,7 +619,7 @@ MediaPanel::MediaPanel(MediaLibrary* library, QWidget* parent) : QWidget(parent)
     list_btn_ = tool("mediaList", QStringLiteral("☰"), QStringLiteral("List: a column for each fact (right-click the header for more)"), true);
     connect(grid_btn_, &QPushButton::clicked, this, [this] { set_list_mode(false); });
     connect(list_btn_, &QPushButton::clicked, this, [this] { set_list_mode(true); });
-    auto* more = tool("mediaMore", QStringLiteral("⋯"), QStringLiteral("Sort, image sequences, relink, clip info"), false);
+    auto* more = tool("mediaMore", QStringLiteral("…"), QStringLiteral("Sort, image sequences, relink, clip info"), false);
     connect(more, &QPushButton::clicked, this, [this, more] { panel_menu(more->mapToGlobal(QPoint(0, more->height()))); });
     v->addWidget(head);
 
@@ -695,7 +695,7 @@ MediaPanel::MediaPanel(MediaLibrary* library, QWidget* parent) : QWidget(parent)
             if (import_media) import_media();
             else if (import_files) import_files();
         });
-        auto* more = small("mediaClipsMore", QStringLiteral("⋯"), QStringLiteral("Search, sort, show as a list, relink, clip info"));
+        auto* more = small("mediaClipsMore", QStringLiteral("…"), QStringLiteral("Search, sort, show as a list, relink, clip info"));
         connect(more, &QPushButton::clicked, this, [this, more] { panel_menu(more->mapToGlobal(QPoint(0, more->height()))); });
     }
     clips_head_->hide();
@@ -1363,7 +1363,10 @@ void MediaPanel::show_bin(const QString& bin) {
 
 void MediaPanel::rebuild_bins() {
     while (QLayoutItem* it = bins_v_->takeAt(0)) {
-        if (it->widget()) it->widget()->deleteLater();
+        if (auto* old = it->widget()) {
+            old->hide();   // A detached row can still paint over the new bins before deferred deletion.
+            old->deleteLater();
+        }
         delete it;
     }
     auto section = [this](const QString& text, bool add) {
@@ -1403,13 +1406,17 @@ void MediaPanel::rebuild_bins() {
         auto* h = new QHBoxLayout(r);
         h->setContentsMargins(8 + 14 * depth, 4, 8, 4);   // 1.5: a bin inside a bin, indented under it
         h->setSpacing(8);
-        auto* d = new QLabel(dot ? QString() : depth > 0 ? QStringLiteral("└") : QStringLiteral("▢"), r);
+        auto* d = new QLabel(depth > 0 && !dot ? QStringLiteral("└") : QString(), r);
         d->setFixedWidth(10);
         if (dot) {
             d->setFixedSize(8, 8);
             d->setStyleSheet(QStringLiteral("background:%1;border-radius: 2px;").arg(dot->name()));
         } else {
             d->setProperty("role", "media-folder");
+            if (depth == 0) {
+                d->setFixedSize(9, 9);
+                d->setStyleSheet(QStringLiteral("border: 1px solid %1; border-radius: 2px;").arg(theme_colour("ink-3").name()));
+            }
         }
         h->addWidget(d, 0, Qt::AlignVCenter);
         h->addWidget(new QLabel(text, r), 1);

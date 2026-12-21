@@ -178,8 +178,8 @@ window.rudraProgress = {
         "G08",
         "Check and Queue",
         "Testing",
-        "Windows app and desktop viewer exercised. The real CPU ONNX restart and Undo test and the Windows stand-in engine tests passed. Verify the release revision in CI.",
-        "RC1_APP_AUDIT_2026-12-20.md"
+        "Windows viewer controls and cache restart passed. Real-time analytic preview sustained 720p24 and 1080p30 on the review clips. Pausing restored the original preview dimensions. Verify the release revision in CI.",
+        "RC1_PLAYBACK_2026-12-20.md"
       ],
       [
         "G15",

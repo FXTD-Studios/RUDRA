@@ -62,8 +62,10 @@ public:
     // either frame (largest code >= kStaticClipped) whose largest code moved by at most kStaticBrightStill is
     // held as a still pixel, released only by the HDR's own change from kStaticBrightHdrStill to
     // kStaticBrightHdrMoved; every other pixel is held as without it.
+    // Optional decoded RGB for adaptive highlight release. A change in any channel
+    // releases the hold even if the source luma and peak stay constant.
     PlanarBuffer hold_pixels(std::vector<double> luma, std::vector<double> peak, const std::vector<double>& linear,
-                             const PlanarBuffer& hdr);
+                             const PlanarBuffer& hdr, const PlanarBuffer* adaptive_rgb = nullptr);
     bool static_hold() const noexcept { return static_hold_; }
     bool bright_still_hold() const noexcept { return bright_still_hold_; }
     double retention() const noexcept { return retention_; }
@@ -71,7 +73,7 @@ public:
 
 private:
     double retention_, cut_threshold_;
-    PlanarBuffer previous_;
+    PlanarBuffer previous_, previous_rgb_, held_chroma_;
     bool has_weight_ = false;
     double weight_ = 0.0;
     std::map<std::string, std::vector<double>> held_;

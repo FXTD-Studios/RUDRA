@@ -5,7 +5,6 @@ rudra_library(rudra_render INTERFACE_ONLY)
 target_link_libraries(rudra_render INTERFACE rudra::rudra_core)
 
 if(RUDRA_BUILD_RENDER)
-  find_package(Qt6 6.6 REQUIRED COMPONENTS Gui ShaderTools)
   rudra_library(rudra_render_gpu SOURCES src/gpu_composite.cpp src/viewer_window.cpp src/gpu_adapters.cpp)
   # Qt Shader Tools at run time too (17 Nov 2026): the display pass is baked again for an
   # OpenColorIO view (viewer_window.cpp, QShaderBaker); its GLSL source ships as a resource.
@@ -22,7 +21,7 @@ if(RUDRA_BUILD_RENDER)
     PREFIX "/rudra/shaders"
     BASE shaders
     GLSL "300es,330"   # texelFetch and float render targets: no GLSL ES 1.0
-    FILES shaders/fullscreen.vert shaders/composite.frag shaders/display.frag shaders/reduce.frag shaders/hold.frag
+    FILES shaders/fullscreen.vert shaders/composite.frag shaders/display.frag shaders/reduce.frag shaders/hold.frag shaders/hold_adaptive.frag
           shaders/blit.vert shaders/blit.frag)
   qt_add_resources(rudra_render_gpu "rudra_display_source"
     PREFIX "/rudra/src"

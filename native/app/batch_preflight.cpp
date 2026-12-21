@@ -86,7 +86,7 @@ BatchPreflight batch_preflight(const std::vector<BatchPreflightItem>& items, con
         QStringList shown = as_still.mid(0, 5);
         if (as_still.size() > 5) shown << QStringLiteral("and %1 more").arg(as_still.size() - 5);
         p.issues.push_back({"still", false,
-                            QStringLiteral("%1 shot(s) are single stills: they render as EXR stills, not MOV (%2).")
+                            QStringLiteral("%1 shot(s) are single stills and will render as individual images (%2).")
                                 .arg(as_still.size())
                                 .arg(shown.join(QStringLiteral(", ")))});
     }
@@ -126,11 +126,13 @@ double batch_output_bytes_per_pixel(const BatchJob& j) {
         const double masters = c.keep_exr ? (c.image == "exr16" ? 6.0 : 12.0) * 0.7 : 0.0;
         if (c.codec == "hevc10") return 0.06 + masters;
         if (c.codec == "ffv1rgb16" || c.codec == "rgb16mov") return 6.0 + masters;
+        if (c.dnx()) return (c.codec == "dnxhr_444" ? 1.4 : 0.8) + masters;
         if (c.codec == "prores4444xq") return 1.4 + masters;
         if (c.codec == "prores4444") return 0.95 + masters;
         return 0.65 + masters;   // 422 HQ
     }
-    if (c.image == "dpx10") return 4.0;
+    if (c.dpx()) return c.image == "dpx10" ? 4.0 : 6.0;
+    if (c.image == "tiff16") return 10.0;   // allow for RGBA and compression overhead
     const double raw = c.image == "exr16" ? 6.0 : 12.0;   // RGB half / float
     return c.exr_compression == "none" ? raw : raw * 0.7;   // ZIP on film grain saves about a third
 }

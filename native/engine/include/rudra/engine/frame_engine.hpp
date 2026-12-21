@@ -39,6 +39,7 @@ struct EngineOptions {
     int cache_frames = 32;   // frames held (decoded SDR and fields), as the Studio's CACHE_FRAMES
     int read_ahead = 12;     // frames queued after the one shown (PREFETCH_AHEAD)
     int play_ahead = 24;     // while playing: frames kept in flight ahead of the playhead
+    bool wrap_read_ahead = true;
 };
 
 // A frame ready to show: immutable, shared with the cache.
@@ -105,6 +106,7 @@ private:
     FrameInfer infer_;
     EngineOptions opt_;
     Generation generation_;
+    unsigned long long sequence_ = 0;  // invalidates in-flight work as well as queued work
 
     mutable std::mutex mu_;
     // Held while a frame is checked and handed to the callback, and by show()

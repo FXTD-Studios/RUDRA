@@ -232,6 +232,7 @@ TEST(AppSourceInspection, StillProfileAndFallbackAreExplicitAndPlainText) {
 #include "playback.hpp"
 #include <QElapsedTimer>
 #include "rudra/engine/project.hpp"
+#include <QProgressDialog>
 #include <QStatusBar>
 #include "rudra/deliver/master.hpp"
 #include "rudra/deliver/exr.hpp"
@@ -3795,6 +3796,29 @@ TEST(AppPlayback, TheMovieDecoderSkipsAheadWithoutStalling) {
     EXPECT_FALSE((*f)->take(n - 1, 3000));
 }
 
+TEST(AppPlayback, RealtimeAnalyticMovieRestoresPausedFrame) {
+    if (!rudra::find_executable("ffmpeg") || !rudra::find_executable("ffprobe")) GTEST_SKIP() << "no ffmpeg";
+    const auto dir = fresh_dir("playback-analytic");
+    std::filesystem::create_directories(dir);
+    const auto clip = dir / "proxy.mp4";
+    const auto made = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=2",
+                                         "-c:v", "libx264", "-colorspace", "bt709", "-color_trc", "bt709",
+                                         "-color_primaries", "bt709", clip.string()});
+    ASSERT_TRUE(made && made->exit_code == 0);
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.open_source(QString::fromStdString(clip.string()));
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0 && w.frame_sdr(); }, 30000));
+    ASSERT_EQ(w.frame_sdr()->width(), 640);
+    w.run("play");
+    ASSERT_TRUE(wait_for([&] { return w.playback_stats().shown >= 2 && w.frame_proxy(); }, 30000));
+    EXPECT_EQ(w.frame_sdr()->width(), 512);
+    w.run("play");
+    const int stop = w.current_index();
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == stop && !w.frame_proxy(); }, 30000));
+    EXPECT_EQ(w.frame_sdr()->width(), 640);
+}
+
 TEST(AppPlayback, AMovieIsDecodedInOrderWhilePlaying) {
     if (!rudra::find_executable("ffmpeg") || !rudra::find_executable("ffprobe")) GTEST_SKIP() << "no ffmpeg";
     QSettings().clear();
@@ -5311,6 +5335,29 @@ exit 2
 // analytic; still, sequence or MOV; EXR 32/16-bit or DPX 10-bit; a 10- or
 // 16-bit movie.
 // ---------------------------------------------------------------------------
+
+TEST(Deliver, PrecisionFormatsStayConsistentAcrossPathsAndRequests) {
+    app::DeliverChoice c;
+    c.output = "sequence";
+    for (const char* id : {"dpx10", "dpx12", "dpx16", "tiff16"}) {
+        c.image = id;
+        const auto choice = app::deliver_fit(c, true, false, true);
+        EXPECT_EQ(choice.image, id);
+        EXPECT_EQ(app::render_ext(choice), choice.dpx() ? "dpx" : "tif");
+        EXPECT_EQ(app::aces_deliver_fields(choice)["log_formats"].toString(), id);
+        EXPECT_EQ(app::deliver_fit(c, false, false, true).image, "exr32");
+        EXPECT_TRUE(app::deliver_signal(choice, true).container.contains(choice.image_label()));
+    }
+    c.output = "movie";
+    for (const char* id : {"dnxhr_hqx", "dnxhr_444"}) {
+        c.codec = id;
+        const auto choice = app::deliver_fit(c, true, true, false);
+        EXPECT_EQ(app::render_ext(choice), "mxf");
+        EXPECT_EQ(app::aces_deliver_fields(choice)["log_formats"].toString(), id);
+        EXPECT_TRUE(app::deliver_signal(choice, true).container.contains("MXF OP1a"));
+        EXPECT_FALSE(app::deliver_fit(c, false, true, false).dnx());
+    }
+}
 
 TEST(Deliver, ChoicesMapToTheEnginesFields) {
     app::DeliverChoice c;   // a still, 32-bit float EXR in ACES 2065-1
@@ -7752,11 +7799,52 @@ TEST(Deliver, LearnedTargetsReachTheEngineAndTheUiSetsThem) {
     EXPECT_EQ(w.deliver_choice().codec, "prores4444xq");
     w.set_deliver("codec", "hevc10");
     EXPECT_EQ(w.deliver_choice().codec, "hevc10");
+    auto* image = w.findChild<QComboBox*>("deliverImage");
+    auto* codec = w.findChild<QComboBox*>("deliverCodec");
+    ASSERT_TRUE(image && codec);
+    for (const char* id : {"dpx12", "dpx16", "tiff16"}) {
+        ASSERT_GE(image->findData(id), 0);
+        w.set_deliver("image", id);
+        EXPECT_EQ(w.deliver_choice().image, id);
+    }
+    for (const char* id : {"dnxhr_hqx", "dnxhr_444"}) {
+        ASSERT_GE(codec->findData(id), 0);
+        w.set_deliver("codec", id);
+        EXPECT_EQ(w.deliver_choice().codec, id);
+    }
     w.set_deliver("encoding", "hlg");
     EXPECT_EQ(w.deliver_choice().encoding, "hlg");
     w.set_deliver("pq_peak", "2000");
     EXPECT_EQ(w.deliver_choice().pq_peak, 2000);
     EXPECT_EQ(QSettings().value("deliver/pqPeak").toInt(), 2000);
+    QSettings().clear();
+}
+
+TEST(Deliver, TwelveBitMoviesKeepDepthAndContainerThroughBatch) {
+    app::DeliverChoice c;
+    c.output = "movie";
+    c.bits = 12;
+    for (const char* id : {"prores4444xq", "dnxhr_hqx", "dnxhr_444"}) {
+        c.codec = id;
+        const auto restored = app::batch_choice_from(app::batch_choice_json(c));
+        const auto fit = app::deliver_fit(restored, true, true, false);
+        EXPECT_EQ(fit.bits, 12);
+        EXPECT_EQ(app::render_ext(fit), c.dnx() ? "mxf" : "mov");
+        EXPECT_EQ(app::aces_deliver_fields(fit)["log_formats"].toString(), c.codec + "_12");
+        EXPECT_TRUE(app::deliver_pipe_label(fit, true).contains("12-bit"));
+        EXPECT_NE(app::deliver_fit(restored, false, true, false).bits, 12);
+    }
+    c.codec = "prores422hq";
+    EXPECT_EQ(app::deliver_fit(c, true, true, false).bits, 10);
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.set_deliver("codec", "prores422hq");
+    w.set_deliver("bits", "12");
+    EXPECT_EQ(w.deliver_choice().codec, "prores4444xq");
+    w.set_deliver("codec", "dnxhr_hqx");
+    EXPECT_EQ(w.deliver_choice().bits, 12);
+    w.set_deliver("codec", "hevc10");
+    EXPECT_EQ(w.deliver_choice().bits, 10);
     QSettings().clear();
 }
 
@@ -11696,6 +11784,91 @@ TEST(DiskCache, HalfFloatsRoundTrip) {
 }
 
 #ifdef RUDRA_HAVE_STILL_DECODE
+TEST(Deliver, LearnedTwelveBitMovieUsesTheSelectedEncoder) {
+    const auto package = qEnvironmentVariable("RUDRA_TEST_ACES_PACKAGE");
+    const auto cli = qEnvironmentVariable("RUDRA_NATIVE_VIDEO");
+    if (package.isEmpty() || cli.isEmpty()) GTEST_SKIP() << "Local ONNX model and native CLI required";
+    QSettings().clear();
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    QDir dir(tmp.path());
+    ASSERT_TRUE(dir.mkdir("frames"));
+    for (int i = 1; i <= 2; ++i) {
+        QImage image(512, 288, QImage::Format_RGB32);
+        image.fill(QColor(20 * i, 140, 200));
+        ASSERT_TRUE(image.save(dir.filePath(QString("frames/frame%1.png").arg(i))));
+    }
+    app::MainWindow w(false);
+    app::AcesEngine::Config config;
+    config.cli = cli.toStdU16String();
+    config.package = package.toStdU16String();
+    config.device = "cpu";
+    config.runtime = "onnxruntime";
+    w.set_aces_viewer(true);
+    auto* engine = w.aces_engine();
+    ASSERT_TRUE(engine->start(config));
+    ASSERT_TRUE(wait_for([&] { return engine->state() != app::AcesEngine::State::Loading; }, 60000));
+    ASSERT_EQ(engine->state(), app::AcesEngine::State::Ready) << engine->status_text().toStdString();
+    w.open_source(dir.filePath("frames"), true);
+    ASSERT_TRUE(wait_for([&] { return w.frame_count() == 2u; }));
+    w.set_deliver("source", "aces");
+    w.set_deliver("output", "movie");
+    w.set_deliver("encoding", "pq");
+    w.findChild<QLineEdit*>("renderDir")->setText(tmp.path());
+    auto* bits = find<app::Seg>(w, "deliverBits");
+    auto* codec = w.findChild<QComboBox*>("deliverCodec");
+    ASSERT_TRUE(bits && codec && bits->button("12"));
+    EXPECT_EQ(bits->button("12")->isHidden(), !app::movie12_available());
+    if (!app::movie12_available()) {
+        w.set_deliver("bits", "12"); // Restored selection from a machine with the helper.
+        QString why;
+        EXPECT_TRUE(w.aces_deliver_request(&why).isEmpty());
+        EXPECT_TRUE(why.contains("rudra-12")) << why.toStdString();
+    } else {
+        bits->button("12")->click();
+        ASSERT_EQ(w.deliver_effective().bits, 12);
+        for (const auto* id : {"prores4444xq", "dnxhr_444", "dnxhr_hqx"}) {
+            const int index = codec->findData(id);
+            ASSERT_GE(index, 0);
+            codec->activated(index);
+            EXPECT_TRUE(codec->currentText().contains("12-bit"));
+            auto* file = w.findChild<QLineEdit*>("renderFile");
+            ASSERT_TRUE(file);
+            const QString suffix = w.deliver_effective().dnx() ? ".mxf" : ".mov";
+            file->setText(dir.filePath(QString(id) + suffix));
+            emit file->editingFinished();
+            EXPECT_EQ(w.deliver_effective().bits, 12);
+            EXPECT_EQ(w.deliver_effective().codec, id);
+            EXPECT_TRUE(w.findChild<QLabel*>("deliverNote")->text().contains("Experimental"));
+            if (const auto path = qEnvironmentVariable("RUDRA_GRAB_DELIVER"); !path.isEmpty()) {
+                w.show_tab("deliver");
+                w.show();
+                for (int width : {1280, 1366, 1920}) {
+                    w.resize(width, width == 1920 ? 1080 : 768);
+                    QCoreApplication::processEvents();
+                    auto* card = w.findChild<QWidget*>("deliverCard");
+                    EXPECT_LE(card->width(), card->parentWidget()->width());
+                    auto* slider = w.findChild<QSlider*>("pillEv");
+                    EXPECT_LT(slider->geometry().right(), w.findChild<QLabel*>("pillEvValue")->x());
+                    if (width == 1366) ASSERT_TRUE(card->grab().save(path + "-" + id + ".png"));
+                    if (QString(id) == "prores4444xq")
+                        ASSERT_TRUE(w.grab().save(path + "-" + QString::number(width) + ".png"));
+                }
+            }
+            w.findChild<QLineEdit*>("renderName")->setText(id);
+            const auto req = w.aces_deliver_request();
+            ASSERT_EQ(req.value("log_formats").toString(), QString(id) + "_12");
+            w.run("master");
+            ASSERT_TRUE(wait_for([&] { return !w.aces_delivering(); }, 60000));
+            const QString ext = w.deliver_effective().dnx() ? ".mxf" : ".mov";
+            EXPECT_GT(QFileInfo(dir.filePath(QString(id) + ext)).size(), 0) << status_of(w).toStdString();
+        }
+        bits->button("10")->click();
+        EXPECT_TRUE(codec->currentText().contains("10-bit"));
+    }
+    QSettings().clear();
+}
+
 TEST(DiskCache, LearnedFrameSurvivesProcessRestartGradeChangeAndUndo) {
     const QString package = qEnvironmentVariable("RUDRA_TEST_ACES_PACKAGE");
     if (package.isEmpty()) GTEST_SKIP() << "set RUDRA_TEST_ACES_PACKAGE and RUDRA_NATIVE_VIDEO for local ONNX verification";
@@ -12742,11 +12915,37 @@ TEST(CleanCompression, AWebMovieIsCleanedInTheShadowsEndToEnd) {
     w.open_media(clip);
     ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }, 60000));
     w.clean_compression();
-    ASSERT_TRUE(wait_for([&] { return w.shot_clean_sidecar().has_value(); }, 600000)) << w.log_panel()->plain_text().toStdString();
+    // A clean input has a terminal result too. Report a wrong fixture immediately.
+    ASSERT_TRUE(wait_for([&] {
+        return w.shot_clean_sidecar().has_value() ||
+               w.log_panel()->plain_text().contains(QStringLiteral("Clean compression: no block grid to clean"));
+    }, 600000)) << w.log_panel()->plain_text().toStdString();
     const auto side = w.shot_clean_sidecar();
+    ASSERT_TRUE(side.has_value()) << w.log_panel()->plain_text().toStdString();
     std::cout << "sidecar: " << side->filter.toStdString() << " | " << app::shadow_clean_id(side->shadows).toStdString() << " | "
               << side->shadows_why.toStdString() << " | shadow grid before " << side->shadow_grid_before << std::endl;
     EXPECT_NE(side->shadows, app::ShadowClean::Off);
+}
+
+TEST(CleanCompression, CleanMovieKeepsOriginalWithoutCreatingSidecar) {
+    const QString clip = qEnvironmentVariable("RUDRA_CLEAN_CLIP");
+    if (clip.isEmpty() || QStandardPaths::findExecutable("ffmpeg").isEmpty()) GTEST_SKIP() << "set RUDRA_CLEAN_CLIP";
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    w.open_media(clip);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }, 60000));
+    ASSERT_TRUE(w.shot_video().has_value());
+    ASSERT_FALSE(w.shot_clean_sidecar().has_value());
+    const auto clean = QStringLiteral("Clean compression: no block grid to clean in ") + QFileInfo(clip).fileName();
+    ASSERT_FALSE(w.log_panel()->plain_text().contains(clean));
+    w.clean_compression();
+    ASSERT_TRUE(wait_for([&] {
+        return w.log_panel()->plain_text().contains(clean) || w.shot_clean_sidecar().has_value();
+    }, 60000)) << w.log_panel()->plain_text().toStdString();
+    EXPECT_TRUE(w.log_panel()->plain_text().contains(clean));
+    EXPECT_TRUE(w.shot_video().has_value());
+    EXPECT_FALSE(w.shot_clean_sidecar().has_value());
 }
 #endif
 
@@ -13864,6 +14063,7 @@ TEST(LiveScan, TheCleanedCopyPlaysAgainstItsOriginal) {
 
 // 6 Dec 2026 (Ahmed: "I can't tick it"): the Reflection card answers clicks with no shot and with one.
 TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
+    QSettings().clear();   // Exercise the initial 100% setting even after another test saved a grade.
     Window win("full");
     auto& w = win.w;
     auto* on = w.findChild<QCheckBox*>("reflOn");
@@ -13880,11 +14080,132 @@ TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
         w.resize(2000, 1250); w.show(); QApplication::processEvents();
         if (qEnvironmentVariableIsSet("RUDRA_GRAB_REFL")) c->grab().save(qEnvironmentVariable("RUDRA_GRAB_REFL"));
         EXPECT_LE(c->width(), c->parentWidget()->width());   // the card fits the inspector (Draw was cut off)
-        EXPECT_NE(c->findChild<QLabel*>("reflStatus")->text().indexOf("At 100 %"), -1);
+        const auto status = c->findChild<QLabel*>("reflStatus")->text();
+        EXPECT_NE(status.indexOf("At 100 %"), -1) << status.toStdString();
     }
 }
 
 #ifdef RUDRA_HAVE_STILL_DECODE
+TEST(AppReflection, TracksMovieFromAnUnkeyedWindow) {
+    if (!find_executable("ffmpeg") || !find_executable("ffprobe")) GTEST_SKIP() << "no ffmpeg";
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    const auto dir = fresh_dir("reflection-movie");
+    std::filesystem::create_directories(dir);
+    const auto clip = dir / "pan.mp4";
+    const auto made = rudra::run_process({"ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+        "nullsrc=size=384x192:rate=24,geq=lum=random(1)*220+16:cb=128:cr=128,trim=end_frame=1,loop=loop=7:size=1:start=0,crop=320:192:2*n:0",
+        "-frames:v", "8", "-c:v", "libx264", "-crf", "12", "-colorspace", "bt709", "-color_trc", "bt709",
+        "-color_primaries", "bt709", clip.string()});
+    ASSERT_TRUE(made && made->exit_code == 0);
+    w.open_source(QString::fromStdString(clip.string()));
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0 && w.frame_count() == 8; }, 30000));
+    ReflectionState r;
+    r.enabled = true;
+    r.amount = 0.4;
+    w.session().set_reflection(r);
+    auto* button = w.findChild<QPushButton*>("reflTrackForward");
+    ASSERT_TRUE(button && button->isEnabled());
+    button->click();
+    ASSERT_TRUE(wait_for([&] { return !w.findChild<QProgressDialog*>("reflTrackProgress"); }, 30000));
+    const auto& keys = w.session().grade.reflection.keys;
+    ASSERT_EQ(keys.size(), 8u) << w.log_panel()->plain_text().toStdString();
+    EXPECT_NEAR(keys.back().window.cx*320, 146, 0.5);
+    EXPECT_DOUBLE_EQ(keys.back().amount, 0.4);
+    w.session().undo();
+    w.run("last");
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 7; }, 30000));
+    auto* back = w.findChild<QPushButton*>("reflTrackBack");
+    ASSERT_TRUE(back && back->isEnabled());
+    back->click();
+    ASSERT_TRUE(wait_for([&] { return !w.findChild<QProgressDialog*>("reflTrackProgress"); }, 30000));
+    const auto reversed = w.session().grade.reflection.keys;
+    ASSERT_EQ(reversed.size(), 8u);
+    EXPECT_NEAR(reversed.front().window.cx*320, 174, 0.5);
+}
+
+TEST(AppReflection, TracksFreeWindowBothWaysAndKeepsManualKeys) {
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    const auto dir = fresh_dir("reflection-follow");
+    std::filesystem::create_directories(dir);
+    for (int f = 0; f < 7; ++f) {
+        QImage im(256, 144, QImage::Format_RGB888);
+        for (int y = 0; y < im.height(); ++y) for (int x = 0; x < im.width(); ++x) {
+            unsigned n = unsigned(x - 2*f + 997*y) * 2654435761u;
+            n ^= n >> 16;
+            const int v = int(n * 2246822519u >> 24);
+            im.setPixelColor(x, y, QColor(v, v, v));
+        }
+        ASSERT_TRUE(im.save(QString::fromStdString((dir / ("glass_" + std::to_string(1000+f) + ".png")).string())));
+    }
+    w.open_source(QString::fromStdString(dir.string()), true);
+    ASSERT_TRUE(wait_for([&] { return w.frames().size() == 7 && w.presented_index() == 0; }, 30000));
+    w.timeline()->seek(0.5);
+    w.timeline()->released();
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 3; }, 30000));
+    ReflectionState r;
+    r.enabled = true;
+    r.window.ellipse = false;
+    r.window.free = true;
+    r.window.smooth = false;
+    r.window.points = {{-0.5f,-0.5f},{0.5f,-0.5f},{0.5f,0.5f},{-0.5f,0.5f}};
+    r.keys = {{3, r.window, 0.3}, {6, r.window, 0.9}};
+    r.keys.back().window.cx = 0.65f;
+    w.session().set_reflection(r);
+    auto* forward = w.findChild<QPushButton*>("reflTrackForward");
+    auto* backward = w.findChild<QPushButton*>("reflTrackBack");
+    ASSERT_TRUE(forward && backward && forward->isEnabled() && backward->isEnabled());
+    auto done = [&] { return !w.findChild<QProgressDialog*>("reflTrackProgress"); };
+    forward->click();
+    auto* dialog = w.findChild<QProgressDialog*>("reflTrackProgress");
+    ASSERT_TRUE(dialog);
+    dialog->close();
+    ASSERT_TRUE(wait_for(done, 30000));
+    EXPECT_EQ(w.session().grade.reflection, r);
+    forward->click();
+    ASSERT_TRUE(wait_for(done, 30000));
+    const auto first = w.session().grade.reflection;
+    ASSERT_EQ(first.keys.size(), 4u) << w.log_panel()->plain_text().toStdString();
+    EXPECT_EQ(first.keys.back(), r.keys.back());
+    EXPECT_NEAR(first.keys[2].amount, 0.7, 1e-6);
+    backward->click();
+    ASSERT_TRUE(wait_for(done, 30000));
+    const auto tracked = w.session().grade.reflection;
+    ASSERT_EQ(tracked.keys.size(), 7u);
+    auto request = w.master_request();
+    for (int f = 0; f < 6; ++f) {
+        request.reflection.frame = f;
+        const auto mask = reflection_at_frame(request.reflection).window;
+        EXPECT_NEAR(mask.cx*256, 128+2*(f-3), 0.25);
+        EXPECT_NEAR(reflection_point_px(mask, 0, 256, 144)[0], 76.8+2*(f-3), 0.25);
+    }
+    Project project;
+    project.grade.reflection = tracked;
+    const auto path = dir / "tracking.rudra";
+    auto loaded = parse_project(project_json(project, path), path);
+    ASSERT_TRUE(loaded);
+    EXPECT_EQ(loaded->grade.reflection, tracked);
+    // Drag inside the free outline in Edit points. All vertices translate together.
+    w.set_reflection_editing(true);
+    ASSERT_TRUE(w.reflection_drag(128, 72, 128, 72));
+    ASSERT_TRUE(w.reflection_drag(128, 72, 137, 76));
+    ASSERT_TRUE(w.reflection_drag_end());
+    w.set_reflection_editing(false);
+    const auto moved = w.session().grade.reflection.keys.at(3).window;
+    EXPECT_EQ(moved.points, tracked.keys[3].window.points);
+    EXPECT_NEAR(moved.cx*256, 137, 0.01);
+    EXPECT_NEAR(moved.cy*144, 76, 0.01);
+    w.session().undo();
+    EXPECT_EQ(w.session().grade.reflection, tracked);
+    w.session().undo();
+    EXPECT_EQ(w.session().grade.reflection, first);
+    w.session().undo();
+    EXPECT_EQ(w.session().grade.reflection, r);
+}
+
 // 1.5 (10 Dec 2026, Ahmed: keyframes for the Reflection window and Reflection): Add key keeps the window here; once the
 // shot has keys a change on another frame is a key there; between keys the card shows the window moving; the timeline
 // shows the keys; the masters carry them; Remove and Clear put the shot back to one window without a jump.

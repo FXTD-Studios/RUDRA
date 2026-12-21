@@ -1,6 +1,8 @@
 #include "preset_check.hpp"
 
 #include <QApplication>
+#include <QScreen>
+#include <QAbstractButton>
 #include <QComboBox>
 #include <QDir>
 #include <QElapsedTimer>
@@ -240,6 +242,18 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
     };
     auto* v = w.viewer();
     w.showNormal();
+    const auto args = QApplication::arguments();
+    const auto screen_arg = args.indexOf("--view-screen");
+    QScreen* target = nullptr;
+    if (screen_arg >= 0) {
+        bool ok = false;
+        const int index = args.value(screen_arg + 1).toInt(&ok);
+        const auto screens = QApplication::screens();
+        if (!ok || index < 0 || index >= screens.size()) return fail("invalid --view-screen index");
+        target = screens[index];
+        w.setScreen(target);
+        w.move(target->availableGeometry().center() - w.rect().center());
+    }
     w.raise();
     w.activateWindow();
     wait_for([&] { return v && v->isExposed(); }, 10000);
@@ -248,7 +262,53 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
         all = false;
         return finish();
     }
-    if (a.playback) {
+    // Optional timing pass for --view-check --playback-check. Keep the
+    // normal viewer and diagnostic paths unchanged when it is absent.
+    if (a.playback && QApplication::arguments().contains("--playback-benchmark")) {
+        auto* loop = w.findChild<QAbstractButton*>("timelineLoop");
+        if (!loop || w.frame_count() < 2 || w.using_model()) return fail("expected an analytic movie and timeline");
+        loop->setChecked(false);
+        const bool keep = QApplication::arguments().contains("--every-frame");
+        if (keep) w.set_playback_realtime(false);
+        report["mode"] = keep ? "every-frame" : "default";
+        QJsonArray passes;
+        for (int pass = 0; pass < 2; ++pass) {
+            w.run("first");
+            if (!presented(0)) return fail("first frame did not decode");
+            const int width = w.frame_sdr()->width(), height = w.frame_sdr()->height();
+            QElapsedTimer clock;
+            clock.start();
+            w.run("play");
+            if (!w.playing()) return fail("playback did not start");
+            QJsonArray samples;
+            int count = 0;
+            int preview_width = 0;
+            while (w.playing() && clock.elapsed() < 240000) {
+                QApplication::processEvents(QEventLoop::AllEvents);
+                const auto st = w.playback_stats();
+                if (st.shown != count) {
+                    count = st.shown;
+                    if (w.frame_sdr()) preview_width = w.frame_sdr()->width();
+                    samples.append(QJsonObject{{"ms", clock.elapsed()}, {"shown", count}, {"skipped", st.skipped}});
+                }
+                if (!w.isVisible() || !v->isExposed()) return fail("viewer hidden during timing");
+                if (w.playing()) QThread::msleep(1);
+            }
+            const auto stats = w.playback_stats();
+            const auto elapsed = clock.elapsed();
+            if (w.playing() || elapsed <= 0 || stats.shown == 0) return fail("playback failed to finish");
+            if (!presented(int(w.frame_count()) - 1)) return fail("last frame failed to settle");
+            if (w.frame_sdr()->width() != width || w.frame_sdr()->height() != height)
+                return fail("paused preview dimensions changed");
+            passes.append(QJsonObject{{"elapsed_ms", elapsed}, {"shown", stats.shown}, {"skipped", stats.skipped},
+                                      {"preview_width", preview_width}, {"paused_width", width},
+                                      {"paused_ms", clock.elapsed() - elapsed}, {"samples", samples}});
+            report["passes"] = passes;
+            std::printf("pass %d: %d delivered, %d skipped, %.3f seconds\n", pass + 1,
+                        stats.shown, stats.skipped, double(elapsed) / 1000.);
+            std::fflush(stdout);
+        }
+    } else if (a.playback) {
         w.run("first");
         if (!presented(0)) return fail("first frame did not decode");
         w.set_playback_realtime(false);
@@ -280,14 +340,36 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
     for (int i = 0; i < a.frame; ++i) w.run("next");
     if (!presented(a.frame)) return fail("requested frame was not delivered");
     report["frame_shown"] = w.presented_index();
-    for (const char* show : {"sdr", "sdr_graded", "model"}) {
-        w.session().set_show(show);
+    std::vector<const char*> views{"sdr", "sdr_graded", "model"};
+    if (QApplication::arguments().contains("--wipe-check"))
+        views.insert(views.end(), {"wipe100", "sdr_203", "wipe100_after203", "wipe203", "wipe100_203",
+                                   "wipe100_203_quarter", "wipe100_203_threequarters", "wipe100_203_center",
+                                   "wipe203_100", "wipeCurve_100", "wipe203_Curve", "wipe100_return"});
+    for (const char* show : views) {
+        const auto label = QString::fromLatin1(show);
+        if (label == "wipe100_203") w.session().set_wipe_sources("sdr_graded", "sdr_203");
+        else if (label == "wipe100_203_quarter") w.session().set_wipe(0.25);
+        else if (label == "wipe100_203_threequarters") w.session().set_wipe(0.75);
+        else if (label == "wipe100_203_center") w.session().set_wipe(0.5);
+        else if (label == "wipe203_100") w.session().set_wipe_sources("sdr_203", "sdr_graded");
+        else if (label == "wipeCurve_100") w.session().set_wipe_sources("sdr", "sdr_graded");
+        else if (label == "wipe203_Curve") w.session().set_wipe_sources("sdr_203", "sdr");
+        else if (label.startsWith("wipe"))
+            w.session().set_wipe_sources(label == "wipe203" ? "sdr_203" : "sdr_graded", "model");
+        else w.session().set_show(show);
         pump(1500);   // the view parameters reach the viewer and a frame is presented
         struct GrabState { bool done = false; ViewerWindow::Grab g; };
         auto gs = std::make_shared<GrabState>();
         v->grab([gs](const ViewerWindow::Grab& g) { gs->g = g; gs->done = true; });
         wait_for([&] { return gs->done; }, 30000);
         QJsonObject o{{"grabbed", gs->done}};
+        if (label.startsWith("wipe")) {
+            o["wipe"] = v->view().wipe;
+            o["sdr_nits"] = v->view().sdr_graded_nits;
+            if (v->view().wipe < 0 || !v->view().sdr_as_graded ||
+                v->view().sdr_graded_nits != (label.contains("203") && label != "wipe100_after203" ? 203.0f : 100.0f))
+                return fail("wipe source white does not match its selection");
+        }
         if (!v->isExposed() || !w.isVisible() || w.presented_index() != a.frame) return fail("viewer or frame lost");
         if (gs->done && gs->g.width > 0 && gs->g.height > 0) {
             const auto& g = gs->g;
@@ -330,6 +412,10 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
         std::fflush(stdout);
     }
     w.session().set_show("model");
+    if (target && v->screen() != target) return fail("viewer did not reach requested display");
+    if (v->screen()) report["screen"] = v->screen()->model();
+    report["backend"] = QString::fromStdString(v->status().backend);
+    report["peak_nits"] = v->status().target.peak_nits;
     report["swapchain"] = QString::fromStdString(v->status().swapchain);
     return finish();
 #endif

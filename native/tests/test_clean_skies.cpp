@@ -133,6 +133,84 @@ TEST(CleanSkies, TheRequestCarriesItOnByDefaultAndOffOnlyWhenSaid) {
     EXPECT_NE(master_request_json(*off).find("\"clean_skies\":false"), std::string::npos);
 }
 
+TEST(CleanSkies, OptionalBlackProtectionKeepsZeroAfterSpatialAndTemporalCleaning) {
+    MasterRequest q;
+    q.analytic = true;
+    EXPECT_EQ(master_request_json(q).find("protect_black"), std::string::npos);
+    q.protect_black = true;
+    const auto saved = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(saved);
+    EXPECT_TRUE(saved->protect_black);
+
+    PlanarBuffer p(3, 8, 16);
+    for (int c = 0; c < 3; ++c)
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 16; ++x) p.at(c, y, x) = float(x) / 255.0f;
+    const SdrImage sdr(p);
+    const auto guarded = clean_skies_frame(sdr, q, 8);
+    MasterRequest normal = q;
+    normal.protect_black = false;
+    const auto ordinary = clean_skies_frame(sdr, normal, 8);
+    EXPECT_GT(ordinary.buffer().at(0, 0, 0), 0.0f);
+    EXPECT_EQ(guarded.buffer().at(0, 0, 0), 0.0f);
+    for (int x = 1; x < 16; ++x) {
+        EXPECT_GT(guarded.buffer().at(0, 0, x), guarded.buffer().at(0, 0, x - 1));
+        EXPECT_EQ(guarded.buffer().at(0, 0, x), ordinary.buffer().at(0, 0, x));
+    }
+    TemporalClean temporal;
+    for (auto& v : p.span()) v = 1.0f / 255.0f;
+    temporal.apply(p);
+    const auto after = clean_skies_frame(sdr, q, 8, &temporal);
+    EXPECT_EQ(after.buffer().at(0, 0, 0), 0.0f);
+    EXPECT_EQ(clean_skies_frame(sdr, q, 16).buffer().at(0, 0, 1), 1.0f / 255.0f);
+}
+
+TEST(CleanSkies, LineProtectionPreservesBothOrientationsAndLeavesMonotoneStepsAlone) {
+    MasterRequest q;
+    q.analytic = true;
+    EXPECT_EQ(master_request_json(q).find("protect_texture"), std::string::npos);
+    q.protect_texture = true;
+    const auto saved = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(saved);
+    ASSERT_TRUE(saved->protect_texture);
+    for (bool vertical : {false, true}) {
+        for (int width : {1, 2, 4, 8}) {
+            PlanarBuffer p(3, 64, 64);
+            for (int c = 0; c < 3; ++c)
+                for (int y = 0; y < 64; ++y)
+                    for (int x = 0; x < 64; ++x)
+                        p.at(c, y, x) = float(96 + ((vertical ? x : y) / width) % 2) / 255.0f;
+            const SdrImage sdr(p);
+            const auto result = clean_skies_frame(sdr, *saved, 8);
+            for (int i = 12; i < 52; ++i)
+                EXPECT_NEAR(result.buffer().at(0, i, i), p.at(0, i, i), 1e-6f);
+        }
+    }
+    const SdrImage ramp(small_picture());
+    const auto guarded = clean_skies_frame(ramp, q, 8);
+    q.protect_texture = false;
+    const auto original = clean_skies_frame(ramp, q, 8);
+    for (std::size_t i = 0; i < ramp.buffer().span().size(); ++i)
+        EXPECT_EQ(guarded.buffer().span()[i], original.buffer().span()[i]);
+}
+
+TEST(CleanSkies, ProtectedLinesStillReceiveTemporalCleanup) {
+    MasterRequest q;
+    q.analytic = q.protect_texture = true;
+    PlanarBuffer p(3, 32, 32);
+    for (auto& v : p.span()) v = 96.0f / 255.0f;
+    TemporalClean temporal;
+    temporal.apply(p);
+    for (int c = 0; c < 3; ++c)
+        for (int y = 0; y < 32; ++y)
+            for (int x = 1; x < 32; x += 2) p.at(c, y, x) = 97.0f / 255.0f;
+    const SdrImage sdr(p);
+    const auto result = clean_skies_frame(sdr, q, 8, &temporal);
+    EXPECT_GT(result.buffer().at(0, 16, 15), 96.0f / 255.0f);
+    EXPECT_LT(result.buffer().at(0, 16, 15), 97.0f / 255.0f);
+    EXPECT_EQ(clean_skies_frame(sdr, q, 16).buffer().at(0, 16, 15), 97.0f / 255.0f);
+}
+
 TEST(CleanSkies, OnlyAnAnalyticEightBitFrameIsCleaned) {
     PlanarBuffer b = small_picture();
     const SdrImage sdr(b);

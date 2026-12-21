@@ -1,0 +1,377 @@
+--- a/libavcodec/dnxhdenc.c
++++ b/libavcodec/dnxhdenc.c
+@@ -116,63 +116,31 @@
+     memcpy(block + 4 * 8, pixels + 3 * line_size, 8 * sizeof(*block));
+ }
+ 
+-static int dnxhd_10bit_dct_quantize_444(MPVEncContext *ctx, int16_t *block,
+-                                        int n, int qscale, int *overflow)
+-{
+-    int i, j, level, last_non_zero, start_i;
+-    const int *qmat;
+-    const uint8_t *scantable = ctx->c.intra_scantable.scantable;
+-    int bias;
+-    int max = 0;
+-    unsigned int threshold1, threshold2;
+-
+-    ctx->fdsp.fdct(block);
++#include "rudra12.h"
+ 
++static int dnxhd_quantize12(MPVEncContext *ctx, int16_t *block,
++                            int n, int qscale, int *overflow)
++{
++    const DNXHDEncContext *enc = ctx->c.avctx->priv_data;
++    const uint8_t *weights = n < 4 ? enc->cid_table->luma_weight
++                                   : enc->cid_table->chroma_weight;
++    const uint8_t *scan = ctx->c.intra_scantable.scantable;
++    int last = 0;
++    *overflow = 0;
++    rudra_fdct12(block);
++    // Decoder restores DC differences in multiples of four.
+     block[0] = (block[0] + 2) >> 2;
+-    start_i = 1;
+-    last_non_zero = 0;
+-    qmat = n < 4 ? ctx->q_intra_matrix[qscale] : ctx->q_chroma_intra_matrix[qscale];
+-    bias= ctx->intra_quant_bias * (1 << (16 - 8));
+-    threshold1 = (1 << 16) - bias - 1;
+-    threshold2 = (threshold1 << 1);
+-
+-    for (i = 63; i >= start_i; i--) {
+-        j = scantable[i];
+-        level = block[j] * qmat[j];
+-
+-        if (((unsigned)(level + threshold1)) > threshold2) {
+-            last_non_zero = i;
+-            break;
+-        } else{
+-            block[j]=0;
+-        }
+-    }
+-
+-    for (i = start_i; i <= last_non_zero; i++) {
+-        j = scantable[i];
+-        level = block[j] * qmat[j];
+-
+-        if (((unsigned)(level + threshold1)) > threshold2) {
+-            if (level > 0) {
+-                level = (bias + level) >> 16;
+-                block[j] = level;
+-            } else{
+-                level = (bias - level) >> 16;
+-                block[j] = -level;
+-            }
+-            max |= level;
+-        } else {
+-            block[j] = 0;
+-        }
++    for (int i = 1; i < 64; i++) {
++        int j = scan[i];
++        int level = FFABS(block[j]) * 8 / (weights[i] * qscale);
++        // Stay inside the signed VLC table, including the run flag.
++        level = FFMIN(level, 4095);
++        block[j] = block[j] < 0 ? -level : level;
++        if (level) last = i;
+     }
+-    *overflow = ctx->max_qcoeff < max; //overflow might have happened
+-
+-    /* we need this permutation so that we correct the IDCT, we only permute the !=0 elements */
+     if (ctx->c.idsp.perm_type != FF_IDCT_PERM_NONE)
+-        ff_block_permute(block, ctx->c.idsp.idct_permutation,
+-                         scantable, last_non_zero);
+-
+-    return last_non_zero;
++        ff_block_permute(block, ctx->c.idsp.idct_permutation, scan, last);
++    return last;
+ }
+ 
+ static int dnxhd_10bit_dct_quantize(MPVEncContext *ctx, int16_t *block,
+@@ -209,7 +177,7 @@
+ static av_cold int dnxhd_init_vlc(DNXHDEncContext *ctx)
+ {
+     int i, j, level, run;
+-    int max_level = 1 << (ctx->bit_depth + 2);
++    int max_level = 4096;
+ 
+     if (!FF_ALLOCZ_TYPED_ARRAY(ctx->orig_vlc_codes, max_level * 4) ||
+         !FF_ALLOCZ_TYPED_ARRAY(ctx->orig_vlc_bits,  max_level * 4) ||
+@@ -355,39 +323,11 @@
+     DNXHDEncContext *ctx = avctx->priv_data;
+     int i, ret;
+ 
+-    switch (avctx->pix_fmt) {
+-    case AV_PIX_FMT_YUV422P:
+-        ctx->bit_depth = 8;
+-        break;
+-    case AV_PIX_FMT_YUV422P10:
+-    case AV_PIX_FMT_YUV444P10:
+-    case AV_PIX_FMT_GBRP10:
+-        ctx->bit_depth = 10;
+-        break;
+-    }
+-
+-    if ((ctx->profile == AV_PROFILE_DNXHR_444 && (avctx->pix_fmt != AV_PIX_FMT_YUV444P10 &&
+-                                                  avctx->pix_fmt != AV_PIX_FMT_GBRP10)) ||
+-        (ctx->profile != AV_PROFILE_DNXHR_444 && (avctx->pix_fmt == AV_PIX_FMT_YUV444P10 ||
+-                                                  avctx->pix_fmt == AV_PIX_FMT_GBRP10))) {
+-        av_log(avctx, AV_LOG_ERROR,
+-               "pixel format is incompatible with DNxHD profile\n");
+-        return AVERROR(EINVAL);
+-    }
+-
+-    if (ctx->profile == AV_PROFILE_DNXHR_HQX && avctx->pix_fmt != AV_PIX_FMT_YUV422P10) {
+-        av_log(avctx, AV_LOG_ERROR,
+-               "pixel format is incompatible with DNxHR HQX profile\n");
+-        return AVERROR(EINVAL);
+-    }
+-
+-    if ((ctx->profile == AV_PROFILE_DNXHR_LB ||
+-         ctx->profile == AV_PROFILE_DNXHR_SQ ||
+-         ctx->profile == AV_PROFILE_DNXHR_HQ) && avctx->pix_fmt != AV_PIX_FMT_YUV422P) {
+-        av_log(avctx, AV_LOG_ERROR,
+-               "pixel format is incompatible with DNxHR LB/SQ/HQ profile\n");
++    if (!((ctx->profile == AV_PROFILE_DNXHR_444 && avctx->pix_fmt == AV_PIX_FMT_YUV444P12) ||
++          (ctx->profile == AV_PROFILE_DNXHR_HQX && avctx->pix_fmt == AV_PIX_FMT_YUV422P12)) ||
++        avctx->mb_decision == FF_MB_DECISION_RD || (avctx->flags & AV_CODEC_FLAG_INTERLACED_DCT))
+         return AVERROR(EINVAL);
+-    }
++    ctx->bit_depth = 12;
+ 
+     ctx->is_444 = ctx->profile == AV_PROFILE_DNXHR_444;
+     avctx->profile = ctx->profile;
+@@ -429,10 +369,10 @@
+         ff_videodsp_init(&ctx->m.c.vdsp, ctx->bit_depth);
+ 
+     if (ctx->is_444 || ctx->profile == AV_PROFILE_DNXHR_HQX) {
+-        ctx->m.dct_quantize     = dnxhd_10bit_dct_quantize_444;
++        ctx->m.dct_quantize     = dnxhd_quantize12;
+         ctx->get_pixels_8x4_sym = dnxhd_10bit_get_pixels_8x4_sym;
+         ctx->block_width_l2     = 4;
+-    } else if (ctx->bit_depth == 10) {
++    } else if (ctx->bit_depth >= 10) {
+         ctx->m.dct_quantize     = dnxhd_10bit_dct_quantize;
+         ctx->get_pixels_8x4_sym = dnxhd_10bit_get_pixels_8x4_sym;
+         ctx->block_width_l2     = 4;
+@@ -538,10 +478,10 @@
+     AV_WB16(buf + 0x1a, avctx->width);  // SPL
+     AV_WB16(buf + 0x1d, avctx->height >> ctx->interlaced); // NAL
+ 
+-    buf[0x21] = ctx->bit_depth == 10 ? 0x58 : 0x38;
++    buf[0x21] = 0x78;
+     buf[0x22] = 0x88 + (ctx->interlaced << 2);
+     AV_WB32(buf + 0x28, ctx->cid); // CID
+-    buf[0x2c] = (!ctx->interlaced << 7) | (ctx->is_444 << 6) | (avctx->pix_fmt == AV_PIX_FMT_YUV444P10);
++    buf[0x2c] = (!ctx->interlaced << 7) | (ctx->is_444 << 6) | (avctx->pix_fmt == AV_PIX_FMT_YUV444P12);
+ 
+     buf[0x5f] = 0x01; // UDL
+ 
+@@ -616,7 +556,7 @@
+         if (level) {
+             if (level < 0) {
+                 level = (1 - 2 * level) * qscale * weight_matrix[i];
+-                if (ctx->bit_depth == 10) {
++                if (ctx->bit_depth >= 10) {
+                     if (weight_matrix[i] != 8)
+                         level += 8;
+                     level >>= 4;
+@@ -628,7 +568,7 @@
+                 level = -level;
+             } else {
+                 level = (2 * level + 1) * qscale * weight_matrix[i];
+-                if (ctx->bit_depth == 10) {
++                if (ctx->bit_depth >= 10) {
+                     if (weight_matrix[i] != 8)
+                         level += 8;
+                     level >>= 4;
+@@ -689,7 +629,7 @@
+     PixblockDSPContext *pdsp = &ctx->m.pdsp;
+     VideoDSPContext *vdsp = &ctx->m.c.vdsp;
+ 
+-    if (ctx->bit_depth != 10 && vdsp->emulated_edge_mc && ((mb_x << 4) + 16 > ctx->m.c.avctx->width ||
++    if (ctx->bit_depth < 10 && vdsp->emulated_edge_mc && ((mb_x << 4) + 16 > ctx->m.c.avctx->width ||
+                                                            (mb_y << 4) + 16 > ctx->m.c.avctx->height)) {
+         int y_w = ctx->m.c.avctx->width  - (mb_x << 4);
+         int y_h = ctx->m.c.avctx->height - (mb_y << 4);
+@@ -716,7 +656,7 @@
+         ptr_y = &ctx->edge_buf_y[0];
+         ptr_u = &ctx->edge_buf_uv[0][0];
+         ptr_v = &ctx->edge_buf_uv[1][0];
+-    } else if (ctx->bit_depth == 10 && vdsp->emulated_edge_mc && ((mb_x << 4) + 16 > ctx->m.c.avctx->width ||
++    } else if (ctx->bit_depth >= 10 && vdsp->emulated_edge_mc && ((mb_x << 4) + 16 > ctx->m.c.avctx->width ||
+                                                                   (mb_y << 4) + 16 > ctx->m.c.avctx->height)) {
+         int y_w = ctx->m.c.avctx->width  - (mb_x << 4);
+         int y_h = ctx->m.c.avctx->height - (mb_y << 4);
+@@ -824,7 +764,7 @@
+ 
+     ctx->m.last_dc[0] =
+     ctx->m.last_dc[1] =
+-    ctx->m.last_dc[2] = 1 << (ctx->bit_depth + 2);
++    ctx->m.last_dc[2] = 4096;
+ 
+     for (int mb_x = 0; mb_x < ctx->m.c.mb_width; mb_x++) {
+         unsigned mb = mb_y * ctx->m.c.mb_width + mb_x;
+@@ -882,14 +822,14 @@
+ 
+     ctx->m.last_dc[0] =
+     ctx->m.last_dc[1] =
+-    ctx->m.last_dc[2] = 1 << (ctx->bit_depth + 2);
++    ctx->m.last_dc[2] = 4096;
+     for (int mb_x = 0; mb_x < ctx->m.c.mb_width; mb_x++) {
+         unsigned mb = mb_y * ctx->m.c.mb_width + mb_x;
+         int qscale = ctx->mb_qscale[mb];
+         int i;
+ 
+         put_bits(pb, 11, qscale);
+-        put_bits(pb, 1, avctx->pix_fmt == AV_PIX_FMT_YUV444P10);
++        put_bits(pb, 1, avctx->pix_fmt == AV_PIX_FMT_YUV444P12);
+ 
+         dnxhd_get_blocks(ctx, mb_x, mb_y);
+ 
+@@ -976,8 +916,8 @@
+             // Macroblocks are 16x16 pixels, unlike DCT blocks which are 8x8.
+             for (i = 0; i < bh; ++i) {
+                 for (j = 0; j < bw; ++j) {
+-                    // Turn 16-bit pixels into 10-bit ones.
+-                    const int sample = (unsigned) pix[j] >> 6;
++                    // Turn 12-bit pixels into 10-bit ones.
++                    const int sample = (unsigned) pix[j] >> 2;
+                     sum   += sample;
+                     sqsum += sample * sample;
+                     // 2^10 * 2^10 * 16 * 16 = 2^28, which is less than INT_MAX
+@@ -1352,8 +1292,7 @@
+     .init           = dnxhd_encode_init,
+     FF_CODEC_ENCODE_CB(dnxhd_encode_picture),
+     .close          = dnxhd_encode_end,
+-    CODEC_PIXFMTS(AV_PIX_FMT_YUV422P, AV_PIX_FMT_YUV422P10,
+-                  AV_PIX_FMT_YUV444P10, AV_PIX_FMT_GBRP10),
++    CODEC_PIXFMTS(AV_PIX_FMT_YUV422P12, AV_PIX_FMT_YUV444P12),
+     .color_ranges   = AVCOL_RANGE_MPEG,
+     .p.priv_class   = &dnxhd_class,
+     .defaults       = dnxhd_defaults,
+--- a/libavcodec/proresenc_kostya.c
++++ b/libavcodec/proresenc_kostya.c
+@@ -137,10 +137,10 @@
+         memcpy(blocks, src, copy_w * sizeof(*src));
+         if (abits == 8)
+             for (j = 0; j < copy_w; j++)
+-                blocks[j] >>= 2;
++                blocks[j] >>= 4;
+         else
+             for (j = 0; j < copy_w; j++)
+-                blocks[j] = (blocks[j] << 6) | (blocks[j] >> 4);
++                blocks[j] = (blocks[j] << 4) | (blocks[j] >> 8);
+         for (j = copy_w; j < slice_width; j++)
+             blocks[j] = blocks[copy_w - 1];
+         blocks += slice_width;
+@@ -911,6 +911,8 @@
+     return 0;
+ }
+ 
++#include "rudra12.h"
++
+ static void prores_fdct(FDCTDSPContext *fdsp, const uint16_t *src,
+                         ptrdiff_t linesize, int16_t *block)
+ {
+@@ -922,7 +924,7 @@
+             block[y * 8 + x] = tsrc[x];
+         tsrc += linesize >> 1;
+     }
+-    fdsp->fdct(block);
++    rudra_fdct12(block);
+ }
+ 
+ static av_cold int encode_init(AVCodecContext *avctx)
+@@ -934,6 +936,7 @@
+     if (err < 0)
+         return err;
+ 
++    if (ctx->profile != 5) return AVERROR(EINVAL);
+     ctx->fdct      = prores_fdct;
+     ff_fdctdsp_init(&ctx->fdsp, avctx);
+ 
+@@ -1030,7 +1033,7 @@
+     FF_CODEC_ENCODE_CB(encode_frame),
+     .p.capabilities = AV_CODEC_CAP_SLICE_THREADS | AV_CODEC_CAP_FRAME_THREADS |
+                       AV_CODEC_CAP_ENCODER_REORDERED_OPAQUE,
+-    CODEC_PIXFMTS(AV_PIX_FMT_YUV422P10, AV_PIX_FMT_YUV444P10, AV_PIX_FMT_YUVA444P10),
++    CODEC_PIXFMTS(AV_PIX_FMT_YUV444P12, AV_PIX_FMT_YUVA444P12),
+     .color_ranges   = AVCOL_RANGE_MPEG,
+     .p.priv_class   = &proresenc_class,
+     .p.profiles     = NULL_IF_CONFIG_SMALL(ff_prores_profiles),
+--- a/libavcodec/proresenc_kostya_common.c
++++ b/libavcodec/proresenc_kostya_common.c
+@@ -171,7 +171,7 @@
+     int mps, i, j, min_quant;
+     int interlaced = !!(avctx->flags & AV_CODEC_FLAG_INTERLACED_DCT);
+ 
+-    avctx->bits_per_raw_sample = 10;
++    avctx->bits_per_raw_sample = 12;
+ 
+     ctx->scantable = interlaced ? ff_prores_interlaced_scan
+                                 : ff_prores_progressive_scan;
+--- a/libavcodec/rudra12.h
++++ b/libavcodec/rudra12.h
+@@ -0,0 +1,30 @@
++// RUDRA experimental FFmpeg modifications, LGPL-2.1-or-later.
++// Orthonormal 8x8 transform. Keep full input precision through both passes.
++static void rudra_fdct12(int16_t *block)
++{
++    static const double basis[8][8] = {
++        { 0.3535533905932738, 0.3535533905932738, 0.3535533905932738, 0.3535533905932738, 0.3535533905932738, 0.3535533905932738, 0.3535533905932738, 0.3535533905932738 },
++        { 0.4903926402016152, 0.4157348061512726, 0.2777851165098011, 0.0975451610080642, -0.0975451610080641, -0.2777851165098010, -0.4157348061512727, -0.4903926402016152 },
++        { 0.4619397662556434, 0.1913417161825449, -0.1913417161825449, -0.4619397662556434, -0.4619397662556434, -0.1913417161825452, 0.1913417161825450, 0.4619397662556433 },
++        { 0.4157348061512726, -0.0975451610080641, -0.4903926402016152, -0.2777851165098011, 0.2777851165098009, 0.4903926402016153, 0.0975451610080640, -0.4157348061512721 },
++        { 0.3535533905932738, -0.3535533905932737, -0.3535533905932738, 0.3535533905932737, 0.3535533905932738, -0.3535533905932733, -0.3535533905932736, 0.3535533905932733 },
++        { 0.2777851165098011, -0.4903926402016152, 0.0975451610080642, 0.4157348061512727, -0.4157348061512726, -0.0975451610080649, 0.4903926402016152, -0.2777851165098008 },
++        { 0.1913417161825449, -0.4619397662556434, 0.4619397662556433, -0.1913417161825449, -0.1913417161825453, 0.4619397662556437, -0.4619397662556435, 0.1913417161825431 },
++        { 0.0975451610080642, -0.2777851165098011, 0.4157348061512727, -0.4903926402016153, 0.4903926402016152, -0.4157348061512720, 0.2777851165098022, -0.0975451610080625 },
++    };
++    double tmp[64];
++    for (int y = 0; y < 8; ++y)
++        for (int u = 0; u < 8; ++u) {
++            double sum = 0;
++            for (int x = 0; x < 8; ++x)
++                sum += basis[u][x] * block[y*8+x];
++            tmp[y*8+u] = sum;
++        }
++    for (int v = 0; v < 8; ++v)
++        for (int u = 0; u < 8; ++u) {
++            double sum = 0;
++            for (int y = 0; y < 8; ++y)
++                sum += basis[v][y] * tmp[y*8+u];
++            block[v*8+u] = av_clip_int16(lrint(sum));
++        }
++}
+--- a/libavformat/mxfenc.c
++++ b/libavformat/mxfenc.c
+@@ -1309,7 +1309,9 @@
+     mxf_write_local_tag(s, 4, 0x3209);
+     avio_wb32(pb, display_width);
+ 
+-    if (st->codecpar->height == 608) // PAL + VBI
++    if (sc->cid >= 1270) // DNxHR always carries the full progressive raster here.
++        display_height = st->codecpar->height;
++    else if (st->codecpar->height == 608) // PAL + VBI
+         display_height = 576;
+     else if (st->codecpar->height == 512)  // NTSC + VBI
+         display_height = 486;
+@@ -1418,9 +1420,9 @@
+     // video line map
+     switch (st->codecpar->height) {
+     case  576: f1 = 23; f2 = st->codecpar->codec_id == AV_CODEC_ID_DVVIDEO ? 335 : 336; break;
+-    case  608: f1 =  7; f2 = 320; break;
++    case  608: if (sc->cid >= 1270) { f1 = f2 = 0; break; } f1 =  7; f2 = 320; break;
+     case  480: f1 = 20; f2 = st->codecpar->codec_id == AV_CODEC_ID_DVVIDEO ? 285 : 283; break;
+-    case  512: f1 =  7; f2 = 270; break;
++    case  512: if (sc->cid >= 1270) { f1 = f2 = 0; break; } f1 =  7; f2 = 270; break;
+     case  720: f1 = 26; f2 =   0; break; // progressive
+     case 1080: f1 = 21; f2 = 584; break;
+     default:   f1 =  0; f2 =   0; break;
+@@ -2389,7 +2391,7 @@
+ 
+     sc->frame_size = pkt->size;
+ 
+-    if (sc->cid == 1270 || sc->cid == 1256)
++    if ((sc->cid == 1270 && st->codecpar->format != AV_PIX_FMT_YUV444P12) || sc->cid == 1256)
+         sc->picture_descriptor_key = &mxf_rgba_descriptor_key;
+ 
+     return 1;

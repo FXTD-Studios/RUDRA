@@ -291,6 +291,19 @@ std::vector<BatchPreset> batch_builtin_presets() {
     add("HDR10 MP4 (HEVC), PQ 1000 nits", [](DeliverChoice& c) {
         c.output = "movie"; c.codec = "hevc10"; c.bits = 10; c.encoding = "pq"; c.pq_peak = 1000; });
     add("DPX 10-bit, LogC4", [](DeliverChoice& c) { c.image = "dpx10"; c.encoding = "logc4"; });
+    add("DPX 12-bit, LogC4", [](DeliverChoice& c) { c.image = "dpx12"; c.encoding = "logc4"; });
+    add("DPX 16-bit, LogC4", [](DeliverChoice& c) { c.image = "dpx16"; c.encoding = "logc4"; });
+    add("TIFF 16-bit, LogC4", [](DeliverChoice& c) { c.image = "tiff16"; c.encoding = "logc4"; });
+    add("DNxHR HQX 10-bit MXF, LogC4", [](DeliverChoice& c) { c.output = "movie"; c.codec = "dnxhr_hqx"; });
+    add("DNxHR 444 10-bit MXF, LogC4", [](DeliverChoice& c) { c.output = "movie"; c.codec = "dnxhr_444"; });
+    if (movie12_available()) {
+        add("ProRes 4444 XQ 12-bit, PQ 1000 nits (experimental)", [](DeliverChoice& c) {
+            c.output = "movie"; c.codec = "prores4444xq"; c.bits = 12; c.encoding = "pq"; });
+        add("DNxHR HQX 12-bit MXF, LogC4 (experimental)", [](DeliverChoice& c) {
+            c.output = "movie"; c.codec = "dnxhr_hqx"; c.bits = 12; });
+        add("DNxHR 444 12-bit MXF, LogC4 (experimental)", [](DeliverChoice& c) {
+            c.output = "movie"; c.codec = "dnxhr_444"; c.bits = 12; });
+    }
     return v;
 }
 
@@ -411,8 +424,8 @@ QString batch_output_text(const BatchJob& j) {
         t = grade.value("container").toString() == "linear" ? QStringLiteral("Linear Rec.2020 EXR, float32")
                                                             : QStringLiteral("ACES 2065-1 EXR, float32");
     } else if (t.isEmpty() || c.output != "movie") {
-        if (c.image == "dpx10")
-            t = QStringLiteral("DPX 10-bit, ") + deliver_encoding_words(c);
+        if (c.encoded_image())
+            t = c.image_label() + ", " + deliver_encoding_words(c);
         else
             t = (c.gamut == "acescg" ? QStringLiteral("ACEScg EXR, ") : QStringLiteral("ACES 2065-1 EXR, ")) +
                 (c.image == "exr16" ? QStringLiteral("half") : QStringLiteral("float32"));
@@ -443,6 +456,11 @@ QJsonObject batch_request(const BatchJob& j, QString* why) {
         return QJsonObject{};
     };
     if (j.render_dir.trimmed().isEmpty()) return refuse(QStringLiteral("No render folder."));
+    if (j.choice.output == "movie" && j.choice.bits == 12) {
+        if (j.analytic || !j.choice.supports_movie12())
+            return refuse(QStringLiteral("12-bit movies require learned ACES and ProRes XQ or DNxHR."));
+        if (!movie12_available()) return refuse(QStringLiteral("12-bit export needs rudra-12."));
+    }
     QString name = batch_clean_name(j.name);
     if (name.isEmpty()) name = batch_clean_name(j.shot.title);
     if (name.isEmpty()) name = QStringLiteral("master");

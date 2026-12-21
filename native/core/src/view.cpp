@@ -120,9 +120,31 @@ std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr, float white_nits) 
     return out;
 }
 
+// Match display.frag's strict pixel-centre comparison, including odd widths.
+int wipe_column(int width, double wipe) {
+    int x = 0;
+    while (x < width && (float(x) + 0.5f) / float(width) < float(wipe)) ++x;
+    return x;
+}
+
 std::vector<float> view_sdr_light(const SdrImage* sdr, const ViewParams& p) {
     if (!sdr) return {};
-    if (p.sdr_as_graded) return sdr_graded_light_rgba(sdr, p.sdr_graded_nits);
+    if (!p.mixed_sdr())
+        return p.sdr_as_graded ? sdr_graded_light_rgba(sdr, p.sdr_graded_nits)
+                               : sdr_reading_light(sdr, p, SdrReading::Curve);
+    auto left = sdr_reading_light(sdr, p, p.sdr_readings[0]);
+    const auto right = sdr_reading_light(sdr, p, p.sdr_readings[1]);
+    const int stride = sdr->width() * 4;
+    const int split = wipe_column(sdr->width(), p.wipe) * 4;
+    for (std::size_t i = 0; i < left.size(); i += stride)
+        std::copy_n(right.data() + i + split, stride - split, left.data() + i + split);
+    return left;
+}
+
+std::vector<float> sdr_reading_light(const SdrImage* sdr, const ViewParams& p, SdrReading reading) {
+    if (!sdr) return {};
+    if (reading != SdrReading::Curve)
+        return sdr_graded_light_rgba(sdr, reading == SdrReading::Placed203 ? kSdrPlacedNits : kSdrGradedNits);
     if (p.original && p.original->cpu) return sdr_light_through(*sdr, *p.original, p.source);
     return sdr_light_rgba(sdr, p.anchor_knots);
 }

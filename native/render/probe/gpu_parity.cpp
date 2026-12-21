@@ -598,12 +598,18 @@ int main(int argc, char** argv) {
     out << "Static hold (hold.frag), against core ShadowSmoother::hold_pixels\n";
     QJsonArray jhold;
     // 1.5 row 20: as shipped, then with bright still pixels held too (bright_still_hold).
-    for (const bool bright : {false, true}) {
-        trace(bright ? "static hold, bright still pixels too" : "static hold");
-        out << (bright ? "  bright still pixels held too (1.5 row 20)\n" : "  as shipped\n");
-        const hold_case::Shot shot = hold_case::make_shot();
-        const std::vector<PlanarBuffer> want = hold_case::reference(shot, hold_case::kRetention, bright);
-        auto got = (*gpu)->hold_sequence(shot.sdr, shot.hdr, hold_case::kRetention, bright);
+    for (int mode = 0; mode < 3; ++mode) {
+        const bool bright = mode == 1, adaptive = mode == 2;
+        if (adaptive) {
+            trace("adaptive hold, Rec.709");
+            out << "  adaptive hold, Rec.709\n";
+        } else {
+            trace(bright ? "static hold, bright still pixels too" : "static hold");
+            out << (bright ? "  bright still pixels held too (1.5 row 20)\n" : "  as shipped\n");
+        }
+        const hold_case::Shot shot = hold_case::make_shot(adaptive);
+        const std::vector<PlanarBuffer> want = hold_case::reference(shot, hold_case::kRetention, bright, adaptive);
+        auto got = (*gpu)->hold_sequence(shot.sdr, shot.hdr, hold_case::kRetention, bright, adaptive);
         if (!got) {
             out << "rudra-gpu-parity: " << QString::fromStdString(got.error().message) << "\n";
             return 2;
@@ -618,12 +624,17 @@ int main(int argc, char** argv) {
                     const double d = std::abs(g - w);
                     worst_abs = std::max(worst_abs, d);
                     worst_rel = std::max(worst_rel, d / std::max(std::abs(w), 1e-30));
-                    if (!(d <= kAtol + kRtol * std::abs(w))) ok = false;
+                    if (!(d <= kAtol + kRtol * std::abs(w))) {
+                        if (ok) out << "  first hold mismatch at x=" << int(i % want[f].width())
+                                    << " y=" << int(i / want[f].width()) << " channel=" << c
+                                    << " GPU=" << g << " CPU=" << w << "\n";
+                        ok = false;
+                    }
                 }
             hold_ok = hold_ok && ok;
             out << QString("  frame %1  max rel %2  max |d| %3  %4\n").arg(f).arg(worst_rel, 0, 'e', 2)
                        .arg(worst_abs, 0, 'e', 2).arg(ok ? "pass" : "FAIL");
-            jhold.append(QJsonObject{{"frame", int(f)}, {"bright_still", bright}, {"max_rel", worst_rel}, {"max_abs", worst_abs}, {"pass", ok}});
+            jhold.append(QJsonObject{{"frame", int(f)}, {"bright_still", bright}, {"adaptive", adaptive}, {"max_rel", worst_rel}, {"max_abs", worst_abs}, {"pass", ok}});
         }
         all = all && hold_ok;
         out << "  bound: " << kAtol << " + " << kRtol << " |ref|, network units\n";

@@ -63,6 +63,8 @@ struct RegionOverlayGate {
     bool operator==(const RegionOverlayGate&) const = default;
 };
 
+enum class SdrReading { Curve, Graded100, Placed203 };
+
 struct ViewParams {
     ViewMode mode = ViewMode::Image;
     double display_nits = 203.0;     // the view peak: exposure to it, then clip
@@ -139,12 +141,18 @@ struct ViewParams {
     std::shared_ptr<const OcioViewTransform> ocio;
     // 1.5 Step 18 (2 Dec 2026): the Sdr source as it was graded: its codes through BT.1886 (gamma 2.4, black 0)
     // with the white at kSdrGradedNits, Rec.709, no anchor and no input transform (sdr_graded_light_rgba). Off:
-    // the plate as light at the SDR white (203 nits), as before. One SDR reading at a time: every Sdr side shows it.
+    // the plate as light at the SDR white (203 nits), as before. Mixed SDR wipes use sdr_readings below.
     bool sdr_as_graded = false;
     // 1.5 (10 Dec 2026): that reading's white. kSdrGradedNits (100) is the SDR as graded; kSdrPlacedNits (203) is the
     // same plain SDR placed where HDR puts diffuse white (ITU-R BT.2408), so its mid-tones meet RUDRA's and only
     // what lies above SDR white differs: the client's comparison.
     float sdr_graded_nits = 100.0f;
+    // Only a wipe comparing two different SDR readings needs two light fields.
+    std::array<SdrReading, 2> sdr_readings{};
+    bool mixed_sdr() const {
+        return wipe >= 0 && wipe_left == ViewSource::Sdr && wipe_right == ViewSource::Sdr &&
+               sdr_readings[0] != sdr_readings[1];
+    }
     // The original SDR through an input transform (the Sdr source, everywhere it is
     // read); null: the Source picker's reading (sdr_light_rgba).
     std::shared_ptr<const OcioInputTransform> original;
@@ -227,6 +235,8 @@ inline bool view_needs_sdr_light(const ViewParams& p) noexcept {
 // with `p.original` its codes through that input transform (sdr_light_through), or with
 // `p.sdr_as_graded` the SDR as it was graded (sdr_graded_light_rgba), which wins over both.
 std::vector<float> view_sdr_light(const SdrImage* sdr, const ViewParams& p);
+std::vector<float> sdr_reading_light(const SdrImage* sdr, const ViewParams& p, SdrReading reading);
+int wipe_column(int width, double wipe);
 inline constexpr float kMaskTintMix = 0.35f;
 
 // A view with the SDR target, for tools and tests: the positional form of

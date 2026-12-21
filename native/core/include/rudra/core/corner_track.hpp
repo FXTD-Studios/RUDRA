@@ -116,4 +116,10 @@ std::optional<Homography> ransac_homography(const std::vector<Point2f>& src, con
 // The whole of H_feat: corners of `a`, tracked into `b` and back, and the homography a -> b.
 std::optional<Homography> corner_homography(const Grey8& a, const Grey8& b, const CornerTrackOptions& o = {});
 
+std::optional<Homography> region_homography(const Grey8& a, const Grey8& b, const std::vector<float>& region);
+
+struct ReflectionWindow;
+// Follow texture inside the artist's window. Leave it untouched if the fit is unreliable.
+bool track_reflection_window(const Grey8& from, const Grey8& to, ReflectionWindow& window);
+
 }  // namespace rudra

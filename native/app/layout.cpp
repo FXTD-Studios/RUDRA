@@ -970,7 +970,26 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
     vbox->addWidget(viewer_stack_, 1);
     {   // 1.5 final (second design audit): the viewer's pill, centred under the picture (a widget cannot float over
         // the viewer's own swapchain window on every platform, so it sits on the surround, just below).
-        auto* pill_row = new QWidget(viewer_box);
+        class PillRow final : public QWidget {
+        public:
+            using QWidget::QWidget;
+            QLabel* exposure = nullptr;
+            QWidget* pill = nullptr;
+            bool compact = false;
+            void resizeEvent(QResizeEvent* e) override {
+                QWidget::resizeEvent(e);
+                // The numeric EV readout stays visible when the scopes narrow the viewer.
+                if (exposure) exposure->setVisible(width() >= 530);
+                if (pill && compact != (width() < 475)) {
+                    compact = width() < 475;
+                    pill->setStyleSheet(compact
+                        ? QStringLiteral("QPushButton[role=pill-mode] { padding: 0 5px; } "
+                                         "QPushButton#pillMore, QPushButton#pillEvReset { padding: 0; }")
+                        : QStringLiteral("QPushButton#pillEvReset { padding: 0; }"));
+                }
+            }
+        };
+        auto* pill_row = new PillRow(viewer_box);
         pill_row->setObjectName("viewerPillRow");
         auto* pr = new QHBoxLayout(pill_row);
         pr->setContentsMargins(0, 8, 0, 10);
@@ -978,6 +997,7 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         viewer_pill_ = new QWidget(pill_row);
         viewer_pill_->setObjectName("viewerPill");
         viewer_pill_->setAttribute(Qt::WA_StyledBackground, true);
+        viewer_pill_->setStyleSheet(QStringLiteral("QPushButton#pillEvReset { padding: 0; }"));
         auto* ph = new QHBoxLayout(viewer_pill_);
         ph->setContentsMargins(5, 5, 5, 5);
         ph->setSpacing(4);
@@ -1008,12 +1028,16 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         ph->addWidget(sep);
         ph->addSpacing(4);
         auto* ev_word = new QLabel(QStringLiteral("Exposure"), viewer_pill_);
+        pill_row->pill = viewer_pill_;
+        pill_row->exposure = ev_word;
         ev_word->setProperty("role", "pill-word");
         ph->addWidget(ev_word);
         pill_ev_ = new QSlider(Qt::Horizontal, viewer_pill_);
         pill_ev_->setObjectName("pillEv");
         pill_ev_->setRange(-60, 60);   // tenths of a stop
-        pill_ev_->setFixedWidth(120);
+        pill_ev_->setMinimumWidth(48);
+        pill_ev_->setMaximumWidth(120);
+        pill_ev_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
         pill_ev_->setFocusPolicy(Qt::NoFocus);
         pill_ev_->setToolTip(QStringLiteral("View exposure, only what you see: never in the master (Alt+[ and Alt+], Alt+0 resets). "
                                             "Double-click the value for 0"));
@@ -1049,7 +1073,7 @@ QWidget* MainWindow::build_centre(bool with_viewer) {
         pill_scopes_->setToolTip(QStringLiteral("Waveform, histogram, vectorscope and RGB parade beside the viewer (S)"));
         connect(pill_scopes_, &QPushButton::clicked, this, [this] { run("scopes"); });
         ph->addWidget(pill_scopes_);
-        pill_more_ = new QPushButton(QStringLiteral("\u22ef"), viewer_pill_);
+        pill_more_ = new QPushButton(QStringLiteral("…"), viewer_pill_);
         pill_more_->setObjectName("pillMore");
         pill_more_->setProperty("role", "pill-mode");
         pill_more_->setCheckable(true);
@@ -2234,6 +2258,9 @@ QWidget* MainWindow::build_right_rail() {
             fv->addWidget(label(key, {}, "note", w));
             control->setParent(w);
             control->setToolTip(QString::fromUtf8(tip));
+            // A long popup item must never widen the fixed inspector beyond its viewport.
+            if (auto* combo = qobject_cast<QComboBox*>(control))
+                combo->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             fv->addWidget(control);
             kcv->addWidget(w);
         };
@@ -2288,15 +2315,18 @@ QWidget* MainWindow::build_right_rail() {
             connect(use, &QPushButton::clicked, this, [this] { set_deliver("source", "analytic"); });
             kcv->addWidget(use);
         }
-        auto* out = new Seg("deliverOutput", {{"still", "Still"}, {"sequence", "Sequence"}, {"movie", "MOV"}});
+        auto* out = new Seg("deliverOutput", {{"still", "Still"}, {"sequence", "Sequence"}, {"movie", "Movie"}});
         out->clicked = [this](const QString& k) { set_deliver("output", k); };
         field("Output", out, "deliverOutputRow",
-              "Still: the frame on screen. Sequence: every loaded frame, one file each. MOV: one QuickTime movie");
+              "Still: the frame on screen. Sequence: every loaded frame, one file each. Movie: one MOV, MP4 or MXF file");
         auto* image = new QComboBox;
         image->setObjectName("deliverImage");
         image->addItem("EXR · 32-bit float", "exr32");
         image->addItem("EXR · 16-bit half", "exr16");
         image->addItem("DPX · 10-bit", "dpx10");
+        image->addItem("DPX · 12-bit", "dpx12");
+        image->addItem("DPX · 16-bit", "dpx16");
+        image->addItem("TIFF · 16-bit", "tiff16");
         connect(image, &QComboBox::activated, this, [this, image](int i) { set_deliver("image", image->itemData(i).toString()); });
         field("Format", image, "deliverImageRow", "The file type of a still or a sequence");
         // 12 Nov 2026: short names (four long ones were cut off in the column); the full ones in the tips.
@@ -2308,23 +2338,26 @@ QWidget* MainWindow::build_right_rail() {
         gamut->button("rec709")->setToolTip("Rec.709, linear");
         field("Colour", gamut, "deliverGamutRow",
               "The EXR's primaries: ACES 2065-1 (AP0, the archive and interchange master) or ACEScg (AP1, for compositing)");
-        auto* bits = new Seg("deliverBits", {{"10", "10-bit"}, {"16", "16-bit"}});
+        auto* bits = new Seg("deliverBits", {{"10", "10-bit"}, {"12", "12-bit"}, {"16", "16-bit"}});
+        bits->button("12")->setToolTip("Experimental 12-bit export. ProRes XQ supports straight alpha. DNxHR carries colour only.");
         bits->clicked = [this](const QString& k) { set_deliver("bits", k); };
         field("Bit depth", bits, "deliverBitsRow",
-              "10-bit: ProRes. 16-bit: uncompressed RGB QuickTime, 'b48r' (lossless, 6 bytes a pixel a frame)");
+              "10-bit ProRes, HEVC or DNxHR. 12-bit XQ or DNxHR where available. 16-bit uncompressed RGB QuickTime.");
         auto* codec = new QComboBox;
         codec->setObjectName("deliverCodec");
         codec->addItem("ProRes 422 HQ \u00b7 10-bit 4:2:2", "prores422hq");
-        codec->addItem("ProRes 4444 \u00b7 4:4:4 (12-bit)", "prores4444");
-        codec->addItem("ProRes 4444 XQ \u00b7 4:4:4 (12-bit, highest rate)", "prores4444xq");
-        codec->addItem("HEVC HDR10 \u00b7 Main 10 MP4 (PQ, metadata in the file)", "hevc10");
+        codec->addItem("ProRes 4444 \u00b7 4:4:4 (10-bit input)", "prores4444");
+        codec->addItem("ProRes 4444 XQ \u00b7 10-bit 4:4:4", "prores4444xq");
+        codec->addItem("HEVC HDR10 \u00b7 Main 10 MP4", "hevc10");
+        codec->addItem("DNxHR HQX · 10-bit 4:2:2 MXF OP1a", "dnxhr_hqx");
+        codec->addItem("DNxHR 444 · 10-bit 4:4:4 MXF OP1a", "dnxhr_444");
         connect(codec, &QComboBox::activated, this, [this, codec](int i) { set_deliver("codec", codec->itemData(i).toString()); });
         field("Codec", codec, "deliverCodecRow",
-              "ProRes 422 HQ is 10-bit 4:2:2 (review, editorial); ProRes 4444 / 4444 XQ keep full chroma and store up "
-              "to 12 bits (XQ: the HDR master rate). HEVC HDR10: a Main 10 MP4 with the measured MaxCLL / MaxFALL and "
-              "the P3 D65 1000-nit mastering display in the file (the learned model, PQ)");
+              "ProRes writes MOV. DNxHR writes MXF OP1a. HEVC HDR10 writes Main 10 MP4 with measured MaxCLL and MaxFALL.");
         auto* enc = new Seg("deliverEncoding",
                             {{"logc4", "LogC4"}, {"acescct", "ACEScct"}, {"pq", "PQ"}, {"hlg", "HLG"}, {"sdr", "SDR"}});
+        // Keep all five encoding labels inside the 320 px inspector, including its scrollbar.
+        enc->setStyleSheet(QStringLiteral("QWidget#deliverEncoding QPushButton { padding: 4px 6px; }"));
         enc->clicked = [this](const QString& k) { set_deliver("encoding", k); };
         enc->button("logc4")->setToolTip("ARRI LogC4 in ARRI Wide Gamut 4: the scene-linear master, no peak or knee");
         enc->button("acescct")->setToolTip("ACEScct in ACES AP1: the scene-linear master, no peak or knee");

@@ -9,7 +9,7 @@ This joins them up.
 
 Four targets, because they answer four different questions:
 
-  prores4444   12-bit, Rec.2020 linear-light or PQ. The finishing format. Big.
+  prores4444   10-bit encoder input, Rec.2020 PQ, full chroma.
   prores422hq  10-bit. The review format: same picture, a third of the size.
   hdr10        HEVC Main10 PQ with static metadata, the mastering display and
                MaxCLL/MaxFALL written into the stream. The delivery format.
@@ -65,8 +65,8 @@ TARGETS: dict[str, Target] = {
     "prores4444": Target(
         "prores4444",
         ["-c:v", "prores_ks", "-profile:v", "4444", "-qscale:v", "5"],
-        "yuv444p12le", ".mov", "pq",
-        "12-bit ProRes 4444, Rec.2020 PQ. The finishing format."),
+        "yuv444p10le", ".mov", "pq",
+        "ProRes 4444, 10-bit input, Rec.2020 PQ."),
     "prores422hq": Target(
         "prores422hq",
         ["-c:v", "prores_ks", "-profile:v", "3", "-qscale:v", "9"],

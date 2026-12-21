@@ -23,5 +23,106 @@
     "date": "2026-12-19T22:35+02:00",
     "what": "While testing this tool, 1 s of the 240 s excerpt was rendered at UHD (not scored) and 0.5 s (30 frames) at HD was rendered and scored: shipped HDR10 p95 0.155 (FAIL), HLG QP1 p95 0.121 (FAIL) at 154 Mbit/s against level 4.1's 50 Mbit/s. That excerpt is replaced by one starting at 330 s, not looked at; nothing else changes.",
     "inputs": "three 5 s excerpts starting at 60, 330 and 480 s"
+  },
+  "amendment_2": {
+    "date": "2026-12-21",
+    "scope": "Source preparation correction and exact RC1 verification only. Preserve all previous files and results as the 299-frame series. No change to defaults or thresholds.",
+    "inputs": "In a separate directory use the registered 60, 330 and 480 second input seeks, take the first 300 consecutive decoded frames with no frame synthesis, rebase timestamps to zero at 60000/1001. Duration is 5.005 seconds. Verify HD and UHD frame count, timing and lossless content against direct extraction. Do not mix old and new scores. Direct comparison found output-only color tags altered untagged source pixels in the first preparation trial. Before rendering, assign the known BT.709 limited interpretation with setparams before scaling. Verify UHD against direct decode and HD against explicit same-matrix Lanczos scaling."
+  },
+  "amendment_3": {
+    "date": "2026-12-21",
+    "scope": "Exploratory 300-frame corrected HD source series only. Development screen on first excerpt m060_hd, then m480_hd and m330_hd. Preserve original QP1 failures. No native default, benchmark or promotion.",
+    "comparison": "Use the RC1 FFV1 PQ16 master as a common high-precision proxy, invert the HLG OOTF at 1000 nits for HLG only. Compare moving vs fixed phase TPDF (frame index vs 0, one 10-bit limited code, shared RGB noise) with medium CRF12. Also test fixed phase slow CRF1, psy-rd and psy-rdoq off, level 4.1 high tier, VBV 38000/10000 kbit with headroom for 50 Mbit/s peak. CRF is a separate candidate from constant QP. All trials are proxy-only and must be repeated on the exact native path before adoption.",
+    "decision": "Use the original G03 thresholds, tag, packet, decode and frame checks for each encode. Reject if any measured export exceeds 0.10 stop or bitrate/level limits. Unmeasured is not a pass. Require motion, banding and fixed-pattern checks before any further qualification."
+  },
+  "amendment_4": {
+    "scope": "Diagnostic only on corrected m480_hd, no default changes.",
+    "comparison": "Reproduce the two native scores with the original mask. Round-trip the common PQ16 master through the same transfer and zscale conversions without dither or HEVC at 420p10, 444p10 and 444p16. Preserve all 300 frames and the original flicker measure. Proxy estimates do not qualify delivery."
+  },
+  "amendment_5": {
+    "scope": "Diagnostic on m480_hd only. No defaults or promotion.",
+    "comparison": "Reproduce amendment 4 undithered 420p10 support and p95, encode the identical YUV bytes through amendment 3 medium CRF12 and capped slow CRF1. Verify decoded timing, tags, flicker, packet rates and level on all 300 frames. Original limits unchanged. Any subsequent candidate needs banding and motion controls plus full native testing."
+  },
+  "amendment_6": {
+    "date": "2026-12-21",
+    "scope": "Offline diagnostic on m480_hd, corrected native 300-frame PQ16 master. Use the same verified undithered YUV feed as amendment 5. No production changes.",
+    "comparison": "Test medium CRF 8, no psycho-visual bias, AQ, cuTree, SAO or frame-type QP offsets. Compare normal GOP, no B frames, and no B frames with CU lossless enabled. Limit VBV to 38000/10000 kbit and level 4.1. Check both transfers. Report native default and plain CRF12 as controls. Do not promote a proxy.",
+    "decision": "Reject any arm over 0.10 stop, 50 Mbit/s or level 4.1. For a surviving arm require suppression count and p95 motion residual no higher than native and plain controls using paired delivery definitions. No adjustment of limits."
+  },
+  "amendment_7": {
+    "date": "2026-12-21",
+    "scope": "Lossless diagnostic ceiling on m480_hd only. No promotion or production changes.",
+    "comparison": "Encode the same 300-frame amendment 5 undithered YUV420p10 through x265 medium lossless. Require identical SHA256 on full decoded raw YUV, original tags and count, agreement with uncompressed score and report level and rate. Does not relax the 50 Mbit/s or Main 10 requirements for delivery."
+  },
+  "amendment_8": {
+    "date": "2026-12-21",
+    "scope": "m480_hd only. Diagnostic on the hash-verified undithered amendment 7 streams. No default changes.",
+    "comparison": "At medium preset, cap CRF 0 at 38000/10000 kbit, High tier 4.1. Compare default AQ, AQ3 dark bias and disabled AQ with no CU tree and no psy. Test both transfers. Recheck YUV hash, frames and tags.",
+    "decision": "Reject any paired arm above 0.10 stop or 50 Mbit/s or level 4.1. A survivor needs motion suppression, residual and precision checks against default, all clips and native verification."
+  },
+  "amendment_9": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic on corrected m480_hd. No threshold change.",
+    "comparison": "Partition the registered native, plain CRF12, capped uniform and lossless scores by current master luminance. Preserve original eligibility. Count moving pairs above 0.10 stop suppressed to <=0.10, compute p95 absolute signed motion error at 0.001 stop resolution. Require matching still support and p95."
+  },
+  "amendment_10": {
+    "date": "2026-12-21",
+    "scope": "Offline m480_hd only, no change to release criteria.",
+    "comparison": "For each transfer replace just Y or just Cb/Cr in decoded plain_tagged with corresponding verified exact planes. Require both control scores and support to match, score hybrids on identical masks. Diagnostic only."
+  },
+  "amendment_11": {
+    "date": "2026-12-21",
+    "scope": "Corrected m480_hd matched diagnostic only. Original release criteria retained.",
+    "comparison": "Evaluate x265 tune grain for temporal QP stability using amendment 7 exact inputs, medium CRF12, 38000/10000 kbit VBV and level 4.1 High tier enabled. Test both transfers. Require stable support, p95 <=0.10, level <=4.1 and peak <=50 Mbit/s, no increased suppression or p95 motion error versus both native and plain_tagged. A survivor would still need native and full-panel checks."
+  },
+  "amendment_12": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic only on m480_hd. Test if luma flicker persists with another encoder. No adoption or change of defaults.",
+    "comparison": "Verify exact feed and round-trip P010 bytes, NVENC p7 HQ multipass fullres 32-frame lookahead, VBR CQ10 and CQ1 with 38000/10000 kbit VBV, Main 10 High tier 4.1. Both transfers. Apply original limits. Require no increase in motion suppression or p95 motion error vs native and plain_tagged for survivors. Full native tags, metadata and all excerpts required before qualification."
+  },
+  "amendment_13": {
+    "date": "2026-12-21",
+    "scope": "Encoder budget diagnostic only on corrected m480_hd. Neutral images cannot be accepted as deliveries.",
+    "comparison": "Replace Cb and Cr by 512 and encode the verified exact Y plane using medium x265 lossless. Verify decoded Y bytes and neutral chroma, tags, and timing. Report mean and peak versus the 50 Mbit/s ceiling and full-color lossless control. This is not a theoretical bound."
+  },
+  "amendment_14": {
+    "date": "2026-12-21",
+    "scope": "Development proxy m480_hd. No change to shipping settings.",
+    "comparison": "Medium x265 10-bit internal CQP -6, no psy, no frame type offsets. Require confirmation of active negative average QP from logs. No VBV since constant QP bypasses it. Compare decoded still p95, support, motion suppression and motion error vs native and plain_tagged controls in both transfers. Reject above 0.10 stop, 50 Mbit/s, level 4.1 or increased motion loss. A survivor requires full-panel native verification."
+  },
+  "amendment_15": {
+    "date": "2026-12-21",
+    "scope": "m480_hd proxy only. Amendment 14 rejected at preflight due to unsupported encoder settings.",
+    "comparison": "Use HEVC scaling lists with luma 8, chroma 16, x265 medium CRF0 high tier 4.1 VBV 38000/10000 kbit, dark AQ3, QG8, psy disabled. Require signaled scaling list and unmodified input digest. Compare against native and plain_tagged at both transfers under amendment 11 limits. No promotion without native full-panel verification."
+  },
+  "amendment_16": {
+    "date": "2026-12-21",
+    "scope": "Repeat amendment 15 after trace_headers rejected the 32x32 inter matrix reference delta 3. Do not score invalid output.",
+    "comparison": "Use 9 for 32x32 inter luma and 8 for other luma to force explicit matrix signaling. Same limits and full decode. Require successful trace_headers."
+  },
+  "amendment_17": {
+    "date": "2026-12-21",
+    "scope": "m480_hd proxy only. Compare block lossless decisions with the previous forward-only CRF8 diagnosis.",
+    "comparison": "x265 medium CRF0, normal GOP, RD6, RDOQ2, transform skip and CU lossless enabled, dark AQ3 QG8, psy disabled, High tier 4.1 38000/10000 kbit VBV. Check transform skip and transquant bypass flags in bitstream. Require identical input digest, support, full decode, <=0.10 stop, <=50 Mbit/s, level <=4.1 and no increased motion suppression or p95 error versus native and plain_tagged. No promotion without native full-panel verification."
+  },
+  "amendment_18": {
+    "date": "2026-12-21",
+    "scope": "Development proxy m480_hd. Offline two-pass allocation from input luma only. No access to errors, truth, or scoring pairs for allocation.",
+    "comparison": "Select 16x16 blocks with at least 10 percent of all samples in limited Y codes 78-141 HLG or 96-229 PQ, aggregated across the clip. Merge runs. Request addroi -20/63, medium CRF12, AQ1 strength 0.15, no cuTree or psy, QG16, amendment 16 matrices, same VBV. Verify active ROI by matched zero-offset control if candidate passes. Require original support, input digest, timing, headers, full decode and amendment 17 quality and rate limits for both transfers."
+  },
+  "amendment_19": {
+    "date": "2026-12-21",
+    "scope": "Proxy m480_hd. Test temporal prediction independently of spatial filtering. No changes to YUV or defaults.",
+    "comparison": "Medium CRF12 with x265 integer motion search radius 1, subme 0, one merge candidate, no temporal MVP, weighted P or B prediction. Same 38000/10000 kbit VBV High tier 4.1. Verify effective x265 options, digest, decoded motion, support, bitrate and still change against amendment 17 limits. Reject increased motion suppression or error."
+  },
+  "amendment_20": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic only on both m480_hd plain_tagged transfers. No new renders or settings.",
+    "comparison": "Verify every frame against amendment 9 eligibility and crossing counts. Histogram absolute limited-range 10-bit Y changes for input, delivery, residual, maximum 3x3 input change and current local range, separately for eligible and above-limit pairs."
+  },
+  "amendment_21": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Compare median-directed one-code correction on isolated small Y reversals, endpoints within one code, both offsets 2 to 4 HLG or 2 to 6 PQ. Only Y 65-149 HLG or 65-229 PQ. No chroma or endpoint changes. Medium CRF6 VBV 38000/10000 High tier 4.1. Both transfers must meet amendment 17 requirements. Survivors require flash, cut, RMSE, and full panel checks."
   }
 }

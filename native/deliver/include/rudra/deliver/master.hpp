@@ -100,6 +100,8 @@ struct MasterRequest {
     bool anchor = true;
     double anchor_knee = 0.9;
     bool carry_chroma = true;
+    // Read chroma before shoulder expansion while keeping the shoulder's luminance.
+    bool shoulder_sdr_chroma = false;
     double chroma_knee = 0.99;
     bool settle_grain = true;               // at anchor_knee
     std::string source_space = "rec709";
@@ -144,6 +146,8 @@ struct MasterRequest {
     // in the JSON only when off or with peaks. With a model it does nothing:
     // the model's own residual is what fills there.
     bool clip_fill = true;
+    // Limit only the automatic dome on large clipped regions. Explicit peaks still win.
+    double clip_fill_large_max_ev = ClipFillOptions{}.large_max_ev;
     std::vector<ClipOverride> clip_peaks;
     // 9 Nov 2026: the clip fill's near-clip detail gain (ClipFillOptions::detail_gain),
     // 1 = off; in the JSON and the sidecar only when not 1.
@@ -164,6 +168,10 @@ struct MasterRequest {
     // SDR before the Source curve (a lossy 8-bit movie also gets the light temporal denoise), and its 10-bit movie
     // master is dithered. On by default; in the JSON only when off ("clean_skies": false).
     bool clean_skies = true;
+    // Fade the 8-bit cleanup in from source black to the first nonzero code.
+    bool protect_black = false;
+    // Preserve coherent fine lines during the spatial part of 8-bit cleanup.
+    bool protect_texture = false;
     // 5 Dec 2026: the shot's dead pixel fix (core/dead_pixels.hpp): the spots the user fixed, in the pixels of a frame of
     // dead_pixels_width x dead_pixels_height. Every path that decodes the source takes them out first
     // (apply_dead_pixel_fix): the app's masters, the movie export (HDR10, HLG, ProRes), Batch and the command line.

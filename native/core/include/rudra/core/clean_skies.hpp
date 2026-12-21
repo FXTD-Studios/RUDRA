@@ -46,6 +46,9 @@ private:
 // For an 8-bit source only (the caller decides; a deeper source has no 8-bit steps).
 void clean_skies_sdr(PlanarBuffer& rgb01, TemporalClean* temporal = nullptr);
 
+// After debanding, restore coherent local extrema from the untouched RGB codes.
+void restore_line_texture(PlanarBuffer& clean, const PlanarBuffer& source);
+
 // True for an 8-bit pixel format as ffprobe names it (yuv420p, yuvj420p, nv12, rgb24, gray...); false for a deeper or
 // float one (yuv420p10le, p010le, gbrp16le, rgb48be, gray12le, gbrpf32le...) and for none ("").
 bool eight_bit_pixel_format(std::string_view pix_fmt) noexcept;

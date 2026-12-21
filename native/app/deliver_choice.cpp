@@ -8,12 +8,17 @@
 #include <cmath>
 
 #include "rudra/deliver/exr.hpp"
+#include "rudra/platform/process.hpp"
 
 namespace rudra::app {
 
+bool movie12_available() {
+    return bool(rudra::find_executable("rudra-12"));
+}
+
 DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bool shot_folder) {
     if (c.output != "still" && c.output != "sequence" && c.output != "movie") c.output = "still";
-    if (c.image != "exr32" && c.image != "exr16" && c.image != "dpx10") c.image = "exr32";
+    if (c.image != "exr32" && c.image != "exr16" && !c.encoded_image()) c.image = "exr32";
     if (c.encoding != "logc4" && c.encoding != "acescct" && c.encoding != "pq" && c.encoding != "hlg" && c.encoding != "sdr")
         c.encoding = "logc4";
     if (c.pq_peak != 1000 && c.pq_peak != 2000 && c.pq_peak != 4000) c.pq_peak = 1000;
@@ -25,12 +30,12 @@ DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bo
     const bool analytic_hlg = !aces_source && c.encoding == "hlg" && c.output == "movie" && shot_movie;
     if (!aces_source && (c.encoding == "sdr" || (c.encoding == "hlg" && !analytic_hlg))) c.encoding = "pq";
     if (!aces_source) c.pq_peak = 1000;
-    if (c.bits != 10 && c.bits != 16) c.bits = 10;
-    if (c.codec != "prores422hq" && c.codec != "prores4444" && c.codec != "prores4444xq" && c.codec != "hevc10")
+    if (c.bits != 10 && c.bits != 16 && !(aces_source && c.bits == 12 && c.supports_movie12())) c.bits = 10;
+    if (c.codec != "prores422hq" && c.codec != "prores4444" && c.codec != "prores4444xq" && c.codec != "hevc10" && !c.dnx())
         c.codec = "prores422hq";
     // ProRes 4444 XQ and HDR10 HEVC are the learned engine's (28 Oct 2026); HEVC is PQ, 10-bit.
     if (!aces_source && c.codec == "prores4444xq") c.codec = "prores4444";
-    if (!aces_source && c.codec == "hevc10") c.codec = "prores422hq";
+    if (!aces_source && (c.codec == "hevc10" || c.dnx())) c.codec = "prores422hq";
     if (analytic_hlg) {   // the export queue's HLG is HEVC 10-bit
         c.codec = "hevc10";
         c.bits = 10;
@@ -137,13 +142,13 @@ QJsonObject aces_deliver_format_fields(const DeliverChoice& c) {
                         : c.encoding == "sdr" ? QStringLiteral("sdr709")
                                               : c.encoding;
     if (c.output == "movie") {
-        const QString fmt = c.bits == 16 ? QStringLiteral("mov16") : c.codec;
+        const QString fmt = c.bits == 16 ? QStringLiteral("mov16") : c.bits == 12 ? c.codec + "_12" : c.codec;
         QJsonObject o{{"exr", !c.keep_exr ? "none" : c.gamut == "ap0" ? "half" : "float"}, {"exr_gamut", c.gamut}, {"log", log},
                       {"log_formats", fmt}};
         if (c.keep_exr) put_exr_compression(o, c.exr_compression);   // 1.3.2: the kept EXR masters too
         return o;
     }
-    if (c.image == "dpx10") return {{"exr", "none"}, {"log", log}, {"log_formats", "dpx10"}};
+    if (c.encoded_image()) return {{"exr", "none"}, {"log", log}, {"log_formats", c.image}};
     // 1.2.6 (readiness report, checklist item 8): the ACEScg master lossless ZIP; 1.3 (24 Nov 2026): Deliver's EXR
     // compression; 1.3.2 (28 Nov 2026): every OpenEXR compression, ACES 2065-1 included.
     QJsonObject o{{"exr", c.image == "exr16" ? "half" : "float"}, {"exr_gamut", c.gamut}};
@@ -198,11 +203,13 @@ QString encoding_primaries(const QString& e, bool aces_source) {
 QString codec_words(const DeliverChoice& c) {
     if (c.bits == 16) return QStringLiteral("RGB 16-bit");
     if (c.codec == "hevc10") return c.encoding == "hlg" ? QStringLiteral("HEVC HLG (Main 10)") : QStringLiteral("HEVC HDR10 (Main 10)");
+    if (c.dnx()) return (c.codec == "dnxhr_hqx" ? QStringLiteral("DNxHR HQX %1-bit") : QStringLiteral("DNxHR 444 %1-bit")).arg(c.bits);
+    if (c.bits == 12) return QStringLiteral("ProRes 4444 XQ 12-bit");
     if (c.codec == "prores4444xq") return QStringLiteral("ProRes 4444 XQ");
     return c.codec == "prores4444" ? QStringLiteral("ProRes 4444") : QStringLiteral("ProRes 422 HQ");
 }
 QString movie_container(const DeliverChoice& c) {
-    return (c.codec == "hevc10" && c.bits != 16 ? QStringLiteral("MP4 — ") : QStringLiteral("MOV — ")) + codec_words(c);
+    return render_ext(c).toUpper() + (c.dnx() && c.bits != 16 ? QStringLiteral(" OP1a — ") : QStringLiteral(" — ")) + codec_words(c);
 }
 }  // namespace
 
@@ -225,8 +232,8 @@ DeliverSignal deliver_signal(const DeliverChoice& c, bool aces_source) {
         return {ap0 ? QStringLiteral("OpenEXR — ACES 2065-1") : QStringLiteral("OpenEXR — linear Rec.2020"),
                 QStringLiteral("linear (scene-referred)"), ap0 ? QStringLiteral("AP0 (ST 2065-4)") : QStringLiteral("Rec.2020")};
     }
-    if (c.image == "dpx10")
-        return {QStringLiteral("DPX — 10-bit RGB"), encoding_transfer(c.encoding, true, c.pq_peak), encoding_primaries(c.encoding, true)};
+    if (c.encoded_image())
+        return {c.image_label() + QStringLiteral(" RGB"), encoding_transfer(c.encoding, true, c.pq_peak), encoding_primaries(c.encoding, true)};
     const QString depth = c.image == "exr16" ? QStringLiteral("half") : QStringLiteral("float");
     const bool ap0 = c.gamut == "ap0";
     return {QStringLiteral("EXR %1 — %2").arg(depth, ap0 ? QStringLiteral("ACES 2065-1 (ST 2065-4)") : QStringLiteral("ACEScg")),
@@ -237,12 +244,12 @@ DeliverSignal deliver_signal(const DeliverChoice& c, bool aces_source) {
 QString deliver_pipe_label(const DeliverChoice& c, bool aces_source) {
     QString what;
     if (c.output == "movie") {
-        what = codec_words(c) + (c.codec == "hevc10" && c.bits != 16 ? QStringLiteral(" MP4") : QStringLiteral(" MOV"));
+        what = codec_words(c) + " " + render_ext(c).toUpper();
         what += QStringLiteral(", ") + deliver_encoding_words(c);
     } else if (!aces_source) {
         return {};   // the analytic EXR: the pipe's own words
-    } else if (c.image == "dpx10") {
-        what = QStringLiteral("DPX 10-bit, ") + deliver_encoding_words(c);
+    } else if (c.encoded_image()) {
+        what = c.image_label() + ", " + deliver_encoding_words(c);
     } else {
         what = (c.gamut == "ap0" ? QStringLiteral("ACES 2065-1 EXR, ") : QStringLiteral("ACEScg EXR, ")) +
                (c.image == "exr16" ? QStringLiteral("half") : QStringLiteral("float32"));
@@ -284,14 +291,17 @@ QString compose_render_path(const RenderPath& p) {
 }
 
 QString render_ext(const DeliverChoice& c) {
+    if (c.output == "movie" && c.bits != 16 && c.dnx()) return QStringLiteral("mxf");
     if (c.output == "movie") return c.codec == "hevc10" && c.bits != 16 ? QStringLiteral("mp4") : QStringLiteral("mov");
-    return c.image == "dpx10" ? QStringLiteral("dpx") : QStringLiteral("exr");
+    if (c.image == "tiff16") return QStringLiteral("tif");
+    return c.dpx() ? QStringLiteral("dpx") : QStringLiteral("exr");
 }
 
 QString deliver_button_text(const DeliverChoice& c, bool aces_source) {
-    if (c.output == "movie") return aces_source ? QStringLiteral("Render MOV") : QStringLiteral("Export MOV");
+    if (c.output == "movie") return aces_source ? QStringLiteral("Render ") + render_ext(c).toUpper() : QStringLiteral("Export MOV");
     if (!aces_source) return QStringLiteral("Master EXR");
-    return c.image == "dpx10" ? QStringLiteral("Render DPX") : QStringLiteral("Render EXR");
+    if (c.image == "tiff16") return QStringLiteral("Render TIFF");
+    return c.dpx() ? QStringLiteral("Render DPX") : QStringLiteral("Render EXR");
 }
 
 }  // namespace rudra::app

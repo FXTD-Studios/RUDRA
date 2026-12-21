@@ -405,7 +405,7 @@ QWidget* BatchPage::build_panel() {
         b_shots_ = line(QStringLiteral("Shots"), "batchBeforeShots");
         b_frames_ = line(QStringLiteral("Frames"), "batchBeforeFrames");
         b_exr_ = line(QStringLiteral("EXR sequences and stills"), "batchBeforeExr");
-        b_mov_ = line(QStringLiteral("Movies (MOV, MP4)"), "batchBeforeMovies");
+        b_mov_ = line(QStringLiteral("Movies (MOV, MP4, MXF)"), "batchBeforeMovies");
         auto* disk = line(QStringLiteral("Disk and time"), "batchBeforeDisk");
         disk->setText(QStringLiteral("checked when you press Render"));
         disk->setProperty("role", "note");

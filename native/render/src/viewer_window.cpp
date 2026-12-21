@@ -79,6 +79,10 @@ bool no_native_windows() {
 GpuApi resolve(GpuApi api) {
     if (api != GpuApi::Auto) return api;
 #if defined(Q_OS_WIN)
+#if RUDRA_QT_VULKAN
+    // Optional scRGB preview for HDR desktops where Direct3D offers only SDR.
+    if (qEnvironmentVariable("RUDRA_VIEW_API") == QLatin1String("vulkan")) return GpuApi::Vulkan;
+#endif
     return GpuApi::D3D12;
 #elif defined(Q_OS_MACOS)
     return GpuApi::Metal;
@@ -99,25 +103,22 @@ const char* swapchain_name(QRhiSwapChain::Format f, bool display_referred) {
 }
 
 #ifdef Q_OS_WIN
-// The peak Windows reports for the output under `native_geometry`, from DXGI.
-// Qt's Vulkan and OpenGL swapchains report placeholder limits (1 000 nits),
-// so on Windows the viewer asks the OS directly (as rudra-hdr-probe does).
-std::optional<double> dxgi_peak(const QRect& native_geometry) {
-    std::optional<double> peak;
+// An scRGB surface can be offered on a Windows SDR desktop. Match the
+// actual monitor handle, even when adjacent screens have different DPI.
+std::optional<DXGI_OUTPUT_DESC1> dxgi_output(QWindow* window) {
+    const auto monitor = MonitorFromWindow(reinterpret_cast<HWND>(window->winId()), MONITOR_DEFAULTTONULL);
+    if (!monitor) return std::nullopt;
+    std::optional<DXGI_OUTPUT_DESC1> result;
     IDXGIFactory1* factory = nullptr;
-    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return peak;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return result;
     IDXGIAdapter1* adapter = nullptr;
-    for (UINT a = 0; factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
+    for (UINT a = 0; !result && factory->EnumAdapters1(a, &adapter) == S_OK; ++a) {
         IDXGIOutput* output = nullptr;
-        for (UINT o = 0; adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; ++o) {
+        for (UINT o = 0; !result && adapter->EnumOutputs(o, &output) == S_OK; ++o) {
             IDXGIOutput6* output6 = nullptr;
             if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6)))) {
                 DXGI_OUTPUT_DESC1 d{};
-                if (SUCCEEDED(output6->GetDesc1(&d))) {
-                    const RECT r = d.DesktopCoordinates;
-                    if (QRect(r.left, r.top, r.right - r.left, r.bottom - r.top).intersects(native_geometry) && !peak)
-                        peak = double(d.MaxLuminance);
-                }
+                if (SUCCEEDED(output6->GetDesc1(&d)) && d.Monitor == monitor) result = d;
                 output6->Release();
             }
             output->Release();
@@ -125,7 +126,7 @@ std::optional<double> dxgi_peak(const QRect& native_geometry) {
         adapter->Release();
     }
     factory->Release();
-    return peak;
+    return result;
 }
 #endif
 
@@ -165,6 +166,9 @@ struct ViewerWindow::Impl {
     bool light_dirty = true, light_bound = false;
     std::vector<float> light_knots;         // the anchor knots light_t was made with
     std::string light_original;             // ... and the input transform (revision 7; "" the Source picker's reading)
+    std::array<SdrReading, 2> light_readings{};
+    std::array<std::vector<float>, 2> wipe_light;
+    int light_column = 0;
     bool light_graded = false;              // ... and the SDR as graded (1.5 Step 18)
     float light_graded_nits = 100.0f;       // ... at its white (1.5, 10 Dec 2026: 100 or 203)
     std::shared_ptr<const MaskSet> uploaded_masks;   // what mask_t holds (3.3); null for none
@@ -177,14 +181,17 @@ struct ViewerWindow::Impl {
     // The static hold while playing (ViewerHold, shaders/hold.frag): made the
     // first time a held frame is shown, at the frame's size. Holding, the
     // composite renders into raw_t and the hold pass writes model_t and the
-    // state; the state ping-pongs, hold_rt[k] writing state_t[k] and reading
-    // state_t[1 - k].
+    // state; the state ping-pongs, hold_rt[k] writing history slot k and reading
+    // slot 1 - k.
     std::unique_ptr<QRhiBuffer> hold_ubo;
-    std::unique_ptr<QRhiTexture> raw_t, state_t[2];
+    std::unique_ptr<QRhiTexture> raw_t;
+    detail::HoldHistory history;
+    const bool adaptive = qEnvironmentVariable("RUDRA_VIEW_HOLD") == QLatin1String("adaptive709");
     std::unique_ptr<QRhiTextureRenderTarget> raw_rt, hold_rt[2];
     std::unique_ptr<QRhiRenderPassDescriptor> raw_rp, hold_rp[2];
     std::unique_ptr<QRhiShaderResourceBindings> hold_srb[2];
     std::unique_ptr<QRhiGraphicsPipeline> raw_pipe, hold_pipe[2];
+    bool adaptive_reported = false;
     bool hold_failed = false;     // the resources could not be made: frames show their own composite
     int hold_last = -1;           // the state texture the last held frame wrote; -1: none to read
     bool hold_pending = true;     // a new held frame: choose its state textures when it is composited
@@ -334,7 +341,7 @@ struct ViewerWindow::Impl {
         display_frag = load_shader(":/rudra/shaders/display.frag.qsb");
         blit_vert = load_shader(":/rudra/shaders/blit.vert.qsb");
         blit_frag = load_shader(":/rudra/shaders/blit.frag.qsb");
-        hold_frag = load_shader(":/rudra/shaders/hold.frag.qsb");   // optional: no hold without it
+        hold_frag = load_shader(adaptive ? ":/rudra/shaders/hold_adaptive.frag.qsb" : ":/rudra/shaders/hold.frag.qsb");   // optional: no hold without it
         hold_failed = !hold_frag.isValid();
         if (!vert.isValid() || !composite_frag.isValid() || !display_frag.isValid() || !blit_vert.isValid() ||
             !blit_frag.isValid())
@@ -355,6 +362,10 @@ struct ViewerWindow::Impl {
             !view_ubo->create() || !blit_ubo->create() || !hold_ubo->create())
             return false;
 
+        return build_output();
+    }
+
+    bool build_output() {
         sc.reset(rhi->newSwapChain());
         sc->setWindow(w);
         choose_format();
@@ -367,7 +378,14 @@ struct ViewerWindow::Impl {
         // HDR when the display offers it: scRGB (Windows, Linux Vulkan) or
         // EDR (macOS) first, then HDR10, else SDR. The status says which.
         format = QRhiSwapChain::SDR;
-        if (prefer_hdr)
+        bool allow_hdr = prefer_hdr;
+#ifdef Q_OS_WIN
+        if (allow_hdr) {
+            if (auto output = dxgi_output(w))
+                allow_hdr = output->ColorSpace != DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+        }
+#endif
+        if (allow_hdr)
             for (auto f : {QRhiSwapChain::HDRExtendedSrgbLinear, QRhiSwapChain::HDRExtendedDisplayP3Linear,
                            QRhiSwapChain::HDR10})
                 if (sc->isFormatSupported(f)) {
@@ -391,13 +409,9 @@ struct ViewerWindow::Impl {
         if (placeholder && format != QRhiSwapChain::SDR) {
             peak_from = "placeholder";
 #ifdef Q_OS_WIN
-            if (const QScreen* scr = w->screen()) {
-                const qreal dpr = scr->devicePixelRatio();
-                const QRect native(scr->geometry().topLeft() * dpr, scr->geometry().size() * dpr);
-                if (auto p = dxgi_peak(native)) {
-                    nits = *p;
-                    peak_from = "DXGI";
-                }
+            if (auto output = dxgi_output(w); output && output->MaxLuminance > 0.0f) {
+                nits = output->MaxLuminance;
+                peak_from = "DXGI";
             }
 #endif
         }
@@ -452,19 +466,20 @@ struct ViewerWindow::Impl {
             hold_srb[k].reset();
             hold_rt[k].reset();
             hold_rp[k].reset();
-            state_t[k].reset();
         }
+        history.clear();
         hold_last = -1;
         hold_pending = true;
     }
 
-    // The hold's targets at the frame's size, made on first use: three
+    // The hold's targets at the frame's size, made on first use: three (adaptive: seven)
     // RGBA32F frames the viewer does not pay for until something plays held.
     bool ensure_hold() {
         if (hold_failed) return false;
         if (hold_pipe[0] && hold_pipe[1] && raw_pipe) return true;
         release_hold();
         auto fail = [&] {
+            if (adaptive) qWarning("RUDRA viewer: adaptive hold unavailable at this size");
             release_hold();
             hold_failed = true;   // until the next frame size or device
             return false;
@@ -472,10 +487,7 @@ struct ViewerWindow::Impl {
         const QRhiTexture::Flags rt_flags = QRhiTexture::RenderTarget;
         raw_t.reset(rhi->newTexture(QRhiTexture::RGBA32F, frame_size, 1, rt_flags));
         if (!raw_t->create()) return fail();
-        for (auto& t : state_t) {
-            t.reset(rhi->newTexture(QRhiTexture::RGBA32F, frame_size, 1, rt_flags));
-            if (!t->create()) return fail();
-        }
+        if (!history.create(rhi.get(), frame_size, adaptive)) return fail();
         raw_rt.reset(rhi->newTextureRenderTarget({QRhiColorAttachment(raw_t.get())}));
         raw_rp.reset(raw_rt->newCompatibleRenderPassDescriptor());
         raw_rt->setRenderPassDescriptor(raw_rp.get());
@@ -487,25 +499,18 @@ struct ViewerWindow::Impl {
         raw_pipe->setRenderPassDescriptor(raw_rp.get());
         if (!raw_pipe->create()) return fail();
         for (int k = 0; k < 2; ++k) {
-            QRhiTextureRenderTargetDescription desc;
-            desc.setColorAttachments({QRhiColorAttachment(model_t.get()), QRhiColorAttachment(state_t[k].get())});
+            const auto desc = history.target(k, model_t.get());
             hold_rt[k].reset(rhi->newTextureRenderTarget(desc));
             hold_rp[k].reset(hold_rt[k]->newCompatibleRenderPassDescriptor());
             hold_rt[k]->setRenderPassDescriptor(hold_rp[k].get());
             if (!hold_rt[k]->create()) return fail();
             hold_srb[k].reset(rhi->newShaderResourceBindings());
-            hold_srb[k]->setBindings({
-                QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage, hold_ubo.get()),
-                QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, raw_t.get(), fetch.get()),
-                QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage, in_a.get(), fetch.get()),
-                QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, state_t[1 - k].get(),
-                                                          fetch.get()),
-            });
+            history.bind(k, hold_srb[k].get(), hold_ubo.get(), raw_t.get(), in_a.get(), fetch.get());
             if (!hold_srb[k]->create()) return fail();
             hold_pipe[k].reset(rhi->newGraphicsPipeline());
             hold_pipe[k]->setShaderStages({{QRhiShaderStage::Vertex, vert}, {QRhiShaderStage::Fragment, hold_frag}});
             hold_pipe[k]->setVertexInputLayout({});
-            hold_pipe[k]->setTargetBlends({QRhiGraphicsPipeline::TargetBlend(), QRhiGraphicsPipeline::TargetBlend()});
+            history.set_blends(hold_pipe[k].get());
             hold_pipe[k]->setShaderResourceBindings(hold_srb[k].get());
             hold_pipe[k]->setRenderPassDescriptor(hold_rp[k].get());
             if (!hold_pipe[k]->create()) return fail();
@@ -756,7 +761,21 @@ struct ViewerWindow::Impl {
         return QColor::fromRgbF(v, v, v);
     }
 
+    bool screen_dirty = false;
+
     void render() {
+        if (screen_dirty && prefer_hdr) {
+            screen_dirty = false;
+            // Between frames, rebuild only the output and its compatible blit
+            // pipeline. The frame and temporal history stay on this device.
+            release_swapchain();
+            blit_pipe.reset();
+            if (!build_output()) {
+                recover_device();
+                return;
+            }
+            resize_swapchain();
+        }
         if (!has_swapchain) return;
         if (sc->currentPixelSize() != sc->surfacePixelSize()) resize_swapchain();
         if (!has_swapchain) return;
@@ -853,6 +872,11 @@ struct ViewerWindow::Impl {
                     cb->setGraphicsPipeline(hold_pipe[hold_write].get());
                     cb->setViewport({0, 0, float(frame_size.width()), float(frame_size.height())});
                     cb->setShaderResources(hold_srb[hold_write].get());
+                    if (adaptive && hold_read && !adaptive_reported) {
+                        qInfo("RUDRA viewer: adaptive Rec.709 hold using history at %dx%d",
+                              frame_size.width(), frame_size.height());
+                        adaptive_reported = true;
+                    }
                     cb->draw(3);
                     cb->endPass();
                 }
@@ -864,20 +888,43 @@ struct ViewerWindow::Impl {
                 const ViewParams ev = effective_view();
                 const bool needs_light = view_needs_sdr_light(ev);
                 const std::string original = ev.original ? ev.original->id : std::string();
-                if (needs_light && (light_dirty || ev.anchor_knots != light_knots || original != light_original ||
-                                    ev.sdr_as_graded != light_graded || ev.sdr_graded_nits != light_graded_nits)) {
+                const bool refresh_light = light_dirty || ev.sdr_readings != light_readings ||
+                                    ev.anchor_knots != light_knots || original != light_original ||
+                                    ev.sdr_as_graded != light_graded || ev.sdr_graded_nits != light_graded_nits;
+                const int column = ev.mixed_sdr() ? wipe_column(frame_size.width(), ev.wipe) : 0;
+                if (needs_light && (refresh_light || column != light_column)) {
                     // Revision 6: made on the host by core's own function, so the
                     // pass reads what render_view reads; only when a view needs it.
                     // Revision 7: through the original's input transform when one is set.
                     const SdrImage* s = precomposited ? (pre_sdr ? &*pre_sdr : nullptr) : &frame.sdr;
                     light_bound = s && s->width() == frame_size.width() && s->height() == frame_size.height();
-                    if (light_bound) {
+                    if (refresh_light) wipe_light = {};
+                    if (light_bound && ev.mixed_sdr()) {
+                        // Cache both transforms while dragging. Only upload the columns that changed sides.
+                        for (int side = 0; side < 2; ++side) {
+                            if (refresh_light) wipe_light[side] = sdr_reading_light(s, ev, ev.sdr_readings[side]);
+                            const int x0 = side == 0 ? (refresh_light ? 0 : light_column) : column;
+                            const int x1 = side == 0 ? column : (refresh_light ? s->width() : light_column);
+                            if (x1 <= x0) continue;
+                            const int stride = (x1 - x0) * 4;
+                            std::vector<float> strip(std::size_t(stride) * s->height());
+                            for (int y = 0; y < s->height(); ++y)
+                                std::copy_n(wipe_light[side].data() + (y * s->width() + x0) * 4,
+                                            stride, strip.data() + y * stride);
+                            QRhiTextureSubresourceUploadDescription data(strip.data(), quint32(strip.size() * sizeof(float)));
+                            data.setSourceSize(QSize(x1 - x0, s->height()));
+                            data.setDestinationTopLeft(QPoint(x0, 0));
+                            u->uploadTexture(light_t.get(), QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, data)));
+                        }
+                    } else if (light_bound) {
                         const std::vector<float> l = view_sdr_light(s, ev);
                         u->uploadTexture(light_t.get(), QRhiTextureUploadDescription(QRhiTextureUploadEntry(
                             0, 0, QRhiTextureSubresourceUploadDescription(l.data(), quint32(l.size() * sizeof(float))))));
                     }
                     light_knots = ev.anchor_knots;
                     light_original = original;
+                    light_readings = ev.sdr_readings;
+                    light_column = column;
                     light_graded = ev.sdr_as_graded;
                     light_graded_nits = ev.sdr_graded_nits;
                     light_dirty = false;
@@ -1111,6 +1158,14 @@ ViewerWindow::ViewerWindow(GpuApi api, bool prefer_hdr) : d_(std::make_unique<Im
     d_->w = this;
     d_->api = resolve(api);
     d_->prefer_hdr = prefer_hdr;
+#ifdef Q_OS_WIN
+    connect(this, &QWindow::screenChanged, this, [this](QScreen*) {
+        if (d_->initialized && d_->prefer_hdr) {
+            d_->screen_dirty = true;
+            requestUpdate();
+        }
+    });
+#endif
 #if RUDRA_QT_VULKAN
     if (d_->api == GpuApi::Vulkan) {
         d_->vk = std::make_unique<QVulkanInstance>();

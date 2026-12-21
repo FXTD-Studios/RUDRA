@@ -669,8 +669,8 @@ MotionSupport motion_support(const std::vector<Point2f>& src, const std::vector<
     return {int(std::count(covered.begin(), covered.end(), true))};
 }
 
-std::optional<Homography> corner_homography(const Grey8& a, const Grey8& b, const CornerTrackOptions& o) {
-    const std::vector<Point2f> p = good_corners(a, o);
+static std::optional<Homography> fit_corners(const Grey8& a, const Grey8& b, const CornerTrackOptions& o,
+                                             const std::vector<Point2f>& p, bool local) {
     if (int(p.size()) < o.min_points) return std::nullopt;
     const LkPyramid pa(a, o), pb(b, o);
     std::vector<Point2f> q, back;
@@ -686,8 +686,42 @@ std::optional<Homography> corner_homography(const Grey8& a, const Grey8& b, cons
     if (int(src.size()) < o.min_points) return std::nullopt;
     std::vector<std::uint8_t> mask;
     auto result = ransac_homography(src, dst, o, &mask);
+    if (local && result) {
+        // Reject a line of matches or a compact cluster on one moving detail.
+        if (result->inliers < o.min_points || result->inlier_share < 0.65) return std::nullopt;
+        double xx = 0, yy = 0, xy = 0, x = 0, y = 0;
+        for (std::size_t i = 0; i < src.size(); ++i) if (mask[i]) {
+            const double u = src[i].x, v = src[i].y;
+            x += u; y += v; xx += u*u; yy += v*v; xy += u*v;
+        }
+        const double n = result->inliers;
+        xx = (xx - x*x/n)/n; yy = (yy - y*y/n)/n; xy = (xy - x*y/n)/n;
+        if (xx*yy - xy*xy < 36.0 * (xx + yy)) return std::nullopt;
+    }
     if (result) result->support = motion_support(src, mask, a.width, a.height);
     return result;
+}
+
+std::optional<Homography> corner_homography(const Grey8& a, const Grey8& b, const CornerTrackOptions& o) {
+    return fit_corners(a, b, o, good_corners(a, o), false);
+}
+
+std::optional<Homography> region_homography(const Grey8& a, const Grey8& b, const std::vector<float>& region) {
+    const int w = a.width;
+    if (w < 32 || a.height < 32 || b.width != w || b.height != a.height || !a.data || !b.data ||
+        a.stride < w || b.stride < w || region.size() != std::size_t(w) * a.height) return std::nullopt;
+    CornerTrackOptions options;
+    options.max_corners = 4000;
+    options.min_distance = 4;
+    options.workers = 4;
+    std::vector<Point2f> points;
+    for (auto p : good_corners(a, options)) {
+        if (region[std::size_t(p.y) * w + int(p.x)] > 0.5f) points.push_back(p);
+        if (points.size() == 600) break;
+    }
+    const auto fit = fit_corners(a, b, options, points, true);
+    if (fit && fit->inliers < int(points.size() * 0.35)) return std::nullopt;
+    return fit;
 }
 
 }  // namespace rudra

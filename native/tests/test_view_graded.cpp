@@ -23,6 +23,37 @@ SdrImage three_pixels() {
 
 }  // namespace
 
+TEST(ViewGraded, MixedWipeMatchesEachStandaloneReadingIncludingClampFlags) {
+    const auto sdr = three_pixels();
+    const std::array refs{sdr_light_rgba(&sdr), sdr_graded_light_rgba(&sdr, 100), sdr_graded_light_rgba(&sdr, 203)};
+    const std::array readings{SdrReading::Curve, SdrReading::Graded100, SdrReading::Placed203};
+    ViewParams p;
+    p.sdr_as_graded = true;
+    p.sdr_graded_nits = 203;
+    p.wipe_left = p.wipe_right = ViewSource::Sdr;
+    for (int a = 0; a < 3; ++a) {
+        for (int b = 0; b < 3; ++b) {
+            if (a == b) continue;
+            p.sdr_readings = {readings[a], readings[b]};
+            for (double pos : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+                p.wipe = pos;
+                const auto actual = view_sdr_light(&sdr, p);
+                ASSERT_EQ(actual.size(), 12u);
+                for (int x = 0; x < 3; ++x)
+                    for (int k = 0; k < 4; ++k) {
+                        const int i = x * 4 + k;
+                        EXPECT_EQ(actual[i], refs[x + 0.5 < pos * 3 ? a : b][i]);
+                    }
+            }
+        }
+    }
+    p.wipe = -1;
+    EXPECT_EQ(view_sdr_light(&sdr, p), refs[2]);
+    p.wipe = 0.5;
+    p.wipe_right = ViewSource::Model;
+    EXPECT_EQ(view_sdr_light(&sdr, p), refs[2]);
+}
+
 TEST(ViewGraded, TheSdrAsGradedIsBt1886WithItsWhiteAt100Nits) {
     const SdrImage sdr = three_pixels();
     const std::vector<float> l = sdr_graded_light_rgba(&sdr);

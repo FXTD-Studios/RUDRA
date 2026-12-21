@@ -387,10 +387,11 @@ public:
     }
 
     Result<std::vector<PlanarBuffer>> hold_sequence(const std::vector<SdrImage>& sdr, const std::vector<PlanarBuffer>& hdr,
-                                                    double retention, bool bright_still) override {
+                                                    double retention, bool bright_still, bool adaptive) override {
         if (!supports(GpuPrecision::Fp32))
             return make_error(ErrorCode::Unsupported, "This GPU cannot render to RGBA32F.");
-        if (!hold_.isValid()) return make_error(ErrorCode::NotFound, "The hold shader is missing from the build.");
+        const QShader shader = adaptive ? load_shader(":/rudra/shaders/hold_adaptive.frag.qsb") : hold_;
+        if (!shader.isValid()) return make_error(ErrorCode::NotFound, "The hold shader is missing from the build.");
         if (sdr.size() != hdr.size() || sdr.empty())
             return make_error(ErrorCode::InvalidArgument, "hold_sequence needs one SDR per HDR frame.");
         const int w = sdr[0].width(), h = sdr[0].height();
@@ -404,38 +405,29 @@ public:
         std::unique_ptr<QRhiTexture> codes(rhi_->newTexture(QRhiTexture::RGBA32F, size));
         std::unique_ptr<QRhiTexture> out(rhi_->newTexture(QRhiTexture::RGBA32F, size, 1,
                                                           QRhiTexture::RenderTarget | QRhiTexture::UsedAsTransferSource));
-        std::unique_ptr<QRhiTexture> state[2];
+        detail::HoldHistory history;
         std::unique_ptr<QRhiBuffer> ubo(rhi_->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, sizeof(detail::HoldUbo)));
         if (!model->create() || !codes->create() || !out->create() || !ubo->create())
             return make_error(ErrorCode::BackendError, "GPU texture creation failed.");
-        for (auto& t : state) {
-            t.reset(rhi_->newTexture(QRhiTexture::RGBA32F, size, 1, QRhiTexture::RenderTarget));
-            if (!t->create()) return make_error(ErrorCode::BackendError, "GPU texture creation failed.");
-        }
+        if (!history.create(rhi_.get(), size, adaptive))
+            return make_error(ErrorCode::BackendError, "GPU hold history creation failed.");
         std::unique_ptr<QRhiTextureRenderTarget> rt[2];
         std::unique_ptr<QRhiRenderPassDescriptor> rp[2];
         std::unique_ptr<QRhiShaderResourceBindings> srb[2];
         std::unique_ptr<QRhiGraphicsPipeline> pipe[2];
         for (int k = 0; k < 2; ++k) {
-            QRhiTextureRenderTargetDescription desc;
-            desc.setColorAttachments({QRhiColorAttachment(out.get()), QRhiColorAttachment(state[k].get())});
+            const auto desc = history.target(k, out.get());
             rt[k].reset(rhi_->newTextureRenderTarget(desc));
             rp[k].reset(rt[k]->newCompatibleRenderPassDescriptor());
             rt[k]->setRenderPassDescriptor(rp[k].get());
             if (!rt[k]->create()) return make_error(ErrorCode::BackendError, "GPU render target creation failed.");
             srb[k].reset(rhi_->newShaderResourceBindings());
-            srb[k]->setBindings({
-                QRhiShaderResourceBinding::uniformBuffer(0, QRhiShaderResourceBinding::FragmentStage, ubo.get()),
-                QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, model.get(), sampler_.get()),
-                QRhiShaderResourceBinding::sampledTexture(2, QRhiShaderResourceBinding::FragmentStage, codes.get(), sampler_.get()),
-                QRhiShaderResourceBinding::sampledTexture(3, QRhiShaderResourceBinding::FragmentStage, state[1 - k].get(),
-                                                          sampler_.get()),
-            });
+            history.bind(k, srb[k].get(), ubo.get(), model.get(), codes.get(), sampler_.get());
             if (!srb[k]->create()) return make_error(ErrorCode::BackendError, "GPU resource bindings failed.");
             pipe[k].reset(rhi_->newGraphicsPipeline());
-            pipe[k]->setShaderStages({{QRhiShaderStage::Vertex, vert_}, {QRhiShaderStage::Fragment, hold_}});
+            pipe[k]->setShaderStages({{QRhiShaderStage::Vertex, vert_}, {QRhiShaderStage::Fragment, shader}});
             pipe[k]->setVertexInputLayout({});
-            pipe[k]->setTargetBlends({QRhiGraphicsPipeline::TargetBlend(), QRhiGraphicsPipeline::TargetBlend()});
+            history.set_blends(pipe[k].get());
             pipe[k]->setShaderResourceBindings(srb[k].get());
             pipe[k]->setRenderPassDescriptor(rp[k].get());
             if (!pipe[k]->create()) return make_error(ErrorCode::BackendError, "GPU pipeline creation failed.");
@@ -600,10 +592,7 @@ private:
         // Revision 6: the SDR as light and its clamp flags (binding 4), the
         // same floats core's render_view reads; 1 x 1 and unread without one.
         const bool have_sdr = sdr && sdr->width() == w && sdr->height() == h && view_needs_sdr_light(params);
-        // 1.5 Step 18: the SDR as graded when the view asks for it (core/view.hpp sdr_graded_light_rgba).
-        std::vector<float> light = !have_sdr                ? std::vector<float>(4, 0.0f)
-                                   : params.sdr_as_graded ? sdr_graded_light_rgba(sdr, params.sdr_graded_nits)
-                                                          : sdr_light_rgba(sdr, params.anchor_knots);
+        const auto light = have_sdr ? view_sdr_light(sdr, params) : std::vector<float>(4, 0.0f);
         const QSize light_size = have_sdr ? QSize(w, h) : QSize(1, 1);
         std::unique_ptr<QRhiTexture> tl(rhi_->newTexture(QRhiTexture::RGBA32F, light_size));
         // RUDRA 1.1: the region overlay's weights (binding 5), core's own bytes; all 0 when off.

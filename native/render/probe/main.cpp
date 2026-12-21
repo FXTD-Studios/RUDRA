@@ -57,10 +57,12 @@ int main(int argc, char** argv) {
     QCommandLineOption frames_opt("frames", "exit after N frames (0 on PASS)", "n", "0");
     QCommandLineOption screen_opt("screen", "open on this display (index from --list-screens)", "n", "-1");
     QCommandLineOption list_opt("list-screens", "print the displays and exit");
-    cli.addOptions({api_opt, fmt_opt, report_opt, frames_opt, screen_opt, list_opt});
+    QCommandLineOption squares_opt("squares", "show four small nested luminance comparisons on a dark field");
+    cli.addOptions({api_opt, fmt_opt, report_opt, frames_opt, screen_opt, list_opt, squares_opt});
     cli.process(app);
 
     Options opt;
+    opt.squares = cli.isSet(squares_opt);
     const QString a = cli.value(api_opt).toLower();
     opt.api = a == "d3d12" ? Api::D3D12 : a == "d3d11" ? Api::D3D11 : a == "metal" ? Api::Metal
             : a == "vulkan" ? Api::Vulkan : a == "null" ? Api::Null : Api::OpenGL;

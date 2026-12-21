@@ -180,7 +180,7 @@ TEST(AcesDeliver, OptionsRefuseWhatCannotBeWritten) {
     auto p = parse_aces_log("acescct", "prores4444,dpx10");
     ASSERT_TRUE(p);
     EXPECT_EQ(p->prores, "4444");
-    EXPECT_TRUE(p->dpx10);
+    EXPECT_EQ(p->dpx_bits, 10);
     EXPECT_FALSE(parse_aces_log("logc4", "prores4444p10"));
 }
 
@@ -363,6 +363,25 @@ TEST(AcesDeliver, PqCopiesGoThroughTheHdrOutputAndAreTaggedPq) {
     EXPECT_EQ(prov["display_referred"], true);
 }
 
+TEST(AcesDeliver, TwelveBitLimitedRangeAndChroma) {
+    PlanarBuffer p(3, 1, 3506);
+    for (int i = 0; i < 3506; ++i)
+        for (int c = 0; c < 3; ++c) p.plane(c)[i] = std::min(3504, i) / 3504.0f;
+    for (bool hdr : {false, true}) {
+        for (bool hqx : {false, true}) {
+            const auto yuv = AcesLogWriter::yuv12(p, hdr, hqx);
+            ASSERT_EQ(yuv.size(), hqx ? 7012u : 10518u);
+            for (int i = 0; i < 3505; ++i) EXPECT_EQ(yuv[i], i + 256);
+            for (std::size_t i = 3506; i < yuv.size(); ++i) EXPECT_EQ(yuv[i], 2048);
+        }
+    }
+    PlanarBuffer red(3, 1, 2, 0.0f);
+    red.plane(0)[0] = red.plane(0)[1] = 1.0f;
+    EXPECT_EQ(AcesLogWriter::yuv12(red, false, false)[0], 1001);
+    EXPECT_EQ(AcesLogWriter::yuv12(red, true, true)[0], 1177);
+    EXPECT_EQ(AcesLogWriter::yuv12(red, true, true)[3], 3840);
+}
+
 TEST(AcesDeliver, MovieArgumentsMatchTheBitDepth) {
     auto args = [](const char* curve, const char* fmt) {
         auto o = parse_aces_log(curve, fmt);
@@ -371,7 +390,12 @@ TEST(AcesDeliver, MovieArgumentsMatchTheBitDepth) {
         return s;
     };
     EXPECT_NE(args("logc4", "prores422hq").find("-pix_fmt yuv422p10le"), std::string::npos);
-    EXPECT_NE(args("logc4", "prores4444").find("-pix_fmt yuv444p12le"), std::string::npos);
+    EXPECT_NE(args("logc4", "prores4444").find("-pix_fmt yuv444p10le"), std::string::npos);
+    EXPECT_NE(args("logc4", "prores4444xq_12").find("+yuv444p12le"), std::string::npos);
+    EXPECT_NE(args("logc4", "dnxhr_444_12").find("+yuv444p12le"), std::string::npos);
+    EXPECT_NE(args("logc4", "dnxhr_hqx_12").find("+yuv422p12le"), std::string::npos);
+    EXPECT_FALSE(parse_aces_log("logc4", "prores4444_12"));
+    EXPECT_FALSE(parse_aces_log("logc4", "dnxhr_444_12,prores4444xq"));
     EXPECT_NE(args("logc4", "prores4444xq").find("-profile:v 5"), std::string::npos);
     EXPECT_NE(args("acescct", "mov16").find("-c:v rawvideo -pix_fmt rgb48be"), std::string::npos);
     EXPECT_NE(args("pq1000", "prores422hq").find("prores_metadata=color_primaries=bt2020:color_trc=smpte2084"), std::string::npos);
@@ -746,6 +770,49 @@ TEST(AcesDeliver, ALearnedPqRenderCarriesItsDolbyVisionMetadata) {
     EXPECT_EQ(aces_dovi_xml_file(*o, "/r").filename(), "SH010_dolby_vision.xml");
 }
 
+TEST(AcesDeliver, PrecisionCopiesAndDnxMxf) {
+    const auto d = tmp("precision_copies");
+    EXPECT_FALSE(parse_aces_log("logc4", "dpx12,dpx16"));
+    EXPECT_FALSE(parse_aces_log("logc4", "dnxhr_hqx,prores4444"));
+    for (const int depth : {10, 12, 16}) {
+        auto o = parse_aces_log("logc4", "dpx" + std::to_string(depth) + ",tiff16");
+        ASSERT_TRUE(o);
+        o->flat = true;
+        auto writer = AcesLogWriter::open(*o, d, {}, 24);
+        ASSERT_TRUE(writer);
+        const auto input = ramp(48, 256);
+        const auto signal = aces_log_codes(input, *o->curve);
+        const std::string stem = "frame" + std::to_string(depth);
+        auto status = (*writer)->write(input, stem + ".exr", "01:02:03:04");
+        ASSERT_TRUE(status) << status.error().message;
+        std::ifstream file(d / (stem+".dpx"), std::ios::binary);
+        file.seekg(803);
+        EXPECT_EQ(file.get(), depth);
+        file.seekg(2048);
+        for (std::size_t i = 0; i < signal.plane_size(); ++i) {
+            auto read16 = [&] { const int lo = file.get(); return unsigned(lo + 256 * file.get()); };
+            unsigned packed = 0;
+            if (depth == 10) { packed = read16(); packed |= read16() << 16; }
+            for (int c = 0; c < 3; ++c) {
+                const unsigned value = depth == 10 ? (packed >> (22-10*c)) & 1023 : read16() >> (16-depth);
+                ASSERT_EQ(value, unsigned(std::lround(double(signal.plane(c)[i]) * ((1u<<depth)-1))));
+            }
+        }
+        EXPECT_TRUE(file.good());
+    }
+    if (!have("ffmpeg") || !have("ffprobe")) GTEST_SKIP();
+    for (const auto* format : {"dnxhr_hqx", "dnxhr_444"}) {
+        auto o = parse_aces_log("logc4", format);
+        ASSERT_TRUE(o);
+        EXPECT_EQ(o->movie_extension(), ".mxf");
+        auto writer = AcesLogWriter::open(*o, d, d / (std::string(format)+".mxf"), 24);
+        ASSERT_TRUE(writer);
+        ASSERT_TRUE((*writer)->write(ramp(192, 320), "frame.exr"));
+        auto status = (*writer)->finish();
+        ASSERT_TRUE(status) << status.error().message << " " << status.error().detail;
+    }
+}
+
 TEST(AcesDeliver, ADpxCarriesItsTimecodeRateAndReel) {
     // Review 28 Oct: the DPX header filled in for the conform.
     if (!have("ffmpeg")) GTEST_SKIP() << "ffmpeg is not on the PATH";
@@ -952,6 +1019,33 @@ TEST(AcesLogAlpha, MoviesThatCanHoldAlphaHoldIt) {
         for (int x = 0; x < w; ++x)
             EXPECT_NEAR(back[std::size_t(2 * w + x)], std::lround(a.at(0, 2, x) * 65535.0f), c.tol) << c.fmt << " x " << x;
     }
+}
+
+TEST(AcesLogAlpha, TwelveBitXqKeepsStraightAlphaAndRejectsLateAlpha) {
+    if (!have("rudra-12") || !have("ffprobe") || !have("ffmpeg")) GTEST_SKIP() << "12-bit helper required";
+    const int h = 16, w = 256;
+    const auto d = tmp("xq12_alpha");
+    const auto px = ramp(h, w);
+    PlanarBuffer a(1, h, w);
+    for (int i = 0; i < w * h; ++i) a.plane(0)[i] = i / 4095.0f;
+    const auto o = parse_aces_log("logc4", "prores4444xq_12");
+    ASSERT_TRUE(o);
+    auto wr = AcesLogWriter::open(*o, d, d / "shot.mov", 24.0);
+    ASSERT_TRUE(wr);
+    ASSERT_TRUE((*wr)->write(px, "f1.exr", {}, &a));
+    ASSERT_TRUE((*wr)->write(px, "f2.exr"));
+    EXPECT_TRUE((*wr)->movie_has_alpha());
+    ASSERT_TRUE((*wr)->finish());
+    EXPECT_NE(probe(d / "shot.mov", "pix_fmt").find("yuva444p12le"), std::string::npos);
+    EXPECT_NE((*wr)->provenance().dump().find("12-bit straight alpha"), std::string::npos);
+    const auto back = movie_alpha(d / "shot.mov", h * w);
+    ASSERT_EQ(back.size(), std::size_t(h * w));
+    for (int i = 0; i < w * h; ++i)
+        ASSERT_NEAR(back[i], std::lround(i * 65535.0 / 4095), 16) << i;
+    auto late = AcesLogWriter::open(*o, d, d / "late.mov", 24.0);
+    ASSERT_TRUE(late);
+    ASSERT_TRUE((*late)->write(px, "rgb.exr"));
+    EXPECT_FALSE((*late)->write(px, "rgba.exr", {}, &a));
 }
 
 TEST(AcesLogAlpha, TiffsCarryItAndFormatsWithoutAlphaSaySo) {

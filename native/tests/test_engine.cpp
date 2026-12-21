@@ -81,6 +81,28 @@ bool wait_for(const std::function<bool()>& done, int ms = 3000) {
 
 }  // namespace
 
+TEST(FrameEngine, SequenceResetDiscardsInferenceAlreadyInFlight) {
+    Fakes fk;
+    Seen seen;
+    std::atomic<bool> entered{false}, release{false};
+    FrameEngine engine(fk.loader(), [&](const SdrImage& image) {
+        entered = true;
+        while (!release) std::this_thread::yield();
+        return fk.infer()(image);
+    }, {32, 0});
+    engine.on_ready([&](const ReadyFrame& f) { seen.add(f); });
+    engine.set_sequence(3);
+    engine.show(1);
+    const bool started = wait_for([&] { return entered.load(); });
+    engine.set_sequence(3);
+    engine.show(1);
+    release = true;
+    ASSERT_TRUE(started);
+    ASSERT_TRUE(wait_for([&] { return !seen.all().empty(); }));
+    EXPECT_EQ(fk.decoded.load(), 2);
+    EXPECT_EQ(seen.all().size(), 1u);
+}
+
 TEST(FrameEngine, DeliversOnlyTheFrameItWasAskedFor) {
     Fakes fk;
     Seen seen;

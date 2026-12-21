@@ -316,14 +316,24 @@ void MainWindow::render_file_edited() {
     }
     // The extension picks the file type, as the Write's file type follows its name.
     const DeliverChoice c = deliver_effective();
-    if (p.ext == "dpx" && c.image != "dpx10" && deliver_aces()) {
+    if ((p.ext == "tif" || p.ext == "tiff") && deliver_aces()) {
         if (c.output == "movie") set_deliver("output", "sequence");
-        set_deliver("image", "dpx10");
-    } else if (p.ext == "exr" && (c.image == "dpx10" || c.output == "movie")) {
-        if (c.output == "movie") set_deliver("output", "sequence");
-        if (c.image == "dpx10") set_deliver("image", "exr32");
-    } else if (p.ext == "mov" && c.output != "movie") {
+        set_deliver("image", "tiff16");
+    } else if (p.ext == "mxf" && deliver_aces()) {
         set_deliver("output", "movie");
+        // Renaming an MXF must not lower the selected DNxHR precision.
+        if (c.bits == 16) set_deliver("bits", "10");
+        if (!c.dnx()) set_deliver("codec", "dnxhr_hqx");
+    } else if (p.ext == "dpx" && deliver_aces()) {
+        if (c.output == "movie") set_deliver("output", "sequence");
+        if (!c.dpx()) set_deliver("image", "dpx10");
+    } else if (p.ext == "exr" && (c.encoded_image() || c.output == "movie")) {
+        if (c.output == "movie") set_deliver("output", "sequence");
+        if (c.encoded_image()) set_deliver("image", "exr32");
+    } else if (p.ext == "mov") {
+        if (c.output != "movie") set_deliver("output", "movie");
+        if (deliver_aces() && c.bits != 16 && (c.dnx() || c.codec == "hevc10"))
+            set_deliver("codec", c.bits == 12 ? "prores4444xq" : "prores422hq");
     }
     sync_render_file();   // the path as it will be written (folder, name, padding, the type's extension)
     sync_deliver();
@@ -337,6 +347,9 @@ void MainWindow::browse_render_file() {
     const RenderPath now = parse_render_path(file->text());
     QString start = now.dir.isEmpty() ? QString() : QDir(now.dir).filePath(now.name + "." + ext);
     const QString filter = ext == "mov"   ? QStringLiteral("QuickTime (*.mov)")
+                           : ext == "mxf" ? QStringLiteral("MXF (*.mxf)")
+                           : ext == "tif" ? QStringLiteral("TIFF (*.tif *.tiff)")
+                           : ext == "mp4" ? QStringLiteral("MP4 (*.mp4)")
                            : ext == "dpx" ? QStringLiteral("DPX (*.dpx)")
                                           : QStringLiteral("OpenEXR (*.exr)");
     const QString picked = QFileDialog::getSaveFileName(this, QStringLiteral("Render to"), start, filter, nullptr,

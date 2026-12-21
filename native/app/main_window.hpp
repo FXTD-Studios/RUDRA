@@ -1490,6 +1490,8 @@ private:
     bool reflection_autokey() const;
     QLabel* refl_keys_note_ = nullptr;
     int reflection_key_frame() const;
+    void track_reflection(int direction);
+    QPushButton *refl_track_back_ = nullptr, *refl_track_forward_ = nullptr;
     ReflectionState reflection_here() const;
     void edit_reflection_here(bool undo_step, const std::function<void(ReflectionWindow&, double&)>& edit);
     bool reflection_keys_usable() const;   // a shot of more than one frame
