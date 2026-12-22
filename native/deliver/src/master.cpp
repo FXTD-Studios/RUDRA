@@ -238,6 +238,8 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
             }
             rf.amount = rj.value("amount", 1.0);
             rf.glass = rj.value("glass", false);
+            rf.full_removal = rj.value("full_removal", false);
+            rf.fill_mask = rj.value("fill_mask", false);
             rf.protect_shadows = rj.value("protect_shadows", false);
             rf.glass_falloff = rj.value("glass_falloff", 2.0);
             rf.view = rj.value("view", std::string("picture"));
@@ -361,6 +363,8 @@ std::string master_request_json(const MasterRequest& q) {
                                        {"feather", rf.window.feather}}},
                            {"amount", rf.amount}, {"glass", rf.glass}, {"glass_falloff", rf.glass_falloff}, {"view", rf.view},
                            {"source_bits", rf.source_bits}};
+        if (rf.full_removal) j["reflection"]["full_removal"] = true;
+        if (rf.full_removal && rf.fill_mask) j["reflection"]["fill_mask"] = true;
         if (rf.protect_shadows) j["reflection"]["protect_shadows"] = true;
         if (!rf.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys, so a master without them reads as before
             auto keys = nlohmann::json::array();
@@ -465,7 +469,7 @@ namespace {
 // The master's nits (its own primaries; the split works per channel) through the Reflection controls, in place.
 // Written back only inside the window (everywhere for the specular view), so every other pixel keeps its value.
 void apply_reflection_request(NitsFrame& nits, const SdrImage& sdr, const ReflectionRequest& rf, SourceCurve curve, bool own_codes,
-                              double exposure_ev) {
+                              double exposure_ev, ReflectionHistory* history, std::vector<float>& holes) {
     const int w = nits.width(), h = nits.height();
     if (w <= 0 || h <= 0 || sdr.width() != w || sdr.height() != h) return;
     const std::size_t n = std::size_t(w) * std::size_t(h);
@@ -483,11 +487,18 @@ void apply_reflection_request(NitsFrame& nits, const SdrImage& sdr, const Reflec
     src.own_codes = own_codes;
     ReflectionSettings rs;
     rs.glass_falloff = float(std::clamp(rf.glass_falloff, 0.0, 6.0));
-    rs.protect_shadows = rf.protect_shadows;
+    rs.protect_shadows = rf.protect_shadows || rf.full_removal;
+    rs.full_removal = rf.full_removal;
+    rs.history = history;
+    rs.frame = rf.frame;
     const std::vector<float> region = reflection_window_weights(rf.window, w, h);
     const ReflectionLayers L = separate_reflection(img, src, region, rs, rf.seed);
     if (L.empty()) return;
     const float k = float(std::clamp(rf.amount, 0.0, 1.0));
+    if (rf.full_removal && rf.fill_mask && rf.view == "picture") {
+        holes = L.generated;
+        for (auto& a : holes) a *= 1.0f - k;
+    }
     const bool specular = rf.view == "specular";
     double unexpose = 1.0;
     SceneImage709 out;
@@ -592,7 +603,8 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     // the plug-in does). Glass below 0 EV applies the exposure with the reflection's own fall, then takes it back out,
     // so apply_region_ev applies Exposure once for every pixel.
     if (reflection_acts(q.reflection, q.exposure_ev))
-        apply_reflection_request(g.nits, sdr, reflection_at_frame(q.reflection), cp.source, q.own_codes, q.exposure_ev);
+        apply_reflection_request(g.nits, sdr, reflection_at_frame(q.reflection), cp.source, q.own_codes, q.exposure_ev,
+                                 q.reflection_history.get(), g.reflection_holes);
     apply_region_ev(g.nits, bands, q.region_softness_stops, double(model.max_hdr) * 10000.0, cp.masks.get(), q.exposure_ev);
     g.params = std::move(cp);
     return g;
@@ -735,12 +747,33 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     };
     // Deliver's EXR compression (1.3; 1.3.2: every OpenEXR one, for ACES 2065-1 too, which is then no longer the
     // ST 2065-4 container and says so: deliver/exr.hpp).
+    const bool reflection_fill = q.reflection.enabled && q.reflection.full_removal &&
+                                 q.reflection.fill_mask;
+    if (reflection_fill) provenance.emplace_back("rudra:reflectionFill", "unresolved-v1");
     const ExrCompression zip = exr_compression_from(q.exr_compression, q.exr_zip, q.exr_zip_lines);
     auto w = aces     ? write_aces_exr(out, linear, *src, 1.0, provenance, q.exr_half, nullptr, {}, alpha, zip)
              : acescg ? write_acescg_exr(out, linear, *src, 1.0, provenance, q.exr_half, nullptr, {}, alpha, zip)
                       : write_exr(out, rec2020_rgba(), q.exr_half, rec709 ? kRec709Chromaticities : kRec2020Chromaticities,
                                   provenance, nullptr, {}, zip);
     if (!w) return w.error();
+    // A separate mask keeps the AP0 master RGB-only. Include an empty
+    // mask at zero strength so AI Fill never defaults to the entire shot.
+    std::filesystem::path reflection_mask;
+    if (reflection_fill) {
+        reflection_mask = out;
+        reflection_mask.replace_extension(".reflection.png");
+        Png8 mask{to.width, to.height, 1, {}};
+        mask.data.resize(std::size_t(to.width) * to.height);
+        if (!g->reflection_holes.empty()) {
+            for (int y = 0; y < to.height; ++y) for (int x = 0; x < to.width; ++x) {
+                const int sy = int((y + 0.5) * nits.height() / to.height);
+                const int sx = int((x + 0.5) * nits.width() / to.width);
+                const float a = g->reflection_holes[std::size_t(sy) * nits.width() + sx];
+                mask.data[std::size_t(y) * to.width + x] = std::uint8_t(std::lround(255 * std::clamp(a, 0.0f, 1.0f)));
+            }
+        }
+        if (auto written = write_png8(reflection_mask, mask); !written) return written.error();
+    }
 
     // RUDRA 1.1 priority 4: the brackets from the EXR as written, and the preview-to-export check.
     std::vector<std::filesystem::path> bracket_files;
@@ -991,6 +1024,7 @@ Result<MasterResult> write_master(const SdrImage& sdr, int source_bits, const Fi
     if (cp.masks) r.masks = masks_path;
     if (q.mattes) r.mattes = mattes_path;
     if (q.mattes) r.regions = regions_path;
+    r.reflection_mask = reflection_mask;
     r.brackets = bracket_files;
     if (q.brackets) r.bracket_max_code_delta = bracket_delta.max_code_delta;
     return r;
@@ -1115,8 +1149,9 @@ Result<MasterResult> publish_master(const SdrImage& sdr, int source_bits, const 
         r->mattes.clear();
         r->regions.clear();
     }
+    r->reflection_mask.clear();
     r->brackets.clear();
-    for (const char* ext : {".masks.png", ".mattes.exr", ".regions.png", ".ev-2.png", ".ev+0.png", ".ev+2.png"}) {
+    for (const char* ext : {".masks.png", ".mattes.exr", ".regions.png", ".reflection.png", ".ev-2.png", ".ev+0.png", ".ev+2.png"}) {
         fs::path from = staged, to = out;
         from.replace_extension(ext);
         to.replace_extension(ext);
@@ -1132,6 +1167,7 @@ Result<MasterResult> publish_master(const SdrImage& sdr, int source_bits, const 
         if (e == ".masks.png") r->masks = to;
         else if (e == ".mattes.exr") r->mattes = to;
         else if (e == ".regions.png") r->regions = to;
+        else if (e == ".reflection.png") r->reflection_mask = to;
         else r->brackets.push_back(to);
     }
     r->exr = out;

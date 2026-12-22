@@ -56,6 +56,8 @@ void MasterJob::start(std::function<void(std::size_t)> on_begin, std::function<v
                 out.qa_error = make_error(ErrorCode::InvalidArgument, e.what());
             }
         }
+        auto history = request_.reflection.enabled && request_.reflection.full_removal
+            ? std::make_shared<ReflectionHistory>() : nullptr;
         for (std::size_t i = 0; i < targets_.size(); ++i) {
             if (cancel_) {
                 out.cancelled = true;
@@ -68,6 +70,8 @@ void MasterJob::start(std::function<void(std::size_t)> on_begin, std::function<v
                 break;
             }
             MasterRequest q = request_;   // this frame's provenance
+            q.reflection_history = history;
+            if (history && !reflection_seed_from_) q.reflection.frame = int(i);
             q.source_file = frame->source;
             q.tiled = frame->tiled;
             if (!frame->source_space.empty() && q.source_space == "rec709") q.source_space = frame->source_space;

@@ -56,6 +56,7 @@ private:
     InferenceBackend* backend_;
     ModelConstants model_;
     int tile_size_, overlap_;
+    std::shared_ptr<ReflectionHistory> reflection_history_;
     std::uint32_t graded_frames_ = 0;   // 1.5 (5 Dec 2026): Reflection's grain seed, one per frame of the export
 };
 

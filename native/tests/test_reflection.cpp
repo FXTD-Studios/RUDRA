@@ -147,6 +147,38 @@ TEST(Reflection, SoftSubtractionPreservesDarkTextureAndMaskBoundary) {
     EXPECT_GT(preserved, 50);
 }
 
+TEST(Reflection, FullRemovalBorrowsOnlyFromAlignedAdjacentFrames) {
+    auto clean = make_scene(320, 180, 0.0f);
+    auto glare = make_scene(320, 180, 3.0f, 8, 0.045f);
+    ReflectionSettings opt;
+    opt.full_removal = true;
+    opt.protect_shadows = true;
+    ReflectionHistory history;
+    opt.history = &history;
+    auto run = [&](const Scene& f, int frame) {
+        opt.frame = frame;
+        return separate_reflection(f.master, ReflectionSource{f.top.data()}, glare.region, opt, 0);
+    };
+    const auto first = run(clean, 0);
+    EXPECT_EQ(first.readout.borrowed_pct, 0);
+    auto recovered = run(glare, 1);
+    EXPECT_GT(recovered.readout.borrowed_pct, 0);
+    const auto center = 72 * 320 + 144;
+    EXPECT_NEAR(recovered.base.plane(0)[center], clean.master.buffer().plane(0)[center], 1e-5);
+    EXPECT_LT(recovered.generated[center], 0.01f);
+    EXPECT_TRUE(same_bytes(apply_reflection(glare.master, recovered, 1), glare.master));
+    for (std::size_t i = 0; i < glare.region.size(); ++i)
+        if (!glare.region[i]) EXPECT_EQ(recovered.base.plane(0)[i], glare.master.buffer().plane(0)[i]);
+    run(clean, 2);
+    auto seek = run(glare, 5);
+    EXPECT_EQ(seek.readout.borrowed_pct, 0);
+    EXPECT_GT(seek.generated[center], 0.9f);
+    run(clean, 6);
+    for (std::size_t i = 0; i < glare.top.size(); ++i)
+        if (!glare.region[i]) glare.top[i] = 1.0f;
+    EXPECT_EQ(run(glare, 7).readout.borrowed_pct, 0);
+}
+
 TEST(Reflection, OutsideTheRegionIsUntouched) {
     const Scene s = make_scene(320, 180, 1.0f);
     const ReflectionLayers L = split(s);
@@ -613,6 +645,7 @@ TEST(ReflectionState, AProjectKeepsItOnlyWhenOn) {
     Project p;
     EXPECT_EQ(project_json(p, "/tmp/x.rudra").find("\"reflection\""), std::string::npos);
     p.grade.reflection.enabled = true;
+    p.grade.reflection.full_removal = true;
     p.grade.reflection.amount = 0.3;
     p.grade.reflection.view = "specular";
     p.grade.reflection.window.ellipse = false;
@@ -667,10 +700,16 @@ TEST(ReflectionKeys, TheRequestActsOnlyWhereItsKeysDimAndTheyRoundTripThroughJso
     EXPECT_DOUBLE_EQ(at5.amount, 0.5);
     EXPECT_FLOAT_EQ(at5.window.cx, 0.625f);
     EXPECT_EQ(master_request_json(q).find("protect_shadows"), std::string::npos);
+    q.reflection.full_removal = true;
+    q.reflection.fill_mask = true;
     q.reflection.protect_shadows = true;
     const auto protected_request = master_request_from_json(master_request_json(q));
     ASSERT_TRUE(protected_request);
     EXPECT_TRUE(reflection_at_frame(protected_request->reflection).protect_shadows);
+    EXPECT_TRUE(protected_request->reflection.full_removal);
+    EXPECT_TRUE(protected_request->reflection.fill_mask);
+    q.reflection.full_removal = false;
+    q.reflection.fill_mask = false;
     q.reflection.protect_shadows = false;
     auto back = master_request_from_json(master_request_json(q));
     ASSERT_TRUE(back) << back.error().message;

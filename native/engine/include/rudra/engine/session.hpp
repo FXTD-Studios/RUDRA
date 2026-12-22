@@ -56,6 +56,7 @@ struct ReflectionState {
     // 1.5 (10 Dec 2026): keys at frames of the shot (core ReflectionKey), sorted; empty: window and amount for the whole
     // shot. With keys, window and amount above are not used for the picture (the window's shape still is).
     std::vector<ReflectionKey> keys;
+    bool full_removal = false;
     bool operator==(const ReflectionState&) const = default;
 };
 

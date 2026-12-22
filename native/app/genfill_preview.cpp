@@ -753,6 +753,7 @@ void MainWindow::start_analytic_preview_master(const QString& mdir, int a, int b
     }
     MasterRequest q = master_request();
     q.container = "acescg";
+    q.reflection.fill_mask = q.reflection.full_removal;
     q.exr_half = false;
     q.mattes = false;
     q.brackets = false;

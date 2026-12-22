@@ -240,6 +240,7 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
             if (input.input_range != "auto") overrides["range"] = QString::fromStdString(input.input_range);
         }
         MasterRequest mq = master_request();
+        mq.reflection.fill_mask = mq.reflection.full_removal && choice.ai_fill && !from_sheet;
         mq.mattes = deliver_effective().mattes;
         mq.brackets = deliver_effective().brackets;
         mq.output_size = deliver_effective().size.toStdString();

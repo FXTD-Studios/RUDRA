@@ -193,6 +193,7 @@ std::string project_json(const Project& p, const fs::path& project_file) {
                                                 {"cy", r.window.cy}, {"w", r.window.w}, {"h", r.window.h},
                                                 {"angle", r.window.angle_deg}, {"feather", r.window.feather}}},
                                     {"amount", r.amount}, {"glass", r.glass}, {"glass_falloff", r.glass_falloff}, {"view", r.view}};
+        if (r.full_removal) j["grade"]["reflection"]["full_removal"] = true;
         if (!r.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys
             json keys = json::array();
             for (const ReflectionKey& k : r.keys) {
@@ -311,6 +312,7 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
             }
             r.amount = rj.value("amount", 1.0);
             r.glass = rj.value("glass", false);
+            r.full_removal = rj.value("full_removal", false);
             r.glass_falloff = rj.value("glass_falloff", 2.0);
             r.view = rj.value("view", std::string("picture"));
             if (!reflection_window_error(r.window).empty() || !std::isfinite(r.amount) || r.amount < 0.0 || r.amount > 1.0 ||

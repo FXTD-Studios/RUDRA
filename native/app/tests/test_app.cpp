@@ -14445,6 +14445,26 @@ TEST(LiveScan, TheCleanedCopyPlaysAgainstItsOriginal) {
 }
 
 // 6 Dec 2026 (Ahmed: "I can't tick it"): the Reflection card answers clicks with no shot and with one.
+TEST(AppReflection, FullRemovalOptsInAndUndoesInOneStep) {
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    auto* on = w.findChild<QCheckBox*>("reflOn");
+    auto* full = w.findChild<QCheckBox*>("reflFullRemoval");
+    ASSERT_TRUE(on && full);
+    EXPECT_FALSE(full->isChecked());
+    EXPECT_FALSE(full->isEnabled());
+    on->click();
+    ASSERT_TRUE(full->isEnabled());
+    full->click();
+    EXPECT_TRUE(w.session().grade.reflection.full_removal);
+    EXPECT_TRUE(w.master_request().reflection.full_removal);
+    EXPECT_DOUBLE_EQ(w.session().grade.reflection.amount, 0.0);
+    w.session().undo();
+    EXPECT_FALSE(w.session().grade.reflection.full_removal);
+    EXPECT_DOUBLE_EQ(w.session().grade.reflection.amount, 1.0);
+}
+
 TEST(AppReflection, TheWindowTicksAndItsControlsWake) {
     QSettings().clear();   // Exercise the initial 100% setting even after another test saved a grade.
     Window win("full");

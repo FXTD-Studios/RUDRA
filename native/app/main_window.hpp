@@ -1471,7 +1471,7 @@ private:
     MasterRequest with_reflection(MasterRequest q) const;
     void apply_reflection_view();
     QWidget* refl_card_ = nullptr;
-    QCheckBox *refl_on_ = nullptr, *refl_glass_ = nullptr;
+    QCheckBox *refl_on_ = nullptr, *refl_full_ = nullptr, *refl_glass_ = nullptr;
     QComboBox *refl_shape_ = nullptr, *refl_view_ = nullptr;
     QPushButton* refl_draw_ = nullptr;
     QSlider* refl_amount_ = nullptr;

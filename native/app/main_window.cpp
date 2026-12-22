@@ -3235,6 +3235,7 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
 
     MasterRequest q = master_request();
     if (to_movie) q.container = "linear";   // Rec.2020 scene linear, what deliver reads
+    q.reflection.fill_mask = q.reflection.full_removal && !to_movie && deliver_effective().ai_fill;
     q.mattes = deliver_effective().mattes;   // RUDRA 1.1: the masters' mattes
     if (to_movie && q.mattes) {   // a movie: per frame, in <name>_mattes beside its frames folder (frames only there)
         q.mattes_dir = frames_movie_->frames_dir.parent_path() / (frames_movie_->name + "_mattes");
@@ -3330,6 +3331,11 @@ void MainWindow::master_finished(const MasterOutcome& o, const QString& folder) 
     refresh_enabled();
     sync_ui();
     // RUDRA 1.1: the AI fill of an analytic EXR render (ACES 2065-1), as the learned route does.
+    if (!movie && !o.error && !o.cancelled && o.completed > 0 && !deliver_aces() && render_with_fill_ &&
+        fill_render_revision_ != shot_revision_) {
+        status->setText(status->text() + tr(" · AI fill stopped because the source changed."));
+        render_with_fill_ = false;
+    }
     if (!movie && !o.error && !o.cancelled && o.completed > 0 && !deliver_aces() && render_with_fill_) {
         QString why;
         GenFillOptions go = deliver_effective().ai;

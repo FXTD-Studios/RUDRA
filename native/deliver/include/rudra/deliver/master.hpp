@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <memory>
 
 #include "rudra/core/clean_skies.hpp"
 #include "rudra/core/clip_fill.hpp"
@@ -50,6 +51,8 @@ struct ReflectionRequest {
     std::vector<ReflectionKey> keys;
     int frame = 0;
     bool protect_shadows = false;
+    bool full_removal = false;
+    bool fill_mask = false;   // request a separate map for an explicit AI Fill job
     bool operator==(const ReflectionRequest&) const = default;
 };
 // The request at its frame: the keys' window and amount in place of the one window and amount (as is with no keys).
@@ -186,6 +189,8 @@ struct MasterRequest {
     double exposure_ev = 0.0;
     // 1.5 (5 Dec 2026): Reflection inside a drawn window (above). In the JSON ("reflection") only when enabled.
     ReflectionRequest reflection;
+    // Owned by one sequential render. Do not share across jobs or serialize.
+    std::shared_ptr<ReflectionHistory> reflection_history;
     // 16 Oct 2026, provenance (roadmap 1.3): what made the master, for the
     // record. Runtime facts, never in the request JSON. The source file is
     // hashed (rudra:sourceSha256) when set; the checkpoint's SHA-256 is the
@@ -221,6 +226,7 @@ struct MasterResult {
     int width = 0, height = 0, source_bits = 0;
     std::filesystem::path exr, sidecar;
     std::filesystem::path masks, mattes;   // beside the master when written (painted masks; RUDRA 1.1 mattes)
+    std::filesystem::path reflection_mask;
     std::filesystem::path regions;         // RUDRA 1.1: <name>.regions.png, the pixel classes, with the mattes
     std::vector<std::filesystem::path> brackets;   // RUDRA 1.1: -2, 0, +2 EV PNGs
     int bracket_max_code_delta = -1;               // preview vs export, worst 8-bit code over the brackets; -1 none
@@ -246,6 +252,7 @@ struct GradedMaster {
     NetworkLinearImage network;   // the composite, before the stages
     NitsFrame nits;               // what is delivered
     bool graded = false;          // Region EV moved something
+    std::vector<float> reflection_holes;
 };
 // `settle_hold`: the anchor's hold through it (core/master.hpp anchor_to_sdr).
 Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, const FrameScalars& scalars,

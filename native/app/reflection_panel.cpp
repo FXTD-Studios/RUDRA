@@ -190,6 +190,11 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     free_row->addWidget(refl_edit_);
     into->addWidget(refl_free_row_);
 
+    refl_full_ = new QCheckBox(tr("Full reflection removal"), parent);
+    refl_full_->setObjectName("reflFullRemoval");
+    refl_full_->setToolTip(tr("Experimental. Draw tightly around the glare. Sequential renders can recover detail "
+                              "from earlier frames. AI Fill can invent missing detail on analytic EXR masters."));
+    into->addWidget(refl_full_);
     auto* amt = new QHBoxLayout();
     auto* al = new QLabel("Reflection", parent);
     al->setObjectName("reflAmountLabel");
@@ -197,7 +202,7 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_amount_ = new QSlider(Qt::Horizontal, parent);
     refl_amount_->setObjectName("reflAmount");
     refl_amount_->setRange(0, 100);
-    refl_amount_->setToolTip("How much of the reflection stays: 100 % the picture as it is, 0 % removed");
+    refl_amount_->setToolTip("100 % keeps the original picture. 0 % applies maximum suppression.");
     amt->addWidget(refl_amount_, 1);
     refl_amount_val_ = new QLabel("100 %", parent);
     refl_amount_val_->setObjectName("reflAmountValue");
@@ -374,6 +379,18 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     connect(refl_edit_, &QPushButton::toggled, this, [this](bool on) {
         if (!refl_syncing_) set_reflection_editing(on);
     });
+    connect(refl_full_, &QCheckBox::toggled, this, [commit](bool on) {
+        commit(true, [on](ReflectionState& r) {
+            r.full_removal = on;
+            // A new window (including a track with no authored dimming)
+            // starts at full strength. Preserve existing amount animation.
+            if (on && r.amount == 1.0 && std::all_of(r.keys.begin(), r.keys.end(),
+                    [](const ReflectionKey& k) { return k.amount == 1.0; })) {
+                r.amount = 0.0;
+                for (auto& key : r.keys) key.amount = 0.0;
+            }
+        });
+    });
     connect(refl_glass_, &QCheckBox::toggled, this, [commit](bool on) { commit(true, [on](ReflectionState& r) { r.glass = on; }); });
     connect(refl_view_, &QComboBox::currentIndexChanged, this, [this, commit] {
         const std::string view = refl_view_->currentData().toString().toStdString();
@@ -420,6 +437,8 @@ void MainWindow::sync_reflection_card() {
     refl_edit_->setEnabled(r.enabled);
     if (!refl_amount_->isSliderDown()) refl_amount_->setValue(int(std::lround(r.amount * 100.0)));
     refl_amount_val_->setText(QStringLiteral("%1 %").arg(int(std::lround(r.amount * 100.0))));
+    refl_full_->setChecked(r.full_removal);
+    refl_full_->setEnabled(r.enabled);
     refl_glass_->setChecked(r.glass);
     refl_falloff_->setValue(r.glass_falloff);
     refl_falloff_->setEnabled(r.glass);
@@ -494,6 +513,9 @@ void MainWindow::sync_reflection_card() {
     else if (unchanged)
         s = r.glass ? QStringLiteral("At 100 % and Exposure 0 or above: the picture is unchanged. Lower Reflection or Exposure to dim it.")
                     : QStringLiteral("At 100 %: the picture is unchanged. Lower Reflection to dim it.");
+    else if (r.full_removal)
+        s = tr("Experimental. 0% removes most. Paused view uses one frame. Sequential renders also use earlier frames. "
+               "AI Fill on analytic EXRs generates missing detail.");
     else s = QStringLiteral("Shown on the frame on screen and in every master and movie made from this shot.");
     refl_status_->setText(s);
     if (refl_route_) {
@@ -828,6 +850,7 @@ MasterRequest MainWindow::with_reflection(MasterRequest q) const {
     q.reflection.window = r.window;
     q.reflection.amount = r.amount;
     q.reflection.glass = r.glass;
+    q.reflection.full_removal = r.full_removal;
     q.reflection.protect_shadows = qEnvironmentVariableIntValue("RUDRA_PROTECT_GLASS") == 1;
     q.reflection.glass_falloff = r.glass_falloff;
     q.reflection.view = r.view;

@@ -38,6 +38,14 @@ namespace rudra {
 
 using SceneImage709 = Image<space::SceneLinear709>;
 
+// Unmodified last source plus its measurement. No invented pixels are
+// retained as evidence. Each sequential render owns a separate history.
+struct ReflectionHistory {
+    SceneImage709 source;
+    std::vector<float> top;
+    int index = -1;
+};
+
 struct ReflectionSettings {
     // Dial contrast that still counts as "there": a share of the p90 level just outside the region
     // (0.644 x 0.0776 = 0.05 scene-linear on the 002 test, the prototype's SIGMA_DIAL).
@@ -50,6 +58,9 @@ struct ReflectionSettings {
     float denoise = 1.0f;
     // Experimental soft limit on subtracting a veil from textured, non-clipped glass.
     bool protect_shadows = false;
+    bool full_removal = false;
+    ReflectionHistory* history = nullptr;
+    int frame = 0;
 };
 
 // What the source's codes are: `top` = max(R, G, B) code per pixel in [0, 1] at `bits` (8, 10, 12, 16).

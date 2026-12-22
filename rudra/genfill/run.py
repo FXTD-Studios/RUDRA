@@ -224,6 +224,15 @@ def read_frame(path: Path) -> dict:
     for c in 'RGB':
         if c not in ch:
             raise ValueError(f'{path}: no {c} channel')
+    # ACES writers wrap custom attributes in a JSON string, RGB writers store them directly.
+    provenance = header.get('rudra:provenance', '')
+    if isinstance(provenance, (bytes, str)) and provenance and 'rudra:reflectionReconstruction' not in header:
+        try:
+            tags = json.loads(provenance)
+        except (ValueError, TypeError):
+            tags = {}
+        if isinstance(tags, dict) and 'rudra:reflectionFill' in tags:
+            header['rudra:reflectionFill'] = tags['rudra:reflectionFill']
     chroma = header.get('chromaticities')
     gamut = 'ap0' if chroma is not None and abs(float(chroma[0]) - AP0_RED_X) < 1e-3 else 'ap1'
     sidecar = []
@@ -286,6 +295,8 @@ def write_frame(path: Path, fr: dict, out_ap1: np.ndarray, alpha: np.ndarray, at
     # The filled frame keeps its master's compression (1.3.2, 28 Nov 2026: Deliver writes every OpenEXR one, and the
     # app reads them all back). A lossy master stays lossy here: the fill is drawn on what was written.
     header['compression'] = fr['header'].get('compression', OpenEXR.NO_COMPRESSION)
+    if header.pop('rudra:reflectionFill', None) is not None:
+        header['rudra:reflectionReconstruction'] = 'masked AI detail v1'
     header['type'] = OpenEXR.scanlineimage
     for k, v in attrs.items():
         header[k] = str(v)
@@ -812,6 +823,33 @@ def is_cut(a: np.ndarray, b: np.ndarray) -> bool:
     return c < 0.4
 
 
+def reflection_mask(fr):
+    """The native master owns both support and strength, including an empty mask."""
+    import cv2
+    if fr['header'].get('rudra:reflectionFill') != 'unresolved-v1':
+        raise ValueError('Missing or unknown reflection mask version')
+    path = fr['path'].with_suffix('.reflection.png')
+    if path.is_file() and path.stat().st_size:
+        mask = cv2.imdecode(np.fromfile(path, dtype=np.uint8), cv2.IMREAD_UNCHANGED)
+        if mask is not None and mask.dtype == np.uint8 and mask.shape == fr['ap1'].shape[:2]:
+            return mask.astype(np.float32) / 255
+    raise ValueError(f'Missing or invalid reflection mask for {path}')
+
+
+def reflection_detail(master, proposal, weight):
+    """Transfer bounded texture only. Keep the native colour and avoid relighting glare."""
+    import cv2
+    y = proposal @ np.array([.2722287, .6740818, .0536895], np.float32)
+    valid = (weight > 0) & np.isfinite(y) & (y > 1e-6)
+    alpha = np.where(valid, weight, 0).astype(np.float32)
+    log_y = np.log2(np.where(valid, y, 1))
+    def blur(x):
+        return cv2.GaussianBlur(x, (0, 0), 3)
+    low = blur(log_y * alpha) / np.maximum(blur(alpha), 1e-8)
+    gain = np.exp2(np.clip(log_y - low, -.5, .5) * alpha)
+    return master * gain[..., None], alpha
+
+
 def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, window=33, overlap=8,
                 max_area=832 * 480, emit=None, cancel=None, pattern='*.exr', brightness=None,
                 region=None, fallback: str = 'none', focus: str = 'frame', rerender: Rerender | None = None,
@@ -867,6 +905,9 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         save_raw = Path(save_raw)
         save_raw.mkdir(parents=True, exist_ok=True)
     first = read_frame(frames[0])
+    reflection_fill = 'rudra:reflectionFill' in first['header']
+    if reflection_fill:
+        focus = 'frame'  # source highlight boxes can miss the reflection entirely
     H, W = first['ap1'].shape[:2]
     region_on = recon_region is not None and recon_region.enabled
     # v4: the source's codes, the matching condition, the whole mask blended plainly, the model's own level.
@@ -951,7 +992,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     from rudra.genfill.stripes import StripeMeter
     stripes = StripeMeter()                          # 1.5: horizontal stripes inside the fill, for the QC report
     settler = None                                   # 1.5: the blend weight settled where the source holds still
-    if settle_alpha > 0:
+    if settle_alpha > 0 and not reflection_fill:
         from rudra.genfill.settle import AlphaSettle
         settler = AlphaSettle(settle_alpha)
 
@@ -976,7 +1017,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             regions_back = len(bad)
             stats['fill_regions'] = stats.get('fill_regions', 0) + regions_n
         tc = _lap('fallback', tc)
-        if settler is not None:                     # 1.5 (Step 6): after the fallbacks, in frame order
+        if settler is not None and not reflection_fill:  # 1.5 (Step 6): after the fallbacks, in frame order
             # The R contract kept on the settled weight (r_safe_blend); not for the region re-render, which
             # changes the SDR view on purpose.
             out_ap1, alpha = settler.apply(e.get('codes'), fr['ap1'], out_ap1, alpha,
@@ -1031,6 +1072,8 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                                            'shape_gain': brightness.shape_gain, 'ema': brightness.ema}
     contract = ('region re-render (v4): inside the mask the SDR codes are NOT kept (plain_blend); outside it every pixel is the master\'s, bit-identical'
                 if rerender is not None else 'no 8-bit code of the master SDR view changed (r_safe_blend); untouched pixels bit-identical')
+    if reflection_fill:
+        contract = 'Experimental AI reflection detail within unresolved mask only, up to half a stop. Generated texture is synthetic.'
     attrs = {'rudra:genfill': json.dumps({'model': model.identity, 'settings': asdict(s), 'mask': asdict(ms), 'brightness': bid,
                                           **({'region': asdict(recon_region)} if region_on else {}),
                                           **({'rerender': asdict(rerender), 'contract': contract} if rerender is not None else {})})}
@@ -1072,7 +1115,9 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             weight = feather(core, ms.feather) if ms.feather > 0 else core.astype(np.float32)
             if region_on:                                     # RUDRA 1.1: only inside the region
                 weight = (weight * rw_i).astype(np.float32)
-            if rerender is not None:                          # v4: the whole mask, the codes inside it not kept
+            if reflection_fill:
+                out_ap1, alpha = reflection_detail(fr['ap1'], fill_lin, rw_i)
+            elif rerender is not None:                        # v4: the whole mask, the codes inside it not kept
                 # The dilated, feathered mask reaches dark pixels beside the region (a figure against
                 # the sky): the weight follows the source's codes, a ramp of 8 below tau_high.
                 top = code_i.max(-1).astype(np.float32)
@@ -1138,6 +1183,8 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                 if i in frs:
                     if frs[i]['ap1'].shape[:2] != (H, W):
                         raise ValueError(f'{frames[i]}: size differs from the first frame')
+                    if ('rudra:reflectionFill' in frs[i]['header']) != reflection_fill:
+                        raise ValueError('Mixed reflection and ordinary AI fill masters')
                     codes[i] = codes_of(i, frs[i])
                     # 11 Dec 2026 (audit M3): one shot per fill. The windows, the mask and brightness averages, the
                     # settled weights and the re-render's held fill all run on from frame to frame; across a cut they
@@ -1148,10 +1195,17 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                             raise ValueError(f'{frames[i]}: the master cuts to another shot here (after {frames[i - 1]}); '
                                              'AI fill fills one shot at a time: give it each shot on its own')
                     if i not in masks:
-                        hi, lo = tmask(codes[i])
+                        if reflection_fill:
+                            rw = reflection_mask(frs[i])
+                            if region_on:
+                                rw *= fill_region_weight(codes[i], recon_region)
+                            rweights[i] = rw
+                            hi, lo = rw > 0, np.zeros_like(rw, dtype=bool)
+                        else:
+                            hi, lo = tmask(codes[i])
                         if inside is not None:                # --focus region: nothing is drawn outside the box
                             hi, lo = hi & inside, lo & inside
-                        if region_on:
+                        if region_on and not reflection_fill:
                             rw = fill_region_weight(codes[i], recon_region)
                             rweights[i] = rw
                             hi, lo = hi & (rw > 0), lo & (rw > 0)
@@ -1170,7 +1224,8 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                     if i < new and i in lgen and not indep:    # kept frame from the previous window
                         vid[k] = lgen[i]
                         continue
-                    analytic = condition_of(codes[i], rerender.condition if rerender else 'aces', view)
+                    analytic = (frs[i]['ap1'] if reflection_fill else
+                                condition_of(codes[i], rerender.condition if rerender else 'aces', view))
                     vid[k] = cv2.resize(encoding.encode(analytic[lcrop]).astype(np.float32), (lw, lh), interpolation=cv2.INTER_AREA)
                     region = (masks[i][0] | masks[i][1])[lcrop].astype(np.float32)
                     msk[k] = cv2.resize(region, (lw, lh), interpolation=cv2.INTER_AREA) > 0

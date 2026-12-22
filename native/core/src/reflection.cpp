@@ -713,6 +713,76 @@ void fill_frame(Stage& S, std::uint32_t seed) {
     S.gd = std::move(gd);
 }
 
+// The full mode works in the same scene-linear space as the ordinary split.
+// Match the surface outside the artist's window, then borrow only where an
+// aligned, visibly clearer source exists. Never feed a reconstruction back.
+void recover_previous(Stage& s, const SceneImage709& master, const ReflectionSettings& st,
+                      ReflectionLayers& layers) {
+    if (!st.history || !s.top) return;
+    auto& prev = *st.history;
+    const int w = s.W, h = s.H;
+    if (prev.index >= 0 && st.frame > 0 && prev.index == st.frame - 1 &&
+        prev.source.width() == w && prev.source.height() == h && prev.top.size() == s.N) {
+        const auto m = estimate_dial_motion(master, prev.source, s.region);
+        auto match = [&](int x, int y) -> int {
+            const double u = m[0]*x + m[1]*y + m[2], v = m[3]*x + m[4]*y + m[5];
+            if (!(u >= 0 && u <= w-1 && v >= 0 && v <= h-1)) return -1;
+            return int(std::lround(v))*w + int(std::lround(u));
+        };
+        // Reject cuts, pans without enough overlap and poorly aligned shots.
+        int tested = 0, agreed = 0;
+        const int stride = std::max(1, h / 90);
+        for (int y = 0; y < h; y += stride) for (int x = 0; x < w; x += stride) {
+            const int i = y*w+x, j = match(x,y);
+            if (s.region[i] > 0.05f || j < 0) continue;
+            ++tested;
+            if (std::abs(prev.top[j] - s.top[i]) < 0.045f) ++agreed;
+        }
+        if (tested >= 64 && agreed >= 0.82 * tested) {
+            std::size_t borrowed = 0;
+            for (int y = 1; y < h-1; ++y) for (int x = 1; x < w-1; ++x) {
+                const int i = y*w+x;
+                if (s.region[i] <= 0 || s.top[i] < 0.40f || s.generated[i] <= 0.01f) continue;
+                const int j = match(x,y);
+                if (j < 0 || prev.top[j] > 0.89f || !(s.top[i] - prev.top[j] > 0.10f)) continue;
+                // Require support around the point. Never replace an isolated
+                // edge or move a dark foreground object into the next frame.
+                int support = 0;
+                bool valid = true;
+                for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                    const int k = match(x+dx,y+dy);
+                    if (k >= 0 && s.top[i+dy*w+dx] - prev.top[k] > 0.07f) ++support;
+                }
+                if (support < 8) continue;
+                for (int c = 0; c < 3; ++c) {
+                    const float old = prev.source.buffer().plane(c)[j];
+                    valid &= std::isfinite(old) && old >= 0 && old <= s.I[c].v[i] + 0.001f;
+                }
+                if (!valid) continue;
+                const float lost = s.generated[i];
+                // A Gaussian mask rarely reaches exactly one. Fully replace
+                // high-confidence holes, keeping the artist's feather intact.
+                const float confidence = smoothstep(lost, 0.05f, 0.90f);
+                const float weight = s.region[i] * confidence * smoothstep(s.top[i]-prev.top[j], 0.10f, 0.30f);
+                for (int c = 0; c < 3; ++c) {
+                    const float old = prev.source.buffer().plane(c)[j];
+                    auto& b = s.B[c].v[i];
+                    // On readable pixels only reduce residual light. Inside a
+                    // hole prefer a real observation over spatial continuation.
+                    const float target = std::min(b, old) + confidence * std::max(old - b, 0.0f);
+                    b += weight * (target - b);
+                }
+                s.generated[i] *= 1.0f - weight;
+                if (s.region[i] > 0.5f && lost > 0.5f && weight > 0.5f) ++borrowed;
+            }
+            layers.readout.borrowed_pct = 100.0 * double(borrowed) / double(s.inside);
+        }
+    }
+    prev.source = master;
+    prev.top.assign(s.top, s.top + s.N);
+    prev.index = st.frame;
+}
+
 // Base into the layers (outside the region the master's own bytes) and the readout.
 void finish(const Stage& S, const SceneImage709& master, ReflectionLayers& L) {
     const std::size_t N = S.N;
@@ -765,7 +835,37 @@ ReflectionLayers separate_reflection(const SceneImage709& master, const Reflecti
         L.readout.region_pct = S.region_pct;
         return L;
     }
+    if (st.full_removal && S.top) {
+        // Include the bright skirt of a clipped light. A tight fit to only
+        // the white plateau leaves a coloured ring on phone and watch glass.
+        Plane hot(S.W, S.H);
+        for (std::size_t i = 0; i < S.N; ++i)
+            hot.v[i] = S.M.v[i] * smoothstep(S.top[i], 0.94f, 0.995f);
+        // A thin dial marking or a few isolated bright codes must not
+        // seed a large hole. Expand only from a broad clipped plateau.
+        const Plane density = gauss(hot, std::max(1.2f, 7.0f * S.sf));
+        for (std::size_t i = 0; i < S.N; ++i)
+            hot.v[i] *= smoothstep(density.v[i], 0.55f, 0.88f);
+        const Plane nearby = max_filter(hot, std::max(2, int(std::lround(19.0f * S.sf))));
+        const Plane floor = gauss(S.Y, std::max(1.0f, 3.0f * S.sf));
+        for (std::size_t i = 0; i < S.N; ++i) {
+            if (S.M.v[i] <= 0) continue;
+            const float halo = nearby.v[i] * smoothstep(S.top[i], 0.65f, 0.92f);
+            S.g.v[i] = std::max(S.g.v[i], halo);
+            // Remove residual low-frequency veil without subtracting the
+            // high-frequency contrast of the subject behind it.
+            const float y = S.Y.v[i];
+            const float edge = std::abs(y - floor.v[i]) / std::max(0.001f, floor.v[i]);
+            const float strength = 0.45f * S.M.v[i] * (1.0f - smoothstep(edge, 0.10f, 0.45f));
+            for (int c = 0; c < 3; ++c) {
+                float& b = S.B[c].v[i];
+                const float veil = std::max(0.0f, S.I[c].v[i] - b);
+                b -= strength * std::min(std::max(0.0f, b), veil);
+            }
+        }
+    }
     fill_frame(S, seed);
+    if (st.full_removal) recover_previous(S, master, st, L);
     finish(S, master, L);
     return L;
 }
