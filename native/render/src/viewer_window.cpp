@@ -32,6 +32,8 @@
 
 #include "passes.hpp"
 #include "scope_pass.hpp"
+#include <QTimer>
+#include <utility>
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/hdr10.hpp"
 #include "rudra/core/video_predict.hpp"   // kBrightStillHoldDefault (1.5 row 20)
@@ -277,6 +279,8 @@ struct ViewerWindow::Impl {
     QRhiReadbackResult grab_rb;
     detail::ScopePass scopes;
     bool grab_pending = false, grab_y_up = false;
+    bool submitted_inline = false;
+    long long playback_submissions = 0;
     long long updates = 0, frames = 0, begin_failures = 0;
     int last_begin = 0;
 
@@ -1038,7 +1042,11 @@ struct ViewerWindow::Impl {
         }
         cb->endPass(after);
         if (has_frame && model_t) scopes.record(*rhi, cb, model_t.get(), fetch.get());
-        rhi->endFrame(sc.get());
+        const auto submitted = rhi->endFrame(sc.get());
+        if (submitted == QRhi::FrameOpSuccess && has_frame && blit_pipe && !precomposited && frame.playback) {
+            ++playback_submissions;
+            frame.playback = false;
+        }
         ++frames;
         // With frames in flight (D3D12, Vulkan, Metal) a readback completes
         // only when its frame slot comes round again, so a grab would report
@@ -1159,6 +1167,7 @@ struct ViewerWindow::Impl {
         s.wiping = view.wipe >= 0.0;
         s.updates = updates;
         s.frames = frames;
+        s.playback_submissions = playback_submissions;
         s.begin_failures = begin_failures;
         s.last_begin = last_begin;
         s.grab_waiting = bool(grab_cb);
@@ -1173,6 +1182,7 @@ struct ViewerWindow::Impl {
         w->requestUpdate();
     }
     void moved() {
+        submitted_inline = false;
         notify();
         w->requestUpdate();
     }
@@ -1215,6 +1225,13 @@ ViewerWindow::~ViewerWindow() {
     destroy();
 }
 
+void ViewerWindow::submit_playback_frame() {
+    if (!d_->initialized || !isExposed() || size().isEmpty()) return;
+    const auto before = d_->playback_submissions;
+    d_->render();
+    d_->submitted_inline = d_->playback_submissions != before;
+}
+
 void ViewerWindow::set_frame(ViewerFrame frame) {
     d_->scopes.invalidate(true);
     d_->deferred_baseline = frame.defer_baseline;
@@ -1231,11 +1248,20 @@ void ViewerWindow::set_frame(ViewerFrame frame) {
         d_->hold_frame = frame.hold.frame;
         d_->hold_pending = true;
     }
+    const bool same_size = d_->has_frame && !d_->precomposited &&
+                           d_->frame.sdr.width() == frame.sdr.width() && d_->frame.sdr.height() == frame.sdr.height();
     d_->frame = std::move(frame);
     d_->precomposited = false;
     d_->has_frame = true;
     d_->upload_dirty = true;
-    d_->moved();
+    // Playback refreshes its status line on its own cadence. Identical
+    // dimensions leave the viewport unchanged, so avoid a second refresh.
+    if (same_size && d_->frame.playback && d_->frame.defer_baseline) {
+        d_->submitted_inline = false;
+        requestUpdate();
+    } else {
+        d_->moved();
+    }
 }
 
 void ViewerWindow::set_composited(NetworkLinearImage model, NetworkLinearImage baseline) {
@@ -1267,6 +1293,7 @@ void ViewerWindow::set_source_sdr(SdrImage sdr) {
 
 void ViewerWindow::request_scopes(ScopeCallback done, bool stream, bool parade) {
     if (!d_->has_frame) return;
+    d_->submitted_inline = false;
     d_->scopes.request(std::move(done), stream, parade);
     requestUpdate();
 }
@@ -1317,6 +1344,7 @@ void ViewerWindow::set_viewport(const ViewportState& v) {
 }
 
 void ViewerWindow::set_guides(const GuideOptions& g) {
+    d_->submitted_inline = false;
     d_->guides = g;
     requestUpdate();
 }
@@ -1360,6 +1388,16 @@ void ViewerWindow::exposeEvent(QExposeEvent*) {
 bool ViewerWindow::event(QEvent* e) {
     switch (e->type()) {
         case QEvent::UpdateRequest:
+            // The synchronous proxy presentation already satisfied this update.
+            // Retire streaming readbacks on subsequent frames or after a stall.
+            if (std::exchange(d_->submitted_inline, false) && !d_->upload_dirty && !d_->view_dirty &&
+                !d_->composite_dirty && !d_->grab_cb && !d_->grab_pending) {
+                if (d_->scopes.pending())
+                    QTimer::singleShot(34, this, [this, frame = d_->frames] {
+                        if (frame == d_->frames && d_->scopes.pending()) requestUpdate();
+                    });
+                break;
+            }
             if (d_->initialized && isExposed()) d_->render();
             break;
         case QEvent::PlatformSurface:

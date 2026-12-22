@@ -1489,15 +1489,33 @@ void MainWindow::find_dead_pixels(bool show) {
 #ifdef RUDRA_HAVE_STILL_DECODE
     if (dead_busy_ || frames_.empty()) return;
     const QString shot = dead_pixel_shot();
-    // Up to 12 frames spread over the shot (all of a short one); a still or a pair cannot tell.
+    // Begin with 12 evenly spaced frames, then fill the gaps for intermittent evidence.
     const int n = int(frames_.size());
     const int want = std::min(n, std::clamp(QSettings().value(QStringLiteral("deadPixels/frames"), 12).toInt(), 3, 12));
     std::vector<std::filesystem::path> picks;
+    std::vector<int> indices;
     QStringList selected;
     for (int k = 0; k < want; ++k) {
         const int index = want > 1 ? int(std::lround(double(k) * (n - 1) / (want - 1))) : 0;
         picks.push_back(frames_[std::size_t(index)]);
+        indices.push_back(index);
         selected << QStringLiteral("eq(n\\,%1)").arg(index);
+    }
+    // Pick each additional index once, splitting the largest remaining gaps.
+    std::vector<std::pair<int, std::filesystem::path>> extra;
+    auto covered = indices;
+    if (want == 12) {
+        while (int(covered.size()) < std::min(n, 48)) {
+            int gap = 1, mid = -1;
+            for (std::size_t i = 1; i < covered.size(); ++i) {
+                if (covered[i] - covered[i - 1] <= gap) continue;
+                gap = covered[i] - covered[i - 1];
+                mid = covered[i - 1] + gap / 2;
+            }
+            if (mid < 0) break;
+            covered.insert(std::lower_bound(covered.begin(), covered.end(), mid), mid);
+            extra.emplace_back(mid, frames_[std::size_t(mid)]);
+        }
     }
     const auto revision = dead_revision(shot);
     dead_busy_ = true;
@@ -1523,7 +1541,8 @@ void MainWindow::find_dead_pixels(bool show) {
         }
     }
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
-    std::thread([self, picks = std::move(picks), exr, shot, revision, movie, mw, mh, ffmpeg, filter, deep] {
+    std::thread([self, picks = std::move(picks), indices = std::move(indices), extra = std::move(extra),
+                 exr, shot, revision, movie, mw, mh, ffmpeg, filter, deep]() mutable {
         DeadPixelFinder finder;
         int w = 0, h = 0;
         QString problem;
@@ -1589,7 +1608,37 @@ void MainWindow::find_dead_pixels(bool show) {
             if (finder.add(d->rgb.buffer())) keep(d->rgb.buffer());
         }
         auto found = finder.result();
-        if (finder.frames() != int(picks.size()))
+        bool complete = finder.frames() == int(picks.size());
+        // A steady light in a locked shot needs independent evidence, not more
+        // identical samples. Recheck intermittent hits without filling RAM on UHD.
+        std::size_t next = 0;
+        for (const int goal : {24, 48}) {
+            if (!complete || next == extra.size() || !w || !h ||
+                std::none_of(found.begin(), found.end(), [&](const DeadPixel& d) {
+                    return d.frames < finder.frames() && d.doubt != DeadPixelDoubt::None;
+                })) break;
+            const int limit = int(std::min<qint64>(goal, (384LL << 20) / (qint64(w) * h * 3)));
+            if (limit <= finder.frames()) break;
+            while (next < extra.size() && finder.frames() < limit) {
+                const auto& [index, path] = extra[next++];
+                auto file = ensure_frame_file(path);
+                if (!file) { complete = false; break; }
+                auto d = decode_sdr_file(*file, exr);
+                if (!d || !finder.add(d->rgb.buffer())) { complete = false; break; }
+                keep(d->rgb.buffer());
+                indices.push_back(index);
+            }
+            found = finder.result();
+        }
+        if (indices.size() == kept.size() && indices.size() > picks.size()) {
+            std::vector<std::size_t> order;
+            for (std::size_t i = 0; i < indices.size(); ++i) order.push_back(i);
+            std::sort(order.begin(), order.end(), [&](auto a, auto b) { return indices[a] < indices[b]; });
+            std::vector<QByteArray> sorted;
+            for (auto i : order) sorted.push_back(std::move(kept[i]));
+            kept.swap(sorted);
+        }
+        if (!complete)
             for (auto& spot : found) spot.doubt = DeadPixelDoubt::Review;
         const int read = finder.frames();
         const bool crowded = finder.crowded();
@@ -1606,8 +1655,9 @@ void MainWindow::find_dead_pixels(bool show) {
                 }
                 add_dead_pixel_traces(b, found, traces);
             }
+        const auto samples = complete ? inspect_pixel_samples(kept, w, h) : PixelSamples{};
         kept.clear();
-        QMetaObject::invokeMethod(qApp, [self, shot, revision, found = std::move(found), read, w, h, problem, crowded, stood = std::move(stood),
+        QMetaObject::invokeMethod(qApp, [self, shot, revision, samples, found = std::move(found), read, w, h, problem, crowded, stood = std::move(stood),
                                          traces = std::move(traces)]() mutable {
             if (!self) return;
             self->dead_busy_ = false;
@@ -1617,6 +1667,7 @@ void MainWindow::find_dead_pixels(bool show) {
                 if (self->dead_view_ && self->dead_view_->active() && !self->frames_.empty()) self->open_dead_pixels();
                 return;
             }
+            if (self->dead_view_) self->dead_view_->samples = samples;
             self->dead_revision_ = revision;
             self->dead_read_shot_ = shot;
             self->dead_crowded_ = crowded;
@@ -1713,6 +1764,7 @@ void MainWindow::load_dead_pixel_fix() {
             dead_found_.clear();
             dead_stood_.clear();
             dead_traces_.clear();
+            if (dead_view_) dead_view_->samples = {};
             dead_revision_ = revision;
         }
         if (st.contains(dead_fix_key(shot)) && !revision.isEmpty() &&
@@ -1764,7 +1816,18 @@ void MainWindow::start_shot_highlights() {
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     const ExrInput exr = exr_input_;
     const QPointer<MainWindow> self(this);
-    std::thread([self, key, picks = std::move(picks), movie, mw, mh, spacing, ffmpeg, exr] {
+    std::thread([self, key, picks = std::move(picks), movie, mw, mh, spacing, ffmpeg, exr,
+                 state = std::weak_ptr<PlayState>(play_state_)] {
+        // Yield between full-size decodes, keeping the samples already measured.
+        const auto idle = [&] {
+            while (auto play = state.lock()) {
+                if (!play->playing.load()) return true;
+                play.reset();
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            return false;
+        };
+        if (!idle()) return;
         std::vector<HighlightEnd> read;
         if (!movie.isEmpty() && !ffmpeg.isEmpty() && mw > 2 && mh > 2) {
             const int ow = std::min(mw, kHighlightEndWidth);
@@ -1800,6 +1863,7 @@ void MainWindow::start_shot_highlights() {
         if (read.size() < 4) {   // too few keyframes to stand for the shot, or stills: the frames picked, one by one
             read.clear();
             for (const auto& f : picks) {
+                if (!idle()) return;
                 auto file = ensure_frame_file(f);
                 if (!file) continue;
                 auto d = decode_sdr_file(*file, exr);

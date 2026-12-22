@@ -2042,18 +2042,21 @@ void MainWindow::play_tick() {
     if (realtime_ && play_shown_ > 0) {
         // Keep time: the frame the clock has reached, skipping those the model has not.
         const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - play_t0_).count();
-        // Give a late proxy frame half a frame of slack to catch up after UI
-        // jitter. Schedule against the media clock so rounded timer intervals
+        // Allow a brief scheduling stall to recover on the next tick. At high
+        // rates cap the extra tolerance at one frame (16.7 ms at 60 fps).
+        // Schedule against the media clock so rounded timer intervals
         // (42 ms at 24 fps, 33 ms at 30 fps) cannot accumulate drift.
         const bool proxy = feeder_slot_->analytic_proxy && speed == 1;
         const double position = t * play_fps() * speed;
-        const int due = play_from_ + int(position - (proxy ? 0.5 : 0.0));
+        const bool high_rate = proxy && play_fps() > 30;
+        const double slack = high_rate ? 1.5 : (proxy ? 0.5 : 0.0);
+        const int due = play_from_ + int(position - slack);
         if (due > next) {
             play_skipped_ += std::max(0, std::min(due, hi + 1) - next);
             next = due;
         }
         if (proxy) {
-            const double remaining = std::clamp(next + 1 - play_from_ - position, 0.25, 1.25);
+            const double remaining = std::clamp(next + 1 - play_from_ - position, high_rate ? 0.0 : 0.25, 1.25);
             play_.start(std::max(1, int(std::lround(remaining * 1000.0 / play_fps()))));
         }
     }
@@ -2115,14 +2118,8 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
         inspect_source();
         return;
     }
+    const bool first = play_.isActive() && !play_shown_ && realtime_;
     if (play_.isActive()) {
-        if (!play_shown_ && realtime_) {
-            // Anchor the media clock on the first delivery after decoder startup.
-            play_t0_ = std::chrono::steady_clock::now();
-            play_from_ = current_;
-            play_tick_missed_ = false;
-            play_.start();
-        }
         ++play_shown_;
         ++play_shown_window_;
     }
@@ -2148,6 +2145,17 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
         pixel = play_hold_.pixel_step();
     }
     present_frame(*f.sdr, f.fields->fields, scalars, model, header, own, pixel);
+#ifdef RUDRA_APP_VIEWER
+    // Qt coalesces window updates. Submit the proxy before a catch-up tick
+    // can replace it, keeping rendering on the window's own thread.
+    if (viewer_ && play_.isActive() && feeder_slot_->analytic_proxy) viewer_->submit_playback_frame();
+#endif
+    if (first && play_.isActive()) {
+        play_t0_ = std::chrono::steady_clock::now();
+        play_from_ = current_;
+        play_tick_missed_ = false;
+        play_.start();
+    }
     if (!play_.isActive() && !f.from_cache) sync_inspector_card();   // 10 Dec 2026: the frame's depth is known now
     // A tick came while this frame was on its way: the next step now, not a
     // whole tick later (that halved the rate whenever a frame ran a little long).
@@ -2235,8 +2243,11 @@ void MainWindow::start_source_whites_probe() {
     source_whites_for_ = shot_video_->path;
     const QPointer<MainWindow> self(this);
     source_whites_worker_ = std::thread([self, path = shot_video_->path, stream = *shot_video_->stream, n = shot_video_->count(),
-                                         fps = shot_video_->fps.value_or(0.0), stop = source_whites_stop_.get_token()] {
-        auto r = probe_source_whites(path, stream, n, fps, 8, stop);
+                                         fps = shot_video_->fps.value_or(0.0), stop = source_whites_stop_.get_token(), play = play_state_] {
+        auto r = probe_source_whites(path, stream, n, fps, 8, stop, [&] {
+            while (play->playing.load() && !stop.stop_requested())
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        });
         if (stop.stop_requested()) return;
         std::optional<SourceWhiteProbe> found;
         if (r) found = *r;
@@ -2570,7 +2581,7 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
         hold.strength = pixel.strength;
         hold.reset = pixel.reset;
         hold.frame = current_;
-        viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, model, hold, play_.isActive() && frame_proxy_ && play_fps() > 30});
+        viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, model, hold, play_.isActive() && frame_proxy_ && play_fps() > 30, play_.isActive()});
         viewer_->set_composite(session_.composite_params());
     }
 #endif
@@ -2591,7 +2602,8 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
     sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
-    sync_ai_frame_info();   // 1.2.6: the AI fill card's line (and "Where it fills") on this frame
+    if (ai_generation_ || !play_.isActive() || !frame_proxy_ || play_shown_ % 6 == 1)
+        sync_ai_frame_info();
     note_frame_in_strip(current_);
     live_scopes_.reset();
 #ifdef RUDRA_APP_VIEWER
@@ -2808,24 +2820,30 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
         }
     }
 #endif
-    const MetricsText t = metrics_text(f.frame_metrics(), current_frame_ ? std::optional(current_frame_->header)
-                                                                          : std::nullopt,
-                                       f.coverage.clipped_pct);
-    fill_rows(findChild<QWidget*>("measA"), t.a);
-    fill_rows(findChild<QWidget*>("measB"), t.b);
-    if (auto* sum = findChild<QLabel*>("frameSummary")) {   // 1.2.6: the folded card's one line
-        QStringList parts;
-        for (const auto* rows : {&t.a, &t.b})
-            for (const auto& r : *rows)
-                if (r.k == "MaxCLL" || r.k == "Above diffuse white" || r.k == "Clipped in source")
-                    parts << QString::fromStdString(r.k + " " + r.v + (r.u.empty() ? "" : " " + r.u));
-        sum->setText(parts.isEmpty() ? QStringLiteral("\u2014") : parts.join(QStringLiteral(" \u00b7 ")));
+    // Text panels follow the status line on high-rate proxies. Keep the
+    // per-frame scopes, anchor, clip bar and timeline measurements live.
+    const bool refresh_text = !play_.isActive() || !feeder_slot_->analytic_proxy ||
+                              play_fps() <= 30 || play_shown_ % 6 == 1;
+    if (refresh_text) {
+        const MetricsText t = metrics_text(f.frame_metrics(), current_frame_ ? std::optional(current_frame_->header)
+                                                                              : std::nullopt,
+                                           f.coverage.clipped_pct);
+        fill_rows(findChild<QWidget*>("measA"), t.a);
+        fill_rows(findChild<QWidget*>("measB"), t.b);
+        if (auto* sum = findChild<QLabel*>("frameSummary")) {   // 1.2.6: the folded card's one line
+            QStringList parts;
+            for (const auto* rows : {&t.a, &t.b})
+                for (const auto& r : *rows)
+                    if (r.k == "MaxCLL" || r.k == "Above diffuse white" || r.k == "Clipped in source")
+                        parts << QString::fromStdString(r.k + " " + r.v + (r.u.empty() ? "" : " " + r.u));
+            sum->setText(parts.isEmpty() ? QStringLiteral("\u2014") : parts.join(QStringLiteral(" \u00b7 ")));
+        }
+        sync_check_summary();
+        findChild<QLabel*>("statusMask")->setText(QString::fromStdString(t.status_mask));
+        findChild<QLabel*>("statusTime")->setText(QString::fromStdString(t.status_time));
+        src_info_full_ = QString::fromStdString(t.src_info);
+        show_src_info();
     }
-    sync_check_summary();
-    findChild<QLabel*>("statusMask")->setText(QString::fromStdString(t.status_mask));
-    findChild<QLabel*>("statusTime")->setText(QString::fromStdString(t.status_time));
-    src_info_full_ = QString::fromStdString(t.src_info);
-    show_src_info();
     // The headroom path has no SDR clip measure: no clip bar or lane rather than a false 0 %.
     if (headroom_routed()) {
         clip_bar_->hide();
@@ -2876,10 +2894,12 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
                 }
             }
     }
-    update_pipe();
-    update_compare();
-    update_badges();
-    refresh_enabled();
+    if (refresh_text) {
+        update_pipe();
+        update_compare();
+        update_badges();
+        refresh_enabled();
+    }
 }
 
 void MainWindow::update_compare() {
@@ -4662,9 +4682,18 @@ void MainWindow::run_next_scan() {
     scan_current_ = path;
     show_scan_progress();
     const QPointer<MainWindow> self(this);
-    // Off the UI thread (a movie is three ffmpeg seeks); the answer comes back on it.
-    std::thread([path, self] {
-        MediaScan s = scan_media_file(path);
+    // The smart bins and hover strip seek independently. Keep those decoders
+    // off the playback path and resume at the next sample after pause.
+    std::thread([path, self, state = std::weak_ptr<PlayState>(play_state_)] {
+        MediaScan s = scan_media_file(path, QStringLiteral("ffmpeg"), QStringLiteral("ffprobe"), [&] {
+            while (auto play = state.lock()) {
+                if (!play->playing.load()) return true;
+                play.reset();
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            return false;
+        });
+        if (state.expired()) return;
         QMetaObject::invokeMethod(qApp, [self, s = std::move(s)] {
             if (!self) return;
             ++self->scan_done_;

@@ -48,6 +48,7 @@ struct ViewerStatus {
     bool wiping = false;
     // Frame accounting, for the check tools: where a stalled run stopped.
     long long updates = 0;           // UpdateRequest and expose events seen
+    long long playback_submissions = 0;  // successful playback frames, excluding redraws
     long long frames = 0;            // frames presented
     long long begin_failures = 0;    // beginFrame results other than success
     int last_begin = 0;              // the last QRhi::FrameOpResult
@@ -80,6 +81,7 @@ struct ViewerFrame {
     ModelConstants model;
     ViewerHold hold{};
     bool defer_baseline = false;   // playback: build RGB when comparison is requested
+    bool playback = false;
 };
 
 class ViewerWindow : public QWindow {
@@ -90,6 +92,9 @@ public:
     ~ViewerWindow() override;
 
     void set_frame(ViewerFrame frame);
+    // Submit a playback frame before another tick can replace it.
+    // Does not wait for readback or GPU completion.
+    void submit_playback_frame();
     // A picture that is already composited (a master, a test card): shown
     // through the display pass as it is, with no composite pass.
     void set_composited(NetworkLinearImage model, NetworkLinearImage baseline);

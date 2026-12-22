@@ -4,6 +4,7 @@
 // Before | After over the picture, and on the right the list (hot, stuck, dead, where), the chosen one magnified 9 x 9
 // before and after, "Watch for new ones on every import" and Fix N pixels in every frame. The fix is kept with the shot
 // and carried into every frame the app decodes (the viewer, the masters); the source file is never changed.
+#include "pixel_profile.hpp"
 #include <QElapsedTimer>
 #include <QImage>
 #include <QWidget>
@@ -65,6 +66,8 @@ public:
     QRectF picture_rect() const;
     QPointF on_screen(const DeadPixel& d) const;
 
+    PixelSamples samples;
+    void review_camera();
     std::function<void(bool on)> fix_changed;   // Fix N pixels / Undo the fix (and a change to what is in it, while on)
     // 5 Dec 2026: a spot added by hand (a click on a pixel the finder did not list): the page's whole list now.
     std::function<void(const std::vector<DeadPixel>&)> pixels_changed;

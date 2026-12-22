@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -119,7 +120,8 @@ void add_source_white_samples(SourceWhiteProbe& s, const std::uint16_t* luma, st
 // to its own pix_fmt (no scaler, so no range conversion can touch the codes), and counts the luma plane.
 // A full-range or non-planar movie is not measured (measured false), not refused.
 Result<SourceWhiteProbe> probe_source_whites(const std::filesystem::path& file, const VideoStreamInfo& stream,
-                                           int frames, double fps, int samples = 8, rudra::stop_token stop = {});
+                                           int frames, double fps, int samples = 8, rudra::stop_token stop = {},
+                                           std::function<void()> before_sample = {});
 
 
 }  // namespace rudra

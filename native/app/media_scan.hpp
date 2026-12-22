@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <vector>
 
 namespace rudra::app {
@@ -46,6 +47,7 @@ QJsonObject probe_movie_meta(const QString& path, const QString& ffprobe = QStri
 // Blocking (run it off the UI thread): a still, a folder of frames or a movie (through ffprobe and
 // ffmpeg, found on the PATH or given).
 MediaScan scan_media_file(const QString& path, const QString& ffmpeg = QStringLiteral("ffmpeg"),
-                          const QString& ffprobe = QStringLiteral("ffprobe"));
+                          const QString& ffprobe = QStringLiteral("ffprobe"),
+                          std::function<bool()> before_seek = {});
 
 }  // namespace rudra::app

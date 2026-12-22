@@ -299,7 +299,7 @@ void add_source_white_samples(SourceWhiteProbe& s, const std::uint16_t* luma, st
 }
 
 Result<SourceWhiteProbe> probe_source_whites(const fs::path& file, const VideoStreamInfo& stream, int frames, double fps,
-                                           int samples, rudra::stop_token stop) {
+                                           int samples, rudra::stop_token stop, std::function<void()> before_sample) {
     SourceWhiteProbe s;
     const int bits = planar_luma_bits(stream.pix_fmt);
     const bool limited = stream.color_range.value_or("tv") == "tv";   // untagged YCbCr is read as limited
@@ -316,6 +316,8 @@ Result<SourceWhiteProbe> probe_source_whites(const fs::path& file, const VideoSt
     const double seconds = fps > 0 && frames > 1 ? (frames - 1) / fps : 0.0;   // to the last frame's start
     std::vector<std::uint16_t> luma(n);
     for (int i = 0; i < samples; ++i) {
+        if (before_sample) before_sample();
+        if (stop.stop_requested()) break;
         char at[32];
         std::snprintf(at, sizeof at, "%.3f", seconds > 0 ? seconds * (i + 0.5) / samples : 0.0);
         auto r = run_process({ffmpeg->string(), "-v", "error", "-nostdin", "-ss", at, "-i", file.string(), "-map",

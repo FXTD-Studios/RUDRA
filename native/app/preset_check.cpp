@@ -280,16 +280,24 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
             if (!presented(0)) return fail("first frame did not decode");
             const int width = w.frame_sdr()->width(), height = w.frame_sdr()->height();
             QElapsedTimer clock;
+            const auto before_submit = v->status();
             clock.start();
             w.run("play");
             if (!w.playing()) return fail("playback did not start");
             QJsonArray samples;
             int count = 0;
             const int initial_scopes = w.live_scope_updates();
+            QJsonArray scope_samples;
+            int scopes = 0;
             int preview_width = 0;
             while (w.playing() && clock.elapsed() < 240000) {
                 QApplication::processEvents(QEventLoop::AllEvents);
                 const auto st = w.playback_stats();
+                const int updates = w.live_scope_updates() - initial_scopes;
+                if (updates != scopes) {
+                    scopes = updates;
+                    scope_samples.append(QJsonObject{{"ms", clock.elapsed()}, {"shown", st.shown}, {"updates", scopes}});
+                }
                 if (st.shown != count) {
                     count = st.shown;
                     if (w.frame_sdr()) preview_width = w.frame_sdr()->width();
@@ -300,13 +308,18 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
             }
             const auto stats = w.playback_stats();
             const auto elapsed = clock.elapsed();
+            const auto after_submit = v->status();
+            const auto submissions = after_submit.playback_submissions - before_submit.playback_submissions;
             if (w.playing() || elapsed <= 0 || stats.shown == 0) return fail("playback failed to finish");
             if (!presented(int(w.frame_count()) - 1)) return fail("last frame failed to settle");
             if (w.frame_sdr()->width() != width || w.frame_sdr()->height() != height)
                 return fail("paused preview dimensions changed");
-            passes.append(QJsonObject{{"gpu_scope_updates", w.live_scope_updates() - initial_scopes}, {"elapsed_ms", elapsed}, {"shown", stats.shown}, {"skipped", stats.skipped},
+            passes.append(QJsonObject{{"viewer_submissions", submissions},
+                                      {"viewer_draws", after_submit.frames - before_submit.frames},
+                                      {"gpu_scope_updates", w.live_scope_updates() - initial_scopes}, {"elapsed_ms", elapsed}, {"shown", stats.shown}, {"skipped", stats.skipped},
                                       {"preview_width", preview_width}, {"paused_width", width},
-                                      {"paused_ms", clock.elapsed() - elapsed}, {"samples", samples}});
+                                      {"paused_ms", clock.elapsed() - elapsed}, {"samples", samples},
+                                      {"scope_samples", scope_samples}});
             report["passes"] = passes;
             report["max_gpu_scope_lag_frames"] = w.scope_lag_max();
             std::printf("pass %d: %d delivered, %d skipped, %.3f seconds\n", pass + 1,
@@ -418,7 +431,10 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
     }
     w.session().set_show("model");
     if (target && v->screen() != target) return fail("viewer did not reach requested display");
-    if (v->screen()) report["screen"] = v->screen()->model();
+    if (v->screen()) {
+        report["screen"] = v->screen()->model();
+        report["refresh_hz"] = v->screen()->refreshRate();
+    }
     report["backend"] = QString::fromStdString(v->status().backend);
     report["peak_nits"] = v->status().target.peak_nits;
     report["swapchain"] = QString::fromStdString(v->status().swapchain);

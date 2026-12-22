@@ -2,6 +2,16 @@
 
 **Keep Experimental, import scanning off by default, and review candidates before applying fixes.** Two of four registered criteria still fail. A suggested spot is a candidate for review. Persistent scene lights can look like sensor defects.
 
+## Camera profiles and adaptive sampling
+
+The finder starts with up to 12 samples. For intermittent evidence it can fill gaps up to 24 and then 48 distinct samples where the shot and memory budget allow. The replay below predates this change. Its scores do not establish accuracy for adaptive sampling or camera profiles.
+
+Use **Camera pixel profiles** only for the same sensor, crop, orientation and frame size. RUDRA checks dimensions. The operator checks camera and framing. Record checked detections from two recordings with the same position and defect type. The first and last sampled images identify repeat captures, so matching endpoints can also exclude different clips. Manual marks do not count.
+
+For dark calibration, record with the lens covered. The check requires at least eight dark samples and at least eight observations of a hot or stuck pixel. A black pixel cannot be established this way. Export or import a JSON map to move a profile. **Review on shot** stages confirmed positions. Inspect them before choosing Fix.
+
+The 11 DeadPixelsApp tests passed in the Windows Release build, including duplicate captures, invalid maps, dark calibration, mismatched dimensions, review without applying a fix and a 48-sample intermittent case. These are functional tests. Physical camera calibration remains unverified.
+
 ## Detector replay
 
 The replay used the [A1 scoring rules](../configs/experiments/a1_dead_pixels_heldout_1_5.json), the 96-frame local A1 sequences and their existing visibility labels. It covers six moving shots, two static versions, pixel and Bayer simulation, two decode depths where applicable, 144 evaluation rows and six original sources for real-light checks. The same material informed development, so this is regression evidence. A new held-out evaluation is still needed before promotion. The original registration and results are unchanged.

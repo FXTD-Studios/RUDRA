@@ -57,6 +57,8 @@
 #include <QTreeWidget>
 
 #include "clean_compression.hpp"
+#include <QCryptographicHash>
+#include "pixel_profile.hpp"
 #include "disk_cache.hpp"
 #include "paths.hpp"
 #include "json_lines.hpp"
@@ -3886,16 +3888,25 @@ TEST(AppPlayback, AnUntaggedMovieIsDecodedInOrderAndStartsAtOnce) {
     auto prepare = [](SdrImage& frame) {
         for (auto& value : frame.buffer().span()) value *= 0.5f;
     };
-    auto prepared = app::MovieFeeder::start(clip, *seq->fps, 10, n, 0, 4, seq->stream, prepare);
+    std::atomic<int> prepared_count{0};
+    auto prepared = app::MovieFeeder::start(clip, *seq->fps, 10, n, 0, 4, seq->stream, [&](SdrImage& frame) {
+        prepare(frame);
+        ++prepared_count;
+    });
     ASSERT_TRUE(prepared);
     EXPECT_TRUE((*prepared)->prepared());
     auto cooked = (*prepared)->take(10, 4000);
     ASSERT_TRUE(cooked);
+    EXPECT_GE(prepared_count.load(), 4);
     prepare(*img);
     ASSERT_EQ(cooked->buffer().span().size(), a.size());
     EXPECT_TRUE(std::equal(a.begin(), a.end(), cooked->buffer().span().begin()));
     EXPECT_TRUE((*prepared)->take(16, 4000));
     (*prepared)->stop();
+    auto tail = app::MovieFeeder::start(clip, *seq->fps, n - 1, n, 0, 4, seq->stream, prepare);
+    ASSERT_TRUE(tail);
+    EXPECT_TRUE((*tail)->take(n - 1, 4000));
+    (*tail)->stop();
     // Without the stream: its headers are read (no frame), and it decodes the same way.
     auto g = app::MovieFeeder::start(clip, *seq->fps, 0, n, 0, 4);
     ASSERT_TRUE(g) << g.error().message;
@@ -10769,7 +10780,13 @@ TEST(Media, ImportedClipsFillTheSmartBinsByThemselves) {
 #ifdef RUDRA_HAVE_STILL_DECODE
 TEST(Media, AMovieIsScannedAtThreePlacesAndGetsAThumbnail) {
     if (!have_ffmpeg()) GTEST_SKIP() << "no ffmpeg";
-    const auto s = app::scan_media_file(QString::fromStdString(movie("h264_709_audio.mp4").string()));
+    const auto path = QString::fromStdString(movie("h264_709_audio.mp4").string());
+    int seeks = 0;
+    EXPECT_FALSE(app::scan_media_file(path, "ffmpeg", "ffprobe", [&] { return ++seeks < 2; }).ok);
+    EXPECT_EQ(seeks, 2);
+    seeks = 0;
+    const auto s = app::scan_media_file(path, "ffmpeg", "ffprobe", [&] { ++seeks; return true; });
+    EXPECT_GE(seeks, 11);
     EXPECT_TRUE(s.ok) << s.error.toStdString();
     EXPECT_EQ(s.frames, 3);
     EXPECT_FALSE(s.thumb.isNull());
@@ -13292,6 +13309,123 @@ std::vector<std::filesystem::path> dead_pixel_frames(const std::filesystem::path
     return out;
 }
 }  // namespace
+
+TEST(DeadPixelsApp, CameraProfilesNeedIndependentRecordingsAndRejectInvalidMaps) {
+    app::PixelProfile p{"Camera A", QSize(96, 64), {}};
+    DeadPixel hot{20, 10, DeadPixelKind::Hot, 1, 1, 1, 12};
+    const QByteArray a(64, 'a'), b(64, 'b');
+    EXPECT_EQ(p.record({hot}, a, false), 1);
+    EXPECT_EQ(p.record({hot}, a, false), 0);
+    EXPECT_FALSE(p.spots.front().confirmed());
+    auto other = hot;
+    other.kind = DeadPixelKind::Dead;
+    EXPECT_EQ(p.record({other}, b, false), 0);
+    EXPECT_EQ(p.record({hot}, b, false), 1);
+    EXPECT_TRUE(p.spots.front().repeated);
+    auto loaded = app::PixelProfile::decode(p.encode());
+    ASSERT_TRUE(loaded);
+    EXPECT_EQ(loaded->size, QSize(96, 64));
+    EXPECT_TRUE(loaded->spots.front().confirmed());
+    EXPECT_EQ(loaded->spots.front().pixel.mask, kDeadPixelCentre);
+    EXPECT_FALSE(app::PixelProfile::decode("[]"));
+    EXPECT_FALSE(app::PixelProfile::decode(p.encode().replace("\"x\":20", "\"x\":96")));
+    EXPECT_FALSE(app::PixelProfile::decode(p.encode().replace("1000000", "0")));
+    EXPECT_FALSE(app::PixelProfile::decode(QByteArray(300000, 'x')));
+    p.spots.push_back(p.spots.front());
+    EXPECT_FALSE(app::PixelProfile::decode(p.encode()));
+}
+
+TEST(DeadPixelsApp, DarkCalibrationRequiresPersistentRealSamples) {
+    std::vector<QByteArray> frames(12, QByteArray(96 * 64 * 3, char(8)));
+    for (auto& frame : frames) frame[3 * (10 * 96 + 20)] = char(-1);
+    auto sample = app::inspect_pixel_samples(frames, 96, 64);
+    ASSERT_TRUE(sample.dark);
+    EXPECT_EQ(sample.capture.size(), 64);
+    EXPECT_FALSE(app::inspect_pixel_samples(frames, 64, 64).dark);
+    frames[6].fill(char(100));
+    EXPECT_FALSE(app::inspect_pixel_samples(frames, 96, 64).dark);
+    frames.resize(4);
+    EXPECT_FALSE(app::inspect_pixel_samples(frames, 96, 64).dark);
+    app::PixelProfile p{"Camera B", QSize(96, 64), {}};
+    DeadPixel stuck{20, 10, DeadPixelKind::Stuck, 1, 0, 0, 12};
+    auto black = stuck;
+    black.x = 23;
+    black.kind = DeadPixelKind::Dead;
+    auto manual = stuck;
+    manual.x = 36;
+    manual.by_hand = true;
+    EXPECT_EQ(p.record({stuck, black, manual}, sample.capture, true), 1);
+    ASSERT_EQ(p.spots.size(), 1u);
+    EXPECT_TRUE(p.spots.front().calibrated);
+}
+
+TEST(DeadPixelsApp, CameraProfileStagesAReviewWithoutApplyingTheFix) {
+    QSettings().clear();
+    app::PixelProfile p{"Camera C", QSize(96, 64), {}};
+    DeadPixel hot{20, 10, DeadPixelKind::Hot, 1, 1, 1, 12};
+    ASSERT_EQ(p.record({hot}, QByteArray(64, 'c'), true), 1);
+    const auto id = QString::fromLatin1(QCryptographicHash::hash(p.name.toUtf8(), QCryptographicHash::Sha256).toHex());
+    QSettings().setValue("deadPixels/profiles/" + id, p.encode());
+    app::DeadPixelView view;
+    QImage frame(96, 64, QImage::Format_RGB888);
+    frame.fill(Qt::black);
+    frame.setPixelColor(20, 10, Qt::white);
+    view.show_result(frame, 96, 64, {}, 12, false, "Camera C test");
+    int edits = 0;
+    view.fix_changed = [&](bool) { ++edits; };
+    auto* profiles = view.findChild<QPushButton*>("deadCameraProfiles");
+    ASSERT_NE(profiles, nullptr);
+    auto inspect = [&](bool expected) {
+        QTimer::singleShot(0, &view, [expected] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            if (expected && qEnvironmentVariableIsSet("RUDRA_PROFILE_GRAB"))
+                EXPECT_TRUE(dialog->grab().save(qEnvironmentVariable("RUDRA_PROFILE_GRAB")));
+            auto* use = dialog->findChild<QPushButton*>("cameraProfileUse");
+            EXPECT_EQ(use && use->isEnabled(), expected);
+            if (expected && use && use->isEnabled()) use->click();
+            else dialog->reject();
+        });
+        profiles->click();
+    };
+    inspect(true);
+    ASSERT_EQ(view.chosen().size(), 1u);
+    EXPECT_EQ(view.chosen().front().x, 20);
+    EXPECT_EQ(edits, 0);
+    view.show_result(frame, 192, 128, {}, 12, false, "Other resolution");
+    inspect(false);
+    EXPECT_TRUE(view.chosen().empty());
+    QSettings().clear();
+}
+
+TEST(DeadPixelsApp, IntermittentEvidenceExpandsToFortyEightDistinctSamples) {
+    QSettings().clear();
+    const auto files = dead_pixel_frames(fresh_dir("dead-adaptive"), 48);
+    for (int i = 0; i < 48; ++i) {
+        QImage img(96, 64, QImage::Format_RGB888);
+        img.fill(QColor(40 + i, 40 + i, 40 + i));
+        if (i != 4 && i != 6 && i != 10 && i != 15) img.setPixelColor(20, 10, Qt::white);
+        ASSERT_TRUE(img.save(QString::fromStdString(files[std::size_t(i)].string())));
+    }
+    Window win("full");
+    auto& w = win.w;
+    w.add_files(files);
+    ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+    w.open_dead_pixels();
+    ASSERT_TRUE(wait_for([&] { return w.log_panel()->plain_text().contains("Dead pixels: 48 frames read"); }, 20000))
+        << w.log_panel()->plain_text().toStdString();
+    ASSERT_EQ(w.dead_pixels_found().size(), 1u);
+    EXPECT_EQ(w.dead_pixels_found().front().frames, 44);
+    EXPECT_NE(w.dead_pixels_found().front().doubt, DeadPixelDoubt::None);
+    auto* view = static_cast<app::DeadPixelView*>(w.findChild<QWidget*>("deadPixels"));
+    ASSERT_TRUE(view && view->trace(0));
+    const auto& stood = view->trace(0)->stood;
+    ASSERT_EQ(stood.size(), 48u);
+    EXPECT_FALSE(stood[4]);
+    EXPECT_TRUE(stood[5]);
+    EXPECT_FALSE(stood[6]);
+    EXPECT_TRUE(view->chosen().empty());
+}
 
 TEST(DeadPixelsApp, SingleKeyframeMovieSamplesTheWholeShot) {
     QSettings().clear();

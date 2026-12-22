@@ -321,6 +321,10 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
     watch_->setChecked(QSettings().value(QStringLiteral("deadPixels/watch"), dead_watch_default()).toBool());
     connect(watch_, &QCheckBox::toggled, this, [](bool on) { QSettings().setValue(QStringLiteral("deadPixels/watch"), on); });
     v->addWidget(watch_);
+    auto* profiles = new QPushButton(QStringLiteral("Camera pixel profiles..."), content);
+    profiles->setObjectName("deadCameraProfiles");
+    connect(profiles, &QPushButton::clicked, this, &DeadPixelView::review_camera);
+    v->addWidget(profiles);
     v->addStretch(1);
 
     // 10 Dec 2026: the views of the picture, over it.
@@ -478,6 +482,38 @@ std::vector<DeadPixel> DeadPixelView::chosen() const {
     return out;
 }
 
+void DeadPixelView::review_camera() {
+    if (busy_ || !active_ || src_w_ < 7 || src_h_ < 7) return;
+    const auto suggestions = review_pixel_profiles(this, QSize(src_w_, src_h_), samples, chosen(), fixed_);
+    if (suggestions.empty() || fixed_ || busy_ || !active_) return;
+    int first = -1;
+    for (auto spot : suggestions) {
+        const auto it = std::find_if(pixels_.begin(), pixels_.end(), [&](const auto& p) {
+            return p.x == spot.x && p.y == spot.y;
+        });
+        if (it != pixels_.end()) {
+            const auto index = std::size_t(it - pixels_.begin());
+            include_[index] = 1;
+            if (first < 0) first = int(index);
+        } else {
+            spot.frames = 0;
+            spot.doubt = DeadPixelDoubt::Review;
+            if (first < 0) first = int(pixels_.size());
+            pixels_.push_back(spot);
+            include_.push_back(1);
+            traces_.emplace_back();
+        }
+    }
+    rebuild_rows();
+    frame_fixed_ = fixed_frame();
+    if (!lifted_.isNull()) lifted_fixed_ = lifted(frame_fixed_);
+    if (pixels_changed) pixels_changed(pixels_);
+    select(first);
+    sync_panel();
+    set_after(true);
+    update();
+}
+
 void DeadPixelView::set_included(int i, bool on) {
     if (i < 0 || i >= int(include_.size()) || bool(include_[std::size_t(i)]) == on) return;
     include_[std::size_t(i)] = on;
@@ -516,6 +552,7 @@ QImage DeadPixelView::fixed_frame() const {
 
 void DeadPixelView::show_busy(const QString& title) {
     title_ = title;
+    samples = {};
     busy_ = true;
     active_ = true;
     pixels_.clear();
@@ -581,6 +618,7 @@ void DeadPixelView::rebuild_rows() {
         const bool doubt = d.doubt != DeadPixelDoubt::None;
         b->setText(QStringLiteral("%1 · %2     %3, %4%5").arg(i + 1).arg(QString::fromLatin1(dead_pixel_kind_name(d.kind))).arg(d.x).arg(d.y)
                        .arg(d.by_hand ? QStringLiteral("  · added by hand")
+                            : d.frames == 0 && doubt ? QStringLiteral("  · camera profile")
                             : doubt   ? QStringLiteral("  · could be the scene")
                                       : QString()));
         b->setToolTip(d.by_hand ? QStringLiteral("Added by hand: fixed from the pixels around it in every frame")
@@ -927,9 +965,11 @@ void DeadPixelView::paint_strip(QPainter& g, double) {
     g.drawText(QRectF(pr.left(), pr.bottom() + 2, pr.width(), 16), Qt::AlignCenter, QStringLiteral("▶ frame %1 of %2").arg(f0 + 1).arg(n));
     // every frame read, side by side, the one playing outlined; a dot under each where it stood out
     const double x0 = pr.right() + 16, avail = r.right() - 14 - x0;
-    const double cell = std::min(ps * 0.8, (avail - 6.0 * (n - 1)) / n);
-    for (int i = 0; i < n; ++i) {
-        const QRectF cr(x0 + i * (cell + 6), r.top() + 32 + (ps - cell) / 2 - 6, cell, cell);
+    const int visible = std::clamp(int(avail / 22), 1, n);
+    const int start = std::clamp(f0 - visible / 2, 0, n - visible);
+    const double cell = std::clamp((avail - 6.0 * (visible - 1)) / visible, 1.0, ps * 0.8);
+    for (int i = start; i < start + visible; ++i) {
+        const QRectF cr(x0 + (i - start) * (cell + 6), r.top() + 32 + (ps - cell) / 2 - 6, cell, cell);
         g.drawImage(cr, patch_image(sel_, i, false));
         if (i == f0) {
             g.setPen(QPen(col, 2));

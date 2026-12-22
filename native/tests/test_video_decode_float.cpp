@@ -739,7 +739,17 @@ TEST_F(FloatDecode, SuperWhitesAreReadFromTheMoviesOwnCodes) {
             va.input_range = "limited";
             auto source = open_video_source(movie, va);
             ASSERT_TRUE(source) << source.error().message;
-            auto s = probe_source_whites(movie, source->stream, frames, 4.0, 3);
+            rudra::stop_source cancel;
+            int calls = 0;
+            auto partial = probe_source_whites(movie, source->stream, frames, 4.0, 3, cancel.get_token(), [&] {
+                if (++calls == 2) cancel.request_stop();
+            });
+            ASSERT_TRUE(partial);
+            EXPECT_EQ(calls, 2);
+            EXPECT_EQ(partial->frames, 1);
+            calls = 0;
+            auto s = probe_source_whites(movie, source->stream, frames, 4.0, 3, {}, [&] { ++calls; });
+            EXPECT_EQ(calls, 3);
             ASSERT_TRUE(s) << s.error().message;
             EXPECT_TRUE(s->measured);
             EXPECT_EQ(s->bits, bits);

@@ -189,7 +189,8 @@ QJsonObject still_meta(const QString& path, const QImage& first) {
 
 }  // namespace
 
-MediaScan scan_media_file(const QString& path, const QString& ffmpeg, const QString& ffprobe) {
+MediaScan scan_media_file(const QString& path, const QString& ffmpeg, const QString& ffprobe,
+                          std::function<bool()> before_seek) {
     MediaScan s;
     s.path = path;
     const QString kind = MediaLibrary::kind_of(path);
@@ -243,13 +244,16 @@ MediaScan scan_media_file(const QString& path, const QString& ffmpeg, const QStr
             s.meta["height"] = size.height();
         }
         for (double f : {0.1, 0.5, 0.9}) {
+            if (before_seek && !before_seek()) return {};
             QImage img = movie_frame(ffmpeg, path, std::max(0.0, d * f));
+            if (img.isNull() && before_seek && !before_seek()) return {};
             if (img.isNull()) img = movie_frame(ffmpeg, path, std::max(0.0, d * f * 0.5));   // past the last frame: earlier
             frames.push_back(img);
         }
         // 1.5: 8 small frames across it for scrubbing on hover (the three above are three of them).
         for (int k = 0; k < 8; ++k) {
             const double f = 0.02 + 0.94 * double(k) / 7.0;
+            if (before_seek && !before_seek()) return {};
             QImage img = movie_frame(ffmpeg, path, std::max(0.0, d * f));
             if (img.isNull()) continue;
             s.strip.push_back(img.scaled(240, 136, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));

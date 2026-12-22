@@ -1,5 +1,6 @@
 #include "playback.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -69,9 +70,11 @@ Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::p
     std::snprintf(ss, sizeof ss, "%.6f", start / std::max(fps, 1e-6));
     // As the per-frame path decodes (media/sequence.cpp): the first video
     // stream, its own matrix and range (11 Dec 2026, audit C2), accurate seek; raw 16-bit RGB.
-    std::vector<std::string> argv = {ffmpeg->string(), "-v", "error", "-nostdin", "-threads", "0", "-accurate_seek",
+    std::vector<std::string> argv = {ffmpeg->string(), "-v", "error", "-nostdin", "-threads", prepare ? "6" : "0", "-accurate_seek",
                                      "-ss", ss, "-i", movie.string(), "-map", "0:v:0", "-frames:v",
                                      std::to_string(count - start)};
+    // Avoid a full-machine filter pool competing with the viewer on high-rate previews.
+    if (prepare) argv.insert(argv.end(), {"-filter_threads", "3"});
     // At the preview's size, made by ffmpeg (4 Nov 2026): a 4K frame came down
     // the pipe whole (50 MB of rgb48), was turned to float and only then made
     // small. The size is fit_max_side's, so the frames line up with the
@@ -163,7 +166,12 @@ std::optional<SdrImage> MovieFeeder::take(int index, int wait_ms) {
     ready_.erase(ready_.begin(), ready_.lower_bound(index));
     cv_.notify_all();
     const bool got = cv_.wait_for(lk, std::chrono::milliseconds(wait_ms), [&] {
-        return stop_ || failed_ || ready_.count(index) || next_ > index;
+        // On high-rate prepared previews, buffer a few frames on the worker
+        // before first delivery. Never delay a seek, short tail or failed read.
+        if (stop_ || failed_) return true;
+        if (prepare_ && index == start_ && ready_.count(index))
+            return int(ready_.size()) >= std::min({4, ahead_, count_ - start_});
+        return ready_.count(index) || next_ > index;
     });
     auto it = ready_.find(index);
     if (!got || it == ready_.end()) return std::nullopt;

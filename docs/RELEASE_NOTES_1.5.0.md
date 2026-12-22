@@ -306,8 +306,10 @@ Everything Auto sets can be changed afterwards.
   12-bit and alpha video, stay on the original. RUDRA checks the completed movie before opening it and
   measures the block grid on the copy. **Stop** cancels the current run. Use **Clean compression** again
   to return to the original. See [the desktop comparison](CLEAN_COMPRESSION_RC2.md) for results and limits.
-- **Dead pixels (Experimental).** Picture health samples up to 12 frames across the shot, including the
-  beginning and end. It checks the edges of the picture and leaves uncertain spots unchecked. Review the
+- **Dead pixels (Experimental).** Picture health starts with up to 12 frames across the shot, including the
+  beginning and end. For intermittent spots it can sample up to 48 frames. Camera profiles let you
+  compare checked detections across recordings, calibrate with a dark clip and exchange JSON maps.
+  Review the profile on each shot before applying a fix. The finder checks the edges of the picture and leaves uncertain spots unchecked. Review the
   magnified samples for stationary lights before applying a correction. Crowded static shots may show only
   the strongest candidates or report that the finder cannot tell. You can still mark a pixel manually.
   Saved fixes now check the source revision. Recheck older shots whose corrections predate this safeguard.
