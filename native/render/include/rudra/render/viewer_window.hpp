@@ -82,6 +82,10 @@ struct ViewerFrame {
     ViewerHold hold{};
     bool defer_baseline = false;   // playback: build RGB when comparison is requested
     bool playback = false;
+    std::shared_ptr<const SdrImage> shared_sdr{};
+    std::shared_ptr<const Fields> shared_fields{};
+    const SdrImage& source() const { return shared_sdr ? *shared_sdr : sdr; }
+    const Fields& inputs() const { return shared_fields ? *shared_fields : fields; }
 };
 
 class ViewerWindow : public QWindow {

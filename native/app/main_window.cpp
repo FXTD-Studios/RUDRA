@@ -2000,7 +2000,9 @@ void MainWindow::show_own_values() {
     ++refl_gen_;           // for the frame object it replaces
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
-    sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
+    // Disabled reflection controls have no frame-dependent keys or outline.
+    if (!play_.isActive() || !frame_proxy_ || session_.grade.reflection.enabled || play_shown_ <= 1)
+        sync_reflection_card();
     run_stats();
 }
 
@@ -2056,7 +2058,11 @@ void MainWindow::play_tick() {
             next = due;
         }
         if (proxy) {
-            const double remaining = std::clamp(next + 1 - play_from_ - position, high_rate ? 0.0 : 0.25, 1.25);
+            // A cached frame still needs packing and GPU submission. Start
+            // that work half a frame early at high rates, but keep the last
+            // frame on screen until the original end time.
+            const double lead = high_rate && next < hi ? 0.5 : 0.0;
+            const double remaining = std::clamp(next + 1 - play_from_ - position - lead, high_rate ? 0.0 : 0.25, 1.25);
             play_.start(std::max(1, int(std::lround(remaining * 1000.0 / play_fps()))));
         }
     }
@@ -2144,17 +2150,17 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
         scalars.shadow_weight = static_cast<float>(play_hold_.weight(f.index, *f.sdr, scalars.shadow_weight));
         pixel = play_hold_.pixel_step();
     }
-    present_frame(*f.sdr, f.fields->fields, scalars, model, header, own, pixel);
-#ifdef RUDRA_APP_VIEWER
-    // Qt coalesces window updates. Submit the proxy before a catch-up tick
-    // can replace it, keeping rendering on the window's own thread.
-    if (viewer_ && play_.isActive() && feeder_slot_->analytic_proxy) viewer_->submit_playback_frame();
-#endif
+    present_shared_frame(f.sdr, std::shared_ptr<const Fields>(f.fields, &f.fields->fields),
+                         std::move(scalars), model, std::move(header), own, pixel);
     if (first && play_.isActive()) {
         play_t0_ = std::chrono::steady_clock::now();
         play_from_ = current_;
         play_tick_missed_ = false;
-        play_.start();
+        if (feeder_slot_->analytic_proxy && play_fps() > 30 && tl_shuttle_speed() <= 1 &&
+            current_ < (scrub_ && scrub_->out_point() >= 0 ? scrub_->out_point() : int(frames_.size()) - 1))
+            play_.start(std::max(1, int(std::lround(500.0 / play_fps()))));
+        else
+            play_.start();
     }
     if (!play_.isActive() && !f.from_cache) sync_inspector_card();   // 10 Dec 2026: the frame's depth is known now
     // A tick came while this frame was on its way: the next step now, not a
@@ -2168,7 +2174,9 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
     }
     // Playing: the source panel and the status line every few frames, not every frame.
     if (play_.isActive() && (play_shown_ % 6) != 1) return;
-    inspect_source();
+    // Movie metadata is constant. Background probe completions and settings
+    // changes already refresh the source panel themselves.
+    if (!play_.isActive() || !shot_video_ || play_shown_ <= 1) inspect_source();
     const auto st = engine_->stats();
     frame_info_ = QStringLiteral("%1  %2/%3  ·  %4")
                       .arg(name)
@@ -2559,7 +2567,15 @@ void MainWindow::clear_scopes() {
 void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars, ModelConstants model,
                                FrameHeader header, std::optional<float> own_shadow_weight,
                                [[maybe_unused]] PlaybackHold::PixelStep pixel) {
-    auto cur = std::make_shared<Current>();
+    present_shared_frame(std::make_shared<const SdrImage>(std::move(sdr)),
+                         std::make_shared<const Fields>(std::move(fields)),
+                         std::move(scalars), model, std::move(header), own_shadow_weight, pixel);
+}
+
+void MainWindow::present_shared_frame(std::shared_ptr<const SdrImage> source, std::shared_ptr<const Fields> inputs,
+                                      FrameScalars scalars, ModelConstants model, FrameHeader header,
+                                      std::optional<float> own_shadow_weight, [[maybe_unused]] PlaybackHold::PixelStep pixel) {
+    auto cur = std::make_shared<Current>(std::move(source), std::move(inputs));
     cur->baseline_source = session_.source_curve();
     cur->baseline_calibration = session_.grade.calibration;
     cur->baseline_reference = session_.grade.reference;
@@ -2567,11 +2583,8 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     // builds the baseline on its own thread when this one is missing.
     if (!play_.isActive())
         cur->baseline = std::make_shared<const NetworkLinearImage>(corrected_baseline(
-            sdr, model.corpus_ev, baseline_curve_params(scalars, session_.composite_params(), model.corpus_ev),
+            cur->sdr, model.corpus_ev, baseline_curve_params(scalars, session_.composite_params(), model.corpus_ev),
             shoulder_hue_keep_of(session_.composite_params())));
-    // Into the frame first, then one copy for the viewer (it was copied twice: 4 Nov 2026).
-    cur->sdr = std::move(sdr);
-    cur->fields = std::move(fields);
     cur->scalars = std::move(scalars);
     cur->model = model;
 #ifdef RUDRA_APP_VIEWER
@@ -2581,7 +2594,16 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
         hold.strength = pixel.strength;
         hold.reset = pixel.reset;
         hold.frame = current_;
-        viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, model, hold, play_.isActive() && frame_proxy_ && play_fps() > 30, play_.isActive()});
+        if (play_.isActive() && frame_proxy_ && play_fps() > 30) {
+            // The viewer and stats worker can safely retain the same immutable
+            // input planes through presentation, pause and comparison.
+            ViewerFrame proxy{{}, {}, cur->scalars, model, hold, true, true};
+            proxy.shared_sdr = cur->source;
+            proxy.shared_fields = cur->inputs;
+            viewer_->set_frame(std::move(proxy));
+        } else {
+            viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, model, hold, false, play_.isActive()});
+        }
         viewer_->set_composite(session_.composite_params());
     }
 #endif
@@ -2601,7 +2623,9 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     }
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
-    sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
+    // Disabled reflection controls have no frame-dependent keys or outline.
+    if (!play_.isActive() || !frame_proxy_ || session_.grade.reflection.enabled || play_shown_ <= 1)
+        sync_reflection_card();
     if (ai_generation_ || !play_.isActive() || !frame_proxy_ || play_shown_ % 6 == 1)
         sync_ai_frame_info();
     note_frame_in_strip(current_);
@@ -2628,12 +2652,16 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
             self->vector_->set_image(image);
         }, true);
     }
+    // Present before deciding whether CPU scope binning is needed. D3D12
+    // retires readbacks at beginFrame. Checking first saw a healthy two-frame
+    // stream as three frames late and rebuilt its scopes on the CPU.
+    if (viewer_ && play_.isActive() && feeder_slot_->analytic_proxy) viewer_->submit_playback_frame();
 #endif
     run_stats();   // adopt(): computeStats at once for a new frame
     maybe_auto_clean_compression();   // 1.5: the shot's size is known now
     maybe_show_clean_compare();       // 1.5 final: a clean asked from the pixel check shows before and after
     maybe_find_dead_pixels();         // 1.5 final: the dead pixel finder, once a shot (deadPixels/watch)
-    sync_dead_pixel_status();
+    if (!play_.isActive() || !shot_video_ || play_shown_ % 6 == 1) sync_dead_pixel_status();
     if (source_panel_ && source_panel_->curve_strip_open() && !play_.isActive())
         refresh_curve_strip(source_panel_->curve_strip_ev());   // 1.5 row 45: the strip follows the frame
 }
@@ -2864,15 +2892,18 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
         const auto lane = f.coverage.clipped_pct > 0.01 ? ScrubBar::Lane::Highlights
                           : f.coverage.shadow_pct > 1.0 ? ScrubBar::Lane::Shadows
                                                         : ScrubBar::Lane::None;
-        scrub_->set_lane(current_, lane);
-        scrub_->set_measure(current_, f.coverage.clipped_pct, f.coverage.shadow_pct);   // 1.5: the timeline's graph
-        int hi = 0, sh = 0;
-        for (int i = 0; i < scrub_->count(); ++i) {
-            hi += scrub_->lane(i) == ScrubBar::Lane::Highlights;
-            sh += scrub_->lane(i) == ScrubBar::Lane::Shadows;
+        const int measured_index = index >= 0 ? index : current_;
+        scrub_->set_lane(measured_index, lane);
+        scrub_->set_measure(measured_index, f.coverage.clipped_pct, f.coverage.shadow_pct);   // 1.5: the timeline's graph
+        if (refresh_text) {
+            int hi = 0, sh = 0;
+            for (int i = 0; i < scrub_->count(); ++i) {
+                hi += scrub_->lane(i) == ScrubBar::Lane::Highlights;
+                sh += scrub_->lane(i) == ScrubBar::Lane::Shadows;
+            }
+            findChild<QLabel*>("colHighlights")->setText(QString::number(hi));
+            findChild<QLabel*>("colShadows")->setText(QString::number(sh));
         }
-        findChild<QLabel*>("colHighlights")->setText(QString::number(hi));
-        findChild<QLabel*>("colShadows")->setText(QString::number(sh));
         // 1.2.6: the Media panel's smart bins, and the clip's size and length
         if (library_)
             if (MediaClip* c = library_->find(current_media_path())) {

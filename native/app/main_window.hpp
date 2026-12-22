@@ -1165,9 +1165,18 @@ private:
     LogPanel* log_panel_ = nullptr;   // 1.5: the Log along the bottom (log_panel.hpp)
     std::vector<QWidget*> notes_;
     // The frame on screen and its measurements (computeStats).
+    void present_shared_frame(std::shared_ptr<const SdrImage> source, std::shared_ptr<const Fields> inputs,
+                              FrameScalars scalars, ModelConstants model, FrameHeader header,
+                              std::optional<float> own_shadow_weight, PlaybackHold::PixelStep pixel);
     struct Current {
-        SdrImage sdr;
-        Fields fields;
+        // A copy retains the same immutable planes, including when the
+        // playback hold is replaced with the paused frame's own scalars.
+        Current(std::shared_ptr<const SdrImage> rgb, std::shared_ptr<const Fields> data)
+            : source(std::move(rgb)), inputs(std::move(data)), sdr(*source), fields(*inputs) {}
+        const std::shared_ptr<const SdrImage> source;
+        const std::shared_ptr<const Fields> inputs;
+        const SdrImage& sdr;
+        const Fields& fields;
         FrameScalars scalars;
         ModelConstants model;
         std::shared_ptr<const NetworkLinearImage> baseline;

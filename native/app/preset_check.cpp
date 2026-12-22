@@ -291,7 +291,9 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
             int scopes = 0;
             int preview_width = 0;
             while (w.playing() && clock.elapsed() < 240000) {
-                QApplication::processEvents(QEventLoop::AllEvents);
+                // Let Qt wake on the next timer, input or posted frame.
+                // Sleeping between polls can stall both delivery and drawing.
+                QApplication::processEvents(QEventLoop::AllEvents | QEventLoop::WaitForMoreEvents);
                 const auto st = w.playback_stats();
                 const int updates = w.live_scope_updates() - initial_scopes;
                 if (updates != scopes) {
@@ -304,7 +306,6 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
                     samples.append(QJsonObject{{"ms", clock.elapsed()}, {"shown", count}, {"skipped", st.skipped}});
                 }
                 if (!w.isVisible() || !v->isExposed()) return fail("viewer hidden during timing");
-                if (w.playing()) QThread::msleep(1);
             }
             const auto stats = w.playback_stats();
             const auto elapsed = clock.elapsed();

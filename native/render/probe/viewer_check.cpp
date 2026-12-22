@@ -267,7 +267,14 @@ int main(int argc, char** argv) {
         cpu_model = composite(frame.sdr, frame.fields, frame.scalars, frame.model, CompositeParams{});
         cpu_base = corrected_baseline(frame.sdr, frame.model.corpus_ev, frame.scalars.curve_params);
         frame.defer_baseline = cli.isSet("defer-baseline");
-        win.set_frame(frame);
+        if (frame.defer_baseline) {
+            ViewerFrame proxy{{}, {}, frame.scalars, frame.model, frame.hold, true, true};
+            proxy.shared_sdr = std::make_shared<const SdrImage>(frame.sdr);
+            proxy.shared_fields = std::make_shared<const Fields>(frame.fields);
+            win.set_frame(std::move(proxy));
+        } else {
+            win.set_frame(frame);
+        }
         win.set_composite(CompositeParams{});
         views = {{"image 203", view_params(ViewMode::Image, 203.0)},
                  {"image 1000", view_params(ViewMode::Image, 1000.0)},
@@ -511,7 +518,17 @@ int main(int argc, char** argv) {
         }
         QScreen* screen = screens[index];
         win.setScreen(screen);
-        win.setPosition(screen->availableGeometry().center() - QPoint(win.width() / 2, win.height() / 2));
+        QRect area = screen->availableGeometry();
+#ifdef Q_OS_WIN
+        // Qt 6.8 D3D uses geometry().center() * DPR to find the output,
+        // including the unscaled desktop origin. Keep the probe center on
+        // this screen in both coordinate systems on mixed-DPI desktops.
+        const QRect screen_rect = screen->geometry();
+        const QRect lookup(screen_rect.topLeft() / screen->devicePixelRatio(), screen_rect.size());
+        const QRect common = area.intersected(lookup);
+        if (!common.isEmpty()) area = common;
+#endif
+        win.setPosition(area.center() - QPoint(win.width() / 2, win.height() / 2));
         return true;
     };
     const bool moving = cli.isSet(from_opt);

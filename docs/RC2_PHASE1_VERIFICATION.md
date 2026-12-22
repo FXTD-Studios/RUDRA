@@ -2,7 +2,50 @@
 
 **Release hold.** This local build has not been packaged. See [Camera pixel profiles](DEAD_PIXELS_RC2.md) for the experimental finder and its accuracy limits.
 
-## Playback and scopes
+## Follow-up after commit 047f2fa2
+
+**The LG and ASUS passed digital HDR readback. The release hold remains open.** Confirm brightness on the physical panel, repeat sustained playback under controlled load and complete independent codec validation before final release.
+
+### Windows display selection
+
+On this mixed-DPI desktop the embedded viewer initially reported the PA279CRV peak on the LG. A diagnostic that forced scRGB returned an 8-bit buffer and was removed. The viewer now checks the actual monitor handle when drawing and obtains the peak from that monitor's DXGI descriptor on D3D12 PQ desktops. Qt still checks format support. The test card centers its window where Qt's scaled lookup and the actual display agree. See the [Qt 6.8.3 output selection code](https://github.com/qt/qtbase/blob/v6.8.3/src/gui/rhi/qrhid3dhelpers.cpp).
+
+Both monitors passed all six scRGB patch checks separately and after moving the viewer in both directions. The ASUS reported 417.71 nits and read back 417.5 for the three highlights above that peak. The LG reported 1,499 nits and read back 600, 1,000 and 1,498.8 nits for the 600, 1,000 and 2,000 nit patches. Both preserved 10, 100 and 203 nits. These figures describe the swapchain. They cannot establish actual panel brightness or tone mapping.
+
+### 4K60 playback
+
+The 576-frame test fixture repeats the earlier 96-frame UHD clip six times by stream copy for 9.6 seconds. It tests throughput on repeated material. Frame zero is already visible. Each pass has 575 expected advances. Viewer submissions matched delivered advances throughout. The viewer used a 512-pixel preview and restored 1,600 pixels on pause. The benchmark now waits on Qt events without a polling sleep. Its timing differs from earlier panels.
+
+The app shares read-only engine buffers with the viewer and measurement worker and reuses small upload buffers. The viewer combines pending view changes with the next high-rate submission, with a 34 ms fallback on stalls. It retires GPU readbacks before deciding whether CPU scope binning is necessary. The clipping lane uses the measured frame index. A proxy can start preparation half a frame early. The end deadline and two-frame readback age limit are unchanged.
+
+| Panel | Display | Scopes | Pass | Submitted | Skipped | Draws | GPU updates | Longest GPU gap ms | First ms | Total ms |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 25 | PA279CRV | cpu | 1 | 570 | 5 | 574 | 0 | - | 772 | 10473 |
+| 25 | PA279CRV | cpu | 2 | 571 | 4 | 572 | 0 | - | 304 | 9945 |
+| 25 | PA279CRV | gpu | 1 | 560 | 15 | 563 | 528 | 56 | 781 | 10465 |
+| 25 | PA279CRV | gpu | 2 | 564 | 11 | 565 | 541 | 71 | 281 | 9966 |
+| 25 | LG TV SSCR2 | cpu | 1 | 575 | 0 | 576 | 0 | - | 531 | 10162 |
+| 25 | LG TV SSCR2 | cpu | 2 | 575 | 0 | 578 | 0 | - | 219 | 9837 |
+| 25 | LG TV SSCR2 | gpu | 1 | 575 | 0 | 577 | 573 | 32 | 692 | 10327 |
+| 25 | LG TV SSCR2 | gpu | 2 | 575 | 0 | 577 | 573 | 31 | 206 | 9814 |
+| 27 | PA279CRV | hidden | 1 | 573 | 2 | 576 | 0 | - | 681 | 10373 |
+| 27 | PA279CRV | hidden | 2 | 573 | 2 | 574 | 0 | - | 264 | 9902 |
+| 28 | PA279CRV | gpu | 1 | 575 | 0 | 577 | 573 | 46 | 507 | 10138 |
+| 28 | PA279CRV | gpu | 2 | 575 | 0 | 577 | 573 | 33 | 185 | 9819 |
+| 28 | LG TV SSCR2 | gpu | 1 | 575 | 0 | 577 | 573 | 35 | 647 | 10267 |
+| 28 | LG TV SSCR2 | gpu | 2 | 575 | 0 | 577 | 573 | 37 | 215 | 9826 |
+| 28 | PA279CRV | cpu | 1 | 558 | 17 | 561 | 0 | - | 715 | 10414 |
+| 28 | PA279CRV | cpu | 2 | 568 | 7 | 569 | 0 | - | 337 | 10019 |
+| 28 | LG TV SSCR2 | cpu | 1 | 575 | 0 | 576 | 0 | - | 570 | 10206 |
+| 28 | LG TV SSCR2 | cpu | 2 | 575 | 0 | 578 | 0 | - | 224 | 9845 |
+
+The LG delivered all 575 advances on each pass in both panels with either scope path. ASUS GPU results varied from 15 and 11 skips to zero skips. ASUS CPU results varied from 5 and 4 to 17 and 7 skips. Closing scopes still cost two skips per pass on the ASUS. The variation remains unresolved. Do not claim sustained, drop-free 4K60 across displays.
+
+Panel 25 and the rebuilt panels 27 and 28 use the same playback changes. A trial timeline repaint change between builds was removed. GPU gaps exclude startup and tail. CPU and closed scopes have no GPU callbacks. Total time includes startup. Even a successful submission does not establish physical scanout.
+
+The local verification ran 37 desktop and 10 core tests, 24 viewer comparisons within one 8-bit code and all eight D3D12 scope reference fixtures. Local reports are in `build/scope-dev/bench` under `panel25s*`, `panel27s*`, `panel28s*` and `confirmed-*.json`. No package was published.
+
+## Earlier playback and scopes
 
 The Windows D3D12 test starts on frame zero of a 96-frame clip. Each pass has 95 possible advances. Earlier reports counted callbacks. On a 4K60 run the app reported 95 callbacks while the viewer submitted only 66 frames. The updated viewer submits each analytic proxy inline and avoids redundant Qt redraws. The probe counts successful playback submissions once per frame, excluding redraws. It cannot measure physical scanout.
 
@@ -49,6 +92,6 @@ The [documented helper](../tools/codec12/README.md) matched SHA-256 `DB2D86E4CE2
 
 Keep the experimental helper out of the public package pending independent Apple and Avid validation, chroma siting, MXF interchange, long UHD tests on this helper and redistribution review.
 
-## Display verification
+## Earlier display verification
 
 The initial D3D12 cards reported SDR on both screens. On repeat, PA279CRV exposed scRGB with 417.71 nits reported peak. The 10, 100 and 203 nit values read back correctly. The 600, 1000 and 2000 nit patches all read 417.5 at the swapchain. All six passed the expected clamp check. LG TV SSCR2 still exposed SDR. Moving from LG to PA279CRV switched to scRGB and passed. Moving back restored SDR. These are digital readbacks. LG HDR output and physical brightness remain unverified. See `second-card-*.json` and `move-*.json` under the benchmark directory.

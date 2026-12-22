@@ -279,6 +279,38 @@ struct ViewerWindow::Impl {
     QRhiReadbackResult grab_rb;
     detail::ScopePass scopes;
     bool grab_pending = false, grab_y_up = false;
+    // Small playback textures share the same source. Reuse their storage
+    // instead of starting two thread groups and allocating on every draw.
+    std::vector<float> proxy_base, proxy_a, proxy_b;
+    void pack_proxy() {
+        const auto& rgb = frame.source().buffer();
+        const auto n = rgb.plane_size();
+        proxy_base.resize(n * 4);
+        proxy_a.resize(n * 4);
+        proxy_b.resize(n * 4);
+        const auto& f = frame.inputs();
+        const auto* r = rgb.plane(0);
+        const auto* g = rgb.plane(1);
+        const auto* b = rgb.plane(2);
+        const auto* dr = f.residual.plane(0);
+        const auto* dg = f.residual.plane(1);
+        const auto* db = f.residual.plane(2);
+        const auto* shadow = f.shadow.plane(0);
+        const auto* highlight = f.highlight.plane(0);
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto j = i * 4;
+            proxy_base[j] = proxy_a[j] = r[i];
+            proxy_base[j+1] = proxy_a[j+1] = g[i];
+            proxy_base[j+2] = proxy_a[j+2] = b[i];
+            proxy_base[j+3] = std::max(std::max(r[i], g[i]), b[i]);
+            proxy_a[j+3] = shadow[i];
+            proxy_b[j] = dr[i];
+            proxy_b[j+1] = dg[i];
+            proxy_b[j+2] = db[i];
+            proxy_b[j+3] = highlight[i];
+        }
+    }
+
     bool submitted_inline = false;
     long long playback_submissions = 0;
     long long updates = 0, frames = 0, begin_failures = 0;
@@ -287,7 +319,7 @@ struct ViewerWindow::Impl {
     ViewSize viewer_size() const { return {double(w->width()), double(w->height())}; }
     ViewSize frame_view_size() const {
         if (!has_frame) return {};
-        if (deferred_baseline) return {double(frame.sdr.width()), double(frame.sdr.height())};
+        if (deferred_baseline) return {double(frame.source().width()), double(frame.source().height())};
         return {double(baseline.width()), double(baseline.height())};
     }
     PlacedRect placed() const { return place(viewport, viewer_size(), frame_view_size()); }
@@ -383,15 +415,24 @@ struct ViewerWindow::Impl {
         return build_blit_pipeline();
     }
 
+#ifdef Q_OS_WIN
+    HMONITOR output_monitor = nullptr;
+    HMONITOR current_monitor() const {
+        return MonitorFromWindow(reinterpret_cast<HWND>(w->winId()), MONITOR_DEFAULTTONULL);
+    }
+#endif
+
     void choose_format() {
         // HDR when the display offers it: scRGB (Windows, Linux Vulkan) or
         // EDR (macOS) first, then HDR10, else SDR. The status says which.
         format = QRhiSwapChain::SDR;
         bool allow_hdr = prefer_hdr;
 #ifdef Q_OS_WIN
+        output_monitor = current_monitor();
         if (allow_hdr) {
-            if (auto output = dxgi_output(w))
+            if (auto output = dxgi_output(w)) {
                 allow_hdr = output->ColorSpace != DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+            }
         }
 #endif
         if (allow_hdr)
@@ -424,6 +465,16 @@ struct ViewerWindow::Impl {
             }
 #endif
         }
+#ifdef Q_OS_WIN
+        // A valid-looking hdrInfo() peak can belong to the primary display.
+        if (format != QRhiSwapChain::SDR && api == GpuApi::D3D12) {
+            if (auto output = dxgi_output(w); output && output->MaxLuminance > 0.0f &&
+                output->ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) {
+                nits = output->MaxLuminance;
+                peak_from = "DXGI";
+            }
+        }
+#endif
         DisplayTarget t = DisplayTarget::sdr();
         switch (format) {
             case QRhiSwapChain::HDRExtendedSrgbLinear:
@@ -774,6 +825,15 @@ struct ViewerWindow::Impl {
     bool screen_dirty = false;
 
     void render() {
+#ifdef Q_OS_WIN
+        // An embedded Qt window can report screenChanged before its child
+        // HWND has moved. Recheck the cheap handle at submission, and only
+        // enumerate DXGI outputs when the physical destination changes.
+        if (prefer_hdr) {
+            const auto monitor = current_monitor();
+            if (monitor && monitor != output_monitor) screen_dirty = true;
+        }
+#endif
         if (screen_dirty && prefer_hdr) {
             screen_dirty = false;
             // Between frames, rebuild only the output and its compatible blit
@@ -814,18 +874,18 @@ struct ViewerWindow::Impl {
         if (has_frame && deferred_baseline) {
             const auto ev = effective_view();
             if (ev.show != ViewSource::Model || ev.wipe >= 0 || ev.mode != ViewMode::Image || ev.show_changes) {
-                baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev,
+                baseline = corrected_baseline(frame.source(), frame.model.corpus_ev,
                     baseline_curve_params(frame.scalars, composite, frame.model.corpus_ev), shoulder_hue_keep_of(composite));
                 deferred_baseline = false;
                 if (!upload_dirty) {
-                    const auto data = detail::baseline_rgba(baseline.buffer(), &frame.sdr);
+                    const auto data = detail::baseline_rgba(baseline.buffer(), &frame.source());
                     u->uploadTexture(base_t.get(), QRhiTextureUploadDescription(QRhiTextureUploadEntry(
                         0, 0, QRhiTextureSubresourceUploadDescription(data.data(), quint32(data.size() * sizeof(float))))));
                 }
             }
         }
         if (has_frame && upload_dirty) {
-            const QSize size = deferred_baseline ? QSize(frame.sdr.width(), frame.sdr.height())
+            const QSize size = deferred_baseline ? QSize(frame.source().width(), frame.source().height())
                                                  : QSize(baseline.width(), baseline.height());
             if (size != frame_size && !build_frame_resources(size)) {
                 has_frame = false;
@@ -834,17 +894,26 @@ struct ViewerWindow::Impl {
                     u->uploadTexture(t, QRhiTextureUploadDescription(QRhiTextureUploadEntry(
                         0, 0, QRhiTextureSubresourceUploadDescription(v.data(), quint32(v.size() * sizeof(float))))));
                 };
-                upload(base_t.get(), precomposited ? detail::baseline_rgba(baseline.buffer(), pre_codes)
-                                                   : detail::baseline_rgba(deferred_baseline ? frame.sdr.buffer() : baseline.buffer(), &frame.sdr));
-                if (precomposited) {
-                    upload(model_t.get(), detail::rgba_of(precomposite.buffer()));
-                    composite_dirty = false;
-                } else {
-                    std::vector<float> a, b;
-                    detail::interleave_inputs(frame.sdr, frame.fields, a, b);
-                    upload(in_a.get(), a);
-                    upload(in_b.get(), b);
+                if (!precomposited && deferred_baseline && frame.playback &&
+                    frame.source().width() <= 512 && frame.source().height() <= 512) {
+                    pack_proxy();
+                    upload(base_t.get(), proxy_base);
+                    upload(in_a.get(), proxy_a);
+                    upload(in_b.get(), proxy_b);
                     composite_dirty = true;
+                } else {
+                    upload(base_t.get(), precomposited ? detail::baseline_rgba(baseline.buffer(), pre_codes)
+                                                       : detail::baseline_rgba(deferred_baseline ? frame.source().buffer() : baseline.buffer(), &frame.source()));
+                    if (precomposited) {
+                        upload(model_t.get(), detail::rgba_of(precomposite.buffer()));
+                        composite_dirty = false;
+                    } else {
+                        std::vector<float> a, b;
+                        detail::interleave_inputs(frame.source(), frame.inputs(), a, b);
+                        upload(in_a.get(), a);
+                        upload(in_b.get(), b);
+                        composite_dirty = true;
+                    }
                 }
                 view_dirty = true;
                 light_dirty = true;
@@ -922,7 +991,7 @@ struct ViewerWindow::Impl {
                     // Revision 6: made on the host by core's own function, so the
                     // pass reads what render_view reads; only when a view needs it.
                     // Revision 7: through the original's input transform when one is set.
-                    const SdrImage* s = precomposited ? (pre_sdr ? &*pre_sdr : nullptr) : &frame.sdr;
+                    const SdrImage* s = precomposited ? (pre_sdr ? &*pre_sdr : nullptr) : &frame.source();
                     light_bound = s && s->width() == frame_size.width() && s->height() == frame_size.height();
                     if (refresh_light) wipe_light = {};
                     if (light_bound && ev.mixed_sdr()) {
@@ -958,7 +1027,7 @@ struct ViewerWindow::Impl {
                 if (ev.region_overlay && ev.overlay_region.enabled &&
                     (region_dirty || !(ev.overlay_region == uploaded_region) || !(ev.overlay_gate == uploaded_gate))) {
                     // RUDRA 1.1: the region's weights, made on the host by core (render_view reads the same bytes).
-                    const SdrImage* s = precomposited ? (pre_sdr ? &*pre_sdr : nullptr) : &frame.sdr;
+                    const SdrImage* s = precomposited ? (pre_sdr ? &*pre_sdr : nullptr) : &frame.source();
                     const std::vector<std::uint8_t> rb =
                         region_overlay_rgba8(s, ev.overlay_region, frame_size.width(), frame_size.height(), ev.overlay_gate);
                     u->uploadTexture(region_t.get(), QRhiTextureUploadDescription(QRhiTextureUploadEntry(
@@ -1236,7 +1305,7 @@ void ViewerWindow::set_frame(ViewerFrame frame) {
     d_->scopes.invalidate(true);
     d_->deferred_baseline = frame.defer_baseline;
     if (!d_->deferred_baseline)
-        d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev,
+        d_->baseline = corrected_baseline(frame.source(), frame.model.corpus_ev,
             baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev), shoulder_hue_keep_of(d_->composite));
     // The static hold: a frame shown unheld drops the state; a new held frame
     // steps it when it is composited; the same one again does not.
@@ -1249,7 +1318,7 @@ void ViewerWindow::set_frame(ViewerFrame frame) {
         d_->hold_pending = true;
     }
     const bool same_size = d_->has_frame && !d_->precomposited &&
-                           d_->frame.sdr.width() == frame.sdr.width() && d_->frame.sdr.height() == frame.sdr.height();
+                           d_->frame.source().width() == frame.source().width() && d_->frame.source().height() == frame.source().height();
     d_->frame = std::move(frame);
     d_->precomposited = false;
     d_->has_frame = true;
@@ -1318,7 +1387,7 @@ void ViewerWindow::set_composite(const CompositeParams& params) {
     d_->composite = params;
     if (rebase) {
         d_->deferred_baseline = false;
-        d_->baseline = corrected_baseline(d_->frame.sdr, d_->frame.model.corpus_ev,
+        d_->baseline = corrected_baseline(d_->frame.source(), d_->frame.model.corpus_ev,
                                           baseline_curve_params(d_->frame.scalars, params, d_->frame.model.corpus_ev),
                                           shoulder_hue_keep_of(params));
         d_->upload_dirty = true;
@@ -1390,11 +1459,14 @@ bool ViewerWindow::event(QEvent* e) {
         case QEvent::UpdateRequest:
             // The synchronous proxy presentation already satisfied this update.
             // Retire streaming readbacks on subsequent frames or after a stall.
-            if (std::exchange(d_->submitted_inline, false) && !d_->upload_dirty && !d_->view_dirty &&
-                !d_->composite_dirty && !d_->grab_cb && !d_->grab_pending) {
-                if (d_->scopes.pending())
+            // A view-only change (such as an updated overlay) also rides
+            // the next high-rate submission. Keep an explicit fallback so
+            // the last change and pending readbacks survive a pause.
+            if (std::exchange(d_->submitted_inline, false) && !d_->screen_dirty && !d_->upload_dirty &&
+                (!d_->view_dirty || d_->deferred_baseline) && !d_->composite_dirty && !d_->grab_cb && !d_->grab_pending) {
+                if (d_->scopes.pending() || d_->view_dirty)
                     QTimer::singleShot(34, this, [this, frame = d_->frames] {
-                        if (frame == d_->frames && d_->scopes.pending()) requestUpdate();
+                        if (frame == d_->frames && (d_->scopes.pending() || d_->view_dirty)) requestUpdate();
                     });
                 break;
             }
