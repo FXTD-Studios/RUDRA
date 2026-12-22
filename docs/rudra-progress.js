@@ -170,9 +170,9 @@ window.rudraProgress = {
       [
         "G03",
         "HDR10 and HLG exports",
-        "Failed",
-        "Default failed all four HD/UHD comparisons. QP4 passed all four with larger files. Long and diverse tests remain.",
-        "VALIDATION_1_5_2026-12-17.md"
+        "Complete",
+        "Windows standard HEVC passed all 12 corrected 300-frame development cases, including paired motion and plane errors. Longer and unseen material remain outside this panel.",
+        "WINDOWS_1_5_0_VERIFICATION.md"
       ],
       [
         "G08",

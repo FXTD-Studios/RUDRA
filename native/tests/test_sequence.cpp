@@ -3,6 +3,7 @@
 // order, and the same messages, as Sequence.open and describe().
 
 #include <gtest/gtest.h>
+#include <future>
 
 #include <cmath>
 #include <cstdlib>
@@ -350,6 +351,35 @@ bool make_clip(const std::vector<std::string>& args) {
     return r && r->exit_code == 0;
 }
 }  // namespace
+
+TEST(Sequence, ConcurrentReadersCanExtractTheSameMovieFrame) {
+    if (!find_executable("ffmpeg") || !find_executable("ffprobe")) GTEST_SKIP() << "ffmpeg and ffprobe required";
+    const auto dir = fs::temp_directory_path() / "rudra_sequence_concurrent";
+    fs::create_directories(dir);
+    const auto movie = dir / "pan.mkv";
+    ASSERT_TRUE(make_clip({"-f", "lavfi", "-i", "testsrc2=s=320x192:r=24:d=1",
+                           "-c:v", "ffv1", movie.string()}));
+    auto seq = open_sequence(movie.string());
+    ASSERT_TRUE(seq) << seq.error().message;
+    ASSERT_GT(seq->count(), 5);
+    const auto frame = seq->frames[5];
+    std::promise<void> start;
+    auto ready = start.get_future().share();
+    auto extract = [&] {
+        ready.wait();
+        return ensure_frame_file(frame);
+    };
+    auto viewer = std::async(std::launch::async, extract);
+    auto tracker = std::async(std::launch::async, extract);
+    start.set_value();
+    auto a = viewer.get();
+    auto b = tracker.get();
+    ASSERT_TRUE(a) << a.error().message;
+    ASSERT_TRUE(b) << b.error().message;
+    EXPECT_EQ(*a, *b);
+    EXPECT_GT(fs::file_size(frame), 0u);
+    fs::remove(movie);
+}
 
 // C1: the frame cache belongs to the file, not to its path: a movie rendered again at the same path is read anew.
 TEST(Sequence, AMovieRenderedAgainAtTheSamePathIsNotReadFromTheOldCache) {

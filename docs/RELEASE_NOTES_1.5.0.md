@@ -1,16 +1,18 @@
 # RUDRA 1.5
 
-## Release candidate 2 (1.5.0-rc.2)
+## Windows x64 • 1.5.0
 
-This Windows candidate carries forward the [application fixes](RC1_APP_AUDIT_2026-12-20.md) and adds opt-in adaptive bright hold and shadow stabilization for movie exports. Existing projects keep their renderer defaults. The [shadow patch](RC1_SHADOW_STABILITY.md) is experimental and available through the native CLI with `--shadow-filter patch` for limited-range Rec.709 8-bit 4:2:0 sources.
+This Windows release carries forward the [application fixes](RC1_APP_AUDIT_2026-12-20.md) and adds opt-in adaptive bright hold and shadow stabilization for movie exports. Existing projects keep their renderer defaults. The [shadow patch](RC1_SHADOW_STABILITY.md) is experimental and available through the native CLI with `--shadow-filter patch` for limited-range Rec.709 8-bit 4:2:0 sources.
 
 ## Known picture limitations
 
 In the [extended development checks](RC1_PICTURE_ACCEPTANCE.md), shadow brightness fluctuated on three measured camera moves. Two failures were concentrated very close to black. Fully clipped regions can lose moving detail during stabilization. Review low-contrast shot boundaries and use an edit list when available.
 
-On the corrected 300-frame development excerpts, standard HEVC delivery exceeded the flicker limit on five of twelve exports. On the original 299-frame series, the experimental QP1 movie setting exceeded the one-second bitrate budget on 11 of 12 HD and UHD exports. It passed five of 12 shadow stability checks, the same count as the standard setting. The standard setting remains the default.
+Standard HD and UHD HDR10 and HLG movie exports now use a guarded HEVC encoder on Windows at up to 60 fps. Encoding can take longer and increase file size. Explicit CRF, preset and experimental QP1 requests keep their previous paths. The [Windows verification report](WINDOWS_1_5_0_VERIFICATION.md) records all 12 standard checks. Earlier measurements below describe older builds.
 
-## Engineering checks on 16 December 2026
+Reflection tracking and the viewer now share a completed frame when both request the same uncached movie frame. [Full reflection removal](REFLECTION_REMOVAL.md) is experimental and off by default. Persistent glare can remain visible. AI Fill adds synthetic texture. The public Windows download excludes model weights and the experimental 12-bit movie helper.
+
+## Engineering checks on 16 December## Engineering checks on 16 December 2026
 
 [H14](G01_H14_FEASIBILITY_2026-12-16.md) failed both truth-assisted
 development checks. Direct correction exceeded the motion limit on 3 of 18

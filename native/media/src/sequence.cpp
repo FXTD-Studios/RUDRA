@@ -313,6 +313,9 @@ namespace {
 // locking a destroyed mutex aborts on macOS ("mutex lock failed").
 struct Videos {
     std::mutex mu;
+    // Bound the lock count for long movies. Keep the cache registry free
+    // while FFmpeg decodes a frame for the viewer or a tracking worker.
+    std::mutex extraction[64];
     std::map<fs::path, FrameSequence> by_cache;
 };
 Videos& videos() {
@@ -503,6 +506,10 @@ Result<fs::path> sequence_frame_file(const FrameSequence& seq, int index) {
     const fs::path cached = seq.frames[std::size_t(index)];
     if (seq.kind == "frames") return cached;
     std::error_code ec;
+    if (fs::is_regular_file(cached, ec)) return cached;
+    // Both requests use the same temporary PNG. A waiting reader can
+    // consume the first reader's completed file after the atomic rename.
+    std::lock_guard lock(videos().extraction[fs::hash_value(cached) % 64]);
     if (fs::is_regular_file(cached, ec)) return cached;
     // _extract: one frame, by seeking rather than decoding everything before it. 11 Dec 2026 (audit C3): to the frame's
     // own time, a quarter of a frame early, so accurate seeking lands on it whatever the rounding; index / fps when the

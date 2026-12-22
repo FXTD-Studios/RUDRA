@@ -19,6 +19,21 @@ Optional and free: **Look › Download the model…** or **File › Model packag
 Each file is checked before it is used. AI fill is experimental and off by
 default; review every frame it touches.
 
+## Before final delivery
+
+Check a short export at normal playback speed, especially moving highlights,
+glass, dark fades and low-contrast cuts. The default grade can flicker in
+clipped highlights or near black. For problem highlights, try the optional
+adaptive bright hold on a copy and check that real changes in light survive.
+
+Full reflection removal is experimental. It can soften detail or leave a
+reflection behind. AI Fill can add synthetic texture in obscured areas.
+Verify critical detail against an unobstructed reference.
+
+The public Windows package excludes the experimental 12-bit movie helper.
+For critical HDR work, verify brightness and highlight separation on a
+calibrated display. The application cannot measure physical panel brightness.
+
 ## Help
 
 - User guide: https://www.fxtdstudios.com/rudra-docs/
