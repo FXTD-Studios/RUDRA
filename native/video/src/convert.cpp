@@ -28,7 +28,7 @@
 #include "rudra/video/predictor.hpp"
 #include "rudra/video/qc.hpp"
 #ifdef RUDRA_EXPERIMENTAL_G03
-#include "guarded_encode.hpp"
+#include "rudra/deliver/guarded_encode.hpp"
 #endif
 
 namespace rudra {
@@ -678,7 +678,8 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
         for (const auto& cut : cuts) boundaries.insert(int(std::get<std::int64_t>(cut.v)));
         if (a.shots)
             for (const auto& shot : a.shots->shots) boundaries.insert(shot.first);
-        auto ran = g03::encode(*command,spool,a,width,height,total,boundaries,hooks.cancel);
+        auto ran = g03::encode(*command, spool, a.format == "hlg", a.guarded_hevc == "g03-dark",
+                               a.audio == "aac", width, height, total, boundaries, hooks.cancel);
         if (!ran) return ran.error();
         pyjson::set(report,"hevc_quality",a.guarded_hevc);
         pyjson::List actual;

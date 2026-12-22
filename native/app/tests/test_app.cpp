@@ -13399,6 +13399,9 @@ TEST(DeadPixelsApp, CameraProfileStagesAReviewWithoutApplyingTheFix) {
 }
 
 TEST(DeadPixelsApp, IntermittentEvidenceExpandsToFortyEightDistinctSamples) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "PNG sequence requires still decode";
+#else
     QSettings().clear();
     const auto files = dead_pixel_frames(fresh_dir("dead-adaptive"), 48);
     for (int i = 0; i < 48; ++i) {
@@ -13425,6 +13428,7 @@ TEST(DeadPixelsApp, IntermittentEvidenceExpandsToFortyEightDistinctSamples) {
     EXPECT_TRUE(stood[5]);
     EXPECT_FALSE(stood[6]);
     EXPECT_TRUE(view->chosen().empty());
+#endif
 }
 
 TEST(DeadPixelsApp, SingleKeyframeMovieSamplesTheWholeShot) {
@@ -13451,6 +13455,9 @@ TEST(DeadPixelsApp, SingleKeyframeMovieSamplesTheWholeShot) {
 }
 
 TEST(DeadPixelsApp, AReplacedSequenceDoesNotInheritAnOldCorrection) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "PNG sequence requires still decode";
+#else
     QSettings().clear();
     const auto dir = fresh_dir("dead-replacement");
     const auto files = dead_pixel_frames(dir);
@@ -13477,6 +13484,7 @@ TEST(DeadPixelsApp, AReplacedSequenceDoesNotInheritAnOldCorrection) {
     win.w.add_files(files);
     ASSERT_TRUE(wait_for([&] { return win.w.frame_sdr() != nullptr; }, 20000));
     EXPECT_FALSE(win.w.dead_pixel_fix_on());
+#endif
 }
 
 TEST(DeadPixelsApp, FindsTheSensorsPixelsAndFixesThemInEveryFrame) {

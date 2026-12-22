@@ -1,16 +1,16 @@
 // G03 development pipeline. Excluded from normal CLI and desktop builds.
-#pragma once
+#include "rudra/deliver/guarded_encode.hpp"
 #include "guarded_filter.hpp"
 #include "rudra/deliver/video_encode.hpp"
 #include "rudra/platform/process.hpp"
-#include "rudra/video/convert.hpp"
+
 #include <fstream>
 #include <set>
 #include <stdexcept>
 
 namespace rudra::g03 {
 
-inline bool write_matrices(const std::filesystem::path& path,bool uhd) {
+static bool write_matrices(const std::filesystem::path& path,bool uhd) {
     std::ofstream file(path);
     for (int side : {4,8,16,32}) {
         for (auto prediction : {"INTRA","INTER"}) {
@@ -33,10 +33,10 @@ inline bool write_matrices(const std::filesystem::path& path,bool uhd) {
     return bool(file);
 }
 
-inline Result<void> encode(std::vector<std::string>& cmd,const std::filesystem::path& spool,
-                           const VideoConvertArgs& args,int width,int height,int total,
+Result<void> encode(std::vector<std::string>& cmd,const std::filesystem::path& spool,
+                           bool hlg,bool dark,bool aac,int width,int height,int total,
                            const std::set<int>& cuts,const std::atomic<bool>* cancel) try {
-    const bool uhd=width==3840, hlg=args.format=="hlg", dark=args.guarded_hevc=="g03-dark";
+    const bool uhd=width==3840;
     const bool fine=hlg && (!uhd || dark);
     const auto mode=hlg ? (dark ? Profile::HlgUhd : Profile::HlgHd)
                         : (uhd ? Profile::PqUhd : Profile::PqHd);
@@ -66,7 +66,7 @@ inline Result<void> encode(std::vector<std::string>& cmd,const std::filesystem::
     }
     // The global noauto switch blocks the resampler needed for PCM to AAC.
     // The raw video input and HEVC output already share the same pixel format.
-    if (args.audio!="aac") cmd.insert(cmd.begin()+1,"-noauto_conversion_filters");
+    if (!aac) cmd.insert(cmd.begin()+1,"-noauto_conversion_filters");
     cmd.insert(std::find(cmd.begin(),cmd.end(),"-framerate"),
         {"-f","rawvideo","-pix_fmt","yuv420p10le",
          "-video_size",std::to_string(width)+"x"+std::to_string(height)});
