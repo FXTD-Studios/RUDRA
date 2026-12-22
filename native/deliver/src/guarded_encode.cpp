@@ -1,4 +1,4 @@
-// G03 development pipeline. Excluded from normal CLI and desktop builds.
+// Guarded HEVC delivery for OpenCV builds.
 #include "rudra/deliver/guarded_encode.hpp"
 #include "guarded_filter.hpp"
 #include "rudra/deliver/video_encode.hpp"

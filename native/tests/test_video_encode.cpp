@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "rudra/deliver/video_encode.hpp"
+#include "rudra/deliver/guarded_encode.hpp"
 #include "rudra/media/video_probe.hpp"
 #include "rudra/platform/process.hpp"
 #include "rudra/video/qc.hpp"
@@ -234,4 +235,13 @@ TEST(VideoEncode, TheMasteringDisplayCanBeP3D65) {
     EXPECT_FALSE(set_mastering_display_primaries("dci"));
     ASSERT_TRUE(set_mastering_display_primaries("rec2020"));   // back to the Python's for the other tests
     EXPECT_EQ(mastering_display_primaries(), "rec2020");
+}
+
+TEST(VideoEncode, FineMatrixRequiresConsistentlyDarkUhdHlg) {
+    using rudra::g03::dark_matrix;
+    EXPECT_TRUE(dark_matrix(true, 3840, 5));
+    EXPECT_FALSE(dark_matrix(true, 3840, 6));
+    EXPECT_FALSE(dark_matrix(true, 3840, 0));
+    EXPECT_FALSE(dark_matrix(false, 3840, 3));
+    EXPECT_FALSE(dark_matrix(true, 1920, 3));
 }

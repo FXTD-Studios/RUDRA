@@ -243,6 +243,13 @@ def score_one(out: Path, key: str, arm: str) -> dict:
     return score_files(master, movie, key, arm, run)
 
 
+def within_delivery_level(key: str, level: float, peak_mbps: float) -> bool:
+    """Enforce the panel limit as well as the signalled level's bitrate budget."""
+    budget = HIGH_TIER.get(round(level, 1))
+    maximum = 4.1 if key.endswith("_hd") else 5.1
+    return bool(budget is not None and level <= maximum and peak_mbps <= budget)
+
+
 def score_files(master: Path, movie: Path, key: str, arm: str, run: dict) -> dict:
     info = probe(movie)
     validate_delivery(info, key, arm)
@@ -277,16 +284,17 @@ def score_files(master: Path, movie: Path, key: str, arm: str, run: dict) -> dic
     return {"key": key, "arm": arm, "frames": n, "pairs": pairs, "p95": p95,
             "flicker": "NOT_MEASURED" if not measured else ("PASS" if p95 <= LIMIT else "FAIL"),
             "level": round(level, 1), "high_tier_budget_mbps": budget, **rate,
-            "within_level": bool(budget is not None and level <= (4.1 if key.endswith("_hd") else 5.2)
-                                 and rate["peak_1s_mbps"] <= budget),
+            "within_level": within_delivery_level(key, level, rate["peak_1s_mbps"]),
             "fps_export": round(n / run["wall_s"], 3), **run, **{k: v for k, v in info.items() if k != "level"}}
 
 
 def standard_passed(row: dict, qc: dict) -> bool:
-    return (row["frames"] == FRAME_COUNT and row["pairs"] >= SUPPORT
-            and row["flicker"] == "PASS" and row["p95"] <= LIMIT and row["within_level"] is True
-            and qc.get("passed") is True and qc.get("decoded_without_errors") is True
-            and qc.get("video_frames") == FRAME_COUNT)
+    # Percentiles can be NumPy scalars. Even a failing verdict must be
+    # JSON-serializable so the remaining comparisons run.
+    return bool(row["frames"] == FRAME_COUNT and row["pairs"] >= SUPPORT
+                and row["flicker"] == "PASS" and row["p95"] <= LIMIT and row["within_level"] is True
+                and qc.get("passed") is True and qc.get("decoded_without_errors") is True
+                and qc.get("video_frames") == FRAME_COUNT)
 
 
 def score(a) -> int:

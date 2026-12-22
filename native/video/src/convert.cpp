@@ -27,7 +27,7 @@
 #include "rudra/media/video_probe.hpp"
 #include "rudra/video/predictor.hpp"
 #include "rudra/video/qc.hpp"
-#ifdef RUDRA_EXPERIMENTAL_G03
+#ifdef RUDRA_HAVE_GUARDED_HEVC
 #include "rudra/deliver/guarded_encode.hpp"
 #endif
 
@@ -291,6 +291,16 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     const bool clean_sdr = clean && eight_bit_pixel_format(video->stream.pix_fmt);
     const bool clean_temporal = clean_sdr && is_lossy_video(video->stream.codec_name, video->stream.pix_fmt);
     bool clean_dither = clean && profile->pixel_format.rfind("yuv", 0) == 0;
+#ifdef RUDRA_HAVE_GUARDED_HEVC
+    // Restrict automatic filtering to standard Main 10 delivery at supported
+    // levels. Explicit encoder tuning and QP1 retain their existing paths.
+    std::string guard;
+    const auto rate = parse_fraction(video->clock.fps);
+    if (!a.hevc_qp1 && !a.manual_hevc && a.crf == 12 && a.preset == "medium" &&
+        (a.format == "hdr10" || a.format == "hlg") && rate && rate->value() <= 60.0 &&
+        ((width == 1920 && height == 1080) || (width == 3840 && height == 2160)))
+        guard = "standard";
+#endif
 #ifdef RUDRA_EXPERIMENTAL_G03
     if (!a.guarded_hevc.empty()) {
         const bool uhd = width==3840 && height==2160;
@@ -301,8 +311,11 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
             return refuse("G03 development validation supports HD and UHD");
         if (a.guarded_hevc=="g03-dark" && !(uhd && a.format=="hlg"))
             return refuse("G03 dark is a UHD HLG comparison");
-        clean_dither = false;
+        guard = a.guarded_hevc;
     }
+#endif
+#ifdef RUDRA_HAVE_GUARDED_HEVC
+    if (!guard.empty()) clean_dither = false;
 #endif
     TemporalClean temporal_clean;
     ShadowSmoother clean_cuts(0.0, a.cut_threshold);
@@ -672,16 +685,19 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     for (const auto& s : *command) cmd.push_back(s);
     pyjson::set(report, "encode_command", cmd);
     if (hooks.progress) hooks.progress({"encoding", total, total});
-#ifdef RUDRA_EXPERIMENTAL_G03
-    if (!a.guarded_hevc.empty()) {
+#ifdef RUDRA_HAVE_GUARDED_HEVC
+    if (!guard.empty()) {
+        const bool dark = guard == "standard" ? g03::dark_matrix(a.format == "hlg", width, ceil.max_fall)
+                                              : guard == "g03-dark";
         std::set<int> boundaries;
         for (const auto& cut : cuts) boundaries.insert(int(std::get<std::int64_t>(cut.v)));
         if (a.shots)
             for (const auto& shot : a.shots->shots) boundaries.insert(shot.first);
-        auto ran = g03::encode(*command, spool, a.format == "hlg", a.guarded_hevc == "g03-dark",
+        auto ran = g03::encode(*command, spool, a.format == "hlg", dark,
                                a.audio == "aac", width, height, total, boundaries, hooks.cancel);
         if (!ran) return ran.error();
-        pyjson::set(report,"hevc_quality",a.guarded_hevc);
+        pyjson::set(report, "hevc_quality", guard);
+        pyjson::set(report, "hevc_dark_matrix", dark);
         pyjson::List actual;
         for (const auto& s : *command) actual.push_back(s);
         pyjson::set(report,"encode_command",actual);

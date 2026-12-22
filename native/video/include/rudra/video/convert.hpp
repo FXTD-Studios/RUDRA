@@ -77,6 +77,7 @@ struct VideoConvertArgs {
 #ifdef RUDRA_EXPERIMENTAL_G03
     std::string guarded_hevc;
 #endif
+    bool manual_hevc = false;  // Preserve explicit CRF and preset, even at their default values.
     bool hevc_qp1 = false;  // Opt-in, independent of the sequence delivery setting.
 };
 

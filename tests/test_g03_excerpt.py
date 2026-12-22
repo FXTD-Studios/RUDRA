@@ -35,6 +35,16 @@ class StandardDeliveryTest(unittest.TestCase):
             self.assertFalse(json.loads(results[0])["standard_passed"])
             self.assertTrue(json.loads(results[-1])["standard_passed"])
 
+    def test_delivery_level_and_peak_limits(self):
+        for key, level, rate in (("m480_uhd", 5.1, 160), ("m060_hd", 4.1, 50)):
+            self.assertIs(g.within_delivery_level(key, level, rate), True)
+            self.assertFalse(g.within_delivery_level(key, level, rate + .001))
+        import numpy as np
+        self.assertIs(g.within_delivery_level("m480_uhd", 5.1, np.float64(120)), True)
+        self.assertFalse(g.within_delivery_level("m480_uhd", 5.2, 120))
+        self.assertFalse(g.within_delivery_level("m480_uhd", 5.0, 101))
+        self.assertFalse(g.within_delivery_level("m480_hd", 5.0, 40))
+
     def test_all_checks_required(self):
         row = dict(frames=300, pairs=g.SUPPORT, flicker="PASS", p95=0.100, within_level=True)
         qc = dict(passed=True, decoded_without_errors=True, video_frames=300)

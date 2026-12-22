@@ -132,6 +132,7 @@ int cmd_video(const std::vector<std::string>& args) {
     if (!a.guarded_hevc.empty() && manual_encoder)
         return usage_error("G03 cannot be combined with --crf or --preset");
 #endif
+    a.manual_hevc = manual_encoder;
     if (a.hevc_qp1 && manual_encoder)
         return usage_error("--hevc-quality qp1 cannot be combined with --crf or --preset");
     if (a.hevc_qp1 && a.format != "hdr10" && a.format != "hlg")
