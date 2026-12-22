@@ -801,14 +801,18 @@ bool is_lossy_still_path(const std::string& path) {
     return false;
 }
 
-bool is_lossy_video(const std::string& codec_name, const std::string& pix_fmt) {
+bool is_lossy_video_codec(const std::string& codec_name) {
     std::string c = codec_name;
     for (char& ch : c) ch = char(std::tolower(static_cast<unsigned char>(ch)));
     bool lossy = false;
     for (const char* k : {"h264", "hevc", "h265", "vp8", "vp9", "av1", "mpeg2video", "mpeg1video", "mpeg4", "msmpeg4v3",
                           "mjpeg", "wmv1", "wmv2", "wmv3", "vc1", "theora"})
         if (c == k) lossy = true;
-    if (!lossy) return false;
+    return lossy;
+}
+
+bool is_lossy_video(const std::string& codec_name, const std::string& pix_fmt) {
+    if (!is_lossy_video_codec(codec_name)) return false;
     // 8 bits unless the pixel format says 9 to 16 (yuv420p10le, p010le, yuv422p12, gbrp16le, rgb48…);
     // nv12 / nv21 / nv16 / nv24 are 8-bit (their digits are the layout).
     for (const char* deep : {"p9", "p10", "p12", "p14", "p16", "p010", "p016", "p210", "p216", "p410", "p416", "rgb48", "rgba64",

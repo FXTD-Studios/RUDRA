@@ -701,16 +701,14 @@ void DeadPixelView::sync_panel() {
     if (by_hand == n)
         intro_->setText(QStringLiteral("Added by hand: each is taken from the pixels around it in every frame. Click another "
                                        "pixel on the picture to add it."));
+    else if (undecided_)
+        intro_->setText(QStringLiteral("Showing the %1 strongest spots. The scene is still, so review each spot before fixing.").arg(n));
+    else if (frames_ == 0)
+        intro_->setText(QStringLiteral("Saved corrections for this source. Review each spot before changing the selection."));
     else if (doubted == 0)
-        intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read), so they come from the camera's "
-                                       "sensor, not the scene.").arg(frames_));
-    else if (doubted == n)
-        intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read), but so does the scene around them: "
-                                       "they could be small lights in it. Look at each one and tick Fix this one for those "
-                                       "that are the sensor's.").arg(frames_));
+        intro_->setText(QStringLiteral("Reviewed %1 samples. Check for scene lights before fixing a spot.").arg(frames_));
     else
-        intro_->setText(QStringLiteral("They sit in the same place in every frame (%1 read). %2 marked could be small lights in "
-                                       "the scene: look at each and tick Fix this one for those that are the sensor's.")
+        intro_->setText(QStringLiteral("%1 frames sampled. %2 spots need review and could be small lights. Check each before fixing.")
                             .arg(frames_).arg(doubted));
     const auto rows = list_->findChildren<QPushButton*>();
     for (auto* b : rows) b->setChecked(b->objectName() == QStringLiteral("deadRow%1").arg(sel_));
@@ -899,18 +897,20 @@ void DeadPixelView::paint_strip(QPainter& g, double) {
     const QRectF head(r.left() + 14, r.top() + 8, r.width() - 28, 18);
     if (!t) {
         g.drawText(head, Qt::AlignLeft | Qt::AlignVCenter,
-                   QStringLiteral("SAME PLACE, EVERY FRAME READ · added by hand: no frames read for it"));
+                   QStringLiteral("Added by hand"));
         return;
     }
     const DeadPixel& d = pixels_[std::size_t(sel_)];
-    g.drawText(head, Qt::AlignLeft | Qt::AlignVCenter, QStringLiteral("SAME PLACE, EVERY FRAME READ · %1 AT %2, %3")
-                                                           .arg(QString::fromLatin1(dead_pixel_kind_name(d.kind)).toUpper()).arg(d.x).arg(d.y));
+    const auto label = QStringLiteral("%1  (%2, %3)").arg(QString::fromLatin1(dead_pixel_kind_name(d.kind))).arg(d.x).arg(d.y);
+    const int split = std::min(g.fontMetrics().horizontalAdvance(label) + 16, int(head.width() / 2));
+    g.drawText(head, Qt::AlignLeft | Qt::AlignVCenter, g.fontMetrics().elidedText(label, Qt::ElideRight, split - 8));
     f.setWeight(QFont::Normal);
     g.setFont(f);
     g.setPen(QColor(0xc4, 0xca, 0xd3));
-    g.drawText(head, Qt::AlignRight | Qt::AlignVCenter,
-               d.doubt == DeadPixelDoubt::None ? QStringLiteral("The picture changes through the frames. The pixel does not.")
-                                               : QString::fromLatin1(dead_pixel_doubt_text(d.doubt)));
+    const auto hint = d.doubt == DeadPixelDoubt::None ? QStringLiteral("Compare the spot across samples")
+                                                     : QStringLiteral("Review before fixing");
+    g.drawText(head.adjusted(split, 0, 0, 0), Qt::AlignRight | Qt::AlignVCenter,
+               g.fontMetrics().elidedText(hint, Qt::ElideRight, int(head.width()) - split));
     const int n = int(t->patch.size());
     if (n == 0) return;
     const int f0 = std::clamp(play_, 0, n - 1);
@@ -967,9 +967,9 @@ void DeadPixelView::paintEvent(QPaintEvent*) {
                                                                      "the more of the %1 frames read it did").arg(frames_)
                          : mode_ == Mode::Lifted ? QStringLiteral("Lifted +3 stops, as a raised exposure or HDR shadows show it")
                          : after_ ? QStringLiteral("After: every ring's pixel taken from its neighbours")
-                                  : QStringLiteral("Before: each ring's pixels magnified in its bubble. Click a ring, a bubble or a row to "
-                                                   "look closer; click any other pixel to add it");
-    g.drawText(QRectF(0, p.bottom() + 8, width() - kPanelWidth, kFoot - 10), Qt::AlignCenter, foot);
+                                  : QStringLiteral("Click a ring to inspect it or another pixel to add it");
+    const QRectF caption(8, p.bottom() + 6, width() - kPanelWidth - 16, kFoot - 6);
+    g.drawText(caption, Qt::AlignCenter, g.fontMetrics().elidedText(foot, Qt::ElideRight, int(caption.width())));
     paint_strip(g, t);
 }
 

@@ -152,6 +152,7 @@ bool is_lossy_still_path(const std::string& path);
 // H.264, HEVC, VP8/9, AV1, MPEG-2/4, MJPEG, WMV, Theora in an 8-bit pixel format. A 10-bit
 // or wider one, and the mastering codecs (ProRes, DNxHD/HR, CineForm, FFV1, raw), are not:
 // their noise near white is under a code. 1.2.6: the fire JPEG's fix, for footage.
+bool is_lossy_video_codec(const std::string& codec_name);
 bool is_lossy_video(const std::string& codec_name, const std::string& pix_fmt);
 
 // Stage 4 alone: log2 gain, one plane, signed, zero outside the ramp; empty at

@@ -480,6 +480,14 @@ TEST(ClipFillLossy, LossyFilesAreKnownByTheirExtension) {
         EXPECT_FALSE(is_lossy_still_path(p)) << p;
 }
 
+TEST(ClipFillLossy, CompressionCodecClassificationIsIndependentOfHighlightFill) {
+    EXPECT_TRUE(is_lossy_video_codec("HEVC"));
+    EXPECT_TRUE(is_lossy_video_codec("h264"));
+    EXPECT_FALSE(is_lossy_video_codec("ffv1"));
+    EXPECT_FALSE(is_lossy_video_codec("prores"));
+    EXPECT_FALSE(is_lossy_video("hevc", "yuv420p10le"));
+}
+
 TEST(ClipFillLossy, LossyMoviesAreKnownByCodecAndBitDepth) {
     for (auto [codec, fmt] : {std::pair{"h264", "yuv420p"}, {"hevc", "yuvj420p"}, {"vp9", "yuv420p"}, {"av1", "yuv420p"},
                               {"mpeg2video", "yuv422p"}, {"mjpeg", "yuvj422p"}, {"H264", "nv12"}, {"hevc", "nv21"}})

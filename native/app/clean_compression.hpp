@@ -74,9 +74,8 @@ bool auto_clean_compression_enabled();
 // cleaned in time (rudra/core/motion_clean.hpp): each frame averaged with two before and two after, moved onto it by
 // block matching, each pixel only where they match. Every spatial filter tried moved web encodes further from their
 // 10-bit masters (they cannot tell a codec's damage from fine detail); this moves them closer, in every tone, on every
-// clip measured (docs/COMPRESSION_FULL_CLEAN_2026-12-05.md). It runs between two ffmpegs: the decode (spp first, when
-// the block grid asks for it) and the copy's encode (the shadow clean after it, FFV1 at 10 bits, the audio, timecode and
-// colour tags of the source). QSettings clean/motion: "auto" (default) or "off".
+// clip measured (docs/COMPRESSION_FULL_CLEAN_2026-12-05.md). Auto uses motion alone on eligible constant-rate
+// movies. Manual shadow settings can request spatial processing as well. QSettings clean/motion is auto or off.
 inline constexpr int kMotionCleanRadius = 2;
 // Whether a movie is one the motion clean is for: a lossy codec (not a mezzanine one), YUV 4:2:0 or 4:2:2, 8 to 10 bits.
 bool motion_clean_applies(const QString& codec, const QString& pix_fmt);
@@ -110,6 +109,7 @@ struct CleanSidecar {
     double shadow_grid_before = 1.0;
     int motion_radius = 0;                    // 5 Dec 2026: the motion clean's frames each side (0: none)
     double motion_sigma = 0.0;
+    std::optional<bool> fill_lossy;            // highlight-fill policy on the original, independent of motion eligibility
 };
 // The sidecar of a cleaned copy: <movie or still>.rudra_clean.json, or rudra_clean.json in a folder of stills.
 QString clean_sidecar_path(const QString& copy);

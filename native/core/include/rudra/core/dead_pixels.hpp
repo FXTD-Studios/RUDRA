@@ -40,7 +40,7 @@ enum class DeadPixelKind : std::uint8_t { Hot = 0, Stuck = 1, Dead = 2 };
 //   far end of a tunnel the camera flies down), so a small light there stays put too and looks just the same;
 // - Group: two or more others stood out within 32 pixels of it (a string of lights, a far city); a sensor's broken
 //   photosites are few and scattered.
-enum class DeadPixelDoubt : std::uint8_t { None = 0, StillArea = 1, Group = 2 };
+enum class DeadPixelDoubt : std::uint8_t { None = 0, StillArea = 1, Group = 2, Review = 3 };
 
 // The 7 x 7 square around a fault, row by row from (-3,-3): bit (dy + 3) * 7 + (dx + 3). The centre alone is bit 24.
 constexpr int kDeadPixelMaskBits = 49;

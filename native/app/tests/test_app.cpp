@@ -12113,6 +12113,8 @@ TEST(CleanCompression, TheCommandsMeasureCleanAndKeepTheSource) {
     const QStringList mv = app::clean_movie_arguments("in.mp4", "out.mkv", 4);
     EXPECT_EQ(mv.value(mv.indexOf("-vf") + 1), "spp=quality=3:qp=4");
     EXPECT_EQ(mv.value(mv.indexOf("-c:v") + 1), "ffv1");      // lossless: the cleaned pictures exactly
+    EXPECT_EQ(mv.value(mv.indexOf("-fps_mode") + 1), "passthrough");
+    EXPECT_EQ(mv.value(mv.indexOf("-enc_time_base:v") + 1), "demux");
     EXPECT_TRUE(mv.contains("0:a?"));                          // the audio, if any, kept
     EXPECT_EQ(mv.value(mv.indexOf("-map_metadata") + 1), "0"); // the timecode kept
     EXPECT_FALSE(mv.contains("-pix_fmt"));                     // the source's own pixel format (10-bit stays 10-bit)
@@ -12159,6 +12161,16 @@ TEST(CleanCompression, TheSidecarSaysWhatWasDoneAndKeepsTheShotLossy) {
     EXPECT_DOUBLE_EQ(r->grid_after, 1.06);
     EXPECT_TRUE(r->original_lossy);
     EXPECT_EQ(r->frames, 97);
+    s.fill_lossy = false;
+    ASSERT_TRUE(app::write_clean_sidecar(copy, s));
+    const auto updated = app::read_clean_sidecar(copy);
+    ASSERT_TRUE(updated);
+    EXPECT_TRUE(updated->original_lossy);
+    EXPECT_FALSE(updated->fill_lossy.value_or(true));
+    const QString blocked = QDir(tmp.path()).filePath("blocked.mkv");
+    ASSERT_TRUE(QDir().mkpath(app::clean_sidecar_path(blocked)));
+    EXPECT_FALSE(app::write_clean_sidecar(blocked, s));
+    EXPECT_FALSE(app::read_clean_sidecar(blocked));
     EXPECT_EQ(app::clean_sidecar_path(tmp.path()), QDir(tmp.path()).filePath("rudra_clean.json"));   // a folder of stills
     // Two copies of one source at two strengths do not share a folder; the cache is per file and strength.
     EXPECT_NE(app::clean_cache_dir(copy, 2), app::clean_cache_dir(copy, 4));
@@ -12810,6 +12822,8 @@ TEST(CleanCompression, TheMotionCleanIsForLossyMoviesAndKeepsTheSourcesSoundTags
     EXPECT_TRUE(e.contains("1:a?"));                           // the source's sound
     EXPECT_EQ(e.value(e.indexOf("-map_metadata") + 1), "1");  // and its timecode
     EXPECT_EQ(e.value(e.indexOf("-color_primaries") + 1), "bt709");
+    EXPECT_LT(e.indexOf("-color_primaries"), e.indexOf("-i"));
+    EXPECT_GT(e.lastIndexOf("-color_primaries"), e.lastIndexOf("-i"));
     EXPECT_EQ(e.value(e.indexOf("-c:v") + 1), "ffv1");
     EXPECT_TRUE(e.value(e.indexOf("-filter_complex") + 1).contains("yuv420p10le"));   // 10 bits, the shadow clean after it
     EXPECT_EQ(e.last(), "out.mkv");
@@ -12885,8 +12899,10 @@ TEST(CleanCompression, AStopLeavesTheOriginalAndNoCopy) {
     EXPECT_TRUE(line->text().startsWith("Stopped")) << line->text().toStdString();
     QTest::qWait(3500);   // the worker's ffmpeg lets go of the unfinished copy
     EXPECT_FALSE(w.shot_clean_sidecar().has_value());
-    const QDir cache(app::clean_cache_dir(src, 0, app::ShadowClean::Standard, true));
-    EXPECT_TRUE(cache.entryList({"*.mkv", "*.rudra_clean.json"}, QDir::Files).isEmpty()) << cache.path().toStdString();
+    for (int qp : app::kCleanQps) {
+        const QDir cache(app::clean_cache_dir(src, qp, app::ShadowClean::Standard, true));
+        EXPECT_TRUE(cache.entryList({"run-*"}, QDir::Dirs | QDir::NoDotAndDotDot).isEmpty()) << cache.path().toStdString();
+    }
     QSettings().clear();
 #endif
 }
@@ -12939,7 +12955,101 @@ TEST(CleanCompression, AWebMovieIsCleanedInTheShadowsEndToEnd) {
     ASSERT_TRUE(side.has_value()) << w.log_panel()->plain_text().toStdString();
     std::cout << "sidecar: " << side->filter.toStdString() << " | " << app::shadow_clean_id(side->shadows).toStdString() << " | "
               << side->shadows_why.toStdString() << " | shadow grid before " << side->shadow_grid_before << std::endl;
-    EXPECT_NE(side->shadows, app::ShadowClean::Off);
+    if (side->motion_radius > 0) {
+        EXPECT_EQ(side->qp, 0);
+        EXPECT_EQ(side->shadows, app::ShadowClean::Off);
+    } else {
+        EXPECT_NE(side->shadows, app::ShadowClean::Off);
+    }
+}
+
+// Exercise the application action rather than only the FFmpeg command builder.
+static void check_clean_movie(const QString& clip, const QString& expected) {
+    QSettings().clear();
+    Window win("full");
+    auto& w = win.w;
+    w.open_media(clip);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }, 60000));
+    ASSERT_TRUE(w.shot_video() && w.shot_video()->stream);
+    const auto times = w.shot_video()->frame_times;
+    const auto input = *w.shot_video()->stream;
+    const auto source = w.shot_video()->path;
+    w.clean_compression();
+    ASSERT_TRUE(wait_for([&] {
+        const auto log = w.log_panel()->plain_text();
+        return w.shot_clean_sidecar().has_value() || log.contains("Clean compression: no block grid") ||
+               log.contains("Clean compression: Original kept") || log.contains("Clean compression: motion failed") ||
+               log.contains("Clean compression: verification failed") || log.contains("Clean compression: ffmpeg failed");
+    }, 180000)) << w.log_panel()->plain_text().toStdString();
+    ASSERT_TRUE(w.shot_video() && w.shot_video()->stream);
+    const auto side = w.shot_clean_sidecar();
+    if (expected == "protected") {
+        EXPECT_FALSE(side);
+        EXPECT_EQ(w.shot_video()->path, source);
+        EXPECT_TRUE(w.log_panel()->plain_text().contains("Original kept to protect depth"));
+    } else if (expected == "motion" || expected == "spatial") {
+        ASSERT_TRUE(side) << w.log_panel()->plain_text().toStdString();
+        EXPECT_EQ(side->motion_radius > 0, expected == "motion");
+        EXPECT_TRUE(side->original_lossy);
+        EXPECT_TRUE(side->grid_after > 0);
+        const auto& output = *w.shot_video()->stream;
+        EXPECT_EQ(output.pix_fmt, "yuv420p10le");
+        EXPECT_EQ(output.color_space, input.color_space);
+        EXPECT_EQ(output.color_transfer, input.color_transfer);
+        EXPECT_EQ(output.color_primaries, input.color_primaries);
+        if (expected == "motion") {
+            EXPECT_EQ(side->qp, 0);
+            EXPECT_EQ(side->shadows, app::ShadowClean::Off);
+            if (input.pix_fmt == "yuv420p10le") EXPECT_FALSE(side->fill_lossy.value_or(true));
+        }
+        const auto& pts = w.shot_video()->frame_times;
+        ASSERT_FALSE(times.empty());
+        ASSERT_EQ(pts.size(), times.size());
+        for (std::size_t i = 0; i < pts.size(); ++i)
+            EXPECT_NEAR(pts[i] - pts.front(), times[i] - times.front(), 0.001001);
+    } else if (!side) {
+        EXPECT_TRUE(w.log_panel()->plain_text().contains("Clean compression: no block grid"));
+    }
+    std::cout << "AUTO_OUTPUT=" << w.shot_video()->path.string() << std::endl;
+}
+
+TEST(CleanCompression, ReferenceMovieAuto) {
+    const QString clip = qEnvironmentVariable("RUDRA_AUTO_CLIP");
+    if (!clip.isEmpty()) {
+        check_clean_movie(clip, qEnvironmentVariable("RUDRA_EXPECT_CLEAN"));
+        return;
+    }
+    const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    const auto src = tmp.filePath("ten.mp4");
+    QProcess p;
+    p.start(ffmpeg, {"-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=24:d=2,format=yuv420p10le",
+                     "-c:v", "libx265", "-crf", "38", "-x265-params", "log-level=error:colorprim=bt709:transfer=bt709:colormatrix=bt709", src});
+    ASSERT_TRUE(p.waitForFinished(60000));
+    ASSERT_EQ(p.exitCode(), 0) << p.readAllStandardError().toStdString();
+    check_clean_movie(src, "motion");
+}
+
+TEST(CleanCompression, VariableTimestampsAndProtectedAlpha) {
+    const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
+    QTemporaryDir tmp;
+    ASSERT_TRUE(tmp.isValid());
+    const auto src = tmp.filePath("variable.mp4"), alpha = tmp.filePath("alpha.mkv");
+    QProcess p;
+    p.start(ffmpeg, {"-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2", "-f", "lavfi",
+                     "-i", "sine=d=2", "-vf", "select='lt(n,30)+eq(mod(n,3),0)'", "-fps_mode", "vfr", "-c:v", "libx264",
+                     "-crf", "40", "-c:a", "aac", "-b:a", "48k", src});
+    ASSERT_TRUE(p.waitForFinished(60000));
+    ASSERT_EQ(p.exitCode(), 0) << p.readAllStandardError().toStdString();
+    check_clean_movie(src, "spatial");
+    p.start(ffmpeg, {"-v", "error", "-i", src, "-vf", "format=yuva444p12le,colorchannelmixer=aa=0.5,format=yuva444p12le",
+                     "-an", "-c:v", "ffv1", "-level", "3", alpha});
+    ASSERT_TRUE(p.waitForFinished(60000));
+    ASSERT_EQ(p.exitCode(), 0) << p.readAllStandardError().toStdString();
+    check_clean_movie(alpha, "protected");
 }
 
 TEST(CleanCompression, CleanMovieKeepsOriginalWithoutCreatingSidecar) {
@@ -13182,6 +13292,58 @@ std::vector<std::filesystem::path> dead_pixel_frames(const std::filesystem::path
     return out;
 }
 }  // namespace
+
+TEST(DeadPixelsApp, SingleKeyframeMovieSamplesTheWholeShot) {
+    QSettings().clear();
+    const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
+    if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
+    QTemporaryDir dir;
+    const QString path = dir.filePath("single.mp4");
+    QProcess make;
+    make.start(ffmpeg, {"-v", "error", "-f", "lavfi", "-i", "color=gray:s=400x240:r=24:d=2",
+        "-vf", "drawbox=x=110:y=50:w=1:h=1:c=white:t=fill,drawbox=x=285:y=136:w=1:h=1:c=white:t=fill:enable='lt(n,15)'",
+        "-c:v", "libx264", "-crf", "12", "-g", "250", "-sc_threshold", "0", path});
+    ASSERT_TRUE(make.waitForFinished(60000));
+    ASSERT_EQ(make.exitCode(), 0) << make.readAllStandardError().toStdString();
+    Window win("full");
+    auto& w = win.w;
+    w.open_media(path);
+    ASSERT_TRUE(wait_for([&] { return w.presented_index() == 0; }, 20000));
+    w.open_dead_pixels();
+    ASSERT_TRUE(wait_for([&] { return w.log_panel()->plain_text().contains("Dead pixels: 12 frames read"); }, 30000))
+        << w.log_panel()->plain_text().toStdString();
+    ASSERT_EQ(w.dead_pixels_found().size(), 1u);
+    EXPECT_EQ(w.dead_pixels_found().front().x, 110);
+}
+
+TEST(DeadPixelsApp, AReplacedSequenceDoesNotInheritAnOldCorrection) {
+    QSettings().clear();
+    const auto dir = fresh_dir("dead-replacement");
+    const auto files = dead_pixel_frames(dir);
+    {
+        Window win("full");
+        auto& w = win.w;
+        w.add_files(files);
+        ASSERT_TRUE(wait_for([&] { return w.frame_sdr() != nullptr; }, 20000));
+        w.open_dead_pixels();
+        ASSERT_TRUE(wait_for([&] { return w.dead_pixels_found().size() == 2; }, 20000));
+        w.set_dead_pixel_fix(true);
+        ASSERT_TRUE(w.dead_pixel_fix_on());
+    }
+    {
+        Window win("full");
+        win.w.add_files(files);
+        ASSERT_TRUE(wait_for([&] { return win.w.frame_sdr() != nullptr; }, 20000));
+        EXPECT_TRUE(win.w.dead_pixel_fix_on());
+    }
+    QImage replacement(96, 64, QImage::Format_RGB888);
+    replacement.fill(Qt::black);
+    ASSERT_TRUE(replacement.save(QString::fromStdString(files.front().string())));
+    Window win("full");
+    win.w.add_files(files);
+    ASSERT_TRUE(wait_for([&] { return win.w.frame_sdr() != nullptr; }, 20000));
+    EXPECT_FALSE(win.w.dead_pixel_fix_on());
+}
 
 TEST(DeadPixelsApp, FindsTheSensorsPixelsAndFixesThemInEveryFrame) {
 #ifndef RUDRA_HAVE_STILL_DECODE

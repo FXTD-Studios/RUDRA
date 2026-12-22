@@ -12,6 +12,8 @@
 #include <QPointer>
 #include <QProcess>
 #include <QSettings>
+#include <QSaveFile>
+#include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStorageInfo>
@@ -213,13 +215,13 @@ QStringList clean_movie_arguments(const QString& source, const QString& out, int
     if (level == ShadowClean::Off)
         return {"-hide_banner", "-v", "error", "-nostdin", "-y", "-i", source, "-map", "0:v:0", "-map", "0:a?",
                 "-vf", clean_filter(qp), "-c:v", "ffv1", "-level", "3", "-slices", "16", "-slicecrc", "1",
-                "-c:a", "copy", "-map_metadata", "0", "-progress", "pipe:1", "-nostats", out};
+                "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "copy", "-map_metadata", "0", "-progress", "pipe:1", "-nostats", out};
     // 1.5: with the shadow clean, 10 bits in the source's own subsampling (as fine as 16 for a lifted gradient, half
     // the size).
     const QString chroma = chroma_of(pix_fmt);
     return {"-hide_banner", "-v", "error", "-nostdin", "-y", "-i", source, "-filter_complex",
             clean_graph(qp, level, chroma, QStringLiteral("yuv%1p10le").arg(chroma)), "-map", "[out]", "-map", "0:a?",
-            "-c:v", "ffv1", "-level", "3", "-slices", "16", "-slicecrc", "1", "-c:a", "copy", "-map_metadata", "0",
+            "-c:v", "ffv1", "-level", "3", "-slices", "16", "-slicecrc", "1", "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "copy", "-map_metadata", "0",
             "-progress", "pipe:1", "-nostats", out};
 }
 
@@ -267,6 +269,10 @@ QStringList clean_encode_arguments(const QString& source, const QString& out, in
                   "-i", "-", "-i", source, "-filter_complex", clean_graph(0, level, chroma, QStringLiteral("yuv%1p10le").arg(chroma)),
                   "-map", "[out]", "-map", "1:a?", "-c:v", "ffv1", "-level", "3", "-slices", "16", "-slicecrc", "1",
                   "-c:a", "copy", "-map_metadata", "1"};
+    // Rawvideo carries no tags. Set its input matrix/range before negotiation so swscale
+    // cannot silently convert the samples from a guessed matrix to the requested output.
+    const int input = a.indexOf("-i");
+    for (int i = 0; i < colour.size(); ++i) a.insert(input + i, colour[i]);
     a << colour << out;
     return a;
 }
@@ -350,7 +356,7 @@ QString clean_cache_dir(const QString& source, int qp, ShadowClean level, bool m
                             (motion ? QStringLiteral("|motion:%1").arg(kMotionCleanRadius) : QString()))
                                .toUtf8();
     const QString root = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-    return QDir(root).filePath(QStringLiteral("clean/") +
+    return QDir(root).filePath(QStringLiteral("clean/v3/") +
                                QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha1).toHex().left(16)));
 }
 
@@ -372,6 +378,7 @@ std::optional<CleanSidecar> read_clean_sidecar(const QString& copy) {
     s.grid_before = o.value("block_grid_before").toDouble(1.0);
     s.grid_after = o.value("block_grid_after").toDouble(1.0);
     s.original_lossy = o.value("original_lossy").toBool(true);
+    s.fill_lossy = o.value("fill_lossy").toBool(s.original_lossy);
     s.frames = o.value("frames").toInt();
     s.made = o.value("made").toString();
     s.shadows = parse_shadow_clean(o.value("shadow_clean").toString()).value_or(ShadowClean::Off);
@@ -383,19 +390,18 @@ std::optional<CleanSidecar> read_clean_sidecar(const QString& copy) {
 }
 
 bool write_clean_sidecar(const QString& copy, const CleanSidecar& s) {
-    QFile f(clean_sidecar_path(copy));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    QSaveFile f(clean_sidecar_path(copy));
+    if (!f.open(QIODevice::WriteOnly)) return false;
     const QJsonObject o{{"schema", "rudra_clean_compression_v1"}, {"original", s.original}, {"filter", s.filter},
                         {"qp", s.qp}, {"block_grid_before", s.grid_before}, {"block_grid_after", s.grid_after},
-                        {"original_lossy", s.original_lossy}, {"frames", s.frames}, {"made", s.made},
+                        {"original_lossy", s.original_lossy}, {"fill_lossy", s.fill_lossy.value_or(s.original_lossy)},
+                        {"frames", s.frames}, {"made", s.made},
                         {"shadow_clean", shadow_clean_id(s.shadows)}, {"shadow_clean_why", s.shadows_why},
                         {"shadow_grid_before", s.shadow_grid_before},
                         {"motion_clean_radius", s.motion_radius}, {"motion_clean_sigma", s.motion_sigma},
-                        {"why", "Reconstruct > Clean compression: the codec's block grid cleaned with ffmpeg's spp at the "
-                                "smallest strength that took it to a clean frame's (RUDRA 1.3); 1.5: the shadows cleaned for a "
-                                "raised exposure (limited edge-aware smoothing, 10/16-bit copy); 5 Dec 2026: a lossy movie "
-                                "averaged in time first, each frame with its neighbours moved onto it (motion clean)"}};
-    return f.write(QJsonDocument(o).toJson()) > 0;
+                        {"grid_after_kind", "finished_copy_samples"}};
+    const QByteArray data = QJsonDocument(o).toJson();
+    return f.write(data) == data.size() && f.commit();
 }
 
 // ---- the action -------------------------------------------------------------------------------------------
@@ -415,6 +421,74 @@ std::optional<CleanSidecar> MainWindow::shot_clean_sidecar() const {
 }
 
 namespace {
+// The highlight-fill policy intentionally excludes deep video. Compression has its own contract.
+bool clean_web_codec(const FrameSequence& video) {
+    return video.stream && is_lossy_video_codec(video.stream->codec_name);
+}
+
+bool raw_clock_safe(const FrameSequence& video) {
+    if (video.variable_rate || video.frame_times.empty() || !video.stream) return false;
+    const auto rate = QString::fromStdString(video.stream->avg_frame_rate).split('/');
+    if (rate.size() != 2 || !(rate[0].toDouble() > 0 && rate[1].toDouble() > 0)) return false;
+    const double period = rate[1].toDouble() / rate[0].toDouble();
+    for (std::size_t i = 0; i < video.frame_times.size(); ++i)
+        if (std::abs(video.frame_times[i] - i * period) > 0.001) return false;
+    return true;
+}
+
+// Check the movie the same way it will be read on reopen. AAC priming may shift
+// both tracks together, so compare presentation times relative to the first frame.
+QString verify_clean_movie(const QString& file, const VideoStreamInfo& input, const std::vector<double>& times, int count) {
+    const auto result = open_sequence(file.toUtf8().toStdString());
+    if (!result || !result->stream || result->count() != count) return "frame count or stream";
+    const auto& output = *result->stream;
+    if (output.width != input.width || output.height != input.height ||
+        chroma_of(QString::fromStdString(output.pix_fmt)) != chroma_of(QString::fromStdString(input.pix_fmt)) ||
+        (input.pix_fmt.find("10") != std::string::npos && output.pix_fmt.find("10") == std::string::npos))
+        return "dimensions, chroma or bit depth";
+    if ((input.color_primaries && input.color_primaries != output.color_primaries) ||
+        (input.color_transfer && input.color_transfer != output.color_transfer) ||
+        (input.color_space && input.color_space != output.color_space) ||
+        (input.color_range && input.color_range != output.color_range))
+        return "colour metadata";
+    if (!times.empty()) {
+        const auto& pts = result->frame_times;
+        if (pts.size() != times.size()) return "missing timestamps";
+        for (std::size_t i = 0; i < times.size(); ++i)
+            if (std::abs((pts[i] - pts.front()) - (times[i] - times.front())) > 0.001001)
+                return "presentation timestamps";
+    }
+    return {};
+}
+
+std::optional<double> finished_grid(const QString& ffmpeg, const QString& copy, int w, int h, int count, double fps,
+                                    const std::vector<QString>& stills, const std::atomic<bool>& stop) {
+    double sum = 0;
+    int measured = 0;
+    for (int k = 0; k < kCleanSamples && !stop.load(); ++k) {
+        QStringList args{"-v", "error", "-nostdin"};
+        QString path = copy;
+        if (stills.empty()) {
+            args << "-ss" << QString::number(count * (0.1 + 0.2 * k) / std::max(fps, 1.0), 'f', 3);
+        } else if (stills.size() > 1) {
+            const auto index = std::size_t(std::llround(double(k) * (stills.size() - 1) / (kCleanSamples - 1)));
+            path = QDir(copy).filePath(QFileInfo(stills[index]).completeBaseName() + ".png");
+        }
+        QProcess p;
+        args << "-i" << path << "-frames:v" << "1" << "-f" << "rawvideo" << "-pix_fmt" << "gray" << "-";
+        p.start(ffmpeg, args);
+        if (!p.waitForFinished(120000) || p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0) return {};
+        const auto grids = clean_stack_grids(p.readAllStandardOutput(), w, h, 1);
+        if (!grids.empty()) {
+            sum += grids.front();
+            ++measured;
+        }
+        if (stills.size() == 1) break;
+    }
+    if (!measured) return {};
+    return sum / measured;
+}
+
 QString same_path(const QString& p) { return p.isEmpty() ? p : QFileInfo(p).absoluteFilePath(); }
 }  // namespace
 
@@ -457,7 +531,7 @@ void MainWindow::maybe_auto_clean_compression() {
         return;   // not while playing: the check holds the window for a few seconds
     const QString shot = same_path(shot_source(shot_video_, frames_));
     if (shot.isEmpty() || auto_clean_checked_.contains(shot)) return;
-    if (read_clean_sidecar(shot) || !source_is_lossy()) {   // a cleaned copy already, or nothing a codec blocked
+    if (read_clean_sidecar(shot) || !(shot_video_ ? clean_web_codec(*shot_video_) : source_is_lossy())) {   // a cleaned copy already, or nothing a codec blocked
         auto_clean_checked_.push_back(shot);
         return;
     }
@@ -548,7 +622,10 @@ void MainWindow::check_compression_visual() {
         if (!before.isNull() && before.size() == img.size()) {
             QString level = side->shadows == ShadowClean::Off ? QStringLiteral("block grid only") : shadow_clean_id(side->shadows);
             if (!level.isEmpty()) level[0] = level[0].toUpper();
-            if (side->motion_radius > 0) level += QStringLiteral(" + motion clean");
+            if (side->motion_radius > 0) {
+        if (!side->qp && side->shadows == ShadowClean::Off) level = QStringLiteral("Motion clean");
+        else level += QStringLiteral(" + motion clean");
+    }
             pixel_scan_->show_compare(before, img, title, level);
             viewer_stack_->setCurrentWidget(pixel_scan_);
             log(QStringLiteral("Check compression: frame %1 of the original and of the cleaned copy (%2): blocky shadow "
@@ -591,7 +668,10 @@ void MainWindow::maybe_show_clean_compare() {
     if (after.size() != clean_before_frame_.size()) return;
     QString level = side->shadows == ShadowClean::Off ? QStringLiteral("block grid only") : shadow_clean_id(side->shadows);
     if (!level.isEmpty()) level[0] = level[0].toUpper();
-    if (side->motion_radius > 0) level += QStringLiteral(" + motion clean");
+    if (side->motion_radius > 0) {
+        if (!side->qp && side->shadows == ShadowClean::Off) level = QStringLiteral("Motion clean");
+        else level += QStringLiteral(" + motion clean");
+    }
     if (viewer_stack_->currentWidget() != pixel_scan_) pixel_scan_back_ = viewer_stack_->currentIndex();
     pixel_scan_->show_compare(clean_before_frame_, after,
                               QStringLiteral("%1, frame %2").arg(QFileInfo(side->original).fileName()).arg(current_ + 1), level);
@@ -700,7 +780,10 @@ bool MainWindow::open_live_scan_compare() {
     if (playing()) stop_playback();
     QString level = side->shadows == ShadowClean::Off ? QStringLiteral("block grid only") : shadow_clean_id(side->shadows);
     if (!level.isEmpty()) level[0] = level[0].toUpper();
-    if (side->motion_radius > 0) level += QStringLiteral(" + motion clean");
+    if (side->motion_radius > 0) {
+        if (!side->qp && side->shadows == ShadowClean::Off) level = QStringLiteral("Motion clean");
+        else level += QStringLiteral(" + motion clean");
+    }
     live_surround(this, true);
     live_scan_->start_compare(before, after, QFileInfo(original).fileName(), level);
     viewer_stack_->setCurrentWidget(live_scan_);
@@ -772,8 +855,21 @@ void MainWindow::clean_compression() {
     const bool movie = shot_video_.has_value();
     // 30 Nov 2026 (user report: a ProRes 4444 .mov "OK" with its blocks plain to see): the picture is measured,
     // whatever its codec. A ProRes, DNx or PNG made from an H.264 or a JPEG keeps the blocks it was given; the codec
-    // only said how it was stored last. Float stills (EXR, float TIFF) are not cleaned: the copy is 8-bit PNG.
-    const bool lossy = source_is_lossy();
+    // only said how it was stored last. Unsupported formats stay on the original.
+    const bool lossy = movie ? clean_web_codec(*shot_video_) : source_is_lossy();
+    if (movie) {
+        const auto& stream = shot_video_->stream;
+        const QString format = stream ? QString::fromStdString(stream->pix_fmt).toLower() : QString();
+        // Neither SPP nor the raw motion pipe can round-trip alpha or samples above ten bits.
+        static const QStringList supported{"yuv420p", "yuv422p", "yuv444p", "yuvj420p", "yuvj422p", "yuvj444p",
+                                           "yuv420p10le", "yuv422p10le", "yuv444p10le"};
+        if (!supported.contains(format)) {
+            const QString reason = QStringLiteral("Original kept to protect depth and alpha (%1)").arg(format);
+            log(QStringLiteral("Clean compression: ") + reason);
+            compression_status(reason, QStringLiteral("warn"));
+            return;
+        }
+    }
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     if (ffmpeg.isEmpty()) {
         log(QStringLiteral("Clean compression: ffmpeg is not on the PATH"));
@@ -790,12 +886,6 @@ void MainWindow::clean_compression() {
                 if (QFileInfo(from_path(f)).suffix().compare(QStringLiteral("exr"), Qt::CaseInsensitive) != 0)
                     stills.push_back(from_path(f));
         stills.erase(std::unique(stills.begin(), stills.end()), stills.end());   // a held (missing) frame once
-#ifdef RUDRA_HAVE_STILL_DECODE
-        // Float stills (a float TIFF) are not cleaned either: the cleaned copy is an integer PNG (PR review). A shot is
-        // one format: its first still says.
-        if (!stills.empty() && !lossy)
-            if (auto d = decode_sdr_file(to_path(stills.front())); d && d->bits >= 32) stills.clear();
-#endif
         if (stills.empty()) {
             compression_status(QStringLiteral("Not checked: float frames (EXR, float TIFF) are not cleaned"), QStringLiteral("ok"));
             return;
@@ -835,7 +925,25 @@ void MainWindow::clean_compression() {
             }
         }
         QPointer<MainWindow> self(this);
-        std::thread([self, samples = std::move(samples), ffmpeg, source, w, h] {
+        std::thread([self, samples = std::move(samples), ffmpeg, source, w, h, stills] {
+#ifdef RUDRA_HAVE_STILL_DECODE
+            // Check every frame before writing any PNG. An alpha channel can appear mid-sequence.
+            for (const auto& still : stills) {
+                if (is_lossy_still_path(to_path(still).string()) && QFileInfo(still).suffix().startsWith("jp", Qt::CaseInsensitive))
+                    continue;
+                auto d = decode_sdr_file(to_path(still));
+                if (!d || d->bits > 10 || d->alpha) {
+                    QMetaObject::invokeMethod(qApp, [self, source] {
+                        if (!self) return;
+                        self->clean_measuring_ = false;
+                        if (self->source_panel_) self->source_panel_->set_compression_busy(false);
+                        if (shot_source(self->shot_video_, self->frames_) == source)
+                            self->compression_status(QStringLiteral("Original kept to protect still depth and alpha"), QStringLiteral("warn"));
+                    }, Qt::QueuedConnection);
+                    return;
+                }
+            }
+#endif
             CleanMeasure m;
             m.source = source, m.w = w, m.h = h;
             const int n = int(std::size(kCleanQps));
@@ -893,8 +1001,8 @@ void MainWindow::clean_compression() {
     }
     std::vector<double> mean(sum.size());
     for (std::size_t i = 0; i < sum.size(); ++i) mean[i] = sum[i] / measured;
-    const int qp = choose_cleanup_qp(kCleanQps, mean, kCleanTarget);
-    const auto at = std::size_t(std::find(std::begin(kCleanQps), std::end(kCleanQps), qp) - std::begin(kCleanQps));
+    int qp = choose_cleanup_qp(kCleanQps, mean, kCleanTarget);
+
     // 1.5 (4 Dec 2026): the shadows, as a raised exposure shows them. Auto reads how hard the codec starved the picture
     // (bits per pixel, codec, bit depth) and the lifted shadows' block grid; Reconstruct's Shadow clean can say instead.
     const double shadow_grid = shadow_sum / measured;
@@ -945,36 +1053,33 @@ void MainWindow::clean_compression() {
     if (motion) {   // frames as they are stored, square pixels, progressive: what the raw pipe between the ffmpegs keeps
         const auto& st = *shot_video_->stream;
         const QString sar = QString::fromStdString(st.sample_aspect_ratio), field = QString::fromStdString(st.field_order);
-        motion = std::fabs(st.rotation) < 0.5 && (sar.isEmpty() || sar == "1:1" || sar == "0:1" || sar == "N/A") &&
+        motion = raw_clock_safe(*shot_video_) && std::fabs(st.rotation) < 0.5 && (sar.isEmpty() || sar == "1:1" || sar == "0:1" || sar == "N/A") &&
                  (field.isEmpty() || field == "progressive" || field == "unknown");
     }
-    // With the motion clean first, Auto takes the shadow clean one level down: the motion clean already brings the lifted
-    // shadows' block grid as low (02V 0.98, the shadow clean alone 0.98), and the shadow clean's smoothing is what moves a
-    // web encode away from its master (-0.27 dB at +0 on average). A level picked by hand stays as picked.
-    if (motion && shadows != ShadowClean::Off &&
-        !parse_shadow_clean(QSettings().value(QStringLiteral("clean/shadows"), QStringLiteral("auto")).toString())) {
-        shadows = ShadowClean(int(shadows) - 1);
-        shadows_why += QStringLiteral("; one level down, the motion clean runs first");
+    // The reference sweep favours motion alone. Respect explicit shadow settings.
+    if (motion && !parse_shadow_clean(QSettings().value("clean/shadows", "auto").toString())) {
+        qp = 0;
+        shadows = ShadowClean::Off;
+        shadows_why += QStringLiteral("; motion only to protect texture");
     }
-    // The copy: a folder in the app's cache. The disk: FFV1 keeps about 60 % of the raw 4:2:0 picture.
-    const QString dir = clean_cache_dir(source, qp, shadows, motion);
-    QDir().mkpath(dir);
+    const auto at = std::size_t(std::find(std::begin(kCleanQps), std::end(kCleanQps), qp) - std::begin(kCleanQps));
+    const QString root = clean_cache_dir(source, qp, shadows, motion);
+    QDir().mkpath(root);
+    // A run owns all of its files until publication, including every frame of a still sequence.
+    auto run = std::make_shared<QTemporaryDir>(QDir(root).filePath("run-XXXXXX"));
+    if (!run->isValid()) {
+        compression_status(QStringLiteral("Cannot create clean cache. Original kept."), QStringLiteral("warn"));
+        return;
+    }
+    const QString dir = run->path();
     const QString copy = movie ? QDir(dir).filePath(QFileInfo(source).completeBaseName() + QStringLiteral("_clean.mkv"))
                                : stills.size() == 1 ? QDir(dir).filePath(QFileInfo(stills.front()).completeBaseName() + ".png")
                                                     : dir;
-    // 11 Dec 2026 (audit M9): a movie is written under a name of this run's own and renamed to the copy only when it is
-    // whole. Stop then Clean again with the same settings started a second encoder on the copy's path while the
-    // first could still be finishing it, and the stop's delayed remove (3 s later) could delete the new run's copy,
-    // whose sidecar then said a copy existed. Parts a stopped run left behind (Windows keeps a file its writer still
-    // holds) are cleared here; one still held stays until the next run.
-    const QString part = movie ? QDir(dir).filePath(QFileInfo(source).completeBaseName() +
-                                                    QStringLiteral("_clean.part-%1.mkv").arg(QDateTime::currentMSecsSinceEpoch()))
-                               : copy;
-    if (movie)
-        for (const QString& old : QDir(dir).entryList({QFileInfo(source).completeBaseName() + QStringLiteral("_clean.part-*.mkv")}, QDir::Files))
-            QFile::remove(QDir(dir).filePath(old));
-    CleanSidecar side{QFileInfo(source).absoluteFilePath(), clean_filter(qp), qp, mean[0], mean[at], true,
+    CleanSidecar side{QFileInfo(source).absoluteFilePath(), clean_filter(qp), qp, mean[0], mean[at], lossy,
                       movie ? int(frames_.size()) : int(stills.size()), QDateTime::currentDateTime().toString(Qt::ISODate)};
+    // A Main 10 web encode can benefit from motion cleaning without enabling the
+    // 8-bit highlight-fill policy when the copy is opened.
+    side.fill_lossy = movie ? is_lossy_video(shot_video_->stream->codec_name, shot_video_->stream->pix_fmt) : lossy;
     side.shadows = shadows;
     side.shadows_why = shadows_why;
     side.shadow_grid_before = shadow_grid;
@@ -987,9 +1092,19 @@ void MainWindow::clean_compression() {
     if (shadows != ShadowClean::Off)
         side.filter = (side.filter.isEmpty() ? QString() : side.filter + QStringLiteral(" + ")) +
                       QStringLiteral("shadow clean (%1)").arg(shadow_clean_id(shadows));
-    if (read_clean_sidecar(copy)) {   // made before for this file and strength
-        log(QStringLiteral("Clean compression: the cleaned copy made earlier (%1)").arg(QDir::toNativeSeparators(copy)));
-        open_media(copy);
+    // Only reuse complete runs for the same source, settings and frame count.
+    for (const auto& previous : QDir(root).entryList({"run-*"}, QDir::Dirs | QDir::NoSymLinks | QDir::NoDotAndDotDot)) {
+        const auto folder = QDir(root).filePath(previous);
+        const auto cached = copy == dir ? folder : QDir(folder).filePath(QFileInfo(copy).fileName());
+        if (folder == dir || !QFileInfo::exists(cached)) continue;
+        const auto saved = read_clean_sidecar(cached);
+        if (!saved || saved->original != side.original || saved->filter != side.filter ||
+            saved->fill_lossy != side.fill_lossy || saved->frames != side.frames) continue;
+        if (!movie && std::any_of(stills.begin(), stills.end(), [&](const QString& file) {
+                return !QFileInfo::exists(QDir(folder).filePath(QFileInfo(file).completeBaseName() + ".png"));
+            })) continue;
+        log(QStringLiteral("Clean compression: the cleaned copy made earlier (%1)").arg(QDir::toNativeSeparators(cached)));
+        open_media(cached);
         return;
     }
     const double need = movie ? double(w) * h * 1.5 * (shadows != ShadowClean::Off || motion ? 1.3 : 0.6) * double(std::max<std::size_t>(frames_.size(), 1))
@@ -1015,7 +1130,7 @@ void MainWindow::clean_compression() {
                        QStringLiteral("busy"));
     cleaning_ = true;
     clean_stop_ = std::make_shared<std::atomic<bool>>(false);
-    clean_copy_ = part;   // what a Stop removes: this run's own file, never a finished copy
+
     sync_checks();
     sync_compression_status();   // the Source card's row says Stop now
     // One ffmpeg after another: the movie, or each still.
@@ -1037,15 +1152,15 @@ void MainWindow::clean_compression() {
             if (rate.isEmpty() || rate.startsWith(QLatin1Char('0'))) rate = QString::number(shot_video_->fps.value_or(24.0), 'f', 6);
             const QString chroma = chroma_of(pix);
             motion_job->decode = clean_decode_arguments(source, qp, chroma);
-            motion_job->encode = clean_encode_arguments(source, part, w, h, rate, shadows, chroma, colour);
+            motion_job->encode = clean_encode_arguments(source, copy, w, h, rate, shadows, chroma, colour);
             motion_job->w = w, motion_job->h = h, motion_job->chroma = chroma, motion_job->sigma = motion_clean_sigma(shadows);
             motion_job->log_dir = dir;
-            motion_job->fallback = clean_movie_arguments(source, part, qp, shadows, pix);
+            motion_job->fallback = clean_movie_arguments(source, copy, qp, shadows, pix);
             jobs->push_back(QStringList{QString::fromLatin1(kMotionJob)});
         } else {
-            jobs->push_back(clean_movie_arguments(source, part, qp, shadows, pix));
+            jobs->push_back(clean_movie_arguments(source, copy, qp, shadows, pix));
         }
-        plain->push_back(clean_movie_arguments(source, part, std::max(qp, 2), ShadowClean::Off));
+        plain->push_back(clean_movie_arguments(source, copy, std::max(qp, 2), ShadowClean::Off));
     } else {
         for (const auto& s : stills) {
             const QString out = QDir(dir).filePath(QFileInfo(s).completeBaseName() + ".png");
@@ -1058,29 +1173,45 @@ void MainWindow::clean_compression() {
     const std::weak_ptr<std::function<void(int)>> weak_next = next;
     QPointer<MainWindow> self(this);
     const auto stop = clean_stop_;
-    *next = [self, ffmpeg, jobs, plain, weak_next, total, movie, copy, part, sidep, motion_job, stop](int i) {
+    const auto stream = movie ? shot_video_->stream : std::optional<VideoStreamInfo>{};
+    const double fps = movie ? shot_video_->fps.value_or(24.0) : 0.0;
+    auto times = movie ? shot_video_->frame_times : std::vector<double>{};
+    *next = [self, ffmpeg, jobs, plain, weak_next, total, movie, copy, sidep, motion_job, stop, run,
+             w, h, fps, stream, times = std::move(times), stills = std::move(stills)](int i) mutable {
         if (!self) return;
         if (stop->load()) return;   // stopped: stop_clean_compression has said so and tidied up
         if (i >= int(jobs->size())) {
-            self->cleaning_ = false;
-            if (movie && part != copy) {   // 11 Dec 2026 (audit M9): whole now, so it becomes the copy
-                QFile::remove(copy);
-                if (!QFile::rename(part, copy)) {
-                    QFile::remove(part);
-                    self->log(QStringLiteral("Clean compression: the cleaned copy could not be moved into place (%1)")
-                                  .arg(QDir::toNativeSeparators(copy)));
-                    self->compression_status(QStringLiteral("Cleaning failed (see the log); the shot is the original"), QStringLiteral("warn"));
-                    self->sync_checks();
-                    return;
+            std::thread([self, stop, run, copy, sidep, ffmpeg, stream, total, w, h, fps,
+                         times = std::move(times), stills = std::move(stills)] {
+                QString error;
+                if (stream) error = verify_clean_movie(copy, *stream, times, total);
+                if (error.isEmpty()) {
+                    const auto score = finished_grid(ffmpeg, copy, w, h, total, fps, stills, *stop);
+                    if (score) sidep->grid_after = *score;
+                    else error = "cannot sample finished copy";
                 }
-            }
-            write_clean_sidecar(copy, *sidep);
-            self->log(QStringLiteral("Clean compression: done; the cleaned copy is the shot now (Reconstruct > Clean "
-                                     "compression again goes back to the original)"));
-            self->open_media(copy);
-            self->statusBar()->showMessage(QStringLiteral("Clean compression: using a cleaned copy (%1; block grid %2 -> %3)")
-                                               .arg(sidep->filter).arg(sidep->grid_before, 0, 'f', 2).arg(sidep->grid_after, 0, 'f', 2), 10000);
-            self->sync_checks();
+                QMetaObject::invokeMethod(qApp, [self, stop, run, copy, sidep, error] {
+                    if (!self || stop->load()) return;
+                    self->cleaning_ = false;
+                    if (self->frames_.empty() || same_path(shot_source(self->shot_video_, self->frames_)) != sidep->original) {
+                        self->sync_checks();
+                        return;
+                    }
+                    if (!error.isEmpty() || !write_clean_sidecar(copy, *sidep)) {
+                        self->log(QStringLiteral("Clean compression: verification failed (%1)")
+                                      .arg(error.isEmpty() ? QStringLiteral("cannot save sidecar") : error));
+                        self->compression_status(QStringLiteral("Cleaned copy discarded. Original kept."), QStringLiteral("warn"));
+                        self->sync_checks();
+                        return;
+                    }
+                    run->setAutoRemove(false);
+                    self->log(QStringLiteral("Clean compression: done. Clean compression again restores the original."));
+                    self->open_media(copy);
+                    self->statusBar()->showMessage(QStringLiteral("Clean compression: using a cleaned copy (%1, block grid %2 -> %3)")
+                        .arg(sidep->filter).arg(sidep->grid_before, 0, 'f', 2).arg(sidep->grid_after, 0, 'f', 2), 10000);
+                    self->sync_checks();
+                }, Qt::QueuedConnection);
+            }).detach();
             return;
         }
         const auto next = weak_next.lock();   // held by the running ffmpeg until it ends
@@ -1108,6 +1239,13 @@ void MainWindow::clean_compression() {
                 QMetaObject::invokeMethod(qApp, [self, err, next, i, jobs, sidep, motion_job, stop] {
                     if (!self || stop->load()) return;   // stopped: already tidied up
                     if (!err.isEmpty()) {   // the clean as before, without the motion clean
+                        if (sidep->qp == 0 && sidep->shadows == ShadowClean::Off) {
+                            self->cleaning_ = false;
+                            self->log(QStringLiteral("Clean compression: motion failed (%1)").arg(err));
+                            self->compression_status(QStringLiteral("Cleaning failed. Original kept."), QStringLiteral("warn"));
+                            self->sync_checks();
+                            return;
+                        }
                         self->log(QStringLiteral("Clean compression: the motion clean did not run (%1); cleaning without it").arg(err));
                         (*jobs)[std::size_t(i)] = motion_job->fallback;
                         sidep->motion_radius = 0, sidep->motion_sigma = 0.0;
@@ -1134,7 +1272,7 @@ void MainWindow::clean_compression() {
             self->compression_status(QStringLiteral("Compression artifacts found (block grid %1): cleaning them, frame %2 of %3")
                                          .arg(sidep->grid_before, 0, 'f', 2).arg(f).arg(total), QStringLiteral("busy"));
         });
-        QObject::connect(p, &QProcess::finished, p, [self, p, i, next, total, movie, jobs, plain, sidep, stop, part](int code, QProcess::ExitStatus st) {
+        QObject::connect(p, &QProcess::finished, p, [self, p, i, next, total, movie, jobs, plain, sidep, stop](int code, QProcess::ExitStatus st) {
             p->deleteLater();
             if (!self || stop->load()) return;   // stopped: stop_clean_compression has tidied up
             if (st != QProcess::NormalExit || code != 0) {
@@ -1153,7 +1291,6 @@ void MainWindow::clean_compression() {
                     return;
                 }
                 self->cleaning_ = false;
-                if (movie) QFile::remove(part);   // 11 Dec 2026 (audit M9): no half-written file left in the cache
                 self->log(QStringLiteral("Clean compression: ffmpeg failed: %1").arg(err));
                 self->statusBar()->showMessage(QStringLiteral("Clean compression failed (see the log)"), 8000);
                 self->compression_status(QStringLiteral("Cleaning failed (see the log); the shot is the original"), QStringLiteral("warn"));
@@ -1162,6 +1299,15 @@ void MainWindow::clean_compression() {
             }
             if (!movie) self->statusBar()->showMessage(QStringLiteral("Clean compression: still %1 of %2").arg(i + 1).arg(total));
             (*next)(i + 1);
+        });
+        QObject::connect(p, &QProcess::errorOccurred, p, [self, p, stop](QProcess::ProcessError e) {
+            if (e != QProcess::FailedToStart) return;
+            p->deleteLater();
+            if (!self || stop->load()) return;
+            self->cleaning_ = false;
+            self->log(QStringLiteral("Clean compression: ") + p->errorString());
+            self->compression_status(QStringLiteral("Cannot start FFmpeg. Original kept."), QStringLiteral("warn"));
+            self->sync_checks();
         });
         self->clean_process_ = p;
         p->start(ffmpeg, (*jobs)[std::size_t(i)]);
@@ -1178,14 +1324,7 @@ void MainWindow::stop_clean_compression() {
     }
     cleaning_ = false;
     clean_compare_pending_ = false;
-    // The unfinished copy: a movie's own part file (11 Dec 2026, audit M9: never the finished copy's path, so a new run
-    // started at once is never touched), or a folder of stills without its sidecar (never read as a copy). The motion
-    // clean's worker may still be writing for a moment; its ffmpeg ends as soon as the worker sees the stop.
-    const QString copy = clean_copy_;
-    if (!copy.isEmpty() && QFileInfo(copy).isFile()) {
-        QFile::remove(copy);
-        QTimer::singleShot(3000, [copy] { QFile::remove(copy); });   // after the worker's ffmpeg let it go
-    }
+    // The last worker reference releases the temporary directory after FFmpeg exits.
     log(QStringLiteral("Clean compression: stopped; the shot is still the original"));
     statusBar()->showMessage(QStringLiteral("Clean compression: stopped"), 5000);
     if (pixel_scan_) pixel_scan_->set_cleaning(false);
@@ -1210,6 +1349,22 @@ void set_dead_watch_default_for_tests(bool on) { g_dead_watch_default = on; }
 bool dead_watch_default() { return g_dead_watch_default; }
 
 namespace {
+// Keep the path key for undo. Validate the source revision before reusing the selection.
+QByteArray dead_revision(const QString& shot) {
+    if (shot.isEmpty()) return {};
+    const QFileInfo source(shot);
+    if (!source.exists()) return {};
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    auto add = [&](const QFileInfo& f) {
+        hash.addData(f.fileName().toUtf8());
+        hash.addData("|" + QByteArray::number(f.size()) + "|" + QByteArray::number(f.lastModified().toMSecsSinceEpoch()) + "\n");
+    };
+    if (source.isDir()) {
+        for (const auto& file : QDir(shot).entryInfoList(QDir::Files, QDir::Name)) add(file);
+    } else add(source);
+    return hash.result().toHex();
+}
+
 QString dead_fix_key(const QString& shot) {
     return QStringLiteral("deadPixels/fix/") + QString::fromLatin1(QCryptographicHash::hash(shot.toUtf8(), QCryptographicHash::Sha1).toHex());
 }
@@ -1255,8 +1410,8 @@ void MainWindow::sync_dead_pixel_status() {
     } else if (dead_read_shot_ == shot) {
         const int n = int(dead_found_.size());
         say = n == 0 && dead_crowded_ ? QStringLiteral("Cannot tell: the shot barely moves")
-            : n == 0 ? QStringLiteral("None found on the sensor")
-                     : n == 1 ? QStringLiteral("1 found on the sensor") : QStringLiteral("%1 found on the sensor").arg(n);
+            : n == 0 ? QStringLiteral("No candidates found")
+                     : n == 1 ? QStringLiteral("1 spot to review") : QStringLiteral("%1 spots to review").arg(n);
         go = n == 0 ? QStringLiteral("Show") : QStringLiteral("Fix");
     } else {
         say = QStringLiteral("Stuck sensor pixels"), go = QStringLiteral("Find");
@@ -1298,7 +1453,7 @@ void MainWindow::open_dead_pixels() {
         std::lock_guard lock(dead_fix_->mu);
         in_fix = dead_fix_->pixels;
     }
-    dead_view_->set_undecided(dead_crowded_ && dead_found_.empty());
+    dead_view_->set_undecided(dead_crowded_);
     dead_view_->set_evidence(dead_found_, dead_traces_, dead_stood_, dead_src_w_, dead_src_h_);
     dead_view_->show_result(img, dead_src_w_, dead_src_h_, dead_found_, dead_frames_read_, dead_pixel_fix_on(),
                             QStringLiteral("%1, frame %2").arg(name).arg(current_ + 1), in_fix);
@@ -1336,28 +1491,39 @@ void MainWindow::find_dead_pixels(bool show) {
     const QString shot = dead_pixel_shot();
     // Up to 12 frames spread over the shot (all of a short one); a still or a pair cannot tell.
     const int n = int(frames_.size());
-    const int want = std::min(n, QSettings().value(QStringLiteral("deadPixels/frames"), 12).toInt());
+    const int want = std::min(n, std::clamp(QSettings().value(QStringLiteral("deadPixels/frames"), 12).toInt(), 3, 12));
     std::vector<std::filesystem::path> picks;
-    for (int k = 0; k < want; ++k) picks.push_back(frames_[std::size_t(want > 1 ? int(std::lround(double(k) * (n - 1) / (want - 1))) : 0)]);
+    QStringList selected;
+    for (int k = 0; k < want; ++k) {
+        const int index = want > 1 ? int(std::lround(double(k) * (n - 1) / (want - 1))) : 0;
+        picks.push_back(frames_[std::size_t(index)]);
+        selected << QStringLiteral("eq(n\\,%1)").arg(index);
+    }
+    const auto revision = dead_revision(shot);
     dead_busy_ = true;
     dead_show_when_done_ = show;
     sync_dead_pixel_status();
     log(QStringLiteral("Dead pixels: reading %1 frames of %2").arg(picks.size()).arg(QDir::toNativeSeparators(shot)));
     QPointer<MainWindow> self(this);
     const ExrInput exr = exr_input_;
-    // 1.5 final (4 Dec 2026, Ahmed: "the app is slow"): a movie is read once, its keyframes only, as raw codes through
-    // one ffmpeg (about 0.2 s for a 30 s 1080p clip, where 12 seeks to PNG took 7 s of every core). Any frame shows a
-    // sensor's pixels, so keyframes are as good as any. Too few of them: the frames picked above, one by one.
-    QString movie;
+    // A short movie can be sampled in a single decode. For long or large shots
+    // seek the same indices through the existing frame cache to bound memory.
+    QString movie, filter;
     int mw = 0, mh = 0;
-    double spacing = 0.0;   // seconds between the keyframes read: twelve spread over the whole shot
-    if (shot_video_ && shot_video_->stream) {
-        movie = from_path(shot_video_->path);
-        mw = shot_video_->stream->width, mh = shot_video_->stream->height;
-        spacing = double(n) / std::max(1.0, shot_video_->fps.value_or(24.0)) / double(std::max(1, want));
+    bool deep = false;
+    if (shot_video_ && shot_video_->stream && n <= 480) {
+        const auto& st = *shot_video_->stream;
+        mw = st.width, mh = st.height;
+        deep = pix_fmt_above_8_bits(st.pix_fmt);
+        if (qint64(mw) * mh <= 2304000 && std::fabs(st.rotation) < 0.5) {
+            movie = from_path(shot_video_->path);
+            filter = "select=" + selected.join('+');
+            const auto scale = video_rgb_scale_options(shot_video_->stream);
+            if (!scale.empty()) filter += ",scale=" + QString::fromStdString(scale);
+        }
     }
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
-    std::thread([self, picks = std::move(picks), exr, shot, movie, mw, mh, ffmpeg, spacing] {
+    std::thread([self, picks = std::move(picks), exr, shot, revision, movie, mw, mh, ffmpeg, filter, deep] {
         DeadPixelFinder finder;
         int w = 0, h = 0;
         QString problem;
@@ -1376,38 +1542,39 @@ void MainWindow::find_dead_pixels(bool show) {
         };
         if (!movie.isEmpty() && !ffmpeg.isEmpty() && mw > 2 && mh > 2) {
             QProcess p;
-            // 5 Dec 2026 (accuracy review): keyframes spread over the whole shot, not its first twelve. A finder needs the
-            // scene to move under a fault; the first seconds of a shot often barely do.
-            QStringList a{QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-threads"),
-                          QStringLiteral("2"), QStringLiteral("-skip_frame"), QStringLiteral("nokey"), QStringLiteral("-i"), movie};
-            if (spacing > 0.05)
-                a << QStringLiteral("-vf")
-                  << QStringLiteral("select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,%1)'").arg(spacing * 0.9, 0, 'f', 3);
-            a << QStringLiteral("-vsync") << QStringLiteral("0") << QStringLiteral("-frames:v") << QStringLiteral("12")
-              << QStringLiteral("-s") << QStringLiteral("%1x%2").arg(mw).arg(mh) << QStringLiteral("-f") << QStringLiteral("rawvideo")
-              << QStringLiteral("-pix_fmt") << QStringLiteral("rgb24") << QStringLiteral("-");
-            p.start(ffmpeg, a);
-            if (p.waitForFinished(60000)) {
+            p.start(ffmpeg, {"-v", "error", "-nostdin", "-threads", "2", "-i", movie, "-map", "0:v:0",
+                             "-vf", filter, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt",
+                             deep ? "rgb48le" : "rgb24", "-"});
+            if (p.waitForFinished(60000) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0) {
                 const QByteArray all = p.readAllStandardOutput();
-                const qsizetype one = qsizetype(mw) * mh * 3;
-                for (qsizetype at = 0; at + one <= all.size(); at += one) {
-                    PlanarBuffer b(3, mh, mw);
-                    const auto* px = reinterpret_cast<const unsigned char*>(all.constData() + at);
-                    for (int c = 0; c < 3; ++c) {
-                        float* pl = b.plane(c);
-                        for (qsizetype i = 0, n = qsizetype(mw) * mh; i < n; ++i) pl[i] = px[i * 3 + c] / 255.f;
+                const qsizetype one = qsizetype(mw) * mh * (deep ? 6 : 3);
+                if (all.size() == one * qsizetype(picks.size())) {
+                    for (qsizetype at = 0; at < all.size(); at += one) {
+                        PlanarBuffer b(3, mh, mw);
+                        const auto* px = reinterpret_cast<const unsigned char*>(all.constData() + at);
+                        for (int c = 0; c < 3; ++c) {
+                            float* pl = b.plane(c);
+                            for (qsizetype i = 0; i < qsizetype(mw) * mh; ++i) {
+                                const auto j = i * 3 + c;
+                                pl[i] = deep ? (px[j * 2] | (px[j * 2 + 1] << 8)) / 65535.f : px[j] / 255.f;
+                            }
+                        }
+                        if (finder.add(b)) keep(b);
                     }
-                    if (finder.add(b)) kept.push_back(all.mid(at, one));
+                    w = mw, h = mh;
                 }
-                w = mw, h = mh;
             } else {
                 p.kill();
                 p.waitForFinished(2000);
             }
         }
-        if (finder.frames() < 4) finder = DeadPixelFinder{}, kept.clear();   // too few keyframes to tell: the picked frames
+        const bool decode_picks = finder.frames() != int(picks.size());
+        if (decode_picks) {
+            finder = DeadPixelFinder{};
+            kept.clear();
+        }
         for (const auto& f : picks) {
-            if (finder.frames() >= 4 && !movie.isEmpty()) break;
+            if (!decode_picks) break;
             auto file = ensure_frame_file(f);
             if (!file) {
                 problem = QString::fromStdString(file.error().message);
@@ -1422,6 +1589,8 @@ void MainWindow::find_dead_pixels(bool show) {
             if (finder.add(d->rgb.buffer())) keep(d->rgb.buffer());
         }
         auto found = finder.result();
+        if (finder.frames() != int(picks.size()))
+            for (auto& spot : found) spot.doubt = DeadPixelDoubt::Review;
         const int read = finder.frames();
         const bool crowded = finder.crowded();
         auto stood = finder.stood_out_counts();
@@ -1438,13 +1607,20 @@ void MainWindow::find_dead_pixels(bool show) {
                 add_dead_pixel_traces(b, found, traces);
             }
         kept.clear();
-        QMetaObject::invokeMethod(qApp, [self, shot, found = std::move(found), read, w, h, problem, crowded, stood = std::move(stood),
+        QMetaObject::invokeMethod(qApp, [self, shot, revision, found = std::move(found), read, w, h, problem, crowded, stood = std::move(stood),
                                          traces = std::move(traces)]() mutable {
             if (!self) return;
             self->dead_busy_ = false;
+            if (self->frames_.empty() || self->dead_pixel_shot() != shot || dead_revision(shot) != revision) {
+                self->dead_show_when_done_ = false;
+                self->sync_dead_pixel_status();
+                if (self->dead_view_ && self->dead_view_->active() && !self->frames_.empty()) self->open_dead_pixels();
+                return;
+            }
+            self->dead_revision_ = revision;
             self->dead_read_shot_ = shot;
-            self->dead_crowded_ = crowded && found.empty();
-            if (self->dead_crowded_)
+            self->dead_crowded_ = crowded;
+            if (crowded && found.empty())
                 self->log(QStringLiteral("Dead pixels: too many small spots stay in the same place over the %1 frames read (the "
                                          "shot barely moves): the finder cannot tell the sensor's from the scene's").arg(read));
             self->dead_found_ = std::move(found);
@@ -1481,6 +1657,12 @@ void MainWindow::find_dead_pixels(bool show) {
 void MainWindow::set_dead_pixel_fix(bool on) {
     const QString shot = dead_pixel_shot();
     if (shot.isEmpty()) return;
+    if (on && (dead_read_shot_ != shot || dead_revision_.isEmpty() || dead_revision_ != dead_revision(shot))) {
+        dead_read_shot_.clear();
+        statusBar()->showMessage(QStringLiteral("Source changed. Check the new frames before fixing pixels."), 5000);
+        open_dead_pixels();
+        return;
+    }
     // 5 Dec 2026: what the page has ticked (a spot that could be the scene is out until the user adds it); without the
     // page, every spot the finder is sure of.
     std::vector<DeadPixel> pick;
@@ -1502,9 +1684,11 @@ void MainWindow::set_dead_pixel_fix(bool on) {
     }
     QSettings st;
     if (on && !pick.empty()) {
+        st.setValue(dead_fix_key(shot) + "_revision", dead_revision_);
         st.setValue(dead_fix_key(shot), QString::fromStdString(dead_pixels_json(pick)));
         st.setValue(dead_fix_key(shot) + QStringLiteral("_size"), QSize(dead_src_w_, dead_src_h_));
     } else {
+        st.remove(dead_fix_key(shot) + "_revision");
         st.remove(dead_fix_key(shot));
         st.remove(dead_fix_key(shot) + QStringLiteral("_size"));
     }
@@ -1522,7 +1706,17 @@ void MainWindow::load_dead_pixel_fix() {
     int w = 0, h = 0;
     if (!shot.isEmpty()) {
         QSettings st;
-        if (st.contains(dead_fix_key(shot))) {
+        const auto revision = dead_revision(shot);
+        if (dead_read_shot_ != shot || revision != dead_revision_) {
+            dead_read_shot_.clear();
+            dead_watch_tried_.clear();
+            dead_found_.clear();
+            dead_stood_.clear();
+            dead_traces_.clear();
+            dead_revision_ = revision;
+        }
+        if (st.contains(dead_fix_key(shot)) && !revision.isEmpty() &&
+            st.value(dead_fix_key(shot) + "_revision").toByteArray() == revision) {
             px = dead_pixels_from_json(st.value(dead_fix_key(shot)).toString().toStdString());
             const QSize sz = st.value(dead_fix_key(shot) + QStringLiteral("_size")).toSize();
             w = sz.width(), h = sz.height();

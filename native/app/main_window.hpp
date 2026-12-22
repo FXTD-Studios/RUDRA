@@ -1006,6 +1006,7 @@ private:
         int w = 0, h = 0;                  // the frame size the pixels are in
     };
     std::shared_ptr<DeadFix> dead_fix_ = std::make_shared<DeadFix>();
+    QByteArray dead_revision_;
     QString dead_read_shot_;               // the shot dead_found_ is of
     std::vector<DeadPixel> dead_found_;
     int dead_frames_read_ = 0, dead_src_w_ = 0, dead_src_h_ = 0;
@@ -1316,7 +1317,6 @@ private:
     // 5 Dec 2026: the running clean's stop, read by its jobs (the QProcess and the motion clean's worker); its copy.
     std::shared_ptr<std::atomic<bool>> clean_stop_;
     QPointer<QProcess> clean_process_;
-    QString clean_copy_;
     QString compression_status_shot_;   // the shot the Source card's compression line speaks of
     QStringList auto_clean_checked_;    // 1.5: the shots Clean skies has checked for compression this session
     std::unique_ptr<FrameEngine> engine_;         // declared after the backend: destroyed first

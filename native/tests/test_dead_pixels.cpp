@@ -127,6 +127,57 @@ TEST(DeadPixels, AFittedPreviewIsFixedWhereThePixelLands) {
     EXPECT_EQ(fix_dead_pixels(tiny, r, 64, 64), 0);   // a quarter: averaged away already
 }
 
+TEST(DeadPixels, FindsBorderPixelsAndCorrectsOnlyVisibleProxyResiduals) {
+    DeadPixelFinder finder;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b(3, 64, 64, 0.15f + 0.01f * i);
+        for (int c = 0; c < 3; ++c) {
+            b.at(c, 0, 0) = 1.f;
+            b.at(c, 63, 42) = 1.f;
+            b.at(c, 16, 62) = 1.f;
+            b.at(c, 48, 2) = 1.f;
+        }
+        ASSERT_TRUE(finder.add(b));
+    }
+    const auto found = finder.result();
+    ASSERT_EQ(found.size(), 4u);
+    PlanarBuffer tiny(3, 16, 16, 0.2f);
+    for (int c = 0; c < 3; ++c) tiny.at(c, 4, 15) = 0.65f;
+    EXPECT_EQ(fix_dead_pixels(tiny, found, 64, 64), 1);
+    EXPECT_NEAR(tiny.at(0, 4, 15), 0.2f, 1e-6);
+    EXPECT_EQ(fix_dead_pixels(tiny, found, 64, 64), 0);
+}
+
+TEST(DeadPixels, LockedCameraKeepsStrongestCandidatesForReview) {
+    DeadPixelFinder finder;
+    PlanarBuffer b(3, 160, 160, 0.18f);
+    for (int y = 10; y < 150; y += 15)
+        for (int x = 10; x < 150; x += 15) b.at(0, y, x) = 0.55f;
+    b.at(0, 145, 145) = 1.f;
+    for (int i = 0; i < 12; ++i) ASSERT_TRUE(finder.add(b));
+    const auto found = finder.result();
+    EXPECT_TRUE(finder.crowded());
+    ASSERT_EQ(found.size(), 64u);
+    EXPECT_EQ(found.front().x, 145);
+    EXPECT_EQ(found.front().y, 145);
+    for (const auto& d : found) EXPECT_EQ(d.doubt, DeadPixelDoubt::StillArea);
+}
+
+TEST(DeadPixels, IntermittentEvidenceRequiresExplicitReview) {
+    DeadPixelFinder finder;
+    for (int i = 0; i < 12; ++i) {
+        PlanarBuffer b(3, 64, 64, 0.2f + 0.01f * i);
+        if (i < 9) b.at(0, 32, 32) = 0.37f + 0.01f * i;
+        ASSERT_TRUE(finder.add(b));
+    }
+    auto found = finder.result();
+    ASSERT_EQ(found.size(), 1u);
+    EXPECT_EQ(found[0].doubt, DeadPixelDoubt::Review);
+    const auto restored = dead_pixels_from_json(dead_pixels_json(found));
+    ASSERT_EQ(restored.size(), 1u);
+    EXPECT_EQ(restored[0].doubt, DeadPixelDoubt::Review);
+}
+
 TEST(DeadPixels, AListRoundTripsThroughJson) {
     std::vector<DeadPixel> a{{3, 4, DeadPixelKind::Stuck, 1.f, 0.f, 0.f, 9}, {10, 2, DeadPixelKind::Dead, 0, 0, 0, 5}};
     a[1].mask = kDeadPixelCentre | (kDeadPixelCentre << 1) | (kDeadPixelCentre >> 7);

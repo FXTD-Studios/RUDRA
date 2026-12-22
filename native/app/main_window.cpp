@@ -4182,7 +4182,7 @@ bool MainWindow::wide_screen() const {
 bool MainWindow::source_is_lossy() const {
     // 1.3: a cleaned copy (Reconstruct > Clean compression) is lossless itself, but what it shows came through a
     // lossy codec: its compression noise near white still wants the lossy source's fill.
-    if (const auto side = shot_clean_sidecar()) return side->original_lossy;
+    if (const auto side = shot_clean_sidecar()) return side->fill_lossy.value_or(side->original_lossy);
     if (shot_video_) return movie_is_lossy(from_path(shot_video_->path));   // 1.2.6: footage too
     return !frames_.empty() && is_lossy_still_path(from_path(frames_.front()).toStdString());
 }

@@ -11,7 +11,7 @@ usage: real_lights.py SOURCE FINDER OUTDIR [--frames-read 12]
 import argparse, json, os, subprocess, sys
 import numpy as np, cv2
 
-DOUBT = {0: "none", 1: "still area", 2: "group"}
+DOUBT = {0: "none", 1: "still area", 2: "group", 3: "review"}
 KIND = {0: "hot", 1: "stuck", 2: "dead"}
 RING = [(dy, dx) for dy in range(-2, 3) for dx in range(-2, 3) if max(abs(dy), abs(dx)) == 2]
 

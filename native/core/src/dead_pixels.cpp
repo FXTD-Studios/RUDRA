@@ -30,7 +30,7 @@ constexpr RingOffsets ring_at(int r) {
 constexpr RingOffsets kRing2Off = ring_at(2), kRing3Off = ring_at(3);
 constexpr int kDx[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
 constexpr int kDy[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
-constexpr float kSharpStep = 0.22f;   // the sharp test's step, codes (the 4 Dec finder's)
+constexpr float kSharpStep = 0.14f;   // the sharp test's step, codes (the 4 Dec finder's)
 constexpr std::ptrdiff_t kMaxStillSpots = 32;   // more doubted spots than this in still parts: the sharp test only
 
 // Per channel c, four bits at c * 4: could show it above, stood above, could show it below, stood below.
@@ -89,7 +89,7 @@ NoiseTable noise_table(const PlanarBuffer& rgb) {
     return t;
 }
 
-// Every pixel two or more from the border: fn(index, flags, d[3]) on the worker that owns its row, `d` being the
+// Every pixel, with inward samples at the border: fn(index, flags, d[3]) on the worker that owns its row, `d` being the
 // pixel minus its ring's median per channel (minus the mean of four ring pixels where it is plainly not a fault).
 template <class Fn>
 void scan_frame(const PlanarBuffer& rgb, const DeadPixelOptions& o, Fn&& fn) {
@@ -101,30 +101,39 @@ void scan_frame(const PlanarBuffer& rgb, const DeadPixelOptions& o, Fn&& fn) {
     for (int k = 0; k < kRing3; ++k) ring3[k] = std::ptrdiff_t(kRing3Off.dy[k]) * w + kRing3Off.dx[k];
     const float quick = 0.5f * o.floor;
     const NoiseTable noise = noise_table(rgb);
-    const std::size_t rows = std::size_t(h - 6);
+    const std::size_t rows = std::size_t(h);
     detail::parallel_chunks(rows, detail::worker_count(rows * std::size_t(w), 1 << 18), [&](int, std::size_t r0, std::size_t r1) {
         float v[kRing3];
         for (std::size_t r = r0; r < r1; ++r) {
-            const int y = int(r) + 3;
-            for (int x = 3; x < w - 3; ++x) {
+            const int y = int(r);
+            for (int x = 0; x < w; ++x) {
+                const bool edge = x < 3 || y < 3 || x >= w - 3 || y >= h - 3;
+                // Reflect the offset inward, never the centre pixel into its own reference ring.
+                const auto sample = [=](const float* plane, int dx, int dy) {
+                    const int xx = x + dx < 0 || x + dx >= w ? x - dx : x + dx;
+                    const int yy = y + dy < 0 || y + dy >= h ? y - dy : y + dy;
+                    return plane[std::size_t(yy) * w + xx];
+                };
                 const std::size_t i = std::size_t(y) * w + x;
                 unsigned flags = 0, sharp = 0;
                 float d[3];
                 for (int c = 0; c < 3; ++c) {
                     const float* q = p[c];
                     const float px = q[i];
-                    float med = 0.25f * (q[i - 2] + q[i + 2] + q[i - 2 * w] + q[i + 2 * w]);
+                    float med = edge ? px : 0.25f * (q[i - 2] + q[i + 2] + q[i - 2 * w] + q[i + 2 * w]);
                     float need = o.floor;
-                    const bool full = std::fabs(px - med) >= quick;
+                    const bool full = edge || std::fabs(px - med) >= quick;
                     if (full) {
-                        for (int k = 0; k < kRing; ++k) v[k] = q[std::ptrdiff_t(i) + ring2[k]];
+                        for (int k = 0; k < kRing; ++k) v[k] = edge ? sample(q, kRing2Off.dx[k], kRing2Off.dy[k])
+                                                                  : q[std::ptrdiff_t(i) + ring2[k]];
                         std::sort(v, v + kRing);
                         med = 0.5f * (v[7] + v[8]);
                         need = std::max({o.floor, o.spread * (v[11] - v[4]), o.noise * noise.at(c, med)});
                         // Not clear of the near ring, but more than halfway: the far ring, past a spot of up to 5 x 5.
                         const float dd = px - med;
                         if (std::fabs(dd) < need && std::fabs(dd) >= 0.5f * need) {
-                            for (int k = 0; k < kRing3; ++k) v[k] = q[std::ptrdiff_t(i) + ring3[k]];
+                            for (int k = 0; k < kRing3; ++k) v[k] = edge ? sample(q, kRing3Off.dx[k], kRing3Off.dy[k])
+                                                                  : q[std::ptrdiff_t(i) + ring3[k]];
                             std::sort(v, v + kRing3);
                             const float med3 = 0.5f * (v[11] + v[12]);
                             const float need3 = std::max({o.floor, o.spread * (v[17] - v[6]), o.noise * noise.at(c, med3)});
@@ -151,11 +160,11 @@ void scan_frame(const PlanarBuffer& rgb, const DeadPixelOptions& o, Fn&& fn) {
                     // move it keeps the scene's small lights out (DeadPixelFinder::result's second pass).
                     if (full && (f & (kUpHit | kDnHit))) {
                         float v8[8];
-                        for (int k = 0; k < 8; ++k) v8[k] = q[std::ptrdiff_t(i) + std::ptrdiff_t(kDy[k]) * w + kDx[k]];
+                        for (int k = 0; k < 8; ++k) v8[k] = edge ? sample(q, kDx[k], kDy[k]) : q[std::ptrdiff_t(i) + std::ptrdiff_t(kDy[k]) * w + kDx[k]];
                         std::sort(v8, v8 + 8);
-                        const float med8 = 0.5f * (v8[3] + v8[4]), range8 = v8[7] - v8[0], d8 = px - med8;
+                        const float med8 = 0.5f * (v8[3] + v8[4]), range8 = v8[6] - v8[1], d8 = px - med8;
                         const float need8 = d8 > 0 ? kSharpStep : std::max(0.08f, std::min(kSharpStep, 0.75f * med8));
-                        if (std::fabs(d8) >= need8 && std::fabs(d8) >= 3.f * range8) sharp |= (d8 > 0 ? 1u : 8u) << c;
+                        if (std::fabs(d8) >= need8 && std::fabs(d8) >= 2.f * range8) sharp |= (d8 > 0 ? 1u : 8u) << c;
                     }
                 }
                 fn(i, flags, sharp, d);
@@ -216,6 +225,7 @@ const char* dead_pixel_kind_name(DeadPixelKind k) noexcept {
 const char* dead_pixel_doubt_text(DeadPixelDoubt d) noexcept {
     switch (d) {
         case DeadPixelDoubt::StillArea: return "Its surroundings do not move: it could be a small light in the scene";
+        case DeadPixelDoubt::Review: return "Check this spot across the shot before fixing it";
         case DeadPixelDoubt::Group: return "One of a group: it could be lights in the scene";
         default: return "";
     }
@@ -342,6 +352,20 @@ std::vector<DeadPixel> DeadPixelFinder::result() const {
         // says so (crowded()).
         crowded_ = false;
         out = spots(true);
+        // Limit the review list for locked cameras without discarding all
+        // evidence when a textured scene contains many persistent peaks.
+        constexpr std::size_t review_limit = 64;
+        if (scene_still() && out.size() > review_limit) {
+            auto strength = [&](const DeadPixel& d) {
+                const auto k = (std::size_t(d.y) * w_ + d.x) * 3;
+                return std::max({std::abs(int(resid_[k])), std::abs(int(resid_[k + 1])), std::abs(int(resid_[k + 2]))});
+            };
+            std::stable_sort(out.begin(), out.end(), [&](const DeadPixel& a, const DeadPixel& b) {
+                return strength(a) > strength(b);
+            });
+            out.resize(review_limit);
+            crowded_ = true;
+        }
         for (auto& d : out) d.doubt = DeadPixelDoubt::StillArea;
     }
     return out;
@@ -358,14 +382,20 @@ std::vector<DeadPixel> DeadPixelFinder::spots(bool sharp_only) const {
         return test >= need_tested && hit >= need_frames && hit >= int(std::ceil(o_.share * test - 1e-9));
     };
     // Each pixel: which channels stood above (bits 0-2) and below (bits 4-6) in (nearly) every frame that could show it.
+    // Compression can hide a persistent defect in a few samples. Admit these
+    // candidates for review only, with consistent polarity and sustained contrast.
+    auto sustained = [&](int hit, int tested, std::size_t k, int sign) {
+        return frames_ >= 8 && tested >= need_tested && hit * 4 >= 3 * frames_ &&
+               sign * float(resid_[k]) >= kResidScale * frames_ * o_.floor;
+    };
     auto steady_bits = [&](std::size_t i) {
         unsigned b = 0;
         for (int c = 0; c < 3; ++c) {
             const std::size_t k = i * 3 + std::size_t(c);
             // A fault never goes the other way: a hot photosite is not darker than its ring in another frame.
             const int other_ok = frames_ / 10;
-            if (steady(up_hit[k], up_test_[k]) && dn_hit_[k] <= other_ok) b |= 1u << c;
-            if (steady(dn_hit[k], dn_test_[k]) && up_hit_[k] <= other_ok) b |= 16u << c;
+            if ((steady(up_hit[k], up_test_[k]) || sustained(up_hit[k], up_test_[k], k, 1)) && dn_hit_[k] <= other_ok) b |= 1u << c;
+            if ((steady(dn_hit[k], dn_test_[k]) || sustained(dn_hit[k], dn_test_[k], k, -1)) && up_hit_[k] <= other_ok) b |= 16u << c;
         }
         return b;
     };
@@ -457,6 +487,16 @@ std::vector<DeadPixel> DeadPixelFinder::spots(bool sharp_only) const {
         const float m = 255.f * float(std::max<int>(1, shown_n_[best]));
         d.r = shown_[best * 3] / m, d.g = shown_[best * 3 + 1] / m, d.b = shown_[best * 3 + 2] / m;
         if (still_at(d.x, d.y)) d.doubt = DeadPixelDoubt::StillArea;
+        else {
+            // A light can stay at a fixed coordinate even when the rest of the frame moves.
+            // Preselect only isolated, consistently sharp defects visible in every sample.
+            bool certain = false;
+            for (int c = 0; c < 3; ++c) {
+                const auto k = best * 3 + c;
+                if (up_sharp_[k] == frames_ || dn_sharp_[k] == frames_) certain = true;
+            }
+            if (!certain || frames_ < 4) d.doubt = DeadPixelDoubt::Review;
+        }
         out.push_back(d);
         if (out.size() > o_.max_pixels) {   // a noisy or textured shot (or a still one), not a sensor's photosites
             crowded_ = true;
@@ -527,7 +567,9 @@ int fix_dead_pixels(PlanarBuffer& rgb, std::span<const DeadPixel> pixels, int sr
     if (pixels.empty() || rgb.channels() < 3 || w < 3 || h < 3) return 0;
     const double sx = src_width > 0 ? double(w) / src_width : 1.0;
     const double sy = src_height > 0 ? double(h) / src_height : 1.0;
-    if (sx < 0.5 || sy < 0.5) return 0;   // smaller than half: a pixel is averaged away, nothing to take out
+    // For small proxies only replace a residual outlier. A downsampled defect
+    // can disappear entirely, so never erase ordinary texture at its location.
+    const bool small_proxy = sx < 0.5 || sy < 0.5;
     // Every pixel of every spot, in this frame's pixels.
     std::vector<long long> bad;
     int spots = 0;
@@ -539,6 +581,10 @@ int fix_dead_pixels(PlanarBuffer& rgb, std::span<const DeadPixel> pixels, int sr
             const int ox = d.x + b % 7 - 3, oy = d.y + b / 7 - 3;
             const int x = int(std::floor((ox + 0.5) * sx)), y = int(std::floor((oy + 0.5) * sy));
             if (x < 0 || y < 0 || x >= w || y >= h) continue;
+            if (small_proxy) {
+                const auto residual = dead_pixel_at(rgb, x, y, 0);
+                if (!residual || residual->kind != d.kind) continue;
+            }
             bad.push_back((long long)y * w + x);
             any = true;
         }
@@ -601,7 +647,7 @@ std::vector<DeadPixel> dead_pixels_from_json(const std::string& text) {
         d.frames = e.value("n", 0);
         d.mask = e.value("m", kDeadPixelCentre) & kDeadPixelMaskAll;
         if (!d.mask) d.mask = kDeadPixelCentre;
-        d.doubt = DeadPixelDoubt(std::clamp(e.value("d", 0), 0, 2));
+        d.doubt = DeadPixelDoubt(std::clamp(e.value("d", 0), 0, 3));
         d.by_hand = e.value("u", 0) != 0;
         out.push_back(d);
     }

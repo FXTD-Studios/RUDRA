@@ -299,31 +299,20 @@ Everything Auto sets can be changed afterwards.
   (I). Click a block to inspect it; ◀ ▶ step, Worst block jumps, Space pauses, Esc closes. When the scan ends a card
   gives the share of blocky shadow blocks and goes on to **Clean the shadows** (or **Check the whole shot**). The check
   itself, and what it cleans, are unchanged.
-- **Clean compression cleans in time first (the motion clean).** A compressed movie (H.264, HEVC and the like, 8 or
-  10 bits) is now averaged in time before anything else: each frame with two before and two after, moved onto it, only
-  where they match. Measured against the 10-bit masters of 15 web encodes (H.264 CRF 20 and 28, HEVC CRF 30), the copy
-  is closer to the master on every one: +0.16 dB on average at normal exposure, +0.18 dB with the shadows lifted 3
-  stops, chroma +0.23 dB, and less crawl. Every spatial filter tried, and 1.5's own shadow clean before this change
-  (-0.17 dB on average, worse on 9 of 15), moved them further away. With it on, Auto takes the shadow clean one level
-  down; a level picked by hand stays. It is slower: about four times the time of the clean without it; turn it off on
-  the check's card (**Clean in time too**). A running clean can now be stopped: **Stop** on the Compression row, or
-  **Stop cleaning** on the check's card. It cannot put back detail the codec threw away. Details:
-  `docs/COMPRESSION_FULL_CLEAN_2026-12-05.md`.
-- **Dead pixels (Experimental): a finder that finds them.** **Picture health › Dead pixels** reads frames spread over the whole shot
-  and finds hot, stuck and dead sensor pixels where they show best (on black too). It also finds them when the debayer
-  or a codec has spread them over a few pixels, and when two sit side by side, and the fix takes out the whole spot.
-  On simulated sensor faults in five of the test shots, delivered lossless, as ProRes and as H.264 and HEVC, it
-  finds 95 % of the faults a viewer would plainly see in moving shots (the first version: 50 %), with no false
-  alarms. A spot that could be a
-  small light in the scene (its surroundings do not move, or it is one of a group) is marked and left out of the fix
-  until you tick **Fix this one**. On a shot that does not move at all it keeps only pixel-sharp spots, and says when
-  it cannot tell. Click any other pixel on the page to add one by hand. The fix now reaches every render: movie
-  exports (HDR10, HLG, ProRes) and the Queue used to bring the pixels back. Details:
-  `docs/DEAD_PIXELS_ACCURACY_2026-12-05.md`. It is marked **Experimental** because it then missed its registered test
-  on held-out footage (10 Dec): it found 80 % of the obvious faults in moving shots (95 % interval 65 to 94 %) where
-  95 % was asked, and reported a real small light in one shot as a fault without a doubt
-  (`configs/experiments/a1_dead_pixels_heldout_1_5.json`). So **Watch for new ones on every import** is now off by
-  default; turn it on in Dead pixels if you want it, and look at what the finder marks before you fix it.
+- **Clean compression protects timing and texture.** Auto uses motion cleaning alone on eligible 8-bit and
+  10-bit constant-rate web movies. Each frame can borrow detail from two frames on either side where the
+  pictures match. You can still choose a shadow strength manually or turn off **Clean in time too**.
+  Variable-rate movies use the spatial path to retain frame timestamps. Unsupported movie formats, including
+  12-bit and alpha video, stay on the original. RUDRA checks the completed movie before opening it and
+  measures the block grid on the copy. **Stop** cancels the current run. Use **Clean compression** again
+  to return to the original. See [the desktop comparison](CLEAN_COMPRESSION_RC2.md) for results and limits.
+- **Dead pixels (Experimental).** Picture health samples up to 12 frames across the shot, including the
+  beginning and end. It checks the edges of the picture and leaves uncertain spots unchecked. Review the
+  magnified samples for stationary lights before applying a correction. Crowded static shots may show only
+  the strongest candidates or report that the finder cannot tell. You can still mark a pixel manually.
+  Saved fixes now check the source revision. Recheck older shots whose corrections predate this safeguard.
+  **Watch for new ones on every import** remains off by default. See the [RC2 verification](DEAD_PIXELS_RC2.md)
+  for the measured detection rates and remaining limitations.
 
 ## Deliver
 
