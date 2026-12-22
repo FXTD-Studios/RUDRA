@@ -512,7 +512,6 @@ void SystemCheckDialog::build_parts() {
     for (const auto& m : md_->models())
         shape += QStringLiteral("|") + m.id + QStringLiteral(":") + QString::number(int(md_->state(m.id))) + md_->error(m.id);
     for (const auto& p : w_->retired_packages()) shape += QStringLiteral("|retired:") + from_path(p);
-    shape += QStringLiteral("|v3:") + retired_genfill_v3_folder(md_->root());
     if (shape == parts_shape_) return;
     parts_shape_ = shape;
 
@@ -680,20 +679,6 @@ void SystemCheckDialog::build_parts() {
         });
         h->addWidget(aside, 0, Qt::AlignVCenter);
     }
-    // 1.5 (row 54): AI fill v3, which an older RUDRA downloaded, is not used any more.
-    if (const QString v3 = retired_genfill_v3_folder(md_->root()); !v3.isEmpty()) {
-        auto [c, h] = card(QStringLiteral("retiredGenfillV3"));
-        h->addSpacing(22);
-        words(c, h, QStringLiteral("Old AI fill v3"),
-              QStringLiteral("Not used any more. AI fill v3 was retired in 1.5, and AI fill v5 is the one AI fill. The "
-                             "folder can be deleted.\n") +
-                  QDir::toNativeSeparators(v3),
-              QStringLiteral("Not used"), QStringLiteral("warn"), QStringLiteral("retiredGenfillV3"));
-        auto* show = new QPushButton(QStringLiteral("Show in folder"), c);
-        show->setObjectName(QStringLiteral("checkShowGenfillV3"));
-        connect(show, &QPushButton::clicked, this, [v3] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(v3).absolutePath())); });
-        h->addWidget(show, 0, Qt::AlignVCenter);
-    }
     if (w_->use_model_released()) {
         auto [c, h] = card(QStringLiteral("useModel"));
         h->addSpacing(22);
@@ -834,8 +819,6 @@ QString SystemCheckDialog::report() const {
     QString why;
     out << QStringLiteral("AI fill setup: %1").arg(genfill_setup(&why) ? QStringLiteral("ready") : why);
     for (const auto& p : w_->retired_packages()) out << QStringLiteral("Retired Beta 2 model found: ") + QDir::toNativeSeparators(from_path(p));
-    if (const QString v3 = retired_genfill_v3_folder(md_->root()); !v3.isEmpty())
-        out << QStringLiteral("Retired AI fill v3 found (not used): ") + QDir::toNativeSeparators(v3);
     if (!results_.isEmpty()) out << QString() << results_;
     return out.join(QStringLiteral("\n"));
 }

@@ -1,3 +1,4 @@
+#include <QSlider>
 // Simple (29 Oct 2026, the approved "Look, Check, Deliver" redesign): the
 // workspace a new user starts in. Three tabs, the controls most shots need, and
 // "Advanced" to everything else (Full, which keeps the original layout).
@@ -173,17 +174,6 @@ void MainWindow::build_simple_parts() {
                 for (QAction* x : view->actions())
                     if (x->objectName().startsWith("workspace_")) x->setChecked(x->objectName() == "workspace_" + workspace_);
             });
-            auto* tlkey = new QAction("Timeline key", view);
-            tlkey->setObjectName("showTimelineKey");
-            tlkey->setCheckable(true);
-            tlkey->setProperty("appOwn", true);
-            tlkey->setStatusTip("The timeline's lanes (clipped, crushed, AI fill, cached), the cache and the markers' count");
-            connect(tlkey, &QAction::triggered, this, [this](bool on) {
-                QSettings().setValue(QStringLiteral("timeline/key"), on);
-                sync_simple();
-            });
-            connect(view, &QMenu::aboutToShow, this, [tlkey] { tlkey->setChecked(QSettings().value(QStringLiteral("timeline/key"), false).toBool()); });
-            view->addAction(tlkey);
             auto* loop = new QAction("Loop playback", view);   // 1.5 final: the strip's Loop button, here
             loop->setObjectName("loopPlayback");
             loop->setCheckable(true);
@@ -289,10 +279,13 @@ void MainWindow::show_src_info() {
 
 void MainWindow::sync_simple() {
     const bool simple = workspace_ == "simple";
+    const bool studioTransport = studio_preview_ && !simple && !picture_only_;
+    const bool stacked = studioTransport || simple;
     // 1.5: Simple keeps the timeline it had (the picture, one lane, the ruler); Full has the viewer-style one (A).
     if (auto* tr = findChild<QWidget*>("transport")) {
         // 15 Dec 2026: in Picture only the timeline floats as a card, 16 px in from the edges (studio.qss.in).
-        tr->setFixedHeight((simple ? kTimelineSimple : kTimelineFull) + (picture_only_ ? 16 : 0));
+        tr->setFixedHeight(kTimelineHeight);
+        tr->setVisible(!picture_only_);
         if (tr->property("floating").toBool() != picture_only_) {
             tr->setProperty("floating", picture_only_);
             tr->style()->unpolish(tr);
@@ -307,7 +300,7 @@ void MainWindow::sync_simple() {
     for (const char* id : {"timelineGoIn", "timelineGoOut", "timelineZoomLabel", "timelineZoom"})
         if (auto* w = findChild<QWidget*>(id)) w->setVisible(false);
     if (auto* key = findChild<QWidget*>("timelineKey"))
-        key->setVisible(!simple && QSettings().value(QStringLiteral("timeline/key"), false).toBool());
+        key->hide();
     if (src_info_) src_info_->setVisible(simple);
     if (tl_hints_) tl_hints_->setVisible(simple);   // 1.5 final (mockup p18): the keys, on Simple's strip
     // 1.5 final (second design audit, 5 Dec 2026): Full's strip is one row: the timecode, Play, the filmstrip (with its
@@ -318,7 +311,7 @@ void MainWindow::sync_simple() {
         auto* tv = bar->parentWidget() ? qobject_cast<QVBoxLayout*>(bar->parentWidget()->layout()) : nullptr;
         if (trh && tv) {
             const bool in_row = trh->indexOf(scrub_) >= 0;
-            if (!simple && !in_row) {
+            if (!stacked && !in_row) {
                 tv->removeWidget(scrub_);
                 scrub_->setParent(bar);
                 trh->removeWidget(tc_);
@@ -329,7 +322,7 @@ void MainWindow::sync_simple() {
                     trh->insertWidget(3, tl_count_);
                 }
                 scrub_->show();
-            } else if (simple && in_row) {
+            } else if (stacked && in_row) {
                 trh->removeWidget(scrub_);
                 scrub_->setParent(bar->parentWidget());
                 tv->insertWidget(1, scrub_, 1);
@@ -337,13 +330,20 @@ void MainWindow::sync_simple() {
                 trh->insertWidget(1, tc_);
                 scrub_->show();
             }
-            tv->setContentsMargins(16, simple ? 10 : 10, 16, simple ? 10 : 10);
+            tv->setContentsMargins(16,3,16,3);
+            tv->setSpacing(2);
+            trh->setSpacing(studioTransport ? 8 : 12);
         }
-        bar->setProperty("strip", !simple);
+        bar->setProperty("strip", !stacked);
         for (QWidget* w : std::initializer_list<QWidget*>{btn_prev_, btn_next_, tl_pos_, tl_shuttle_, tl_in_btn_, tl_out_btn_, tl_inout_, tl_loop_})
             if (w) w->setVisible(simple ? w != tl_pos_ && w != tl_shuttle_ && w != tl_in_btn_ && w != tl_out_btn_ && w != tl_inout_ && w != tl_loop_
                                         : false);
-        if (auto* fit = findChild<QWidget*>("timelineFit")) fit->setVisible(false);
+        if (studioTransport) {
+            btn_prev_->show();
+            btn_next_->show();
+            tl_zoom_->show();
+        }
+        if (auto* fit = findChild<QWidget*>("timelineFit")) fit->setVisible(studioTransport);
         if (tl_count_) tl_count_->setVisible(!simple);
     }
     if (auto* bar = findChild<QWidget*>("timelineBar")) {
@@ -392,8 +392,9 @@ void MainWindow::sync_simple() {
     if (auto* hud = findChild<QWidget*>("hud"))
         for (auto* c : hud->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly))
             if (c->property("role").toString() == "hud-sep") c->setVisible(!simple);
-    compare_bar_->setVisible(!simple);
-    vis("pipe", !simple && details_);
+    vis("viewerTools", !picture_only_);
+    compare_bar_->setVisible(!simple && !picture_only_ && (!compare_fit_->isHidden() || session_.view_layer == 3));
+    vis("pipe", !picture_only_ && !simple && details_);
     if (range_line_) range_line_->setVisible(details_);   // 12 Nov 2026: the readouts only when asked (set_details)
     show_src_info();
     // The empty viewer: one target and the recent shots.
@@ -406,14 +407,15 @@ void MainWindow::sync_simple() {
     vis("recAnalytic", !simple || !routed_now);
     vis("reconAiCard", !simple);   // 21 Nov 2026: AI generation is Full's, as the AI fill card in Deliver was
     for (const char* id : {"recSourceTitle", "recSourceCard"}) vis(id, !simple);
-    if (mode_seg_) mode_seg_->setVisible(!simple);
+    if (mode_seg_) mode_seg_->setVisible(!simple && !(studio_preview_ && routed_now));
     if (preserve_) preserve_->setVisible(!simple);
     if (auto* t = findChild<QLabel*>("recReconTitle")) t->setText(simple ? QStringLiteral("Look") : QStringLiteral("Reconstruction"));
-    for (const char* id : {"acesSourceDisplayRow", "acesSaturationRow", "refRow", "acesTrimsNote"}) vis(id, !simple);
+    for (const char* id : {"acesSourceDisplayRow", "acesSaturationRow", "refRow"}) vis(id, !simple);
     if (auto* mon = dynamic_cast<Seg*>(findChild<QWidget*>("acesMonitor"))) mon->button("scene")->setVisible(!simple);
     if (auto* h = findChild<QLabel*>("acesTrimsHead")) h->setText(simple ? QStringLiteral("Look") : QStringLiteral("Learned ACES 2.0"));
     if (auto* c = findChild<QPushButton*>("acesTrimsCopy")) c->setText(simple ? QStringLiteral("Copy look") : QStringLiteral("Copy trims"));
     vis("lookAdvanced", simple);
+    if (studio_preview_) sync_preview_inspector();
     {   // No learned model on this computer: the analytic look works; the model is an optional download.
         const bool need = simple && !routed_now && !have_aces_package();
         vis("lookDownload", need);

@@ -150,7 +150,6 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     filters_ = new Seg("batchFilter", {{"all", "All"}, {"attention", "Needs attention"}, {"done", "Done"}}, head);
     filters_->set_on(filter_);
     filters_->clicked = [this](const QString& k) { set_filter(k); };
-    hh->addWidget(filters_, 0, Qt::AlignBottom);
     add_ = new QToolButton(head);
     add_->setObjectName("batchAdd");
     add_->setText("+");
@@ -213,7 +212,7 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
     wh->addWidget(label("Shots render to", {}, "note", where));
     dir_ = new QLineEdit(where);
     dir_->setObjectName("batchDir");
-    dir_->setPlaceholderText("C:\\Renders");
+    dir_->setPlaceholderText(QDir::toNativeSeparators(w_->queue_render_dir()));
     dir_->setToolTip("Where shots render: a new folder per shot, named after it. Ctrl+B adds to this folder too; "
                      "changing it offers to move the shots still waiting");
     dir_->setText(QSettings().value("batch/renderDir").toString());   // 1.5: kept (empty: the Deliver tab's folder)
@@ -227,7 +226,15 @@ BatchPage::BatchPage(MainWindow* w, QWidget* parent) : QWidget(parent), w_(w) {
         folder_chosen();
     });
     wh->addWidget(browse);
+    where->setObjectName("queueDestination");
     v->addWidget(where);
+    auto* strip = new QWidget(main);
+    strip->setObjectName("queueFilterStrip");
+    auto* filterLine = new QHBoxLayout(strip);
+    filterLine->setContentsMargins(0,6,0,2);
+    filterLine->addStretch();
+    filterLine->insertWidget(0,filters_);
+    v->addWidget(strip);
 
     // 1.5: queued shots keep the settings they were added with; say so when the Deliver tab has changed since.
     stale_ = new QWidget(main);
@@ -415,6 +422,9 @@ QWidget* BatchPage::build_panel() {
         b_folder_->setText(QStringLiteral("Each shot renders with the settings it was added with, into a folder of its own named by "
                                           "the shot. Analytic shots need no model; learned ones wait for it, and share the GPU "
                                           "politely."));
+        b_folder_->setObjectName("batchFolderInfo");
+        b_folder_->setToolTip(b_folder_->text());
+        if (w_->property("studioUI").toBool()) b_folder_->setText(tr("Each shot keeps its settings and renders to its own folder."));
         v->addWidget(b_folder_);
         v->addSpacing(8);
     }
@@ -617,7 +627,7 @@ void BatchPage::folder_chosen() {
     // 1.5 final (one place to render): the Deliver tab's folder is this one too (Simple and Master EXR read it)
     if (auto* rd = w_->findChild<QLineEdit*>("renderDir"); rd && !d.isEmpty() && rd->text() != d) rd->setText(d);
     w_->sync_batch_count();
-    if (d.isEmpty()) return;
+    if (d.isEmpty()) { dir_->setText(w_->queue_render_dir()); return; }
     int n = 0;
     for (const auto& j : w_->batch_queue().jobs()) n += j.status == "pending" && j.render_dir != d;
     if (!n) return;
@@ -695,6 +705,7 @@ void BatchPage::thumb_ready(const QString& src, const QImage& img) {
     for (int i = 0; i < list_->topLevelItemCount(); ++i)
         if (QTreeWidgetItem* it = list_->topLevelItem(i); it->data(0, kSrc).toString() == src) it->setIcon(0, QIcon(px));
     if (const BatchJob* j = w_->batch_queue().find(shown_); j && !j->shot.sources.empty() && from_path(j->shot.sources.front()) == src)
+        p_thumb_->show();
         p_thumb_->setPixmap(px.scaled(p_thumb_->size() * 2, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
 }
 
@@ -702,7 +713,7 @@ void BatchPage::refresh() {
     auto& q = w_->batch_queue();
     auto& r = w_->batch_runner();
     auto& vq = w_->video_queues();
-    if (dir_->text().isEmpty()) dir_->setText(w_->render_dir());
+    if (dir_->text().isEmpty() && !dir_->hasFocus()) dir_->setText(w_->queue_render_dir());
     if (const auto stale = stale_ids(); !stale.empty()) {
         stale_text_->setText(QStringLiteral("%1 waiting shot(s) were added with other Deliver settings than the tab has now "
                                             "(each shot keeps what it was added with).")
@@ -913,6 +924,7 @@ void BatchPage::show_selected() {
             filling_ = false;
             return;
         }
+        p_thumb_->show();
         p_thumb_->setPixmap(thumb_for(*j).scaled(p_thumb_->size() * 2, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
         p_title_->setText(j->name.isEmpty() ? j->shot.title : j->name);
         p_meta_->setText(j->shot.title + QStringLiteral(" \u00b7 ") + kind_text(*j) + (j->analytic ? QStringLiteral(" \u00b7 analytic reconstruction") : QStringLiteral(" \u00b7 learned ACES 2.0")));
@@ -973,6 +985,7 @@ void BatchPage::show_selected() {
         const bool is_current = vq.current() && *vq.current() == queue;
         const bool is_waiting = vq.waiting(queue);
         p_thumb_->clear();
+        p_thumb_->setVisible(!w_->property("studioUI").toBool());
         p_title_->setText(it->text(0).section('\n', 0, 0));
         p_meta_->setText(QStringLiteral("Video export \u00b7 analytic route \u00b7 ") + QDir::toNativeSeparators(shown_));
         p_status_->setText(QueueWindow::describe(s, is_waiting, is_current));
@@ -990,6 +1003,7 @@ void BatchPage::show_selected() {
         p_details_box_->hide();
     } else {
         p_thumb_->clear();
+        p_thumb_->setVisible(!w_->property("studioUI").toBool());
         p_title_->setText(list_->topLevelItemCount() ? QStringLiteral("No shot selected") : QStringLiteral("An empty queue"));
         p_meta_->setText(list_->topLevelItemCount() ? QStringLiteral("Pick a shot on the left.")
                                                     : QStringLiteral("Add shots with + or drop them on the list."));

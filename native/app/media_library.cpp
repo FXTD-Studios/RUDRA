@@ -1,3 +1,4 @@
+#include <QStyledItemDelegate>
 #include "media_library.hpp"
 
 #include <QApplication>
@@ -340,8 +341,22 @@ void MediaLibrary::clear() {
 
 // ---- ClipList ----------------------------------------------------------------------------------
 
+class StudioClipDelegate final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void initStyleOption(QStyleOptionViewItem* opt, const QModelIndex& index) const override {
+        QStyledItemDelegate::initStyleOption(opt,index);
+        if (parent()->property("poster").toBool()) {
+            opt->decorationPosition = QStyleOptionViewItem::Top;
+            opt->decorationAlignment = Qt::AlignCenter;
+            opt->displayAlignment = Qt::AlignCenter;
+        }
+    }
+};
+
 ClipList::ClipList(QWidget* parent) : QListWidget(parent) {
     setObjectName("mediaClips");
+    setItemDelegate(new StudioClipDelegate(this));
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragOnly);
     setDefaultDropAction(Qt::CopyAction);
@@ -834,6 +849,7 @@ void MediaPanel::set_list_mode(bool list) {
         set_sidebar(false);
         QSettings().setValue(QStringLiteral("media/sidebar"), false);
     }
+    list_view_->setProperty("poster", studio_ && sidebar_ && !list);
     const bool was = list_;
     list_ = list;
     if (list != was) QSettings().setValue(QStringLiteral("media/listMode"), list);
@@ -847,7 +863,7 @@ void MediaPanel::set_list_mode(bool list) {
         list_view_->setSpacing(2);
     } else if (sidebar_) {   // 1.5 final: rows, a 64 x 36 frame beside the name
         list_view_->setViewMode(QListView::ListMode);
-        list_view_->setIconSize(QSize(64, 36));
+        list_view_->setIconSize(studio_ ? QSize(192,108) : QSize(64, 36));
         list_view_->setGridSize(QSize());
         list_view_->setSpacing(1);
     } else {
@@ -892,10 +908,19 @@ void MediaPanel::set_sidebar(bool on) {
         show_info(QSettings().value(QStringLiteral("media/infoOpen"), false).toBool());
     }
     clips_head_->setVisible(on);
+    if (on && studio_) search_->show();
     if (QWidget* rail = parentWidget(); rail && rail->objectName() == QLatin1String("railLeft"))
         rail->setFixedWidth(on ? 240 : 264);   // the board's sidebar; the full panel's header needs 264
     set_list_mode(false);   // the rows (on) or the cards (off)
     rebuild_bins();
+}
+
+void MediaPanel::set_studio(bool enabled) {
+    studio_ = enabled;
+    if (!sidebar_) return;
+    if (!enabled) search_->clear();
+    search_->setVisible(enabled);
+    set_list_mode(false);
 }
 
 void MediaPanel::set_open_path(const QString& path) {
@@ -1150,7 +1175,7 @@ void MediaPanel::refresh() {
         });
     list_view_->clear();
     const QFontMetrics fm(list_view_->font());
-    const int text_w = list_ || sidebar_ ? std::max(60, list_view_->viewport()->width() - 90) : std::max(40, list_view_->gridSize().width() - 12);
+    const int text_w = list_ || sidebar_ ? std::max(60, list_view_->viewport()->width() - (studio_ && sidebar_ ? 26 : 90)) : std::max(40, list_view_->gridSize().width() - 12);
     for (const MediaClip* c : shown) {
         const QString what = c->kind == "folder" ? QStringLiteral("Image sequence")
                              : c->kind == "movie" ? QStringLiteral("Video")
@@ -1181,7 +1206,7 @@ void MediaPanel::refresh() {
                        .arg(c->clipped_pct, 0, 'f', c->clipped_pct < 1.0 ? 2 : 1)
                        .arg(c->crushed_pct, 0, 'f', c->crushed_pct < 1.0 ? 2 : 1);
         it->setToolTip(tip + QStringLiteral("\nDrag onto the viewer, or double-click, to open"));
-        if (sidebar_) it->setSizeHint(QSize(list_view_->viewport()->width() - 4, 46));
+        if (sidebar_) it->setSizeHint(QSize(list_view_->viewport()->width() - 4, studio_ ? 158 : 46));
         else if (!list_) it->setSizeHint(list_view_->gridSize());
         if (keep.isEmpty() ? c->path == open_path_ : keep.contains(c->path)) it->setSelected(true);
     }

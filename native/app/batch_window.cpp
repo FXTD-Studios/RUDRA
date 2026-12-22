@@ -291,7 +291,7 @@ void BatchWindow::add_paths(const QStringList& paths) {
 void BatchWindow::refresh() {
     auto& q = w_->batch_queue();
     auto& r = w_->batch_runner();
-    if (dir_->text().isEmpty()) dir_->setText(w_->render_dir());
+    if (dir_->text().isEmpty()) dir_->setText(w_->queue_render_dir());
     const auto keep = selected_ids();
     // The rendered shots' MaxCLL: one far above the median stands out.
     std::vector<double> clls;

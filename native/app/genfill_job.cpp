@@ -647,10 +647,7 @@ QString genfill_ready_text(const GenFillSetup& s) {
     const QString where = QStringLiteral("Wan2.1-VACE-1.3B (%1) + %2").arg(from_path(s.base), from_path(s.lora));
     if (s.rerender)   // 1.5 final (7 Dec 2026): the region fill is the AI fill
         return QStringLiteral("Ready: %1\nAI fill %2 (SHA-256 verified)").arg(where, s.v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"));
-    return s.lora_is_v3 ? QStringLiteral("Ready: %1\nAI fill v3 (SHA-256 verified)").arg(where)
-                        : QStringLiteral("Ready, but this LoRA is NOT the published AI fill v3 (SHA-256 %1…); it may be an "
-                                         "older version, and only v3 passed RUDRA's gates:\n%2")
-                              .arg(QString::fromLatin1(kGenFillV3Sha256).left(12), where);
+    return QStringLiteral("Unsupported fill model. Select a verified region model.\n%1").arg(where);
 }
 
 std::optional<GenFillSetup> genfill_setup(QString* why) {

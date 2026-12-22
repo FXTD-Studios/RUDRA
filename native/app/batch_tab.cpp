@@ -144,8 +144,7 @@ void MainWindow::batch_changed() {
 
 void MainWindow::sync_batch_count() {
     if (auto* t = findChild<QLabel*>(QStringLiteral("renderWhereText"))) {   // 1.5 final: Deliver says where Batch renders
-        QString root = QSettings().value(QStringLiteral("batch/renderDir")).toString().trimmed();
-        if (root.isEmpty()) root = render_dir();
+        const QString root = queue_render_dir();
         const QString shot = batch_clean_name(shot_title()).isEmpty() ? QStringLiteral("<shot>") : batch_clean_name(shot_title());
         const QString text = root.isEmpty() ? QStringLiteral("Set the render folder on Queue")
                                             : QStringLiteral("Renders to %1").arg(QDir::toNativeSeparators(QDir(root).filePath(shot) + QLatin1Char('/')));
@@ -176,6 +175,19 @@ void MainWindow::open_batch() {
     show_tab(QStringLiteral("batch"));
 }
 
+QString MainWindow::queue_render_dir() const {
+    const auto saved = QSettings().value("batch/renderDir").toString().trimmed();
+    if (!saved.isEmpty()) return saved;
+    const auto delivery = render_dir();
+    if (!delivery.isEmpty()) return delivery;
+    for (const auto location : {QStandardPaths::MoviesLocation, QStandardPaths::DocumentsLocation}) {
+        const auto base = QStandardPaths::writableLocation(location);
+        if (!base.isEmpty() && QDir::isAbsolutePath(base))
+            return QDir(base).filePath(QStringLiteral("RUDRA/Renders"));
+    }
+    return {};
+}
+
 QString MainWindow::render_dir() const {
     auto* d = findChild<QLineEdit*>("renderDir");
     return d ? d->text().trimmed() : QString();
@@ -192,11 +204,8 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
         return false;
     };
     if (frames_.empty()) return refuse(QStringLiteral("Open a shot first."));
-    // 1.5: Ctrl+B (no folder given) uses the Batch tab's folder when one was chosen there, else the Deliver tab's.
-    QString folder = dir;
-    if (folder.isEmpty()) folder = QSettings().value("batch/renderDir").toString().trimmed();
-    if (folder.isEmpty()) folder = render_dir();
-    if (folder.isEmpty()) return refuse(QStringLiteral("Choose a render folder first (Deliver tab)."));
+    const QString folder = dir.trimmed().isEmpty() ? queue_render_dir() : dir.trimmed();
+    if (folder.isEmpty()) return refuse(QStringLiteral("Choose a render folder in Queue."));
     BatchShot shot;
     shot.title = shot_title();
     if (shot_is_video() && !shot_sources_.empty()) {

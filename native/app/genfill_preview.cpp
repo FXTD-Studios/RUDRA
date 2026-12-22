@@ -295,27 +295,11 @@ QString ai_fill_frame_text(const AiFillRegion& r, int tau_high, bool v4) {
         .arg(r.seen_pct, 0, 'f', 1);
 }
 
-QString ai_fill_frame_tip(const AiFillRegion& r, int tau_high, bool v4) {
-    if (v4)
-        return QStringLiteral("AI fill region (experimental; v5, or v4.3 where only it is installed) draws the near-white pixels at code %1 or above again "
-                              "from the source: its detail from the model, its colour and level led by the source. Unlike v3 "
-                              "the SDR codes there are not kept. A saturated highlight (a sunset, a flame) stays the master, "
-                              "and so, with Keep detail, do thin and small bright parts. \"Where it fills\" shows what is "
-                              "redrawn in solid orange, what stays the master tinted.")
-            .arg(tau_high);
-    QString t = QStringLiteral(
-                    "AI fill v3 changes only fully clipped areas (code 255) of about 100 pixels or more at 1080p: "
-                    "solid orange under \"Where it fills\". Its model also sees everything at code %1 or above "
-                    "(tinted), as context, and leaves it as it is: the source still holds a picture there.")
-                    .arg(std::min(tau_high, 256));
-    if (r.specks_pct > 0.0)
-        t += QStringLiteral("\n\n%1 % of the frame is clipped in scattered specks too small to fill; "
-                            "they keep the master.")
-                 .arg(r.specks_pct, 0, 'f', 2);
-    if (r.empty() && r.seen_pct >= 0.05)
-        t += QStringLiteral("\n\nTo replace a near-white area (a hazy sky in a door), AI fill v3 is the wrong tool: "
-                            "it never changes what the source shows. Grade it, or replace it in compositing.");
-    return t;
+QString ai_fill_frame_tip(const AiFillRegion&, int tau_high, bool) {
+    return QStringLiteral("Experimental AI fill rebuilds near-white detail at code %1 and above. "
+                          "Saturated highlights keep their original colour. Keep detail protects thin highlights. "
+                          "Solid orange shows the fill area. Tinted areas keep the original picture.")
+        .arg(tau_high);
 }
 
 namespace {

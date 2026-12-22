@@ -114,9 +114,23 @@ void MainWindow::sync_aces_trims() {
                               ? QStringLiteral("Locked to the monitor: %1 nits, as the deliverable is").arg(aces_monitor_ == "sdr100" ? 100 : 1000)
                               : base);
     }
+    if (studio_preview_) {
+        // Keep Luminance Range and the scene peak available on the learned route.
+        mode_seg_->setVisible(!routed && workspace_ != "simple");
+        exposure_->parentWidget()->setVisible(!routed);
+        strength_->parentWidget()->setVisible(!routed);
+        peak_->parentWidget()->setVisible(!routed || aces_monitor_ == "scene");
+        if (auto* fold = findChild<QPushButton*>("recMore")) {
+            fold->setVisible(!routed);
+            if (auto* more = findChild<QWidget*>("recMoreBox"))
+                more->setVisible(!routed && fold->isChecked());
+        }
+        if (picture_only_)
+            if (auto* curve = findChild<QWidget*>("sourceCurveRow")) curve->setVisible(!routed);
+    }
     if (parade_ && !routed) parade_->clear();   // the parade is the learned frame's
     for (const char* id : {"routeNoteRec", "routeNoteGrade"})
-        if (auto* n = findChild<QLabel*>(id)) n->setVisible(routed);
+        if (auto* n = findChild<QLabel*>(id)) n->setVisible(routed && !(studio_preview_ && n->objectName() == "routeNoteRec"));
     // 1.2.6: Region EV (the old Grade tab) grades the analytic route only: shown there only.
     if (auto* f = findChild<QPushButton*>("recRegionEv")) {
         f->setVisible(!routed);
@@ -124,11 +138,8 @@ void MainWindow::sync_aces_trims() {
     }
     if (auto* n = dynamic_cast<NoteLabel*>(findChild<QLabel*>("acesCurveNote"))) {
         const bool steer = routed && aces_curve_mismatch();
-        // 14 Nov 2026: two lines here, the whole note in the tooltip (it was ten lines above the trims),
-        // as the Deliver column's since 12 Nov.
         const auto label = source_curve_label(session_.source_curve());
-        const QString brief = QStringLiteral("The source's curve is %1, not ACES: bright areas may come back too bright. "
-                                             "Deliver > Source > Analytic is the route for it (hover for more).")
+        const QString brief = tr("%1  ·  Analytic recommended")
                                   .arg(QString::fromUtf8(label.data(), int(label.size())));
         if (steer && n->text() != brief) n->setText(brief);
         if (steer) n->setToolTip(aces_curve_note());

@@ -311,8 +311,18 @@ void MainWindow::open_cache_settings() {
         "Frames the learned model makes for playback are kept in RAM, and on disk so a shot longer than RAM still "
         "plays in real time and a shot opened again does not render twice. A fast SSD (NVMe) is best."), &d);
     intro->setWordWrap(true);
+    if (studio_preview_) {
+        v->setContentsMargins(24,22,24,20);
+        v->setSpacing(14);
+        auto* title=new QLabel(tr("Playback cache"),&d);
+        title->setProperty("role","title");
+        v->addWidget(title);
+        intro->setToolTip(intro->text());
+        intro->setText(tr("Reuse rendered frames from memory and disk. An SSD works best for longer shots."));
+    }
     v->addWidget(intro);
     auto* grid = new QGridLayout;
+    if (studio_preview_) grid->setVerticalSpacing(12);
     // RAM
     const std::uint64_t phys = physical_memory_bytes();
     auto* ram_auto = new QCheckBox(QStringLiteral("RAM: automatic (a quarter of this machine's %1 GB)").arg(double(phys) / 1073741824.0, 0, 'f', 0), &d);

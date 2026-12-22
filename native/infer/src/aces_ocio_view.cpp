@@ -28,8 +28,8 @@ public:
 private:
     void apply(const OCIO::CPUProcessor& p, float* rgb, std::size_t pixels) const {
         if (pixels == 0) return;
-        // Same split rule as rudra/aces_view.py: one span below 262144 pixels.
-        if (threads_ <= 1 || pixels < 262144) {
+        // Keep 640 x 360 playback parallel while avoiding workers on tiny spans.
+        if (threads_ <= 1 || pixels < 65536) {
             run(p, rgb, pixels);
             return;
         }

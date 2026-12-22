@@ -1269,6 +1269,14 @@ void MainWindow::aces_request(int index) {
         aces_next_ = index;   // the newest ask wins; it runs when this one is back
         return;
     }
+    if (aces_playing_ && index == (current_ + 1) % n) {
+        aces_cache_fresh();
+        if (aces_frame_ready(index)) {
+            aces_playing_ = false;
+            toggle_play();
+            return;
+        }
+    }
     if (!aces_tmp_) aces_tmp_ = std::make_unique<QTemporaryDir>();
     if (!aces_tmp_->isValid()) {
         log("learned ACES view: no temporary folder");
@@ -1315,6 +1323,7 @@ void MainWindow::aces_request(int index) {
     }
     QJsonObject req = aces_request_json(index, source, movie, QString());
     if (!full) req["max_side"] = play_state_->side.load();
+    else if (movie && frames_.size() > 1) req["playback_side"] = play_state_->side.load();
     const QString key = aces_cache_key();
     aces_engine_->request(req, [self, index, model_path, base_path, key, full](const QJsonObject& o) {
         if (!self) return;
@@ -1434,6 +1443,10 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
         raw.codes = codes;
         DiskFrameCache::instance().put(aces_full_disk_id(), index, raw);
     }
+    // Once the plane files are read, the other slot can run concurrently
+    // with presentation. Pause or a new grade supersedes that request.
+    const bool advance = aces_playing_ && index + 1 < int(frames_.size());
+    if (advance) aces_request(index + 1);
     // A reference still compared: it takes the baseline's place (Baseline, Wipe, B), when it is the same size.
     const auto* ref = ref_compare_ ? reference_still() : nullptr;
     aces_ref_shown_ = ref && ref->width() == aces_model_img_->width() && ref->height() == aces_model_img_->height();
@@ -1444,18 +1457,23 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
     }
 #endif
     apply_fill_view();   // the viewer's AI fill, when on and this frame has one
+    if (advance) {
+        if (play_state_->side.load() > 0)
+            aces_cache_put(index, aces_model_img_, aces_base_img_, aces_sdr_img_, std::move(codes));
+        sync_playhead();
+        if (scopes_wanted()) {
+            run_stats();
+            if (parade_) parade_->set_scope(qc_scope(aces_model_img_->buffer()));
+        }
+        return;
+    }
     sync_ai_frame_info();   // 1.2.6: the AI fill card's line on this frame
     refresh_view_region();   // the region's histogram and tint, of this frame's SDR (8 Nov 2026)
     sync_reference_ui();
     show_mode();   // the status bar says the learned model, not the analytic reconstruction
-    // The filmstrip's picture of this frame, from what the viewer shows (29 Oct 2026).
-    if (scrub_ && index < scrub_->count()) {
-        const QImage t = aces_thumb(*aces_model_img_, 88);
-        scrub_->set_thumb(index, t);
-        if (index == 0 || first_thumb_.isNull()) {
-            first_thumb_ = t;
-            refresh_library();
-        }
+    if (scrub_ && index < scrub_->count() && (index == 0 || first_thumb_.isNull())) {
+        first_thumb_ = aces_thumb(*aces_model_img_, 88);
+        refresh_library();
     }
     // The playback cache: a frame rendered at the playback size while playing goes in, made with
     // what the screen shows now (anything changed empties it).
@@ -1483,17 +1501,11 @@ void MainWindow::aces_after_frame(const QJsonObject& o, int index, const QString
     show_status();
     if (!aces_playing_) aces_prefetch_soon(250);   // idle: prepare playback in the background
     if (aces_playing_) {
-        // Plays as fast as the model runs, filling the cache; the next play is real time.
-        if (index + 1 < int(frames_.size())) aces_request(index + 1);
-        else {
-            aces_playing_ = false;
-            if (btn_play_) btn_play_->set_glyph(IconButton::Glyph::Play);
-            const int n = aces_cached_frames();
-            log(n == int(frames_.size()) ? QStringLiteral("playback cache: all %1 frames in; Play again for real time").arg(n)
-                                         : QStringLiteral("playback cache: %1 of %2 frames (the memory budget, and the disk cache is off)")
-                                               .arg(n)
-                                               .arg(frames_.size()));
-        }
+        aces_playing_ = false;
+        if (btn_play_) btn_play_->set_glyph(IconButton::Glyph::Play);
+        const int n = aces_cached_frames();
+        log(QStringLiteral("Playback cache: %1 of %2 frames").arg(n).arg(frames_.size()));
+        if (play_state_->side.load() > 0) aces_request(current_);
     }
 }
 
@@ -1659,7 +1671,7 @@ void MainWindow::aces_after_prefetch(const QJsonObject& o, int index, const QStr
             statusBar()->showMessage(done == n ? QStringLiteral("Playback ready: Play is real time")
                                                : QStringLiteral("Preparing playback: %1 of %2 frames").arg(done).arg(n), done == n ? 5000 : 0);
             if (done == n) log(QStringLiteral("playback ready: all %1 frames prepared; Play is real time").arg(n));
-            sync_ui();
+            if (done == n) sync_ui();
         }
     }
     if (aces_next_ >= 0) {   // the user asked for a frame meanwhile: that first

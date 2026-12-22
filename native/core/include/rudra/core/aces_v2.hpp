@@ -184,6 +184,7 @@ struct FrameResult {
 // constraint when lock.on.
 Result<FrameResult> run_frame(const PlanarBuffer& source, const AcesView& view, const G1Fn& g1,
                               bool smoothing = true, bool constrain = true, bool forbid_new_negative_y = false,
-                              const UserBand& band = {}, const CleanShadows& clean = {}, const LockSettings& lock = {});
+                              const UserBand& band = {}, const CleanShadows& clean = {}, const LockSettings& lock = {},
+                              PlanarBuffer* uncapped_inverse = nullptr);
 
 }  // namespace rudra::aces_v2

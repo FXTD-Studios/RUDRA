@@ -447,23 +447,6 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
     status->setObjectName("genfillSetupStatus");
     status->setWordWrap(true);
     v->addWidget(status);
-    // 4 Nov 2026: a saved LoRA that is not v3 stays (the artist chose it); one click
-    // switches to the verified v3 the search found (File > Model packages, the repo ...).
-    auto* use_v3 = new QPushButton("Use AI fill v3", this);
-    use_v3->setObjectName("genfillUseV3");
-    use_v3->setToolTip("Switch the LoRA to the published AI fill v3 found on this computer (SHA-256 verified)");
-    use_v3->setVisible(found && !found->lora_is_v3 && !found->v3_found.empty());
-    v->addWidget(use_v3, 0, Qt::AlignLeft);
-    connect(use_v3, &QPushButton::clicked, this, [this, status, use_v3] {
-        QString w;
-        const auto now = genfill_setup(&w);
-        if (!now || now->v3_found.empty()) return;
-        QSettings().setValue("genfill/lora", from_path(now->v3_found));
-        if (auto* le = findChild<QLineEdit*>(QStringLiteral("genfillSetup_lora"))) le->setText(from_path(now->v3_found));
-        const auto ok = genfill_setup(&w);
-        status->setText(ok ? genfill_ready_text(*ok) : w);
-        use_v3->setVisible(ok && !ok->lora_is_v3 && !ok->v3_found.empty());
-    });
     // One click (4 Nov 2026): rudra/genfill/setup.py checks the GPU and the disk,
     // installs the packages into the Python above and downloads the base model,
     // with its log here. Closing the window stops it; run again, it resumes.
@@ -765,7 +748,6 @@ GenFillSetupDialog::GenFillSetupDialog(QWidget* parent) : QDialog(parent) {
         const auto ok = genfill_setup(&w);
         const QString now = ok ? genfill_ready_text(*ok) : w;
         status->setText(refused.isEmpty() ? now : refused + QStringLiteral("\n") + now);
-        if (auto* u = findChild<QPushButton*>(QStringLiteral("genfillUseV3"))) u->setVisible(ok && !ok->lora_is_v3 && !ok->v3_found.empty());
         if (auto* l = findChild<QPushButton*>(QStringLiteral("genfillGetLora"))) l->setVisible(!ok && genfill_only_model_missing(w));
         refresh_found();
     });

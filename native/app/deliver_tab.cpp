@@ -614,10 +614,6 @@ void MainWindow::sync_deliver() {
         }
     if (auto* fb = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiFallback"))) fb->set_on(c.ai.fallback);
     if (auto* fo = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiFocus"))) fo->set_on(c.ai.focus_region);
-    if (auto* v = dynamic_cast<Seg*>(findChild<QWidget*>("deliverAiVersion"))) {
-        v->set_on(c.ai.rerender ? "v4" : "v3");
-        if (auto* b = v->button("v4")) b->setText(genfill_region_name() + QStringLiteral(" region"));   // 1.3: v5 where installed
-    }
     if (auto* km = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiKeepMaster"))) {   // 1.5: ACEScg EXR only
         km->set_on(c.ai.keep_master_layer);
         km->setEnabled(c.gamut != "ap0");
@@ -674,9 +670,7 @@ void MainWindow::sync_deliver() {
                                        : QStringLiteral("Ready · AI fill v5 region (experimental)"));
             st->setToolTip(QStringLiteral("Wan2.1-VACE-1.3B: %1\nLoRA: %2").arg(from_path(s->base), from_path(region)));
         } else if (s) {
-            st->setText(s->lora_is_v3 ? QStringLiteral("Ready · AI fill v3")
-                                      : QStringLiteral("Ready, but the LoRA is NOT AI fill v3: Setup… to switch"));
-            st->setToolTip(QStringLiteral("Wan2.1-VACE-1.3B: %1\nLoRA: %2").arg(from_path(s->base), from_path(s->lora)));
+            st->setText(tr("Select the current AI Fill model in Setup."));
         } else {
             // 1.2.5: what is missing in plain words, and where it is set up; the paths in the tooltip.
             // 1.2.6: one short line in the card; the whole sentence and the paths on hover.

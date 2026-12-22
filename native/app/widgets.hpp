@@ -145,7 +145,6 @@ public:
     void set_count(int n);                          // frames in the shot; clears thumbnails, flags, in/out and markers
     int count() const { return count_; }
     void set_fps(double fps) { fps_ = fps > 0 ? fps : 24.0; update(); }
-    void set_thumb(int frame, const QImage& small);
     enum class Lane : std::uint8_t { None, Highlights, Shadows };
     void set_lane(int frame, Lane l);
     Lane lane(int frame) const;
@@ -192,7 +191,7 @@ public:
     std::function<void(int index, QColor c)> recolour_marker;
     std::function<bool(QKeyEvent* e)> key_pressed;   // true: taken
     std::function<void()> view_changed;              // zoomed or panned
-    QSize sizeHint() const override { return {400, 172}; }
+    QSize sizeHint() const override { return {400, 28}; }
     int frame_at(double x) const;     // 1.3.2: the frame under x
     double x_of(double frame) const;
     // The rows' tops and heights.
@@ -223,7 +222,6 @@ private:
     int selected_marker_ = -1;
     bool compact_ = false;
     std::uint8_t lanes_shown_ = Highlights | Shadows | AiFill | Cached;
-    std::vector<QImage> thumbs_;
     std::vector<std::uint8_t> flags_;
     std::vector<float> clipped_, crushed_;
     std::vector<Marker> markers_;

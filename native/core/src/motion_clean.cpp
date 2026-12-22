@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 
 #include "parallel.hpp"
 
@@ -11,7 +12,7 @@ namespace {
 
 struct Plane {
     int w = 0, h = 0;
-    std::vector<float> p;
+    std::span<const float> p;
     float at(int x, int y) const { return p[std::size_t(std::clamp(y, 0, h - 1)) * w + std::clamp(x, 0, w - 1)]; }
     // Bilinear, clamped at the borders.
     float sample(float x, float y) const {
@@ -25,13 +26,14 @@ struct Plane {
     }
 };
 
-Plane half(const Plane& a) {
+Plane half(const Plane& a, std::vector<float>& storage) {
     Plane b;
     b.w = std::max(1, a.w / 2), b.h = std::max(1, a.h / 2);
-    b.p.resize(std::size_t(b.w) * b.h);
+    storage.resize(std::size_t(b.w) * b.h);
+    b.p = storage;
     for (int y = 0; y < b.h; ++y)
         for (int x = 0; x < b.w; ++x)
-            b.p[std::size_t(y) * b.w + x] =
+            storage[std::size_t(y) * b.w + x] =
                 0.25f * (a.at(2 * x, 2 * y) + a.at(2 * x + 1, 2 * y) + a.at(2 * x, 2 * y + 1) + a.at(2 * x + 1, 2 * y + 1));
     return b;
 }
@@ -86,26 +88,38 @@ float sad_half(const Plane& cur, const Plane& ref, int x0, int y0, int bw, int b
 }
 
 // A mean over a (2r+1) x (2r+1) square, edges repeated (two passes of running sums).
-void box_mean(std::vector<float>& a, int w, int h, int r) {
-    std::vector<float> t(a.size());
+void box_mean(std::vector<float>& a, int w, int h, int r, std::vector<float>& t) {
+    // Walk rows in both passes. Each column keeps its original running sum order.
+    const auto workers = detail::worker_count(a.size(), 131072);
     const float n = float(2 * r + 1);
-    for (int y = 0; y < h; ++y) {
-        const float* row = &a[std::size_t(y) * w];
-        float s = 0;
-        for (int k = -r; k <= r; ++k) s += row[std::clamp(k, 0, w - 1)];
-        for (int x = 0; x < w; ++x) {
-            t[std::size_t(y) * w + x] = s / n;
-            s += row[std::min(x + r + 1, w - 1)] - row[std::max(x - r, 0)];
+    detail::parallel_chunks(h, workers, [&](int, std::size_t begin, std::size_t end) {
+        for (std::size_t y = begin; y < end; ++y) {
+            const float* row = &a[std::size_t(y) * w];
+            float s = 0;
+            for (int k = -r; k <= r; ++k) s += row[std::clamp(k, 0, w - 1)];
+            for (int x = 0; x < w; ++x) {
+                t[std::size_t(y) * w + x] = s / n;
+                s += row[std::min(x + r + 1, w - 1)] - row[std::max(x - r, 0)];
+            }
         }
-    }
-    for (int x = 0; x < w; ++x) {
-        float s = 0;
-        for (int k = -r; k <= r; ++k) s += t[std::size_t(std::clamp(k, 0, h - 1)) * w + x];
+    });
+    detail::parallel_chunks(w, workers, [&](int, std::size_t begin, std::size_t end) {
+        std::vector<float> sums(end - begin);
+        for (int k = -r; k <= r; ++k) {
+            const auto* row = t.data() + std::size_t(std::clamp(k, 0, h - 1)) * w;
+            for (auto x = begin; x < end; ++x) sums[x - begin] += row[x];
+        }
         for (int y = 0; y < h; ++y) {
-            a[std::size_t(y) * w + x] = s / n;
-            s += t[std::size_t(std::min(y + r + 1, h - 1)) * w + x] - t[std::size_t(std::max(y - r, 0)) * w + x];
+            const auto* add = t.data() + std::size_t(std::min(y + r + 1, h - 1)) * w;
+            const auto* remove = t.data() + std::size_t(std::max(y - r, 0)) * w;
+            auto* dest = a.data() + std::size_t(y) * w;
+            for (auto x = begin; x < end; ++x) {
+                dest[x] = sums[x - begin] / n;
+                sums[x - begin] += add[x] - remove[x];
+            }
         }
-    }
+    });
+
 }
 
 }  // namespace
@@ -140,16 +154,25 @@ float MotionField::at_y(float x, float y) const {
     return (v(x0, y0) * (1 - fx) + v(x1, y0) * fx) * (1 - fy) + (v(x0, y1) * (1 - fx) + v(x1, y1) * fx) * fy;
 }
 
-MotionField estimate_motion(const YuvFrame& cur, const YuvFrame& ref, const MotionCleanOptions& o) {
+// Full resolution borrows the frame. The smaller levels belong to this pyramid.
+struct MotionPyramid {
+    std::vector<float> mid, small;
+    Plane base, half_size, quarter;
+    explicit MotionPyramid(const YuvFrame& frame)
+        : base(luma_plane(frame)), half_size(half(base, mid)), quarter(half(half_size, small)) {}
+    MotionPyramid(const MotionPyramid&) = delete;
+    MotionPyramid& operator=(const MotionPyramid&) = delete;
+};
+
+static MotionField match_pyramids(const MotionPyramid& current, const MotionPyramid& other, const MotionCleanOptions& o) {
     MotionField f;
     const int step = std::max(4, o.step), block = std::max(step, o.block);
     f.step = step;
-    f.cols = std::max(1, (cur.width + step - 1) / step), f.rows = std::max(1, (cur.height + step - 1) / step);
+    f.cols = std::max(1, (current.base.w + step - 1) / step), f.rows = std::max(1, (current.base.h + step - 1) / step);
     f.dx.assign(std::size_t(f.cols) * f.rows, 0.f);
     f.dy.assign(f.dx.size(), 0.f);
-    if (cur.width != ref.width || cur.height != ref.height || cur.width < 16 || cur.height < 16) return f;
-    const Plane c0 = luma_plane(cur), r0 = luma_plane(ref);
-    const Plane c1 = half(c0), r1 = half(r0), c2 = half(c1), r2 = half(r1);
+    const Plane c0=current.base, c1=current.half_size, c2=current.quarter;
+    const Plane r0=other.base, r1=other.half_size, r2=other.quarter;
     const std::size_t n = f.dx.size();
     std::vector<float> cost(n, 0.f);
     const float inf = std::numeric_limits<float>::max();
@@ -223,6 +246,19 @@ MotionField estimate_motion(const YuvFrame& cur, const YuvFrame& ref, const Moti
     return f;
 }
 
+MotionField estimate_motion(const YuvFrame& cur, const YuvFrame& ref, const MotionCleanOptions& o) {
+    if (cur.width != ref.width || cur.height != ref.height || cur.width < 16 || cur.height < 16) {
+        MotionField f;
+        f.step = std::max(4, o.step);
+        f.cols = std::max(1, (cur.width + f.step - 1) / f.step);
+        f.rows = std::max(1, (cur.height + f.step - 1) / f.step);
+        f.dx.assign(std::size_t(f.cols) * f.rows, 0.f);
+        f.dy.assign(f.dx.size(), 0.f);
+        return f;
+    }
+    return match_pyramids(MotionPyramid(cur), MotionPyramid(ref), o);
+}
+
 YuvFrame motion_clean_frame(const YuvFrame& cur, const std::vector<const YuvFrame*>& neighbours, const MotionCleanOptions& o) {
     YuvFrame out = cur;
     const int w = cur.width, h = cur.height, cw = cur.cw, ch = cur.ch;
@@ -232,13 +268,14 @@ YuvFrame motion_clean_frame(const YuvFrame& cur, const std::vector<const YuvFram
     std::vector<float> au(cur.u.size()), av(cur.v.size()), wc(cur.u.size(), o.self_weight);
     for (std::size_t i = 0; i < ay.size(); ++i) ay[i] = cur.y[i] * o.self_weight;
     for (std::size_t i = 0; i < au.size(); ++i) au[i] = cur.u[i] * o.self_weight, av[i] = cur.v[i] * o.self_weight;
-    const Plane ry0 = luma_plane(cur);
+    const MotionPyramid current(cur);
+    std::vector<float> scratch(std::max(cur.y.size(), cur.u.size()));
     std::vector<float> warped(cur.y.size()), diff(cur.y.size());
     std::vector<float> wu(cur.u.size()), wv(cur.v.size()), cd(cur.u.size()), cwt(cur.u.size());
     const float inv_s2 = 1.f / (o.sigma * o.sigma), inv_cs2 = 1.f / (o.chroma_sigma * o.chroma_sigma);
     for (const YuvFrame* nb : neighbours) {
         if (!nb || nb->width != w || nb->height != h || nb->cw != cw || nb->ch != ch) continue;
-        const MotionField mf = estimate_motion(cur, *nb, o);
+        const MotionField mf = match_pyramids(current, MotionPyramid(*nb), o);
         const Plane ny = luma_plane(*nb);
         Plane nu, nv;
         nu.w = nv.w = cw, nu.h = nv.h = ch, nu.p = nb->u, nv.p = nb->v;
@@ -253,7 +290,7 @@ YuvFrame motion_clean_frame(const YuvFrame& cur, const std::vector<const YuvFram
                     diff[i] = std::fabs(warped[i] - cur.y[i]);
                 }
         });
-        box_mean(diff, w, h, 2);
+        box_mean(diff, w, h, 2, scratch);
         detail::parallel_chunks(std::size_t(h), detail::worker_count(cur.y.size()), [&](int, std::size_t y0, std::size_t y1) {
             for (std::size_t y = y0; y < y1; ++y)
                 for (int x = 0; x < w; ++x) {
@@ -283,7 +320,7 @@ YuvFrame motion_clean_frame(const YuvFrame& cur, const std::vector<const YuvFram
                     cwt[i] = lw / float(sx * sy);
                 }
         });
-        box_mean(cd, cw, ch, 1);
+        box_mean(cd, cw, ch, 1, scratch);
         for (std::size_t i = 0; i < cd.size(); ++i) {
             const float k = cwt[i] * std::exp(-cd[i] * cd[i] * inv_cs2);
             au[i] += k * wu[i], av[i] += k * wv[i], wc[i] += k;

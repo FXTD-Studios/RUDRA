@@ -71,6 +71,8 @@ struct AcesLogOptions {
     std::string prores;              // "", "4444xq", "4444" or "422hq"
     bool mov16 = false;              // uncompressed 16-bit RGB QuickTime
     bool hevc10 = false;             // HDR10 HEVC Main 10 (.mp4), PQ only
+    std::filesystem::path audio_source;  // single continuous movie, at source rate
+    int audio_first = 0;
     bool flat = false;               // TIFF / DPX beside the EXRs in the output folder, not in sub-folders
     bool encoded() const { return curve.has_value() || pq; }
     bool movie() const { return !dnx.empty() || !prores.empty() || mov16 || hevc10; }

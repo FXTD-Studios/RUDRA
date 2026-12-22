@@ -42,6 +42,7 @@
 #include <QGridLayout>
 #include <QKeySequence>
 #include <QLabel>
+#include <QCursor>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QDirIterator>
@@ -71,6 +72,8 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QMouseEvent>
+#include <QStyleOptionSlider>
 #include <QToolButton>
 #include <QMenu>
 #include <QTimer>
@@ -1249,15 +1252,6 @@ void MainWindow::rescan_models() {
                 .arg(retired_.size() == 1 ? "" : "s")
                 .arg(from_path(retired_.front().filename())));
     }
-    // 1.5 (row 54): AI fill v3, which an older RUDRA downloaded, is not used any more: said once.
-    if (!genfill_v3_logged_) {
-        if (const QString v3 = retired_genfill_v3_folder(default_download_root()); !v3.isEmpty()) {
-            genfill_v3_logged_ = true;
-            log(QStringLiteral("AI fill v3 in %1 is not used any more: it was retired in 1.5, and AI fill v5 is the one AI fill. "
-                               "The folder can be deleted.")
-                    .arg(QDir::toNativeSeparators(v3)));
-        }
-    }
     have_aces_package_.reset();
 }
 
@@ -1462,6 +1456,7 @@ void MainWindow::boot() {
 }
 
 void MainWindow::open_source(const QString& preset, bool folder) {
+    if (region_pick_armed_) arm_region_pick(false);
 // The still decode is all a shot needs (the frames go to the engine); a
 // window without the viewer opens them as well, for the tests.
 #ifdef RUDRA_HAVE_STILL_DECODE
@@ -1749,19 +1744,19 @@ void MainWindow::toggle_play() {
         if (aces_playing_) {
             aces_playing_ = false;
             btn_play_->set_glyph(IconButton::Glyph::Play);
+            aces_request(current_);   // replace the proxy with the paused full-resolution frame
             return;
         }
         if (frames_.size() < 2) return;
-        // Every frame cached with what the screen shows: real time at the shot's rate (28 Oct 2026 review).
-        // 1.5: cached in RAM or on disk (the disk cache streams ahead of the playhead).
+        // Play a prepared prefix immediately, even if the rest is still cold.
         aces_cache_fresh();
-        if (aces_cached_frames() == int(frames_.size())) {
+        if (aces_frame_ready((current_ + 1) % int(frames_.size()))) {
             const double fps = shot_video_ && shot_video_->fps && *shot_video_->fps > 0 ? *shot_video_->fps : deliver_.fps;
             if (!aces_rt_timer_) {
                 aces_rt_timer_ = new QTimer(this);
                 aces_rt_timer_->setTimerType(Qt::PreciseTimer);
                 connect(aces_rt_timer_, &QTimer::timeout, this, [this] {
-                    if (!aces_routed() || aces_cached_frames() != int(frames_.size())) {
+                    if (!aces_routed() || frames_.empty() || aces_cache_.size() != frames_.size() || aces_cache_key_ != aces_cache_key()) {
                         aces_rt_stop();
                         return;
                     }
@@ -1772,6 +1767,23 @@ void MainWindow::toggle_play() {
                     const int due = (aces_rt_from_ + int(el * aces_rt_timer_fps_)) % n;
                     aces_stream_ahead(due);   // 1.5: from disk into RAM, ahead of the playhead
                     if (due == current_) return;
+                    // A late timer may skip a frame on a warm pass. Never skip over
+                    // an unprepared gap, or the cache could stay incomplete forever.
+                    int missing = -1;
+                    const int distance = (due - current_ + n) % n;
+                    for (int d = 1; d <= distance; ++d) {
+                        const int candidate = (current_ + d) % n;
+                        if (!aces_frame_ready(candidate)) { missing = candidate; break; }
+                    }
+                    if (missing >= 0) {
+                        // The prepared run ended. Resume inference at the first missing frame.
+                        aces_rt_timer_->stop();
+                        aces_rt_playing_ = false;
+                        aces_playing_ = true;
+                        ++scope_epoch_;
+                        aces_request(missing);
+                        return;
+                    }
                     if (!aces_cache_[std::size_t(due)]) {   // still on its way from disk: hold here, the clock from it
                         ++aces_rt_waits_;
                         aces_rt_from_ = due;
@@ -1847,8 +1859,7 @@ void MainWindow::toggle_play() {
         }
         aces_playing_ = true;
         btn_play_->set_glyph(IconButton::Glyph::Pause);
-        statusBar()->showMessage(QStringLiteral("Playback is being prepared: %1 of %2 frames. Play is real time once all are ready "
-                                                "(meanwhile it plays as frames render).").arg(aces_cached_frames()).arg(frames_.size()), 8000);
+        statusBar()->showMessage(tr("Preparing learned playback"), 3000);
         log(QStringLiteral("playing through the learned ACES model as frames render, caching them: play again for real time"));
         aces_request(current_ + 1 < int(frames_.size()) ? current_ + 1 : 0);
         return;
@@ -2391,6 +2402,8 @@ void MainWindow::sync_ui() {
     preserve_->set_hint(g.preserve ? "do-no-harm" : "raw prediction");
     {   // the reconstruction region (spec rev 2)
         const ReconstructionRegion& rg = g.region;
+        if (!rg.enabled && region_pick_armed_) arm_region_pick(false);
+        region_hist_->set_range(rg);
         region_on_->set_on(rg.enabled);
         region_on_->set_hint(!rg.enabled ? "off" : rg.band ? "band" : "highlights + shadows");
         region_box_->setVisible(rg.enabled);
@@ -2444,7 +2457,8 @@ void MainWindow::sync_ui() {
     // 1.5 final (approved mockup p18): on Simple's Look, and with Picture only, they float over the picture.
     const QString shown = shown_tab();
     const bool dock = scopes_wanted();
-    scopes_dock_->setVisible(dock && !scopes_float());
+    scopes_dock_->setVisible(!studio_preview_ && dock && !scopes_float());
+    if (preview_scopes_) preview_scopes_->setVisible(studio_preview_ && dock && !scopes_float());
     place_scope_float();
     if (scopes_btn_) scopes_btn_->setChecked(dock);
     i_media_->set_on(session_.rail_left);
@@ -2502,6 +2516,7 @@ void MainWindow::sync_ui() {
 }
 
 void MainWindow::keyPressEvent(QKeyEvent* e) {
+    if (region_pick_armed_ && e->key()==Qt::Key_Escape) { arm_region_pick(false); return; }
     // 1.5 final (6 Dec 2026): in Picture only, Esc closes the open widgets first (the rail stays).
     if (picture_only_ && e->key() == Qt::Key_Escape && !(e->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) {
         bool any = false;
@@ -2541,14 +2556,17 @@ void MainWindow::keyReleaseEvent(QKeyEvent* e) {
 }
 
 void MainWindow::set_workspace(const QString& mode) {
+    if (region_pick_armed_) arm_region_pick(false);
     workspace_ = mode == "simple" ? "simple" : "full";
     simple_scopes_.reset();
     sync_ui();
 }
 
 void MainWindow::show_tab(const QString& tab) {
+    if (region_pick_armed_ && tab!="rec") arm_region_pick(false);
     // 1.2.6: Grade is gone; its Region EV is a fold in Reconstruct, opened when "grade" is asked for.
     if (tab == "grade") {
+        if (studio_preview_ && preview_tools_) { preview_tools_->set_on("light"); sync_preview_inspector(); }
         if (auto* f = findChild<QPushButton*>("recRegionEv"); f && !f->isChecked()) f->setChecked(true);
         return show_tab(QStringLiteral("rec"));
     }
@@ -2944,6 +2962,8 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
 
 void MainWindow::update_compare() {
     if (!measure_) {
+        compare_bar_->hide();
+        if (pill_wipe_) pill_wipe_->setToolTip(tr("Compare with a wipe"));
         compare_line_->setText(" ");
         compare_fit_->hide();
         return;
@@ -2969,6 +2989,9 @@ void MainWindow::update_compare() {
     compare_fit_ev_ = t.fit_peak_ev;
     compare_fit_->setText(QString::fromStdString(t.fit_label));
     compare_fit_->setVisible(t.fit_shown);
+    if (pill_wipe_) pill_wipe_->setToolTip(compare_line_->text());
+    compare_line_->setVisible(session_.view_layer == 3);
+    compare_bar_->setVisible(!picture_only_ && workspace_ != "simple" && (t.fit_shown || session_.view_layer == 3));
 }
 
 void MainWindow::update_pipe() {
@@ -3423,6 +3446,7 @@ QString media_import_filter() {
 }
 
 void MainWindow::open_paths(const QStringList& paths) {
+    if (region_pick_armed_) arm_region_pick(false);
     // 16 Nov 2026 (1.2.5): what a drop cannot open is said (log and status bar), not passed on as
     // a frame that fails later; and what a one-shot drop leaves out is said too.
     auto say = [this](const QString& s) {
@@ -3865,9 +3889,7 @@ QImage sdr_thumb(const SdrImage& sdr, int height) {
 
 void MainWindow::note_frame_in_strip(int index) {
     if (!current_frame_ || index < 0 || index >= scrub_->count()) return;
-    const QImage t = sdr_thumb(current_frame_->sdr, 88);
-    scrub_->set_thumb(index, t);
-    if (index == 0 || first_thumb_.isNull()) first_thumb_ = t;
+    if (index == 0 || first_thumb_.isNull()) first_thumb_ = sdr_thumb(current_frame_->sdr, 88);
     // 1.2.6: the Media panel's picture: the first frame of a folder or movie, each still its own
     if (media_panel_ && (index == 0 || shot_kind_ == "files")) media_panel_->set_thumb(current_media_path(), sdr_thumb(current_frame_->sdr, 176));
     if (index == 0 || scrub_->count() == 1) refresh_library();   // the shot row's picture
@@ -4007,12 +4029,13 @@ void MainWindow::update_badges() {
         const bool scene = aces_routed() && aces_monitor_ == "scene";
         cll->setText((scene ? QStringLiteral("Scene peak ") : QStringLiteral("MaxCLL ")) +
                      QLocale(QLocale::English).toString(qlonglong(std::lround(maxcll))) +
-                     (scene ? QStringLiteral(" nits") : clipped ? QStringLiteral(" · clipped on screen") : QString()));
+                     (scene ? QStringLiteral(" nits") : clipped ? QStringLiteral(" · clipped") : QString()));
         cll->setToolTip(scene ? QStringLiteral("Scene-linear peak (diffuse white = 203 nits), before the HDR output transform. "
                                                "The render's HDR10 MaxCLL/MaxFALL is measured on its PQ output (Queue, provenance).")
-                              : QString());
+                              : clipped ? tr("Clipped on screen. The frame peak exceeds the display setting.") : QString());
     } else {
         cll->setText(QStringLiteral("MaxCLL —"));
+        cll->setToolTip({});
     }
 }
 
@@ -4024,19 +4047,169 @@ bool MainWindow::scopes_float() const {
     return picture_only_ || (workspace_ == "simple" && shown_tab() == "rec");
 }
 
+// A separate tool surface sits over the native swapchain without changing its aspect or size.
+void MainWindow::fullscreen_transport(bool on) {
+    if (!on) {
+        if (fullscreen_hud_) {
+            if (scrubbing_ && scrub_->released) scrub_->released();
+            fullscreen_hud_->hide();
+            fullscreen_hud_->deleteLater();
+            fullscreen_hud_ = nullptr;
+        }
+        return;
+    }
+    if (fullscreen_hud_) return;
+    auto* hud = new QWidget(this, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
+    fullscreen_hud_ = hud;
+    hud->setObjectName("playbackHud");
+    hud->setAttribute(Qt::WA_ShowWithoutActivating);
+    hud->setAttribute(Qt::WA_TranslucentBackground);
+    auto* wrap = new QVBoxLayout(hud);
+    wrap->setContentsMargins(0,0,0,0);
+    auto* card = new QWidget(hud);
+    card->setObjectName("playbackGlass");
+    card->setAttribute(Qt::WA_StyledBackground);
+    wrap->addWidget(card);
+    hud->setStyleSheet(QStringLiteral(R"QSS(
+        QWidget#playbackGlass { background:rgba(32,33,37,232); border:1px solid rgba(255,255,255,49); border-radius:19px; }
+        QWidget#playbackGlass QLabel { background:transparent; color:#e3e4e9; font-size:12px; }
+        QWidget#playbackGlass QPushButton { background:transparent; border:none; border-radius:15px; color:white; font-family:"Segoe UI Symbol"; font-size:17px; padding:0; }
+        QWidget#playbackGlass QPushButton:hover { background:rgba(255,255,255,36); }
+        QWidget#playbackGlass QPushButton#hudPlay { font-size:22px; }
+    )QSS"));
+    auto* col = new QVBoxLayout(card);
+    col->setContentsMargins(20,8,20,10);
+    col->setSpacing(2);
+    auto* buttons = new QHBoxLayout;
+    col->addLayout(buttons);
+    auto make = [&](const char* name, const QString& text, const QString& help) {
+        auto* b=new QPushButton(text,card);
+        b->setObjectName(name);
+        b->setFixedSize(38,34);
+        b->setFocusPolicy(Qt::NoFocus);
+        b->setToolTip(help);
+        b->setAccessibleName(help);
+        buttons->addWidget(b);
+        return b;
+    };
+    buttons->addSpacing(38);
+    buttons->addStretch();
+    auto* prev=make("hudPrev",QStringLiteral("\u2758\u25c0"),tr("Previous frame"));
+    auto* play=make("hudPlay",QStringLiteral("\u25b6"),tr("Play"));
+    auto* next=make("hudNext",QStringLiteral("\u25b6\u2758"),tr("Next frame"));
+    buttons->addStretch();
+    auto* leave=make("hudExit",QStringLiteral("\u2922"),tr("Exit full screen (Esc)"));
+    connect(prev,&QPushButton::clicked,btn_prev_,&QAbstractButton::click);
+    connect(play,&QPushButton::clicked,btn_play_,&QAbstractButton::click);
+    connect(next,&QPushButton::clicked,btn_next_,&QAbstractButton::click);
+    connect(leave,&QPushButton::clicked,this,[this]{set_picture_only(false);});
+    auto* row=new QHBoxLayout;
+    col->addLayout(row);
+    auto* elapsed=new QLabel(card);
+    auto* total=new QLabel(card);
+    class MovieSeek final : public QSlider {
+    public:
+        explicit MovieSeek(QWidget* parent) : QSlider(Qt::Horizontal,parent) {}
+    protected:
+        void mousePressEvent(QMouseEvent* e) override {
+            if (e->button()!=Qt::LeftButton) return;
+            setSliderDown(true);
+            seek_at(e);
+        }
+        void mouseMoveEvent(QMouseEvent* e) override { if(isSliderDown()) seek_at(e); }
+        void mouseReleaseEvent(QMouseEvent* e) override {
+            if (e->button()==Qt::LeftButton) { seek_at(e); setSliderDown(false); }
+        }
+    private:
+        void seek_at(QMouseEvent* e) {
+            QStyleOptionSlider opt;
+            initStyleOption(&opt);
+            const int handle=style()->subControlRect(QStyle::CC_Slider,&opt,QStyle::SC_SliderHandle,this).width();
+            setValue(QStyle::sliderValueFromPosition(minimum(),maximum(),
+                int(e->position().x())-handle/2,std::max(1,width()-handle),opt.upsideDown));
+            e->accept();
+        }
+    };
+    auto* seek=new MovieSeek(card);
+    seek->setObjectName("hudSeek");
+    seek->setAccessibleName(tr("Seek"));
+    seek->setFocusPolicy(Qt::NoFocus);
+    row->setSpacing(12);
+    row->addWidget(elapsed);
+    row->addWidget(seek,1);
+    row->addWidget(total);
+    connect(seek,&QSlider::valueChanged,hud,[this,seek](int i){
+        if (seek->maximum()>0 && scrub_->seek) scrub_->seek(double(i)/seek->maximum());
+        if (!seek->isSliderDown() && scrub_->released) scrub_->released();
+    });
+    connect(seek,&QSlider::sliderReleased,hud,[this]{if(scrub_->released) scrub_->released();});
+    auto* timer=new QTimer(hud);
+    auto tick=[this,hud,elapsed,total,seek,play,prev,next,last=QCursor::pos(),idle=0]() mutable {
+        if (fullscreen_hud_!=hud || !picture_only_ || !isVisible() || isMinimized() ||
+            !viewer_stack_->isVisible() || !QGuiApplication::focusWindow()) {
+            hud->hide();
+            return;
+        }
+        const QPoint pos=QCursor::pos();
+        if (pos!=last || seek->isSliderDown() || (hud->isVisible() && hud->geometry().contains(pos))) idle=0;
+        else idle=std::min(2400,idle+50);
+        last=pos;
+        if(idle>=2200) { if(hud->isVisible()) hud->hide(); return; }
+        const int width=std::min(600,viewer_stack_->width()-36);
+        if (width<300) {hud->hide(); return;}
+        const QPoint at=viewer_stack_->mapToGlobal(QPoint((viewer_stack_->width()-width)/2,viewer_stack_->height()-116));
+        hud->setGeometry(QRect(at,QSize(width,82)));
+        const int end=std::max(0,int(frames_.size())-1);
+        const int index=std::clamp(int(current_),0,end);
+        const double rate=std::max(1.,double(play_fps()));
+        auto clockText=[rate](int frame) {
+            const int seconds=int(frame/rate);
+            return QStringLiteral("%1:%2").arg(seconds/60,2,10,QChar('0')).arg(seconds%60,2,10,QChar('0'));
+        };
+        elapsed->setText(clockText(index));
+        total->setText(clockText(int(frames_.size())));
+        { QSignalBlocker block(seek); seek->setRange(0,end); if(!seek->isSliderDown()) seek->setValue(index); }
+        const bool running=playing() || aces_realtime_playing();
+        play->setText(running?QStringLiteral("\u2759\u2759"):QStringLiteral("\u25b6"));
+        play->setAccessibleName(running?tr("Pause"):tr("Play"));
+        play->setToolTip(play->accessibleName());
+        prev->setEnabled(index>0);
+        next->setEnabled(index<end);
+        seek->setEnabled(end>0);
+        play->setEnabled(end>0);
+        hud->setWindowOpacity(std::min(1.,(2200-idle)/250.));
+        if(!hud->isVisible()) {hud->show(); hud->raise();}
+    };
+    connect(timer,&QTimer::timeout,hud,tick);
+    timer->start(50);
+}
+
 void MainWindow::set_picture_only(bool on) {
+    if (region_pick_armed_) arm_region_pick(false);
     if (on == picture_only_) return;
     picture_only_ = on;
     // 15 Dec 2026 (approved Flame-style full screen): the picture fills the screen. The title bar and its controls
     // go; the timeline floats as a card (sync_simple). Tab, Esc or the rail's Panels button bring the window back.
     if (QWidget* bar = findChild<QWidget*>("toolbar")) bar->setVisible(!on);
     if (on) {
+        restore_log_=!log_panel_->isHidden();
+        restore_status_=!statusBar()->isHidden();
+        restore_menu_=!menuBar()->isHidden();
+        log_panel_->hide();
+        statusBar()->hide();
+        menuBar()->hide();
         picture_only_was_max_ = isMaximized();
         showFullScreen();
     } else if (isFullScreen()) {
         if (picture_only_was_max_) showMaximized();
         else showNormal();
     }
+    if (!on) {
+        log_panel_->setVisible(restore_log_);
+        statusBar()->setVisible(restore_status_);
+        menuBar()->setVisible(restore_menu_);
+    }
+    fullscreen_transport(on);
     sync_simple();
     dock_picture_widgets(on);   // the panels' cards into the floating widgets, or back home
     sync_ui();
@@ -4337,14 +4510,15 @@ std::optional<float> MainWindow::region_luma_at(double x, double y) const {
     for (int yy = std::max(0, cy - 2); yy <= std::min(h - 1, cy + 2); ++yy)
         for (int xx = std::max(0, cx - 2); xx <= std::min(w - 1, cx + 2); ++xx) {
             const std::size_t i = std::size_t(yy) * std::size_t(w) + std::size_t(xx);
-            sum += 0.2126 * b.plane(0)[i] + 0.7152 * b.plane(1)[i] + 0.0722 * b.plane(2)[i];
+            auto code=[&](int channel){ return std::clamp(b.plane(channel)[i],0.f,1.f); };
+            sum += 0.2126f*code(0) + 0.7152f*code(1) + 0.0722f*code(2);
             ++n;
         }
     return float(std::clamp(sum / std::max(n, 1), 0.0, 1.0));
 }
 
 void MainWindow::arm_region_pick(bool on) {
-    on = on && region_sdr();
+    on = on && session_.grade.region.enabled && region_sdr();
     if (on) {
         arm_mask(-1);          // one pointer mode at a time
         arm_calibration(-1);
@@ -4360,6 +4534,7 @@ void MainWindow::arm_region_pick(bool on) {
 }
 
 void MainWindow::region_picked(double x, double y) {
+    if (!region_pick_armed_ || !session_.grade.region.enabled) return;
     arm_region_pick(false);
     const auto luma = region_luma_at(x, y);   // Rec.709 luma, as the region reads it (PR #109 review)
     if (!luma) return;
@@ -4792,6 +4967,7 @@ bool MainWindow::drop_media(const QStringList& clips, QPoint at) {
 }
 
 void MainWindow::open_media_list(const QStringList& paths) {
+    if (region_pick_armed_) arm_region_pick(false);
     QStringList there;
     for (const QString& p : paths)
         if (QFileInfo::exists(p)) there << p;

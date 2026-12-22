@@ -21,6 +21,12 @@
 #include <QFile>
 #include <QLockFile>
 #include <QPixmap>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QPainter>
+#ifdef RUDRA_APP_VIEWER
+#include "rudra/render/viewer_window.hpp"
+#endif
 #include <QSettings>
 #include <QStandardPaths>
 #include <QSysInfo>
@@ -52,8 +58,20 @@ int main(int argc, char** argv) {
         rudra::app::ignore_foreign_qt_environment(rudra::app::shipped_platforms_dir(rudra::app::executable_dir()));
     QApplication app(argc, argv);
     rudra::app::keep_c_numbers();   // before anything formats or parses a number (startup.hpp)
-    QApplication::setApplicationName("RUDRA");
-    QApplication::setOrganizationName("FXTD Studios");
+    QApplication::setApplicationName("RUDRA Studio Preview");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       QCoreApplication::applicationDirPath() + "/PreviewSettings");
+    QApplication::setOrganizationName("FXTD Studios Preview");
+    QSettings preview;
+    if (!preview.contains("preview/initialized")) {
+        preview.setValue("preview/initialized", true);
+        preview.setValue("firstRun/done", true);
+        preview.setValue("window/workspace", "full");
+        preview.setValue("window/scopes", true);
+        preview.setValue("ui/splash", false);
+        preview.setValue("updates/auto", false);
+    }
 #ifdef RUDRA_VERSION_LABEL
     QApplication::setApplicationVersion(QStringLiteral(RUDRA_VERSION_LABEL));
 #endif
@@ -166,6 +184,8 @@ int main(int argc, char** argv) {
         QSettings().clear();
         QSettings().setValue("firstRun/done", true);
         rudra::app::MainWindow w;
+        w.apply_studio_style();
+        w.set_workspace("full");
         w.show();
         return rudra::app::run_view_check(w, va);
     }
@@ -249,6 +269,7 @@ int main(int argc, char** argv) {
     w.restore_settings();   // the window, rails, tab, container and Render fields of the last run
     // 1.5 row 60 (8 Dec 2026): the start no longer turns the v4 region fill on where its LoRA is found and says
     // "switches to v3": v3 is retired and the region fill (v5) is the one AI fill whatever is installed.
+    w.apply_studio_style();
     w.open_compare_view();  // SDR | RUDRA wipe at 1 000 nits; a project below sets its own peak
     // 12 Nov 2026: the technical readouts are off until asked for (View > Technical details)
     w.set_details(QSettings().value("ui/details", false).toBool());
@@ -300,7 +321,7 @@ int main(int argc, char** argv) {
     if (dialog.startsWith("livescan")) QSettings().setValue(QStringLiteral("pixelScan/live"), true);
     if (!grab_source.isEmpty()) w.open_source(grab_source);
     // The learned ACES 2.0 model loads in the background (Deliver > Learned ACES 2.0 master…).
-    if (grab_to.isEmpty()) w.preload_aces_engine();
+    if (grab_to.isEmpty() || dialog=="fullCheck") w.preload_aces_engine();
     if (splash) {
         step(QStringLiteral("Ready"), 1.0);
         splash->finish(&w);
@@ -328,6 +349,108 @@ int main(int argc, char** argv) {
     }
     if (!grab_to.isEmpty()) {
         QTimer::singleShot(grab_delay, &w, [&w, grab_to, dialog] {
+#ifdef RUDRA_APP_VIEWER
+            if (dialog.startsWith("studio-") && w.viewer()) {
+                auto* v = w.viewer();
+                auto* host = w.findChild<QWidget*>("viewerHost");
+                if (!host || !host->isVisible()) { QApplication::exit(7); return; }
+                const auto group = dialog.mid(7);
+                if (group=="range") {
+                    auto region=w.session().grade.region;
+                    region.enabled=true;
+                    region.band=true;
+                    w.session().region_input(region);
+                    QTimer::singleShot(200,&w,[&w]{
+                        auto* area=w.findChild<QScrollArea*>("railscroll");
+                        auto* box=w.findChild<QWidget*>("regionBox");
+                        if(area && box) area->verticalScrollBar()->setValue(box->mapTo(area->widget(),QPoint()).y()-58);
+                    });
+                } else if (group!="view") {
+                    auto* seg=w.findChild<QWidget*>(group=="Destination" || group=="Options" ? "studioDelivery" : "previewTools");
+                    bool hit=false;
+                    if (seg) for (auto* b:seg->findChildren<QPushButton*>())
+                        if (b->text()==group && b->isVisible()) { b->click(); hit=b->isChecked(); break; }
+                    if (!hit) { QApplication::exit(8); return; }
+                }
+                QTimer::singleShot(11000,&w,[]{ QApplication::exit(9); });
+                QTimer::singleShot(500,&w,[&w,v,host,grab_to]{
+                    v->grab([&w,host,grab_to](const rudra::ViewerWindow::Grab& g) {
+                        if (g.width<1 || g.height<1 || g.bytes.size()!=size_t(g.width)*g.height*4 ||
+                            (g.format!="RGBA8" && g.format!="BGRA8")) { QApplication::exit(10); return; }
+                        const QImage frame=QImage(g.bytes.data(),g.width,g.height,
+                            g.format=="RGBA8" ? QImage::Format_RGBX8888 : QImage::Format_RGB32).copy();
+                        QTimer::singleShot(0,&w,[&w,host,grab_to,frame] {
+                            auto window=w.grab();
+                            QPainter paint(&window);
+                            paint.drawImage(QRect(host->mapTo(&w,QPoint()),host->size()),frame);
+                            paint.end();
+                            QApplication::exit(window.save(grab_to) ? 0 : 11);
+                        });
+                    });
+                });
+                return;
+            }
+#endif
+            if (dialog=="fullCheck") {
+                w.set_picture_only(true);
+                QTimer::singleShot(850,&w,[&w,grab_to]{
+                    int code=0;
+                    for (auto id : {"float_look", "float_ai", "widgetRail"})
+                        if (auto* panel=w.findChild<QWidget*>(id); panel && panel->isVisible())
+                            panel->grab().save(grab_to+"."+id+".png");
+                    auto* hud=w.findChild<QWidget*>("playbackHud");
+                    auto* view=w.findChild<QWidget*>("viewerHost");
+                    if(!hud || !hud->isVisible()) code|=1;
+                    else hud->grab().save(grab_to);
+                    QFile f(grab_to+".txt"); f.open(QIODevice::WriteOnly);
+                    for(auto id:{"toolbar","viewerTools","studioViewerHeader","viewerPillRow","compareBar","transport","railRight","railLeft","pipe","viewerHost","playbackHud"}) {
+                        if(auto* v=w.findChild<QWidget*>(id);v && v->isVisible()) {
+                            f.write(QString("%1 %2 x %3\n").arg(id).arg(v->width()).arg(v->height()).toUtf8());
+                            if(v!=view && v!=hud) code|=2;
+                        }
+                    }
+                    f.write(QString("Window %1 x %2\n").arg(w.width()).arg(w.height()).toUtf8());
+                    if(!view || view->size()!=w.size()) code|=4;
+                    if(hud) hud->findChild<QPushButton*>("hudNext")->click();
+                    QTimer::singleShot(3000,&w,[&w,hud,code]() mutable {
+                        if(hud && hud->isVisible()) code|=8;
+                        if(w.current_index()!=1) code|=16;
+                        w.set_picture_only(false);
+                        QTimer::singleShot(450,&w,[&w,code]{
+                            QApplication::exit(code | (w.findChild<QWidget*>("transport")->isVisible()?0:32));
+                        });
+                    });
+                });
+                return;
+            }
+            if (dialog=="studioCheck") {
+                auto click=[&](const char* id, const char* text) {
+                    auto* seg=w.findChild<QWidget*>(id);
+                    if (!seg) return false;
+                    for (auto* b:seg->findChildren<QPushButton*>())
+                        if (b->text()==text && b->isVisible()) {
+                            b->click();
+                            return b->isChecked();
+                        }
+                    return false;
+                };
+                auto visible=[&](const char* id) {
+                    auto* item=w.findChild<QWidget*>(id);
+                    return item && item->isVisible();
+                };
+                bool ok=click("previewTools","Repair") && visible("recHealthCard")
+                    && click("previewTools","Glass") && visible("recReflectionCard")
+                    && click("previewTools","Source") && visible("recSourceCard")
+                    && click("previewTools","Light") && visible("recReconCard");
+                int code=ok && visible("previewTools") && visible("studioScopes") ? 0 : 1;
+                if (!visible("btnNext") || !visible("timelineZoom")) code+=8;
+                if (w.presented_index()<0) code+=16;
+                QTimer::singleShot(1400,&w,[&w,grab_to,code] {
+                    w.grab().save(grab_to);
+                    QApplication::exit(code);
+                });
+                return;
+            }
             // 1.5 final: the dead pixel page once the finder is done (deadpixels), or with the fix on (deadpixels-fixed);
             // the pixel check after a clean, Before | After (pixelscan-clean). Each waits up to two minutes.
             // pixelscan-auto-during: Check compression while the automatic clean runs; pixelscan-auto-after: once the

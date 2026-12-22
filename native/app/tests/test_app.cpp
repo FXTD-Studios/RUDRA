@@ -3768,10 +3768,10 @@ TEST(AppTimeline, SimpleKeepsTheShortTimeline) {
     EXPECT_TRUE(bar->compact());
     EXPECT_FALSE(win.shown(win.get("timelineKey")));
     EXPECT_FALSE(win.shown(win.get("timelineMarkIn")));
-    EXPECT_EQ(win.box(win.get("transport"))[3], 128);
+    EXPECT_EQ(win.box(win.get("transport"))[3], 68);
     w.set_workspace("full");
     EXPECT_FALSE(bar->compact());
-    EXPECT_EQ(win.box(win.get("transport"))[3], 88);   // 1.5 final, second audit: one row (was 160, 240)
+    EXPECT_EQ(win.box(win.get("transport"))[3], 68);   // 1.5 final, second audit: one row (was 160, 240)
     QSettings().clear();
 }
 
@@ -7270,15 +7270,13 @@ for line in sys.stdin:
             if (p.value("max_side", 0) == 640) return true;
         return false;
     }));
-    // Review 28 Oct: the plays fill a cache; with every frame in, play is real time from it.
+    // Playback can already be clocked when the last gap is filled. Pressing
+    // Play again in that state would pause the cached run.
     ASSERT_TRUE(wait_for([&] { return !w.aces_playing(); }));
-    if (w.aces_cached_frames() < 3) {
-        w.run("play");
-        ASSERT_TRUE(wait_for([&] { return !w.aces_playing(); }));
-    }
-    EXPECT_EQ(w.aces_cached_frames(), 3);
+    if (w.aces_cached_frames() < 3 && !w.aces_realtime_playing()) w.run("play");
+    ASSERT_TRUE(wait_for([&] { return w.aces_cached_frames() == 3 && !w.aces_playing(); }));
     const auto asked = previews().size();
-    w.run("play");
+    if (!w.aces_realtime_playing()) w.run("play");
     EXPECT_TRUE(w.aces_realtime_playing());
     QTest::qWait(150);
     EXPECT_EQ(previews().size(), asked);   // nothing asked of the model while it plays from the cache
@@ -8091,7 +8089,7 @@ TEST(AppLayout, PictureOnlyHidesThePanelsAndTabTogglesIt) {
     auto* hints = w.findChild<QLabel*>("timelineHints");
     ASSERT_NE(hints, nullptr);
     EXPECT_TRUE(hints->isVisible());
-    EXPECT_EQ(hints->text(), QStringLiteral("Space play \u00b7 Tab picture only \u00b7 S scopes \u00b7 \u2190 \u2192 a frame"));
+    EXPECT_EQ(hints->text(), QStringLiteral("Space play \u00b7 Tab full screen \u00b7 S scopes \u00b7 \u2190 \u2192 a frame"));
     QSettings().clear();
 }
 
@@ -8804,6 +8802,102 @@ TEST(GenFill, PromptStrengthDetailAndRegionReachTheFill) {
 
 // RUDRA 1.1, the workflow gaps (5 Nov 2026): the AI fill on the analytic route, the four analytic
 // containers, and the region's histogram and viewer switch on the Reconstruct card.
+TEST(AppRegion, AnalyticRangeExportOnFootage) {
+    const auto input=qEnvironmentVariable("RUDRA_RANGE_TEST_FRAME");
+    if(input.isEmpty()) GTEST_SKIP() << "Set RUDRA_RANGE_TEST_FRAME to a decoded SDR still";
+    auto still=decode_sdr_file(std::filesystem::path(input.toStdU16String()));
+    ASSERT_TRUE(still) << still.error().message;
+    const auto dir=fresh_dir("studio-range-export");
+    std::filesystem::create_directories(dir);
+    for (int mode=0;mode<3;++mode) {
+        MasterRequest q;
+        q.analytic=true;
+        q.container="rec709";
+        q.exr_half=false;
+        q.brackets=true;
+        q.region.enabled=mode>0;
+        q.region.band=mode==2;
+        const std::string name="range"+std::to_string(mode);
+        const auto& sdr=still->rgb;
+        const auto result=publish_master(sdr,still->bits,analytic_fields_for(sdr,q),FrameScalars{},kAnalyticConstants,q,dir/(name+".exr"));
+        ASSERT_TRUE(result)<<result.error().message;
+        QFile report(QString::fromStdString((dir/(name+".json")).string()));
+        ASSERT_TRUE(report.open(QIODevice::ReadOnly));
+        const auto j=QJsonDocument::fromJson(report.readAll()).object();
+        EXPECT_EQ(j.contains("reconstruction_region"),mode>0);
+        const int delta=j["brackets"].toObject()["preview_vs_export"].toObject()["max_code_delta"].toInt(-1);
+        std::cout<<"Range mode "<<mode<<" preview vs export max code delta "<<delta<<std::endl;
+        EXPECT_EQ(delta,0);
+    }
+    std::filesystem::remove_all(dir);
+}
+
+TEST(AppRegion, StudioRangeControlsAndProject) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    w.apply_studio_style();
+    w.set_workspace("full");
+    w.resize(1280,720);
+    w.show();
+    w.set_deliver("source","analytic");
+    w.open_source(QString::fromStdString((decode_dir() / "bmp24.bmp").string()));
+    ASSERT_TRUE(wait_for([&]{return w.region_sdr()!=nullptr;}));
+    auto& session=w.session();
+    auto r=session.grade.region;
+    r.band=true;
+    r.enabled=true;
+    r.band_low=.36f;
+    r.band_high=.72f;
+    r.highlight_strength=.65f;
+    r.shadow_strength=1.3f;
+    session.region_input(r);
+    QApplication::processEvents();
+    const auto path=std::filesystem::temp_directory_path()/"studio-luma-test.rudra";
+    auto saved=parse_project(project_json(project_from_session(session),path),path);
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->grade.region,r);
+    EXPECT_EQ(w.master_request().region,r);
+    auto* low=w.findChild<QSlider*>("regionBandLow");
+    auto* high=w.findChild<QSlider*>("regionBandHigh");
+    auto* pick=w.findChild<QPushButton*>("regionPick");
+    auto* hist=w.findChild<QWidget*>("regionHistogram");
+    ASSERT_TRUE(low && high && pick && hist);
+    ASSERT_TRUE(hist->isVisible() && low->isVisible() && high->isVisible());
+    low->setValue(85);
+    EXPECT_EQ(low->value(),71);
+    EXPECT_EQ(high->value(),72);
+    session.region_input(r);
+    high->setValue(12);
+    EXPECT_EQ(low->value(),36);
+    EXPECT_EQ(high->value(),37);
+    session.region_input(r);
+    QTest::mouseClick(hist,Qt::LeftButton,Qt::NoModifier,QPoint(hist->width()/4,16));
+    EXPECT_NEAR(session.grade.region.band_low,.25f,.01);
+    EXPECT_FLOAT_EQ(session.grade.region.band_high,.72f);
+    QTest::mouseClick(hist,Qt::LeftButton,Qt::NoModifier,QPoint(9*hist->width()/10,16));
+    EXPECT_NEAR(session.grade.region.band_high,.90f,.01);
+    session.region_input(r);
+    pick->click();
+    EXPECT_TRUE(pick->text().startsWith("Click"));
+    session.set_region_enabled(false);
+    EXPECT_FALSE(pick->text().startsWith("Click"));
+    w.region_picked(2,2);
+    EXPECT_FALSE(session.grade.region.enabled);
+    EXPECT_FALSE(w.master_request().region.enabled);
+    auto off=parse_project(project_json(project_from_session(session),path),path);
+    ASSERT_TRUE(off);
+    r.enabled=false;
+    EXPECT_EQ(off->grade.region,r);
+    session.set_region_enabled(true);
+    pick->click();
+    QTest::keyClick(&w,Qt::Key_Escape);
+    EXPECT_FALSE(pick->text().startsWith("Click"));
+    pick->click();
+    w.show_tab("deliver");
+    EXPECT_FALSE(pick->text().startsWith("Click"));
+    QSettings().clear();
+}
+
 TEST(Gaps, AnalyticFillContainersAndTheRegionCard) {
     app::DeliverChoice c;
     c.output = "still";
@@ -12913,6 +13007,31 @@ TEST(CleanCompression, TheMotionCleanIsForLossyMoviesAndKeepsTheSourcesSoundTags
               app::clean_cache_dir("D:/video/01V.mp4", 0, app::ShadowClean::Standard, false));
 }
 
+TEST(CleanCompression, TimedHdMovie) {
+    const auto src=qEnvironmentVariable("RUDRA_BENCH_HD");
+    if (src.isEmpty()) GTEST_SKIP();
+    const auto ffmpeg=QStandardPaths::findExecutable("ffmpeg");
+    ASSERT_FALSE(ffmpeg.isEmpty());
+    const auto dir=fresh_dir("clean-bench");
+    std::filesystem::create_directories(dir);
+    auto out=QString::fromStdString((dir/"clean.mkv").string());
+    int seen=0;
+    QElapsedTimer t;
+    t.start();
+    const auto err=app::run_motion_clean(ffmpeg,app::clean_decode_arguments(src,2,"420"),
+        app::clean_encode_arguments(src,out,1920,1080,"60000/1001",app::ShadowClean::Standard,"420",{}),
+        1920,1080,"420",3.f,QString::fromStdString(dir.string()),[&](int n){seen=n;return true;});
+    const auto ms=t.elapsed();
+    ASSERT_TRUE(err.isEmpty())<<err.toStdString();
+    EXPECT_EQ(seen,16);
+    QProcess hash;
+    hash.start(ffmpeg,{"-v","error","-i",out,"-map","0:v:0","-f","hash","-"});
+    ASSERT_TRUE(hash.waitForFinished(60000));
+    ASSERT_EQ(hash.exitCode(),0);
+    std::cout << "HD_CLEAN " << ms << " ms " << hash.readAllStandardOutput().toStdString() << std::endl;
+    std::filesystem::remove_all(dir);
+}
+
 TEST(CleanCompression, TheMotionCleanMakesATenBitCopyWithEveryFrame) {
     const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
     if (ffmpeg.isEmpty()) GTEST_SKIP() << "no ffmpeg";
@@ -13829,7 +13948,7 @@ TEST(AppSecondAudit, TheWindowIsTheReconstructBoard) {
 
     // The strip: one row, 88 px: the timecode, Play, the filmstrip, the count.
     auto* bar = win.get("timelineBar");
-    EXPECT_EQ(win.box(win.get("transport"))[3], 88);
+    EXPECT_EQ(win.box(win.get("transport"))[3], 68);
     EXPECT_EQ(win.get("scrub")->parentWidget(), bar);
     EXPECT_TRUE(win.shown(win.get("btnPlay")));
     EXPECT_FALSE(win.shown(win.get("timelineLoop")));
@@ -13897,6 +14016,123 @@ TEST(AppSecondAudit, TheMKeyAddsToBatchInFull) {
     QSettings().clear();
     std::filesystem::remove_all(root);
 #endif
+}
+
+TEST(Colorist, ColdLearnedPlayback) {
+    const QString base = qEnvironmentVariable("RUDRA_COLD_MOVIE");
+    if (base.isEmpty()) GTEST_SKIP() << "Requires a test movie and a local ACES package";
+    QSettings().clear();
+    QSettings st;
+    st.setValue("cache/diskOn", false);
+    st.setValue("aces/prefetch", false);
+    st.setValue("firstRun/done", true);
+    st.setValue("aces/cli", qEnvironmentVariable("RUDRA_NATIVE_VIDEO"));
+    st.setValue("model/roots", QStringList{qEnvironmentVariable("RUDRA_TEST_ACES_PACKAGE")});
+    app::MainWindow w(false);
+    w.set_workspace("full");
+    w.apply_studio_style();
+    w.show();
+    w.rescan_models();
+    ASSERT_TRUE(w.have_aces_package());
+    w.preload_aces_engine();
+    auto* engine = w.aces_engine();
+    ASSERT_TRUE(wait_for([&]{return engine->state() != app::AcesEngine::State::Loading;},60000));
+    ASSERT_EQ(engine->state(), app::AcesEngine::State::Ready) << engine->status_text().toStdString();
+    if (qEnvironmentVariableIntValue("RUDRA_COLD_SIDE") == 640) w.set_playback_side(640);
+    QElapsedTimer opening;
+    opening.start();
+    w.open_source(base, true);
+    ASSERT_TRUE(wait_for([&]{ return w.frame_count() >= 18 && w.aces_shown() == 0; },60000));
+    printf("open to frame zero %lld ms\n", static_cast<long long>(opening.elapsed()));
+    ASSERT_EQ(w.aces_cached_frames(), 0);
+    QElapsedTimer timer;
+    timer.start();
+    w.run("play");
+    for (int i=1; i<=15; ++i) {
+        ASSERT_TRUE(wait_for([&]{ return w.aces_shown() >= i; },20000));
+        EXPECT_EQ(w.aces_shown(),i);
+        printf("cold %d %lld ms side %d cache %d\n", i, static_cast<long long>(timer.elapsed()), w.playback_side(), w.aces_cached_frames());
+        fflush(stdout);
+    }
+    if (w.aces_playing() || w.aces_realtime_playing()) w.run("play");
+    EXPECT_FALSE(w.aces_playing());
+    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()==15 && w.aces_preview() && w.aces_preview()->width()>w.playback_side(); },30000));
+    // Replay only the cached prefix, then cross into fresh inference.
+    w.run("first");
+    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()==0; },30000));
+    timer.restart();
+    w.run("play");
+    ASSERT_TRUE(w.aces_realtime_playing());
+    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()>0; },5000));
+    printf("prepared prefix first frame %lld ms\n", static_cast<long long>(timer.elapsed()));
+    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()>=16; },15000));
+    EXPECT_TRUE(w.aces_playing());
+    w.run("play");
+    EXPECT_FALSE(w.aces_playing());
+}
+
+TEST(Batch, FullWorkspaceLearnedHdr10RoundTrip) {
+    const QString base = qEnvironmentVariable("RUDRA_COLORIST");
+    if (base.isEmpty()) GTEST_SKIP() << "Requires input.mkv and a local ACES package";
+    QSettings().clear();
+    QSettings st;
+    st.setValue("batch/file", base + "/jobs-" + QString::number(QCoreApplication::applicationPid()) + ".json");
+    st.setValue("firstRun/done", true);
+    st.setValue("aces/cli", qEnvironmentVariable("RUDRA_NATIVE_VIDEO"));
+    st.setValue("model/roots", QStringList{qEnvironmentVariable("RUDRA_TEST_ACES_PACKAGE")});
+    app::MainWindow w(false);
+    w.set_workspace("full");
+    w.show();
+    w.rescan_models();
+    ASSERT_TRUE(w.have_aces_package());
+    w.preload_aces_engine();
+    auto* engine = w.aces_engine();
+    ASSERT_TRUE(wait_for([&]{return engine->state() != app::AcesEngine::State::Loading;},60000));
+    ASSERT_EQ(engine->state(), app::AcesEngine::State::Ready) << engine->status_text().toStdString();
+    w.open_source(base + "/input.mkv", true);
+    ASSERT_TRUE(wait_for([&]{return w.frame_count() == 48u;},30000)) << status_of(w).toStdString();
+    EXPECT_EQ(w.workspace(), "full");
+    EXPECT_TRUE(w.aces_viewer());
+    w.apply_deliver_preset("hdr10");
+    ASSERT_EQ(w.deliver_choice().source, "aces");
+    ASSERT_EQ(w.deliver_choice().codec, "hevc10");
+    auto* add = w.findChild<QPushButton*>("tbRender");
+    ASSERT_TRUE(add && add->isEnabled());
+    add->click();
+    auto& queue = w.batch_queue();
+    ASSERT_EQ(queue.jobs().size(),1u) << status_of(w).toStdString();
+    const auto first = queue.jobs().front();
+    EXPECT_FALSE(first.analytic);
+    EXPECT_TRUE(QDir::isAbsolutePath(first.render_dir));
+    EXPECT_EQ(first.render_dir, w.queue_render_dir());
+    EXPECT_EQ(queue.set_render_dir(base + "/renders"),1);
+    app::BatchQueue saved(queue.file());
+    ASSERT_EQ(saved.jobs().size(),1u);
+    EXPECT_FALSE(saved.jobs().front().analytic);
+    QString why;
+    ASSERT_TRUE(w.batch_start(&why)) << why.toStdString();
+    ASSERT_TRUE(wait_for([&]{return !w.batch_runner().running();},180000));
+    const auto* done = queue.find(first.id);
+    ASSERT_NE(done,nullptr);
+    ASSERT_EQ(done->status, "done") << done->error.toStdString();
+    const QDir output(done->out);
+    const auto files = output.entryList({"*.mp4"}, QDir::Files);
+    ASSERT_EQ(files.size(), 1);
+    auto probe = rudra::find_executable("ffprobe");
+    ASSERT_TRUE(probe);
+    const auto result = rudra::run_process({probe->string(), "-v", "error", "-count_frames",
+        "-show_entries", "stream=codec_name,color_transfer,color_primaries,color_space,nb_read_frames",
+        "-of", "json", output.filePath(files.front()).toStdString()});
+    ASSERT_TRUE(result && result->exit_code == 0);
+    const auto streams = QJsonDocument::fromJson(QByteArray::fromStdString(result->out)).object()["streams"].toArray();
+    ASSERT_EQ(streams.size(), 2) << result->out;
+    const auto video = streams.at(0).toObject();
+    EXPECT_EQ(video["nb_read_frames"].toString(), "48");
+    EXPECT_EQ(video["codec_name"].toString(), "hevc");
+    EXPECT_EQ(video["color_transfer"].toString(), "smpte2084");
+    EXPECT_EQ(video["color_primaries"].toString(), "bt2020");
+    EXPECT_EQ(video["color_space"].toString(), "bt2020nc");
+    EXPECT_EQ(streams.at(1).toObject()["codec_name"].toString(), "aac");
 }
 
 TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
@@ -14834,6 +15070,7 @@ TEST(AppReflection, ADrawIsOneUndoStepAndOnePointerMode) {
     EXPECT_FALSE(w.reflection_drawing());
     w.arm_calibration(-1);
     w.set_reflection_drawing(true);
+    w.session().set_region_enabled(true);
     w.arm_region_pick(true);
     EXPECT_FALSE(w.reflection_drawing());
     w.arm_region_pick(false);

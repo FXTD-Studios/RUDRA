@@ -473,7 +473,7 @@ void MainWindow::build_viewer_toolbar(QVBoxLayout* v, QWidget* parent) {
 
 void MainWindow::sync_viewer_toolbar() {
     if (!vtool_) return;
-    vtool_->setVisible(workspace_ != "simple" && viewer_all_controls_);   // Simple keeps its one View menu; Full its pill
+    vtool_->setVisible(!picture_only_ && workspace_ != "simple" && viewer_all_controls_);   // Simple keeps its one View menu; Full its pill
     sync_viewer_pill();
     {
         const QSignalBlocker b1(vt_ev_slider_), b2(vt_ev_), b3(vt_gamma_);
@@ -523,7 +523,7 @@ void MainWindow::set_viewer_all_controls(bool on) {
 void MainWindow::sync_viewer_pill() {
     if (!viewer_pill_) return;
     const bool simple = workspace_ == "simple";
-    if (QWidget* row = viewer_pill_->parentWidget()) row->setVisible(!simple);
+    if (QWidget* row = viewer_pill_->parentWidget()) row->setVisible(!picture_only_ && !simple);
     if (auto* hud = findChild<QWidget*>(QStringLiteral("hud"))) hud->setVisible(simple || viewer_all_controls_);
     const bool wipe = session_.wipe.has_value();
     const bool sdr = !wipe && (session_.show == "sdr" || session_.show == "sdr_graded" || session_.show == "sdr_203");
@@ -538,7 +538,7 @@ void MainWindow::sync_viewer_pill() {
     }
     pill_ev_val_->setText(QString::number(session_.view_ev, 'f', 1) + QStringLiteral(" EV"));
     if (pill_reset_) pill_reset_->setVisible(session_.view_ev != 0.0);
-    if (pill_scopes_) pill_scopes_->setChecked(scopes_dock_ && scopes_dock_->isVisible());
+    if (pill_scopes_) pill_scopes_->setChecked((scopes_dock_ && scopes_dock_->isVisible()) || (preview_scopes_ && preview_scopes_->isVisible()));
 }
 
 bool MainWindow::viewer_has_sdr() const {

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <future>
+#include <thread>
 
 #include "rudra/core/aces_v2_trims.hpp"
 #include "rudra/core/gamut.hpp"
@@ -26,17 +28,29 @@ PlanarBuffer aces_monitor_planes(const PlanarBuffer& acescg, const aces_v2::Aces
     const Mat3 to_ap1 = rgb_to_rgb_matrix(sdr ? Primaries::Rec709 : Primaries::Rec2020, Primaries::Ap1);
     PlanarBuffer out(3, codes.height(), codes.width());
     const std::size_t n = codes.plane_size();
-    for (std::size_t i = 0; i < n; ++i) {
-        double nits[3];
-        for (int c = 0; c < 3; ++c) {
-            const float v = std::clamp(codes.plane(c)[i], 0.0f, 1.0f);
-            nits[c] = sdr ? 100.0 * std::pow(double(v), 2.4) : double(pq_eotf(v));   // BT.1886 (Lb = 0) or ST 2084
+    // Each pixel is independent. Split the PQ power functions across disjoint
+    // spans, with a bounded worker count when two views are computed together.
+    auto convert = [&](std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+            double nits[3];
+            for (int c = 0; c < 3; ++c) {
+                const float v = std::clamp(codes.plane(c)[i], 0.0f, 1.0f);
+                nits[c] = sdr ? 100.0 * std::pow(double(v), 2.4) : double(pq_eotf(v));   // BT.1886 (Lb = 0) or ST 2084
+            }
+            for (int c = 0; c < 3; ++c)
+                out.plane(c)[i] = static_cast<float>(
+                    (to_ap1[std::size_t(c)][0] * nits[0] + to_ap1[std::size_t(c)][1] * nits[1] + to_ap1[std::size_t(c)][2] * nits[2]) /
+                    aces_v2::kAcesDiffuseNits);
         }
-        for (int c = 0; c < 3; ++c)
-            out.plane(c)[i] = static_cast<float>(
-                (to_ap1[std::size_t(c)][0] * nits[0] + to_ap1[std::size_t(c)][1] * nits[1] + to_ap1[std::size_t(c)][2] * nits[2]) /
-                aces_v2::kAcesDiffuseNits);
-    }
+    };
+    const auto workers = std::clamp<std::size_t>(
+        std::min<std::size_t>(n / 65536, std::thread::hardware_concurrency() / 2), 1, 6);
+    std::vector<std::future<void>> tasks;
+    for (std::size_t k = 1; k < workers; ++k)
+        tasks.emplace_back(std::async(std::launch::async | std::launch::deferred,
+                                      convert, n * k / workers, n * (k + 1) / workers));
+    convert(0, n / workers);
+    for (auto& task : tasks) task.get();
     return out;
 }
 

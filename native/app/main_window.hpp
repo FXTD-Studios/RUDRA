@@ -354,6 +354,7 @@ public:
     // tab's MOV). Returns the shots added; `report` says what did not match.
     int batch_import_edl(const QString& edl, const QString& media_folder, int handles, const QString& render_dir,
                          QString* report = nullptr);
+    QString queue_render_dir() const;
     QString render_dir() const;                   // the Deliver tab's render folder
     int render_start() const;                     // its start frame
     // What Render sends the learned engine now (empty with the reason when it cannot).
@@ -455,6 +456,7 @@ public:
     // The page's shell (shell.js): the workspace and the inspector tab.
     void set_workspace(const QString& mode);     // "full" or "simple"
     QString workspace() const { return workspace_; }
+    void apply_studio_style();
     void show_tab(const QString& tab);           // "rec", "grade", "check" (Simple), "deliver"
     QString tab() const { return tab_; }
     // The tab on screen: Simple has Look (rec), Check and Deliver; Full has Reconstruct (rec), Grade and Deliver.
@@ -827,6 +829,11 @@ private:
     // Simple (29 Oct 2026): Look, Check, Deliver; what Full adds is hidden here.
     void build_simple_parts();
     void sync_simple();
+    void sync_preview_inspector();
+    bool studio_preview_ = false;
+    Seg* preview_tools_ = nullptr;
+    QWidget* preview_scopes_ = nullptr;
+    QWidget* preview_brand_ = nullptr;
     void fill_empty_recent();
     void sync_check_summary();   // Check's four numbers, from the HDR on screen
     class CoachMarks* coach_ = nullptr;
@@ -1075,7 +1082,7 @@ private:
     QTimer* tl_flags_timer_ = nullptr;   // the cache and AI fill lanes, kept current
     QString tl_shot_;                 // the shot the in/out and markers belong to
 public:
-    static constexpr int kTimelineFull = 88, kTimelineSimple = 128;   // 1.5 final, second audit: one row of 88 px (was 160, 240)
+    static constexpr int kTimelineHeight = 68;
     // The timeline's actions (also the tests').
     void tl_mark_in(int frame);
     void tl_mark_out(int frame);
@@ -1116,6 +1123,9 @@ private:
     Seg* panels_seg_ = nullptr;
     QLabel* tl_hints_ = nullptr;
     bool picture_only_ = false;
+    QWidget* fullscreen_hud_ = nullptr;
+    void fullscreen_transport(bool on);
+    bool restore_log_ = false, restore_status_ = false, restore_menu_ = false;
     bool picture_only_was_max_ = false;   // 15 Dec 2026: Picture only is full screen; the window comes back as it was
     bool scopes_float() const;                   // shown as the floating card, not the column
     void place_scope_float();

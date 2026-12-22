@@ -469,9 +469,9 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         suggest_->setObjectName("sourceSuggest");
         suggest_->setProperty("role", "source-suggest");
         suggest_->setTextFormat(Qt::PlainText);
-        suggest_->setWordWrap(false);
-        suggest_->setProperty("nowrap", true);   // the pinned column wraps every label (layout.cpp PinWidth): a chip stays one line
-        suggest_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+        suggest_->setWordWrap(true);
+        suggest_->setMinimumWidth(0);
+        suggest_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
         sh->addStretch(1);
         details_btn_ = new QPushButton(QStringLiteral("File report ▸"), summary_);
         details_btn_->setObjectName("sourceDetailsBtn");
@@ -633,6 +633,10 @@ SourcePanel::SourcePanel(QWidget* parent) : QWidget(parent) {
         ch->addWidget(cl);
         curve_combo_ = new QComboBox(crow);
         curve_combo_->setObjectName("sourceCurveCombo");
+        // The longest choice determines the popup width, not the inspector width.
+        curve_combo_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        curve_combo_->setMinimumContentsLength(10);
+        curve_combo_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         for (SourceCurve c : all_source_curves()) {
             curve_combo_->addItem(QString::fromUtf8(source_curve_label(c).data(), int(source_curve_label(c).size())),
                                   QString::fromUtf8(source_curve_id(c).data(), int(source_curve_id(c).size())));

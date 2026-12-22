@@ -190,6 +190,11 @@ void VectorscopeView::paintEvent(QPaintEvent*) {
     style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
+    if (height() < f.display + 14) {
+        const double zoom = double(height()) / (f.display + 14);
+        p.translate(width() * (1.0 - zoom) / 2.0, 0);
+        p.scale(zoom, zoom);
+    }
     const double d = f.display;
     // Centred and snapped to whole pixels, as the browser lays the canvas out
     // (the page's 47.5 px lands on 48).
@@ -344,7 +349,7 @@ void ParadeView::paintEvent(QPaintEvent*) {
         p.drawText(line, Qt::AlignLeft | Qt::AlignVCenter, p.fontMetrics().elidedText(gam, Qt::ElideRight, int(line.width())));
     } else {
         p.setPen(theme_colour("ink-4"));
-        p.drawText(r, Qt::AlignCenter, "learned frames only");
+        p.drawText(r, Qt::AlignCenter | Qt::TextWordWrap, "learned frames only");
     }
 }
 

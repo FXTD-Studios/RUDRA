@@ -211,6 +211,8 @@ std::string project_json(const Project& p, const fs::path& project_file) {
     }
     if (p.grade.region.enabled)   // spec rev 2: only when on, so older projects read the same
         j["grade"]["reconstruction_region"] = json::parse(reconstruction_region_json(p.grade.region));
+    else if (!(p.grade.region == ReconstructionRegion{}))
+        j["grade"]["inactive_luminance_range"] = json::parse(reconstruction_region_json(p.grade.region));
     if (p.grade.headroom_policy != HeadroomPolicy::Disabled) {
         j["decode"] = {{"headroom_policy", headroom_policy_id(p.grade.headroom_policy)}};
         j["deliver"]["settle_grain"] = p.settle_grain;
@@ -348,6 +350,11 @@ Result<Project> parse_project(const std::string& text, const fs::path& project_f
             if (!rr) return make_error(ErrorCode::ParseError, "This RUDRA project is damaged (reconstruction region).",
                                        rr.error().message);
             p.grade.region = *rr;
+        } else if (g.contains("inactive_luminance_range")) {
+            auto rr = reconstruction_region_from_json(g["inactive_luminance_range"].dump());
+            if (!rr) return make_error(ErrorCode::ParseError, "Invalid inactive luminance range", rr.error().message);
+            p.grade.region = *rr;
+            p.grade.region.enabled = false;
         }
         for (const auto& c : g.value("clip_peaks", json::array()))
             p.grade.clip_peaks.push_back({c.value("x", 0.5), c.value("y", 0.5), c.value("nits", 0.0)});

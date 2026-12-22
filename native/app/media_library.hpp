@@ -219,6 +219,7 @@ public:
     // its length and size. The search, the kind filter, the table and Clip info stay, out of sight (the panel's
     // menu, View > Media as a list).
     void set_sidebar(bool on);
+    void set_studio(bool enabled);
     bool sidebar() const { return sidebar_; }
     ClipList* list() const { return list_view_; }
     QStringList selected() const;   // the selected clips' paths, in the panel's order
@@ -291,7 +292,7 @@ private:
 
     MediaLibrary* lib_;
     QString bin_ = MediaLibrary::kAll, open_path_;
-    bool list_ = false, sidebar_ = false;
+    bool list_ = false, sidebar_ = false, studio_ = false;
     QWidget *head_ = nullptr, *bin_head_ = nullptr, *clips_head_ = nullptr;
     QLineEdit* search_ = nullptr;
     QWidget* bins_box_ = nullptr;

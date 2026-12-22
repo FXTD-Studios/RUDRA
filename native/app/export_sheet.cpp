@@ -77,7 +77,8 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     setObjectName("exportSheet");
     setWindowTitle("Export");
     setModal(true);
-    setFixedWidth(800);
+    const bool studio = window()->parentWidget() && window()->parentWidget()->window()->property("studioUI").toBool();
+    setFixedWidth(studio ? 920 : 800);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(26, 22, 26, 16);
     v->setSpacing(14);
@@ -111,11 +112,21 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
         tiles_[f.id] = t;
         const QString id = f.id;
         t->picked = [this, id] { pick(id); };
-        tg->addWidget(t, col / 4, col % 4);
-        tg->setColumnStretch(col % 4, 1);
+        const int columns=studio ? 2 : 4;
+        tg->addWidget(t, col / columns, col % columns);
+        tg->setColumnStretch(col % columns, 1);
         ++col;
     }
-    v->addWidget(tiles);
+    auto* body=new QHBoxLayout;
+    if (studio) {
+        body->setSpacing(20);
+        body->addWidget(tiles,1);
+        v->addLayout(body);
+    } else {
+        v->addWidget(tiles);
+        delete body;
+        body=nullptr;
+    }
 
     auto* card = new QWidget(this);
     card->setProperty("role", "card");
@@ -197,7 +208,7 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     row("Frames", frames_);
     row("Save to", dest_);
     row("White", label("diffuse 1.0 = 203 nits", {}, {}, card));
-    v->addWidget(card);
+    if (studio) body->addWidget(card,1); else v->addWidget(card);
     hint_ = label("", "exportHint", "note", this);
     hint_->setWordWrap(true);
     v->addWidget(hint_);
@@ -220,6 +231,10 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
                        {}, "note", checks);
     side->setWordWrap(true);
     chv->addWidget(side);
+    if (studio) {
+        checks->setToolTip(side->text());
+        side->setText(tr("Settings and measurements are saved beside each file. Change paths in Deliver."));
+    }
     v->addWidget(checks);
 
     auto* foot = new QWidget(this);

@@ -157,6 +157,10 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     top->addWidget(refl_on_, 1);
     into->addLayout(top);
     // 6 Dec: shape and Draw on their own row, so the card is no wider than the inspector
+    auto* shapeHeading = new QLabel(tr("Mask"),parent);
+    shapeHeading->setProperty("studioSection",true);
+    shapeHeading->hide();
+    into->addWidget(shapeHeading);
     auto* shape_row = new QHBoxLayout();
     refl_shape_ = new QComboBox(parent);
     refl_shape_->setObjectName("reflShape");
@@ -194,6 +198,10 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     refl_full_->setObjectName("reflFullRemoval");
     refl_full_->setToolTip(tr("Experimental. Draw tightly around the glare. Sequential renders can recover detail "
                               "from earlier frames. AI Fill can invent missing detail on analytic EXR masters."));
+    auto* mixHeading = new QLabel(tr("Separation"),parent);
+    mixHeading->setProperty("studioSection",true);
+    mixHeading->hide();
+    into->addWidget(mixHeading);
     into->addWidget(refl_full_);
     auto* amt = new QHBoxLayout();
     auto* al = new QLabel("Reflection", parent);
@@ -234,6 +242,10 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     show->addWidget(refl_view_, 1);
     into->addLayout(show);
 
+    auto* transformHeading = new QLabel(tr("Transform"),parent);
+    transformHeading->setProperty("studioSection",true);
+    transformHeading->hide();
+    into->addWidget(transformHeading);
     auto* grid = new QGridLayout();
     grid->setHorizontalSpacing(10);
     grid->setVerticalSpacing(8);
@@ -257,6 +269,10 @@ void MainWindow::build_reflection_card(QWidget* parent, QVBoxLayout* into) {
     into->addLayout(grid);
     // 1.5 (10 Dec 2026): keys, so the window can follow glass that moves. Key adds one at the frame on screen (or takes
     // that one away); once the shot has keys, a change to the window or Reflection on any frame is a key there.
+    auto* motionHeading = new QLabel(tr("Tracking"),parent);
+    motionHeading->setProperty("studioSection",true);
+    motionHeading->hide();
+    into->addWidget(motionHeading);
     auto* keys = new QHBoxLayout();
     refl_key_ = new QPushButton(QStringLiteral("Add key"), parent);
     refl_key_->setObjectName("reflKey");

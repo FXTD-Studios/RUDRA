@@ -219,6 +219,7 @@ void MainWindow::set_autosave_path(const std::filesystem::path& file, int delay_
 }
 
 void MainWindow::open_shot(const std::string& kind, const std::vector<std::filesystem::path>& sources, int frame) {
+    if (region_pick_armed_) arm_region_pick(false);
     std::vector<std::filesystem::path> present;
     std::error_code ec;
     for (const auto& s : sources) {

@@ -460,18 +460,12 @@ yours to give.
 
 ### Play
 
-- **The timeline** (1.5) under the viewer: a timecode ruler, thumbnails of
-  the shot and thin lanes for clipped highlights, crushed shadows, AI fill
-  and what is cached. Click or drag to go to a frame; **Ctrl+wheel** (or
-  the Zoom slider) zooms around the pointer, the wheel pans a zoomed view
-  and **Fit** shows the whole shot. The switches under it show or hide each
-  lane.
-  - **In and out**: **I** marks in at the playhead (anywhere in the window);
-    **O** marks out once you have clicked the timeline, or use the **I** and
-    **O** chips. Drag their gold edges to move them; right-click the timeline
-    to clear them. **Loop** plays between them (the whole shot without
-    them); with Loop off, play stops at the out. The buttons beside play go
-    to the in and the out.
+- **Timeline**. Click or drag on the timecode ruler to seek. Use
+  **Ctrl+wheel** or the zoom slider to zoom, scroll to pan and choose
+  **Fit** to see the whole shot. Studio keeps the ruler compact.
+  - **In and out**. Press **I** at the first frame. Click the timeline
+    and press **O** at the last frame. Drag the gold edges to adjust
+    the range or right-click the timeline to clear it.
   - **Markers**: **M** (timeline clicked) adds one at the playhead with a
     note, Shift+M without one. Hover a flag for its note, double-click to
     edit it, right-click for its colour or to remove it. **↑ / ↓** go to the
@@ -481,22 +475,17 @@ yours to give.
     End** go to the in and out (Shift: the first and last frame).
   - In, out and markers are kept with the shot and saved in the project.
     **Deliver › Frames: In to out** renders only those frames.
-- **The playback cache** (1.5). With the learned model, the frames made for
-  playback are kept in memory and on disk, so a long shot plays in real time
-  once it is prepared, and a shot opened again (or a setting set back)
-  plays without rendering. A full-size frame you stopped on before, with the
-  same settings, comes back from disk too. On the timeline's cache lane,
-  green is in memory and dim green is on disk. **Cache** under the timeline
-  shows how much is used and opens its settings: memory (automatic: a
-  quarter of the computer's RAM, 2 to 32 GB), keep frames on disk, the
-  folder (a fast SSD plays best), the size limit (64 GB by default; the shots
-  used longest ago go first) and **Clear the disk cache**.
-- **Space** plays. With the model on, it runs ahead of the playhead on a
-  smaller copy of each frame (**Clip > While playing**: 960 px, 640 px or full
-  size) and the frame you stop on is reconstructed again at full size.
-- **Keep time** (on by default) skips frames the model has not reached so the
-  clip plays at its own rate; turn it off to see every frame. The status bar
-  shows the rate reached, and the log says it when you stop.
+- **Space** starts or pauses playback. With learned ACES, Studio prepares
+  frames in the background. Play uses the shot clock as soon as the next
+  frames are cached. At a gap it resumes model processing, which can be
+  slower than the shot rate. Pause restores the full-resolution view.
+- **Playback size** controls the preview. The 960 px and 640 px choices
+  cache smaller frames. Full runs the model at source resolution.
+  A change to the look or monitor requires matching preview frames.
+- **Playback cache** keeps prepared frames in memory and optionally on
+  disk. A fast SSD helps with longer clips. A paused full-size frame
+  can also be reused with the same settings. For a timing review, wait
+  for the whole shot to finish preparing.
 - **Clip > Hold steady within a shot** (on by default) keeps the values RUDRA
   works out for a whole frame (the model's shadow weight, and the anchor's
   hold) steady across a shot, so the picture does not pump with grain or
@@ -508,21 +497,49 @@ yours to give.
   expansion stops shimmering (anything that moves is left to each frame).
   Playback does the same while Hold steady within a shot is on.
 
-### Picture only (1.5)
+### Export an ACEScct grading copy
 
-**Tab**, or **Panels | Picture only** on the toolbar, gives the picture the
-whole window. A glass rail of icons on its left edge opens see-through
-floating widgets that hold the panels' own controls: **Look** (the curve and
-the reconstruction), **Picture health**, **Highlights**, **Waveform in nits**
-and the **AI fill prompt**. Ctrl+1 to Ctrl+5 open them, Esc closes them, and
-each drags by its head and stays where you left it. Tab again brings the
-panels back.
+Use **ACEScct** for a colourist who wants scene-referred log footage in
+**ACES AP1**. Use **PQ** for an HDR10 viewing copy. Keep a linear ACEScg
+or ACES2065-1 EXR master if you need floating-point latitude or masks.
+The log copy stores bounded code values and can clip extreme values.
+
+1. Open the shot and check its source curve. Full is a workspace.
+   Confirm the reconstruction source separately in **Deliver**.
+2. For learned ACES, choose a movie such as **ProRes 4444 XQ** or
+   **DNxHR 444**, or an image sequence such as **TIFF 16-bit** or
+   **DPX 12-bit**. Choose **ACEScct** under **Encoding** after selecting
+   the format. For an analytic movie source, use **ProRes 422 HQ** or
+   **ProRes 4444** at the standard 10-bit setting. Preserving SDR
+   super-whites blocks log movie export.
+3. Choose **Add to Queue** and check the output settings before rendering.
+   A PQ preset changes the encoding. For the learned route, verify that
+   the output folder's `provenance.json` lists **ACEScct** and **ACES AP1**
+   under `log_delivery`.
+4. In the grading application assign the clip input to **ACEScct**.
+   Movie tags alone may leave primaries and transfer unspecified.
+   Apply the intended display transform once for review.
+
+This workflow covers export. It does not establish ACEScct input support.
+See the [Studio render checks](STUDIO_RENDER_CHECKS.md) for tested files and precision.
+
+### Full screen
+
+Press **Tab** or choose **Full screen** to hide the panels and top bar.
+Move the pointer to reveal playback controls. They fade after you stop
+moving. Press **Tab** again to restore Panels.
+
+Use the left rail or **Ctrl+1** through **Ctrl+5** to open Light, Picture
+health, Highlights, Waveform and AI Fill. Drag a panel by its title to
+move it. **Esc** closes the floating panels. Light shows the active
+reconstruction controls. On learned ACES, adjust the ACES trims and use
+**Luminance Range** to restrict the effect.
 
 ### Check
 
-- **View peak**: how bright the viewer shows the HDR. It only changes the
-  view, never the master. The Compare line under the viewer says what RUDRA
-  changed and whether the peak hides it.
+- **View peak** changes the monitor preview. Hover over **Wipe** in the
+  lower viewer controls for the frame comparison. Hover over the short
+  source warning to see why RUDRA suggests a different reconstruction.
 - **False colour** shows luminance zones in nits; **Difference** what the
   network changed.
 - **Invented** marks in magenta the values RUDRA made up where the SDR
@@ -656,7 +673,11 @@ The AI fill is in three places, each with one job:
   EXR sequence. Change any setting by hand and the menu reads *Custom*.
 - **Queue tab** (1.5; called Batch before): renders a list of shots on either
   route. The tab reads **Queue · N**; **Add to Queue** (Ctrl+B) and
-  **Deliver › Queue…** send shots to it. Settings and the command line
+  **Deliver › Queue…** send shots to it. In Studio Preview, choose
+  **Queue → Change** to set the destination. Without a saved Queue or
+  Deliver folder, Studio uses **Videos/RUDRA/Renders**, with Documents
+  as a fallback. Check whether Windows redirects Videos to OneDrive
+  before rendering private footage. Settings and the command line
   (`rudra-native batch run`) keep the name batch. Pick a
   preset (seven built in: ACES 2065-1 EXR half, ACEScg EXR float and half,
   ACES 2065-1 EXR half + AI fill, ProRes 4444 XQ PQ 1,000 nits, HDR10 MP4 PQ
@@ -939,8 +960,8 @@ the same light in BT.1886 codes.
 | Ctrl+wheel (timeline) | Zoom the timeline |
 | Ctrl+I | Import into Media |
 | Ctrl+B | Add the shot to the Queue |
-| Tab | Picture only (again: the panels) |
-| Ctrl+1 to Ctrl+5 | Picture only: open a floating widget |
+| Tab | Switch between Full screen and Panels |
+| Ctrl+1 to Ctrl+5 | Open a floating widget in Full screen |
 | Ctrl+L | Show or fold the Log panel |
 | Z / Y | Undo / redo |
 | G / Shift+G | Action / title safe guides |

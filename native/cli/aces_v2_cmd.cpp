@@ -194,6 +194,11 @@ int cmd_aces_v2(const std::vector<std::string>& args) {
     std::unique_ptr<AcesLogWriter> logw;
     if (!opts->name.empty()) run["name"] = opts->name, run["start"] = opts->start;
     if (opts->copies.any()) {
+        if (opts->copies.hevc10 && sources.size() == 1 && aces_is_video(sources.front()) &&
+            opts->frames.empty() && opts->fps <= 0 && (*frames)->fps() > 0) {
+            opts->copies.audio_source = sources.front();
+            opts->copies.audio_first = std::max(0, opts->range_first);
+        }
         auto w = AcesLogWriter::open(opts->copies, out, out / aces_movie_file(*opts, movie_stem),
                                      opts->fps > 0 ? opts->fps : (*frames)->fps(), copy_view);
         if (!w) return fail_v2(w.error());

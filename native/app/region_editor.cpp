@@ -302,7 +302,9 @@ void MaskPanel::sync() {
 
 RegionHistogramView::RegionHistogramView(QWidget* parent) : QWidget(parent) {
     setObjectName("regionHistogram");
-    setMinimumHeight(56);
+    setMinimumHeight(112);
+    setCursor(Qt::SizeHorCursor);
+    setAccessibleName(tr("Luminance range. Drag the two thresholds or use the sliders below."));
     setToolTip("The frame's SDR brightness (luma), darkest left; the coloured line is how strongly the "
                "reconstruction acts at each brightness. On the analytic route that includes its built-in "
                "highlight and shadow priors, the mode and the strength: the region can narrow the "
@@ -333,10 +335,26 @@ QString RegionHistogramView::caption() const {
         .arg(100.0 * h_.strong, 0, 'f', 1) + (analytic_ ? QStringLiteral(" (with the built-in priors)") : QString());
 }
 
+void RegionHistogramView::mousePressEvent(QMouseEvent* e) {
+    if (e->button()!=Qt::LeftButton || !range_.enabled || e->position().y()>height()-32) return;
+    const double x=e->position().x()/std::max(1,width()-1);
+    const float lo=range_.band ? range_.band_low : range_.shadow_below;
+    const float hi=range_.band ? range_.band_high : range_.highlight_from;
+    drag_edge_=std::abs(x-lo)<std::abs(x-hi) || (lo==hi && x<=lo) ? 1 : 2;
+    if (begin_range) begin_range();
+    mouseMoveEvent(e);
+}
+void RegionHistogramView::mouseMoveEvent(QMouseEvent* e) {
+    if (!drag_edge_ || !range_.enabled || !change_edge || !(e->buttons() & Qt::LeftButton)) return;
+    const int code=std::clamp(int(std::lround(e->position().x()*100/std::max(1,width()-1))),0,100);
+    change_edge(drag_edge_==1,code);
+}
+void RegionHistogramView::mouseReleaseEvent(QMouseEvent*) { drag_edge_=0; }
+
 void RegionHistogramView::paintEvent(QPaintEvent*) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -14.5);
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -36.5);
     p.fillRect(r, palette().color(QPalette::Base));
     if (valid_) {
         const int n = int(h_.counts.size());
@@ -360,7 +378,30 @@ void RegionHistogramView::paintEvent(QPaintEvent*) {
         }
     }
     p.setPen(palette().color(QPalette::Text));
-    p.drawText(QRectF(0, height() - 14, width(), 14), Qt::AlignLeft | Qt::AlignVCenter, caption());
+    if (range_.enabled) {
+        // The strip describes the selection. The curve above includes the active renderer's weighting.
+        for (int x=0; x<width(); ++x) {
+            const float y=float(x)/std::max(1,width()-1);
+            const float weight=range_.band
+                ? region_ramp_up(y,range_.band_low,range_.band_softness)*region_ramp_down(y,range_.band_high,range_.band_softness)
+                : std::max(region_ramp_down(y,range_.shadow_below,range_.shadow_softness),region_ramp_up(y,range_.highlight_from,range_.highlight_softness));
+            p.fillRect(QRect(x,int(r.bottom())-6,1,6),QColor(51,151,255,int(30+210*weight)));
+        }
+        auto handle=[&](float level,QColor color,bool upper){
+            const qreal x=level*(width()-1);
+            p.setPen(QPen(color,1.5));
+            p.drawLine(QPointF(x,r.top()),QPointF(x,r.bottom()));
+            const qreal cy=upper ? r.top()+9 : r.bottom()-13;
+            p.setBrush(Qt::white);
+            p.drawEllipse(QPointF(std::clamp(x,6.,double(width()-6)),cy),5.,5.);
+        };
+        handle(range_.band ? range_.band_low : range_.shadow_below,QColor("#409cff"),false);
+        handle(range_.band ? range_.band_high : range_.highlight_from,QColor("#ffbb62"),true);
+    }
+    p.setPen(palette().color(QPalette::Text));
+    const auto summary=valid_ ? tr("Affected %1%   ·   Half strength or more %2%")
+        .arg(h_.reached*100.,0,'f',1).arg(h_.strong*100.,0,'f',1) : caption();
+    p.drawText(QRectF(0,height()-34,width(),34),Qt::AlignLeft|Qt::AlignVCenter|Qt::TextWordWrap,summary);
 }
 
 }  // namespace rudra::app

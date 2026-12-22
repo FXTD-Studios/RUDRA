@@ -448,8 +448,16 @@ Result<void> AcesLogWriter::finish(double maxcll, double maxfall) {
         auto ff = require_executable("ffmpeg");
         if (!ff) return ff.error();
         const fs::path hevc_part = movie_.parent_path() / (movie_.stem().string() + ".part" + movie_.extension().string());
-        std::vector<std::string> argv = {ff->string(), "-hide_banner", "-v", "error", "-y", "-i", part_.string(),
-                                         "-map", "0:v:0"};
+        std::vector<std::string> argv = {ff->string(), "-hide_banner", "-v", "error", "-y", "-i", part_.string()};
+        // The picture intermediate is silent. Limit only the second input to the
+        // rendered interval so missing or short audio can never cut off a frame.
+        if (!o_.audio_source.empty()) {
+            argv.insert(argv.end(), {"-ss", std::to_string(o_.audio_first / fps_),
+                                     "-t", std::to_string(frames_ / fps_), "-i", o_.audio_source.string()});
+        }
+        argv.insert(argv.end(), {"-map", "0:v:0"});
+        if (!o_.audio_source.empty())
+            argv.insert(argv.end(), {"-map", "1:a?", "-c:a", "aac", "-b:a", "256k"});
         for (auto& a : hevc_arguments(maxcll, maxfall, o_.display_target().peak_nits)) argv.push_back(std::move(a));
         if (!timecode_.empty()) argv.insert(argv.end(), {"-timecode", timecode_});
         argv.insert(argv.end(), {"-f", "mp4", hevc_part.string()});

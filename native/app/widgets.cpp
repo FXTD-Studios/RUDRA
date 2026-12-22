@@ -145,6 +145,15 @@ void CheckRow::paintEvent(QPaintEvent*) {
     style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
     p.setRenderHint(QPainter::Antialiasing);
     if (!isEnabled()) p.setOpacity(0.35);   // 1.2.8: a switch that cannot be used looks it (Deliver's AI fill)
+    if (window()->property("studioUI").toBool()) {
+        const QRectF track(width()-40., height()/2.-11.,38.,22.);
+        p.setPen(Qt::NoPen);
+        p.setBrush(on_ ? QColor("#347fe5") : QColor("#53545a"));
+        p.drawRoundedRect(track,11,11);
+        p.setBrush(QColor("#fafafa"));
+        p.drawEllipse(QPointF(on_ ? track.right()-11 : track.left()+11, track.center().y()),9,9);
+        return;
+    }
     // A 38 x 22 switch, square-cornered (15 Dec 2026, Flame-style look): the accent when on with a dark knob,
     // the raised grey when off with a grey knob.
     const QRectF track(width() - 40.0, height() / 2.0 - 11.0, 38.0, 22.0);
