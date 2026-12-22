@@ -224,6 +224,7 @@ struct ViewerWindow::Impl {
     QPointF pan_from;
     double pan_x0 = 0, pan_y0 = 0;
 
+    bool display_referred = false;
     std::string peak_from = "swapchain";   // swapchain, DXGI, or placeholder (unknown)
 
     // Revision 7 (17 Nov 2026): the display pass made again for an OpenColorIO view:
@@ -447,7 +448,7 @@ struct ViewerWindow::Impl {
 
     void update_target() {
         const QRhiSwapChainHdrInfo info = sc->hdrInfo();
-        const bool display_referred = info.luminanceBehavior == QRhiSwapChainHdrInfo::DisplayReferred;
+        display_referred = info.luminanceBehavior == QRhiSwapChainHdrInfo::DisplayReferred;
         double nits = info.limitsType == QRhiSwapChainHdrInfo::LuminanceInNits
                           ? double(info.limits.luminanceInNits.maxLuminance)
                           : double(info.limits.colorComponentValue.maxColorComponentValue) * kDiffuseWhite.v;
@@ -1223,9 +1224,10 @@ struct ViewerWindow::Impl {
     ViewerStatus status() const {
         ViewerStatus s;
         s.backend = rhi ? rhi->backendName() : "";
-        const bool display_referred =
-            sc && has_swapchain && sc->hdrInfo().luminanceBehavior == QRhiSwapChainHdrInfo::DisplayReferred;
-        s.swapchain = swapchain_name(format, display_referred);
+        // update_target() refreshes both the transfer and the luminance limits
+        // on swapchain creation, resize and monitor changes. No DXGI discovery
+        // belongs on the per-frame status path.
+        s.swapchain = swapchain_name(format, has_swapchain && display_referred);
         s.target = view.target;
         // In device pixels: 100 % is one frame pixel per screen pixel.
         s.zoom_percent = int(std::floor(displayed_scale(viewport, viewer_size(), frame_view_size()) *

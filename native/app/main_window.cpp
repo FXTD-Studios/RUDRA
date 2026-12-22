@@ -2165,11 +2165,18 @@ void MainWindow::frame_ready(const ReadyFrame& f, const ModelConstants& model) {
     if (!play_.isActive() && !f.from_cache) sync_inspector_card();   // 10 Dec 2026: the frame's depth is known now
     // A tick came while this frame was on its way: the next step now, not a
     // whole tick later (that halved the rate whenever a frame ran a little long).
-    if (play_.isActive() && play_tick_missed_) {
+    // Windows can leave the timer behind paint events while a GPU submission
+    // finishes. Queue an already-due proxy request alongside frame completion.
+    // If the timer wins, its next request (or a restart) supersedes this one.
+    const bool overdue = play_.isActive() && realtime_ && feeder_slot_->analytic_proxy &&
+                         play_fps() > 30 && play_.remainingTime() == 0;
+    if (play_.isActive() && (play_tick_missed_ || overdue)) {
         play_tick_missed_ = false;
         QPointer<MainWindow> self(this);
-        QMetaObject::invokeMethod(this, [self] {
-            if (self && self->play_.isActive()) self->play_tick();
+        QMetaObject::invokeMethod(this, [self, shown = play_shown_, start = play_t0_] {
+            if (self && self->play_.isActive() && !self->waiting_ &&
+                self->play_shown_ == shown && self->play_t0_ == start)
+                self->play_tick();
         }, Qt::QueuedConnection);
     }
     // Playing: the source panel and the status line every few frames, not every frame.

@@ -547,6 +547,12 @@ These are measured, and they are why the release checks list them. Nothing here 
 - **Stability on real camera footage is not yet verified.** The stability checks run on camera moves rendered from
   HDR panoramas, where the true HDR is known. Locked-off real footage of lamps, windows and shiny surfaces, which would
   confirm the result on real cameras, has not been shot. Measure your own shots with **Check** before delivery.
+- **12-bit movie export remains experimental.** The public Windows package excludes the experimental ProRes
+  4444 XQ and DNxHR HQX/444 helper. The standard ProRes and DNxHR encoders accept up to 10-bit input.
+  For 12-bit RGB frames, use [DPX](RC1_EXPORT_PRECISION.md).
+- **Physical HDR calibration remains unverified.** The [ASUS and LG checks](RC2_PHASE1_VERIFICATION.md)
+  verify the values sent to the Windows swapchain. They cannot measure panel brightness, highlight
+  separation or the display's own tone mapping.
 - **HDR scopes on a measured display and the comparison with other tools come after 1.5.** The scopes are checked
   against RUDRA's own numbers, not yet against a calibrated HDR display, and no comparison with other tools is
   published.

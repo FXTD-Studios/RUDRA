@@ -1,10 +1,29 @@
 # RUDRA 1.5 RC2 development verification, 22 December 2026
 
-**Release hold.** This local build has not been packaged. See [Camera pixel profiles](DEAD_PIXELS_RC2.md) for the experimental finder and its accuracy limits.
+**Release hold for standard HEVC quality.** Physical HDR calibration is a documented limitation. The experimental 12-bit movie helper remains outside the public package. See [Camera pixel profiles](DEAD_PIXELS_RC2.md) for the experimental finder and its accuracy limits.
 
-## Follow-up after commit 047f2fa2
+## Release rehearsal on Windows
 
-**The LG and ASUS passed digital HDR readback. The release hold remains open.** Confirm brightness on the physical panel, repeat sustained playback under controlled load and complete independent codec validation before final release.
+The viewer now retains the display transfer information obtained when refreshing the swapchain target. The ASUS still skipped one frame across eight passes with this change alone. The app now also queues a due playback request when rendering finishes with an expired timer. A newer request supersedes it. The media clock, skip threshold, scope age limit and renderer defaults are unchanged.
+
+The rebuilt Windows executable had SHA-256 `FC6C300E10526AFA69AF32D3F7C0E93CE057569A53C848675E4AE38C160563C2`. The ASUS PA279CRV ran at 60 Hz with scRGB. Each run used two passes on the repeated 576-frame UHD60 fixture below, with a 512-pixel proxy and 1,600 pixels on pause. Local reports are in `build/scope-dev/bench/final0[345]s0-uhd60-576-*/report.json`.
+
+| Scopes | Passes | Viewer submissions | Skips | First advance, cold / repeat (ms) | GPU updates per pass |
+|---|---:|---:|---:|---|---:|
+| CPU | 4 | 2,300 | 0 | 429–432 / 204–223 | — |
+| GPU | 6 | 3,450 | 0 | 475–557 / 193–221 | 573 |
+
+The longest recorded GPU refresh gap was 47 ms. These short tests measure submissions. Sustained physical scanout under other loads remains unverified. Both six-patch HDR cards and both screen moves passed again after caching the transfer.
+
+The isolated public staging check exercised FFV1 RGB16, HDR10 and HLG. Native delivery tests passed 118 cases with one internal helper skip. A desktop workflow stalled at frame two while a long render was running. It passed alone and all 63 desktop delivery tests passed on an unloaded repeat. After the scheduling fix, all 25 targeted desktop tests passed.
+
+All 12 retained native controls passed format, timing, sidecar QC and FFmpeg error-stop decode checks. Their saved scores had five failures against the 0.100-stop flicker limit. UHD HLG at 60 seconds scored 0.101. At 480 seconds HD HDR10 and HLG scored 0.104 and 0.127, and UHD scored 0.113 and 0.131. A fresh 300-frame packaged HD HLG render at 480 seconds independently reproduced 0.127 over 17,148,113 pairs with successful file QC. The other eleven results are historical controls. The [experimental panel](RC1_PICTURE_ACCEPTANCE.md) used two operator-selected profiles.
+
+For a new candidate use a fresh directory with the six prepared excerpts. Run `tools/g03/long_check.py render --standard --cli <candidate> --out <directory>` followed by `tools/g03/long_check.py score --standard --out <directory>` with the project Python. The second command writes `g03_standard_scores.jsonl` and exits unsuccessfully on failed QC, missing support, excess flicker or exceeded level budget. Use a new directory per build because render resumes existing outputs.
+
+## Historical follow-up after commit 047f2fa2
+
+**The LG and ASUS passed digital HDR readback. The release hold remains open.** The release rehearsal above supersedes these earlier release conditions.
 
 ### Windows display selection
 

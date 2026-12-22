@@ -127,11 +127,14 @@ def render_one(cli: Path, key: str, src: Path, arm: str, out: Path) -> dict:
     return row
 
 
+STANDARD_ARMS = ("master", "hdr10", "hlg")
+
+
 def render(a) -> int:
     from concurrent.futures import ThreadPoolExecutor, as_completed
     for key, path in sources(a.out):
         validate_excerpt(path, key.split("_")[-1])
-    jobs = [(k, s, arm) for k, s in sources(a.out) for arm in ARMS]
+    jobs = [(k, s, arm) for k, s in sources(a.out) for arm in (STANDARD_ARMS if a.standard else ARMS)]
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
         futs = [pool.submit(render_one, a.cli, k, s, arm, a.out) for k, s, arm in jobs]
         for n, fu in enumerate(as_completed(futs)):
@@ -279,16 +282,34 @@ def score_files(master: Path, movie: Path, key: str, arm: str, run: dict) -> dic
             "fps_export": round(n / run["wall_s"], 3), **run, **{k: v for k, v in info.items() if k != "level"}}
 
 
+def standard_passed(row: dict, qc: dict) -> bool:
+    return (row["frames"] == FRAME_COUNT and row["pairs"] >= SUPPORT
+            and row["flicker"] == "PASS" and row["p95"] <= LIMIT and row["within_level"] is True
+            and qc.get("passed") is True and qc.get("decoded_without_errors") is True
+            and qc.get("video_frames") == FRAME_COUNT)
+
+
 def score(a) -> int:
     from concurrent.futures import ProcessPoolExecutor
     for key, path in sources(a.out):
         validate_excerpt(path, key.split("_")[-1])
-    keys = [(k, arm) for k, _ in sources(a.out) for arm in ARMS if arm != "master"]
-    with ProcessPoolExecutor(max_workers=a.jobs) as pool, (a.out / "g03_long_scores.jsonl").open("w", encoding="utf-8") as f:
+    keys = [(k, arm) for k, _ in sources(a.out) for arm in (STANDARD_ARMS if a.standard else ARMS) if arm != "master"]
+    filename = "g03_standard_scores.jsonl" if a.standard else "g03_long_scores.jsonl"
+    failed = []
+    with ProcessPoolExecutor(max_workers=a.jobs) as pool, (a.out / filename).open("w", encoding="utf-8") as f:
         for row in pool.map(score_one, [a.out] * len(keys), *zip(*keys)):
+            if a.standard:
+                report = a.out / f"{row['key']}.{row['arm']}.mp4.json"
+                qc = json.loads(report.read_text(encoding="utf-8")).get("qc") or {}
+                row["standard_passed"] = standard_passed(row, qc)
+                if not row["standard_passed"]:
+                    failed.append(report.name)
             f.write(json.dumps(row) + "\n")
             print(row["key"], row["arm"], row["flicker"], row["p95"], f"{row['peak_1s_mbps']} Mb/s", f"L{row['level']}",
                   f"{row['fps_export']} fps", flush=True)
+    if failed:
+        print("Standard delivery failed for", ", ".join(failed), file=sys.stderr)
+        return 1
     return 0
 
 
@@ -299,6 +320,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--cli", type=Path)
     ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--standard", action="store_true",
+                    help="Render only the reference master and default HDR10/HLG. Fail scoring on QC, flicker or level errors.")
     a = ap.parse_args(argv)
     return {"prepare": prepare, "render": render, "score": score}[a.cmd](a)
 

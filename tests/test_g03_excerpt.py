@@ -1,9 +1,50 @@
 """Regression checks for the registered 300-frame Meridian extracts."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from tools.g03 import long_check as g
+
+
+class StandardDeliveryTest(unittest.TestCase):
+    def test_standard_command_reports_all_defaults_and_returns_failure(self):
+        qc = dict(passed=True, decoded_without_errors=True, video_frames=300)
+        with TemporaryDirectory() as tmp, patch.object(g, "validate_excerpt"), \
+                patch("concurrent.futures.ProcessPoolExecutor") as pool:
+            root = Path(tmp)
+            rows = []
+            for key, _ in g.sources(root):
+                for arm in ("hdr10", "hlg"):
+                    (root / f"{key}.{arm}.mp4.json").write_text(json.dumps({"qc": qc}), encoding="utf-8")
+                    rows.append(dict(key=key, arm=arm, frames=300, pairs=g.SUPPORT, flicker="PASS",
+                                     p95=0.1, level=4.1, peak_1s_mbps=4, within_level=True, fps_export=1))
+            worker = pool.return_value.__enter__.return_value
+            worker.map.return_value = rows
+            args = ["score", "--out", tmp, "--standard"]
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(g.main(args), 0)
+                rows[0].update(flicker="FAIL", p95=0.127)
+                self.assertEqual(g.main(args), 1)
+            self.assertEqual(list(worker.map.call_args.args[-1]), ["hdr10", "hlg"] * 6)
+            results = (root / "g03_standard_scores.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(results), 12)
+            self.assertFalse(json.loads(results[0])["standard_passed"])
+            self.assertTrue(json.loads(results[-1])["standard_passed"])
+
+    def test_all_checks_required(self):
+        row = dict(frames=300, pairs=g.SUPPORT, flicker="PASS", p95=0.100, within_level=True)
+        qc = dict(passed=True, decoded_without_errors=True, video_frames=300)
+        self.assertTrue(g.standard_passed(row, qc))
+        for field, value in dict(frames=299, pairs=0, flicker="NOT_MEASURED", p95=0.101, within_level=False).items():
+            with self.subTest(field=field), patch.dict(row, {field: value}):
+                self.assertFalse(g.standard_passed(row, qc))
+        for field in qc:
+            with self.subTest(field=field):
+                self.assertFalse(g.standard_passed(row, {k: v for k, v in qc.items() if k != field}))
 
 
 class ExcerptTest(unittest.TestCase):
