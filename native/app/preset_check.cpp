@@ -271,6 +271,9 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
         const bool keep = QApplication::arguments().contains("--every-frame");
         if (keep) w.set_playback_realtime(false);
         report["mode"] = keep ? "every-frame" : "default";
+        if (QApplication::arguments().contains("--scopes-open") && !w.scopes_wanted()) w.run("scopes");
+        if (QApplication::arguments().contains("--scopes-closed") && w.scopes_wanted()) w.run("scopes");
+        report["scopes_open"] = w.scopes_wanted();
         QJsonArray passes;
         for (int pass = 0; pass < 2; ++pass) {
             w.run("first");
@@ -282,6 +285,7 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
             if (!w.playing()) return fail("playback did not start");
             QJsonArray samples;
             int count = 0;
+            const int initial_scopes = w.live_scope_updates();
             int preview_width = 0;
             while (w.playing() && clock.elapsed() < 240000) {
                 QApplication::processEvents(QEventLoop::AllEvents);
@@ -300,10 +304,11 @@ int run_view_check(MainWindow& w, const ViewCheckArgs& a) {
             if (!presented(int(w.frame_count()) - 1)) return fail("last frame failed to settle");
             if (w.frame_sdr()->width() != width || w.frame_sdr()->height() != height)
                 return fail("paused preview dimensions changed");
-            passes.append(QJsonObject{{"elapsed_ms", elapsed}, {"shown", stats.shown}, {"skipped", stats.skipped},
+            passes.append(QJsonObject{{"gpu_scope_updates", w.live_scope_updates() - initial_scopes}, {"elapsed_ms", elapsed}, {"shown", stats.shown}, {"skipped", stats.skipped},
                                       {"preview_width", preview_width}, {"paused_width", width},
                                       {"paused_ms", clock.elapsed() - elapsed}, {"samples", samples}});
             report["passes"] = passes;
+            report["max_gpu_scope_lag_frames"] = w.scope_lag_max();
             std::printf("pass %d: %d delivered, %d skipped, %.3f seconds\n", pass + 1,
                         stats.shown, stats.skipped, double(elapsed) / 1000.);
             std::fflush(stdout);

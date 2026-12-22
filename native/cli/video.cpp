@@ -84,6 +84,13 @@ int cmd_video(const std::vector<std::string>& args) {
         else if (k == "--min-nits") { if (!number(a.min_nits)) return usage_error("invalid --min-nits: " + v); }
         else if (k == "--knee-nits") { if (!number(d)) return usage_error("invalid --knee-nits: " + v); a.knee_nits = d; }
         else if (k == "--hevc-quality") {
+#ifdef RUDRA_EXPERIMENTAL_G03
+            if (!a.guarded_hevc.empty()) return usage_error("expected --hevc-quality once");
+            if (!a.hevc_qp1 && (v=="g03" || v=="g03-dark")) {
+                a.guarded_hevc=v;
+                continue;
+            }
+#endif
             if (a.hevc_qp1 || v != "qp1") return usage_error("expected --hevc-quality qp1 once");
             a.hevc_qp1 = true;
         } else if (k == "--crf") {
@@ -121,6 +128,10 @@ int cmd_video(const std::vector<std::string>& args) {
         else return usage_error("unrecognized argument: " + k);
     }
     if (!have_output) return usage_error("the following arguments are required: --output");
+#ifdef RUDRA_EXPERIMENTAL_G03
+    if (!a.guarded_hevc.empty() && manual_encoder)
+        return usage_error("G03 cannot be combined with --crf or --preset");
+#endif
     if (a.hevc_qp1 && manual_encoder)
         return usage_error("--hevc-quality qp1 cannot be combined with --crf or --preset");
     if (a.hevc_qp1 && a.format != "hdr10" && a.format != "hlg")

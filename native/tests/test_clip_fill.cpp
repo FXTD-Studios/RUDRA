@@ -854,6 +854,38 @@ TEST(ClipFillLossy, TheSmoothingsDarkeningDoesNotTurnANearWhitePurple) {
 // applied on composite's own baseline, so it is the same on every Source. As a residual against the fill's own
 // baseline, an even darkening of a near-white (249, 254, 253) landed unevenly on BT.1886 and the shoulder (red, at a
 // lower code, got less) and green came out lowest: 09V's remaining purple specks.
+TEST(ClipFill, NearClipBlurPreservesClampedEdgesOnNarrowImages) {
+    ClipFillOptions opt;
+    opt.detail_gain = 2;
+    opt.detail_floor_stops = 0;
+    opt.detail_sigma_px = 2;
+    // Radius six exceeds both narrow dimensions. Every pixel has unit weight.
+    for (int h : {1, 3, 9}) for (int w : {1, 5, 17}) {
+        SdrImage image(h, w);
+        std::vector<float> lum;
+        for (int i = 0; i < h * w; ++i) {
+            const float v = 0.95f + 0.005f * float(i % 10);
+            for (int c = 0; c < 3; ++c) image.buffer().plane(c)[i] = v;
+            lum.push_back(2.4f * std::log2(0.2126f * v + 0.7152f * v + 0.0722f * v));
+        }
+        const auto gain = near_clip_detail(image, opt);
+        double norm = 0;
+        float kernel[13];
+        for (int k = -6; k <= 6; ++k) norm += kernel[k + 6] = float(std::exp(-k * k / 8.0));
+        for (auto& v : kernel) v = float(v / norm);
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+            double low = 0;
+            for (int j = -6; j <= 6; ++j) {
+                double row = 0;
+                for (int i = -6; i <= 6; ++i)
+                    row += double(kernel[i + 6]) * lum[std::clamp(y + j, 0, h - 1) * w + std::clamp(x + i, 0, w - 1)];
+                low += double(kernel[j + 6]) * float(row);
+            }
+            EXPECT_FLOAT_EQ(gain.plane(0)[y * w + x], lum[y * w + x] - float(low));
+        }
+    }
+}
+
 TEST(ClipFill, TheFillsGainIsTheSameOnEverySource) {
     const int h = 8, w = 8;
     PlanarBuffer s(3, h, w);

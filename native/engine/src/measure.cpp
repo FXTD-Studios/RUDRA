@@ -46,7 +46,7 @@ std::optional<ProbeInput> FrameMeasure::probe_at(double fx, double fy) const {
 
 FrameMeasure measure_frame(const SdrImage& sdr, const Fields& fields, const FrameScalars& scalars,
                            const ModelConstants& model, const CompositeParams& params,
-                           const NetworkLinearImage* baseline, double anchor_knee) {
+                           const NetworkLinearImage* baseline, double anchor_knee, bool include_scopes) {
     const auto t0 = std::chrono::steady_clock::now();
     FrameMeasure out;
     out.width = sdr.width();
@@ -74,8 +74,8 @@ FrameMeasure measure_frame(const SdrImage& sdr, const Fields& fields, const Fram
     const PlanarBuffer model_sample = take_sample(out.model.buffer(), grid);
     const PlanarBuffer base_sample = take_sample(out.baseline.buffer(), grid);
     out.measured = measure_view(model_sample, base_sample, grid, out.highlight, out.shadow, out.coverage,
-                                reduce_ladder(out.model.buffer()), reduce_ladder(out.baseline.buffer()), n);
-    out.vector_rgba = vectorscope(model_sample);
+                                reduce_ladder(out.model.buffer()), reduce_ladder(out.baseline.buffer()), n, include_scopes);
+    if (include_scopes) out.vector_rgba = vectorscope(model_sample);
     out.compare = compare_stats(out.model, out.baseline);
     out.support = support_stats(out.model, out.baseline, sdr);
     out.compose_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();

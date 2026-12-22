@@ -270,6 +270,12 @@ QcScope qc_scope(const PlanarBuffer& rgb, int width, int height) {
     q.out_2020 = double(out_2020) / double(n);
     q.avg_nits = sum_y / double(n);
     q.above_white = double(above) / double(n);
+    q.parade = parade_density(count, panel, height);
+    return q;
+}
+
+QImage parade_density(const std::vector<std::uint32_t>& count, int panel, int height) {
+    if (panel < 1 || height < 1 || count.size() != std::size_t(panel) * 3 * std::size_t(height)) return {};
     QImage img(panel * 3, height, QImage::Format_ARGB32);
     img.fill(Qt::transparent);
     // Density: a log of the count against the busiest cell, so faint traces still show.
@@ -287,8 +293,7 @@ QcScope qc_scope(const PlanarBuffer& rgb, int width, int height) {
                 t.setAlphaF(float(std::clamp(0.25 + 0.75 * std::log1p(double(k)) / lt, 0.0, 1.0)));
                 img.setPixelColor(c * panel + col, row, t);
             }
-    q.parade = img;
-    return q;
+    return img;
 }
 
 ParadeView::ParadeView(QWidget* parent) : QWidget(parent) {

@@ -12,6 +12,7 @@
 
 #include <condition_variable>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -36,7 +37,8 @@ public:
     // it the stream's headers are read here (one quick ffprobe; no frame is decoded).
     static Result<std::unique_ptr<MovieFeeder>> start(const std::filesystem::path& movie, double fps, int start,
                                                       int count, int max_side, int ahead = 8,
-                                                      const std::optional<VideoStreamInfo>& stream = std::nullopt);
+                                                      const std::optional<VideoStreamInfo>& stream = std::nullopt,
+                                                      std::function<void(SdrImage&)> prepare = {});
 
     // Frame `index` if this decoder makes it: waits for it (up to `wait_ms`)
     // when it is still to come; nullopt for a frame behind its start, after a
@@ -49,6 +51,7 @@ public:
     // ffmpeg made the frames at the preview's size (its resampling, not the
     // paused path's): the frames this decoder fed are decoded again where it stops.
     bool scaled() const noexcept { return scaled_; }
+    bool prepared() const noexcept { return bool(prepare_); }
 
 private:
     MovieFeeder() = default;
@@ -62,6 +65,7 @@ private:
     int next_ = 0;            // the next frame the decoder will produce
     int floor_ = 0;           // frames below it are not wanted any more (a skip ahead): decoded and dropped
     bool stop_ = false, failed_ = false, scaled_ = false;
+    std::function<void(SdrImage&)> prepare_;
     std::thread worker_;
 };
 

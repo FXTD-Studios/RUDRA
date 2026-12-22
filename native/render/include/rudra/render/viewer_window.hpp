@@ -26,10 +26,16 @@
 #include "rudra/core/guides.hpp"
 #include "rudra/core/image.hpp"
 #include "rudra/core/view.hpp"
+#include "rudra/core/scopes.hpp"
 #include "rudra/core/viewport.hpp"
 #include "rudra/render/gpu_composite.hpp"
 
 namespace rudra {
+
+struct ViewerParade {
+    std::vector<std::uint32_t> bins;   // 300 x 120 RGB parade, three 100-column panels
+    double out_p3 = 0, out_2020 = 0, above_white = 0, avg_nits = 0, peak_nits = 0;
+};
 
 struct ViewerStatus {
     std::string backend;     // QRhi backend name
@@ -73,6 +79,7 @@ struct ViewerFrame {
     FrameScalars scalars;
     ModelConstants model;
     ViewerHold hold{};
+    bool defer_baseline = false;   // playback: build RGB when comparison is requested
 };
 
 class ViewerWindow : public QWindow {
@@ -95,6 +102,11 @@ public:
     // set_composited, which forgets the previous one. set_frame needs none.
     void set_source_sdr(SdrImage sdr);
     void clear_frame();
+    // Optional one-shot live waveform, histogram and vectorscope. Superseded frames and
+    // unsupported devices leave the existing CPU measurements in place.
+    // A streaming caller must reject stale results across seeks, cuts and edits.
+    using ScopeCallback = std::function<void(ScopeData, std::vector<std::uint8_t>, ViewerParade)>;
+    void request_scopes(ScopeCallback done, bool stream = false, bool parade = false);
     void set_composite(const CompositeParams& params);
     // Mode, view peak, source, wipe and difference gain; the target is the
     // swapchain's own and is filled in by the window.

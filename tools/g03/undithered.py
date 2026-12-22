@@ -10,10 +10,10 @@ from preencode import g, sample_masks, score
 import numpy as np
 
 
-def make_feed(master, feed, cmd, fmt):
+def make_feed(master, feed, cmd, fmt, *, size=(1920,1080)):
     cmd = cmd[:cmd.index("-c:v")] + ["-c:v", "rawvideo", "-threads", "2", "-fps_mode", "passthrough", str(feed)]
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, env=g.b0.cli_env()) as proc:
-        for frame in g.frames(master, 1920, 1080):
+        for frame in g.frames(master, *size):
             code = trial.signal(frame, fmt)
             proc.stdin.write((np.clip(code,0,1)*65535 + .5).astype("<u2").tobytes())
     if proc.returncode or g.probe(feed)["pix_fmt"] != "yuv420p10le":

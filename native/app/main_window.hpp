@@ -615,6 +615,9 @@ public:
         double seconds = 0.0;
     };
     PlaybackStats playback_stats() const;
+    bool scopes_wanted() const;
+    int live_scope_updates() const { return live_scope_updates_; }
+    int scope_lag_max() const { return scope_lag_max_; }
     bool frame_proxy() const { return frame_proxy_; }   // the frame on screen is a playback proxy
 
     // Help: the five steps, the user guide's address.
@@ -1113,7 +1116,6 @@ private:
     QLabel* tl_hints_ = nullptr;
     bool picture_only_ = false;
     bool picture_only_was_max_ = false;   // 15 Dec 2026: Picture only is full screen; the window comes back as it was
-    bool scopes_wanted() const;                  // what the Scopes button says, on this tab
     bool scopes_float() const;                   // shown as the floating card, not the column
     void place_scope_float();
     struct FloatPanel {
@@ -1177,6 +1179,10 @@ private:
         int hold_shot = -1;               // PlaybackHold::shot() when it was shown
     };
     std::shared_ptr<const Current> current_frame_;
+    // UI thread only. The exact CPU measurement remains available to QC and the probe.
+    std::optional<ScopeData> live_scopes_;
+    int live_scope_updates_ = 0, scope_epoch_ = 0, last_scope_index_ = -1;
+    int scope_lag_max_ = 0;
     std::shared_ptr<const FrameMeasure> measure_;
     // View revision 6 (viewer_toolbar.cpp).
     QWidget* vtool_ = nullptr;

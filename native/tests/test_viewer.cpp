@@ -414,6 +414,14 @@ TEST(Viewer, SampleMeasurementsAndScopesEqualTheBrowsers) {
             const Measured got = measure_view(model_sample, base_sample, grid, mk.highlight, mk.shadow, cov,
                                               reduce_ladder(model.buffer()), rb, std::size_t(w) * std::size_t(h));
             const json& m = c.at("metrics");
+            const auto deferred = measure_view(model_sample, base_sample, grid, mk.highlight, mk.shadow, cov,
+                                               reduce_ladder(model.buffer()), rb, std::size_t(w) * std::size_t(h), false);
+            EXPECT_TRUE(deferred.scopes.histogram.empty());
+            EXPECT_TRUE(deferred.scopes.mid.empty());
+            EXPECT_EQ(deferred.luma, got.luma);
+            EXPECT_EQ(deferred.metrics.maxcll, got.metrics.maxcll);
+            EXPECT_EQ(deferred.metrics.maxfall, got.metrics.maxfall);
+            EXPECT_EQ(build_scopes(deferred.luma, grid.width, grid.height).histogram, got.scopes.histogram);
             const ViewerMetrics& g = got.metrics;
             for (const auto& [key, v] : std::vector<std::pair<const char*, double>>{
                      {"maxcll", g.maxcll}, {"maxfall", g.maxfall}, {"peak_nits", g.peak_nits},

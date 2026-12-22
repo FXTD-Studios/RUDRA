@@ -74,6 +74,9 @@ struct VideoConvertArgs {
     // with its own flicker.
     std::optional<std::filesystem::path> shots_file;
     std::optional<ShotGrades> shots;
+#ifdef RUDRA_EXPERIMENTAL_G03
+    std::string guarded_hevc;
+#endif
     bool hevc_qp1 = false;  // Opt-in, independent of the sequence delivery setting.
 };
 

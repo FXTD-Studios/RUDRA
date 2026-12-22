@@ -49,7 +49,8 @@ struct FrameMeasure {
 // frame only, never on the grade).
 FrameMeasure measure_frame(const SdrImage& sdr, const Fields& fields, const FrameScalars& scalars,
                            const ModelConstants& model, const CompositeParams& params,
-                           const NetworkLinearImage* baseline = nullptr, double anchor_knee = 0.9);
+                           const NetworkLinearImage* baseline = nullptr, double anchor_knee = 0.9,
+                           bool include_scopes = true);
 
 // The headroom preview's measurements (E2, 17 Oct 2026): the same readouts,
 // scopes, vectorscope, compare and probe from the graded master and its

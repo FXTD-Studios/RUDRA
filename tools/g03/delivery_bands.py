@@ -11,9 +11,16 @@ from preencode import g
 EDGES = [.05, .1, .25, .5, 1., 2., 5., 10.]
 
 
-def measure(master, output, fmt):
+def measure(master, output, fmt, *, key="m480_hd"):
+    if key not in {f"m{int(t):03d}_{size}" for t in g.STARTS for size in g.SIZES}:
+        raise ValueError("Expected a registered excerpt")
     info = g.probe(output)
-    g.validate_delivery(info, "m480_hd", fmt)
+    g.validate_delivery(info, key, fmt)
+    w,h = info["width"],info["height"]
+    return score_frames(master,output,fmt,w,h)
+
+
+def score_frames(master,output,fmt,w,h):
     vf = "scale=in_color_matrix=bt2020:in_range=tv:out_range=full"
     still_hist = np.zeros(4000, np.int64)
     motion_hist = np.zeros(4000, np.int64)
@@ -21,8 +28,8 @@ def measure(master, output, fmt):
     frame_stats = []
     before = None
     kind = "hlg" if fmt == "hlg" else "pq"
-    for i, (mc, dc) in enumerate(zip(g.frames(master,1920,1080),
-                                     g.frames(output,1920,1080,vf), strict=True)):
+    for i, (mc, dc) in enumerate(zip(g.frames(master,w,h),
+                                     g.frames(output,w,h,vf), strict=True)):
         light = g.to_nits(mc,"pq")
         eligible = (light >= g.LOW) & (light <= g.HIGH)
         if before is not None:

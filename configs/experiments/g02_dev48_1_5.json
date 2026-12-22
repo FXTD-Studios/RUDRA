@@ -172,5 +172,10 @@
     "scope": "Diagnostic continuation only. Preserve amendment 23 stop and all failed rows. No promotion.",
     "method": "For missing PU21 in both arms, verify the decoded 48-frame RGB16 masters are byte-identical before continuing. Keep all scores null, retain missing failures, report comparison hashes separately. Stop on any other failure or mismatch.",
     "decision": "The diagnostic summary cannot pass qualification. Do not impute missing scores or change coverage or limits."
+  },
+  "amendment_25": {
+    "date": "2026-12-21",
+    "scope": "Supplemental evidence only. Do not fill in missing fitted scores or change phase B verdicts.",
+    "method": "On every available bilateral missing-PU identity pair, independently compare all decoded RGB16 frames and their hashes, confirm the fit is absent, and score PU21 at -3 and +3 EV in absolute nits against the original HDR reference using its registered diffuse white. Report separately."
   }
 }

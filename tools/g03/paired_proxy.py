@@ -26,7 +26,7 @@ def prepare(root, fmt, label):
     return master, feed, path, args, controls
 
 
-def failures(result, controls):
+def failures(result, controls, *, uhd=False):
     stats = result
     if len(controls) != 2 or any(stats["totals"][::2] != c["totals"][::2] for c in controls):
         raise ValueError("Support changed or missing control")
@@ -34,8 +34,8 @@ def failures(result, controls):
         raise ValueError("Insufficient motion samples")
     return [name for name, fail in (
         ("flicker", stats["p95"] is None or stats["p95"] > .10),
-        ("rate", result["peak_1s_mbps"] > 50),
-        ("level", result["level"] > 4.1),
+        ("rate", result["peak_1s_mbps"] > (160 if uhd else 50)),
+        ("level", result["level"] > (5.1 if uhd else 4.1)),
         ("motion_error", any(stats["motion_error_p95"] > c["motion_error_p95"] for c in controls)),
         ("suppression", any(stats["totals"][3] > c["totals"][3] for c in controls))) if fail]
 

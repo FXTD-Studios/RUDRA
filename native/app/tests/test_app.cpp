@@ -3881,6 +3881,21 @@ TEST(AppPlayback, AnUntaggedMovieIsDecodedInOrderAndStartsAtOnce) {
     EXPECT_LT(worst, 1.0f / 1023.0f) << "the stream's pix_fmt '" << seq->stream->pix_fmt << "', the paused frame "
                                      << file->string() << " read at " << still->bits << " bits";
     (*f)->stop();
+    // The high-rate preparation stage runs once on the decoder worker and
+    // preserves the same RGB samples as applying the operation after take().
+    auto prepare = [](SdrImage& frame) {
+        for (auto& value : frame.buffer().span()) value *= 0.5f;
+    };
+    auto prepared = app::MovieFeeder::start(clip, *seq->fps, 10, n, 0, 4, seq->stream, prepare);
+    ASSERT_TRUE(prepared);
+    EXPECT_TRUE((*prepared)->prepared());
+    auto cooked = (*prepared)->take(10, 4000);
+    ASSERT_TRUE(cooked);
+    prepare(*img);
+    ASSERT_EQ(cooked->buffer().span().size(), a.size());
+    EXPECT_TRUE(std::equal(a.begin(), a.end(), cooked->buffer().span().begin()));
+    EXPECT_TRUE((*prepared)->take(16, 4000));
+    (*prepared)->stop();
     // Without the stream: its headers are read (no frame), and it decodes the same way.
     auto g = app::MovieFeeder::start(clip, *seq->fps, 0, n, 0, 4);
     ASSERT_TRUE(g) << g.error().message;

@@ -197,6 +197,31 @@ TEST(FrameEngine, AFailedFrameIsReportedNotShownAsAnother) {
 // ahead of the playhead, so inference runs continuously in front of it and the
 // ticks are served from the cache; a proxy frame the playhead stops on is shown
 // at once and inferred again at full size.
+TEST(FrameEngine, PlaybackReusesReadAheadWhenThePlayheadCatchesUp) {
+    Fakes fk;
+    Seen seen;
+    std::atomic<int> reads{0};
+    std::atomic<bool> resume{false};
+    FrameLoader loader = [&](int index) -> Result<SdrImage> {
+        if (index == 1 && ++reads == 1) wait_for([&] { return resume.load(); });
+        return SdrImage(PlanarBuffer(3, 2, 2, float(index)));
+    };
+    FrameEngine engine(loader, fk.infer(), {8, 1, 1});
+    engine.on_ready([&](const ReadyFrame& f) { seen.add(f); });
+    engine.set_sequence(10);
+    engine.set_playing(true);
+    engine.show(0);
+    ASSERT_TRUE(wait_for([&] { return reads.load() == 1; }));
+    const auto generation = engine.show(1);
+    resume = true;
+    ASSERT_TRUE(wait_for([&] { return engine.is_cached(2); }));
+    const auto frames = seen.all();
+    ASSERT_EQ(frames.size(), 2u);
+    EXPECT_EQ(frames.back().index, 1);
+    EXPECT_EQ(frames.back().generation, generation);
+    EXPECT_EQ(reads.load(), 1);
+}
+
 TEST(FrameEngine, PlaybackKeepsInferenceAheadOfThePlayhead) {
     Fakes fk;
     fk.infer_time = std::chrono::milliseconds(4);

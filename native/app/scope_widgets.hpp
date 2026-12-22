@@ -60,6 +60,7 @@ struct QcScope {
     bool empty() const { return parade.isNull(); }
 };
 // `rgb709_linear`: planar Rec.709 linear, 1.0 = 10 000 nits (the viewer's convention).
+QImage parade_density(const std::vector<std::uint32_t>& count, int panel, int height);
 QcScope qc_scope(const PlanarBuffer& rgb709_linear, int width = 300, int height = 120);
 
 class ParadeView : public QWidget {

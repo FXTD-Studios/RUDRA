@@ -22,10 +22,10 @@ def correct(prev, cur, nxt, fmt):
     return out, int(use.sum())
 
 
-def raw(stream):
+def raw(stream,pixels=N):
     for _ in range(300):
-        buf = stream.read(3*N)
-        if len(buf) != 3*N:
+        buf = stream.read(3*pixels)
+        if len(buf) != 3*pixels:
             raise ValueError("Truncated feed")
         yield np.frombuffer(buf,"<u2")
     if stream.read(1):

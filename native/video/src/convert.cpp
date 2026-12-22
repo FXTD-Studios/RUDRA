@@ -27,6 +27,9 @@
 #include "rudra/media/video_probe.hpp"
 #include "rudra/video/predictor.hpp"
 #include "rudra/video/qc.hpp"
+#ifdef RUDRA_EXPERIMENTAL_G03
+#include "guarded_encode.hpp"
+#endif
 
 namespace rudra {
 namespace fs = std::filesystem;
@@ -287,7 +290,20 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     const bool clean = base_request && analytic && base_request->clean_skies;
     const bool clean_sdr = clean && eight_bit_pixel_format(video->stream.pix_fmt);
     const bool clean_temporal = clean_sdr && is_lossy_video(video->stream.codec_name, video->stream.pix_fmt);
-    const bool clean_dither = clean && profile->pixel_format.rfind("yuv", 0) == 0;
+    bool clean_dither = clean && profile->pixel_format.rfind("yuv", 0) == 0;
+#ifdef RUDRA_EXPERIMENTAL_G03
+    if (!a.guarded_hevc.empty()) {
+        const bool uhd = width==3840 && height==2160;
+        if (a.hevc_qp1 || (a.format!="hdr10" && a.format!="hlg") ||
+            (a.guarded_hevc!="g03" && a.guarded_hevc!="g03-dark"))
+            return refuse("G03 requires an HDR10 or HLG HEVC job");
+        if (!uhd && !(width==1920 && height==1080))
+            return refuse("G03 development validation supports HD and UHD");
+        if (a.guarded_hevc=="g03-dark" && !(uhd && a.format=="hlg"))
+            return refuse("G03 dark is a UHD HLG comparison");
+        clean_dither = false;
+    }
+#endif
     TemporalClean temporal_clean;
     ShadowSmoother clean_cuts(0.0, a.cut_threshold);
     auto predict = [&](const SdrImage& rgb, const std::string& transfer, const std::string& primaries,
@@ -656,6 +672,20 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& a, const ModelM
     for (const auto& s : *command) cmd.push_back(s);
     pyjson::set(report, "encode_command", cmd);
     if (hooks.progress) hooks.progress({"encoding", total, total});
+#ifdef RUDRA_EXPERIMENTAL_G03
+    if (!a.guarded_hevc.empty()) {
+        std::set<int> boundaries;
+        for (const auto& cut : cuts) boundaries.insert(int(std::get<std::int64_t>(cut.v)));
+        if (a.shots)
+            for (const auto& shot : a.shots->shots) boundaries.insert(shot.first);
+        auto ran = g03::encode(*command,spool,a,width,height,total,boundaries,hooks.cancel);
+        if (!ran) return ran.error();
+        pyjson::set(report,"hevc_quality",a.guarded_hevc);
+        pyjson::List actual;
+        for (const auto& s : *command) actual.push_back(s);
+        pyjson::set(report,"encode_command",actual);
+    } else
+#endif
     if (auto ran = run_tool(*command); !ran) return ran.error();
     if (hooks.progress) hooks.progress({"quality_check", total, total});
     VideoQcRequest qr;

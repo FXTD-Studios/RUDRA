@@ -23,6 +23,11 @@ if(RUDRA_BUILD_RENDER)
     GLSL "300es,330"   # texelFetch and float render targets: no GLSL ES 1.0
     FILES shaders/fullscreen.vert shaders/composite.frag shaders/display.frag shaders/reduce.frag shaders/hold.frag shaders/hold_adaptive.frag
           shaders/blit.vert shaders/blit.frag)
+  qt_add_shaders(rudra_render_gpu "rudra_scope_shaders"
+    PREFIX "/rudra/shaders"
+    BASE shaders
+    GLSL "310es,430"
+    FILES shaders/scopes.comp shaders/scope_density.comp shaders/scope_parade.comp)
   qt_add_resources(rudra_render_gpu "rudra_display_source"
     PREFIX "/rudra/src"
     BASE shaders

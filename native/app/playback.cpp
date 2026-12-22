@@ -38,7 +38,8 @@ Result<VideoStreamInfo> stream_headers(const std::filesystem::path& movie) {
 
 Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::path& movie, double fps, int start,
                                                         int count, int max_side, int ahead,
-                                                        const std::optional<VideoStreamInfo>& stream) {
+                                                        const std::optional<VideoStreamInfo>& stream,
+                                                        std::function<void(SdrImage&)> prepare) {
     if (start < 0 || start >= count) return make_error(ErrorCode::InvalidArgument, "playback starts outside the movie");
     auto ffmpeg = find_executable("ffmpeg");
     if (!ffmpeg) return make_error(ErrorCode::NotFound, "ffmpeg is not on PATH");
@@ -98,6 +99,7 @@ Result<std::unique_ptr<MovieFeeder>> MovieFeeder::start(const std::filesystem::p
     f->start_ = start, f->count_ = count, f->max_side_ = scaled ? 0 : max_side, f->ahead_ = std::max(1, ahead);
     f->scaled_ = scaled;
     f->next_ = start;
+    f->prepare_ = std::move(prepare);
     f->worker_ = std::thread([p = f.get()] { p->run(); });
     return f;
 }
@@ -125,7 +127,7 @@ void MovieFeeder::run() {
             if (stop_ || next_ >= count_) return;
         }
         auto raw = impl_->decoder->next();
-        std::lock_guard lk(mu_);
+        std::unique_lock lk(mu_);
         if (stop_) return;
         if (!raw) {
             failed_ = true;
@@ -136,10 +138,16 @@ void MovieFeeder::run() {
             ++next_;
             continue;
         }
+        lk.unlock();
         SdrImage img = rgb_from_frame(*raw);
 #ifdef RUDRA_HAVE_STILL_DECODE
         if (max_side_ > 0) img = fit_max_side(img, max_side_);   // the preview's size, as the paused path
 #endif
+        // Let the engine consume a ready frame while the next one is prepared.
+        if (prepare_) prepare_(img);
+        lk.lock();
+        if (stop_) return;
+        if (next_ < floor_) { ++next_; continue; }
         ready_.emplace(next_++, std::move(img));
         cv_.notify_all();
     }

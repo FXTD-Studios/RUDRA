@@ -10,7 +10,7 @@ from preencode import g
 from undithered import encode_feed
 
 
-def matrices():
+def matrices(*,fine=False,weights=(4,5)):
     # Section labels follow the x265 scaling list reader.
     for size in (4,8,16,32):
         for mode in ("INTRA","INTER"):
@@ -21,6 +21,10 @@ def matrices():
                 value = 8 if plane == "LUMA" else 16
                 if size == 32 and mode == "INTER":
                     value = 9
+                if fine:
+                    value = 16
+                    if plane == "LUMA" and size == 4:
+                        value = weights[0] if mode == "INTRA" else weights[1]
                 yield key+" ="
                 for _ in range(min(size,8)):
                     yield (str(value)+",")*min(size,8)

@@ -60,7 +60,7 @@ struct Measured {
 Measured measure_view(const PlanarBuffer& model_sample, const PlanarBuffer& base_sample, const SampleGrid& grid,
                       const std::vector<float>& highlight, const std::vector<float>& shadow,
                       const MaskCoverage& coverage, const Reductions& model, const Reductions& base,
-                      std::size_t full_pixels);
+                      std::size_t full_pixels, bool include_scopes = true);
 
 ScopeData build_scopes(const std::vector<float>& luma, int width, int height);
 
@@ -73,6 +73,9 @@ struct DeliveryScopes {
 // LogNits takes display RGB in nits. Code scales take already encoded normalized
 // RGB samples, before YUV conversion and legal-range packing.
 DeliveryScopes delivery_scopes(const PlanarBuffer& rgb, ScopeScale scale);
+
+// Display the 256 x 256 bin counts from the CPU or the GPU using the same palette.
+std::vector<std::uint8_t> vector_density_rgba(const std::vector<std::uint32_t>& counts);
 
 // drawVector: 256 x 256 RGBA8 of the model sample.
 inline constexpr int kVectorSize = 256;

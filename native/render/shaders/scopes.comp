@@ -1,0 +1,65 @@
+#version 450
+// One group per waveform column. Match sample_grid and build_scopes in core/scopes.cpp.
+layout(local_size_x = 128) in;
+layout(binding = 0) uniform sampler2D model;
+layout(rgba8, binding = 1) uniform writeonly image2D result;
+layout(std430, binding = 2) coherent buffer Density { uint cells[65536]; };
+shared uint wave[512];
+shared uint hist[76];
+
+// QRhi OpenGL guarantees readback for RGBA8. A column has at most
+// ceil(768/230) * 768 samples, so two bytes suffice for every count.
+vec4 packCount(uint value) {
+    return vec4(float(value & 255u), float(value >> 8u), 0.0, 255.0) / 255.0;
+}
+
+void main() {
+    int lane = int(gl_LocalInvocationID.x);
+    int col = int(gl_WorkGroupID.x);
+    for (int k = lane; k < 512; k += 128) wave[k] = 0u;
+    if (lane < 76) hist[lane] = 0u;
+    barrier();
+
+    ivec2 size = textureSize(model, 0);
+    int side = max(768, max(size.x, size.y));
+    ivec2 grid = max(ivec2(1), (size * 768 + side / 2) / side);
+    int first = (col * grid.x + 229) / 230;
+    int end = ((col + 1) * grid.x + 229) / 230;
+    for (int y = lane; y < grid.y; y += 128) {
+        for (int x = first; x < end; ++x) {
+            ivec2 p = ((2 * ivec2(x, y) + 1) * size) / (2 * grid);
+            vec3 rgb = texelFetch(model, p, 0).rgb;
+            vec3 light = rgb * 10000.0;
+            float luma = dot(light, vec3(0.2627, 0.6780, 0.0593));
+            if (luma >= 0.02) {
+                vec2 chroma = vec2(light.b - luma, luma - light.r) /
+                              (2.0 * vec2(1.0 - 0.0593, 1.0 - 0.2627) * max(luma, 1.0));
+                ivec2 pos = ivec2(floor(128.5 + chroma * (128.0 * 0.92)));
+                if (uint(pos.x) < 256u && uint(pos.y) < 256u)
+                    atomicAdd(cells[pos.y * 256 + pos.x], 1u);
+            }
+            float nits = max(rgb.r, max(rgb.g, rgb.b)) * 10000.0;
+            float t = log2(clamp(nits, 0.05, 4000.0) * 20.0) / log2(80000.0);
+            atomicAdd(wave[clamp(int(t * 512.0), 0, 511)], 1u);
+            atomicAdd(hist[clamp(int(t * 76.0), 0, 75)], 1u);
+        }
+    }
+    memoryBarrierBuffer();
+    barrier();
+    if (lane < 76)
+        imageStore(result, ivec2(col, 5 + lane), packCount(hist[lane]));
+    if (lane < 5) {
+        uint percentile = lane == 0 ? 2u : lane == 1 ? 25u : lane == 2 ? 50u : lane == 3 ? 75u : 98u;
+        uint target = uint((end - first) * grid.y) * percentile;
+        uint count = 0u;
+        float value = 1.0;
+        for (int k = 0; k < 512; ++k) {
+            count += wave[k];
+            if (target > 0u && count * 100u >= target) {
+                value = (float(k) + 0.5) / 512.0;
+                break;
+            }
+        }
+        imageStore(result, ivec2(col, lane), packCount(uint(value * 1024.0)));
+    }
+}

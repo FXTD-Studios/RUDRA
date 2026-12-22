@@ -654,24 +654,34 @@ void gaussian_blur(std::vector<float>& a, int h, int w, double sigma) {
     for (int i = -r; i <= r; ++i) sum += k[std::size_t(i + r)] = float(std::exp(-0.5 * double(i) * double(i) / (sigma * sigma)));
     for (float& v : k) v = float(double(v) / sum);
     std::vector<float> tmp(a.size());
-    for_each_index(std::size_t(h), [&](std::size_t yy) {
-        const int y = int(yy);
-        const float* row = a.data() + std::size_t(y) * std::size_t(w);
-        float* out = tmp.data() + std::size_t(y) * std::size_t(w);
-        for (int x = 0; x < w; ++x) {
-            double s = 0.0;
-            for (int i = -r; i <= r; ++i) s += double(k[std::size_t(i + r)]) * double(row[std::clamp(x + i, 0, w - 1)]);
-            out[x] = float(s);
+    // Visit adjacent pixels together, keeping each sum in kernel order.
+    // Clamp the horizontal borders once per row and the vertical index once per tap.
+    std::vector<double> sums(static_cast<std::size_t>(w));
+    std::vector<float> padded(std::size_t(w) + 2 * std::size_t(r));
+    for (int y = 0; y < h; ++y) {
+        const auto offset = std::size_t(y) * std::size_t(w);
+        const float* row = a.data() + offset;
+        std::fill_n(padded.begin(), r, row[0]);
+        std::copy_n(row, w, padded.begin() + r);
+        std::fill_n(padded.begin() + r + w, r, row[w - 1]);
+        std::fill(sums.begin(), sums.end(), 0.0);
+        for (std::size_t j = 0; j < k.size(); ++j) {
+            const double weight = k[j];
+            const float* src = padded.data() + j;
+            for (int x = 0; x < w; ++x) sums[x] += weight * src[x];
         }
-    });
-    for_each_index(std::size_t(w), [&](std::size_t xx) {
-        const int x = int(xx);
-        for (int y = 0; y < h; ++y) {
-            double s = 0.0;
-            for (int i = -r; i <= r; ++i) s += double(k[std::size_t(i + r)]) * double(tmp[std::size_t(std::clamp(y + i, 0, h - 1)) * std::size_t(w) + std::size_t(x)]);
-            a[std::size_t(y) * std::size_t(w) + std::size_t(x)] = float(s);
+        for (int x = 0; x < w; ++x) tmp[offset + x] = float(sums[x]);
+    }
+    for (int y = 0; y < h; ++y) {
+        std::fill(sums.begin(), sums.end(), 0.0);
+        for (int i = -r; i <= r; ++i) {
+            const double weight = k[std::size_t(i + r)];
+            const float* src = tmp.data() + std::size_t(std::clamp(y + i, 0, h - 1)) * std::size_t(w);
+            for (int x = 0; x < w; ++x) sums[x] += weight * src[x];
         }
-    });
+        const auto offset = std::size_t(y) * std::size_t(w);
+        for (int x = 0; x < w; ++x) a[offset + x] = float(sums[x]);
+    }
 }
 
 }  // namespace

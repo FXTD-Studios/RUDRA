@@ -64,7 +64,7 @@ MaskCoverage mask_coverage(const std::vector<float>& hi, const std::vector<float
 Measured measure_view(const PlanarBuffer& ms, const PlanarBuffer& bs, const SampleGrid& g,
                       const std::vector<float>& hi_mask, const std::vector<float>& sh_mask,
                       const MaskCoverage& cov, const Reductions& model, const Reductions& base,
-                      std::size_t full_pixels) {
+                      std::size_t full_pixels, bool include_scopes) {
     const std::size_t n = std::size_t(g.width) * std::size_t(g.height);
     Measured out;
     std::vector<float>& luma = out.luma;
@@ -148,7 +148,7 @@ Measured measure_view(const PlanarBuffer& ms, const PlanarBuffer& bs, const Samp
     m.above_1000_nits_pct = 100.0 * double(above_1k) / double(channels);
     m.highlight_mask_pct = cov.highlight_pct;
     m.shadow_mask_pct = cov.shadow_pct;
-    out.scopes = build_scopes(luma, g.width, g.height);
+    if (include_scopes) out.scopes = build_scopes(luma, g.width, g.height);
     return out;
 }
 
@@ -252,12 +252,16 @@ std::vector<std::uint8_t> vectorscope(const PlanarBuffer& ms) {
             a[std::size_t(py) * kVectorSize + std::size_t(px)]++;
         }
     });
-    std::vector<double> acc(cells, 0.0);
-    double peak = 0.0;
+    std::vector<std::uint32_t> acc(cells, 0);
     for (std::size_t k = 0; k < cells; ++k) {
-        for (int wk = 0; wk < workers; ++wk) acc[k] += double(wacc[std::size_t(wk)][k]);
-        peak = std::max(peak, acc[k]);   // the page's running maximum is the final one
+        for (int wk = 0; wk < workers; ++wk) acc[k] += wacc[std::size_t(wk)][k];
     }
+    return vector_density_rgba(acc);
+}
+
+std::vector<std::uint8_t> vector_density_rgba(const std::vector<std::uint32_t>& acc) {
+    if (acc.size() != kVectorSize * kVectorSize) throw std::invalid_argument("Wrong vectorscope grid");
+    const double peak = *std::max_element(acc.begin(), acc.end());
     std::vector<std::uint8_t> img(acc.size() * 4, 0);
     const double scale = 1.0 / std::log1p(std::max(peak, 1.0));
     for (std::size_t j = 0; j < acc.size(); ++j) {

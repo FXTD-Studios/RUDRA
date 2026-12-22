@@ -31,6 +31,7 @@
 #include <optional>
 
 #include "passes.hpp"
+#include "scope_pass.hpp"
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/hdr10.hpp"
 #include "rudra/core/video_predict.hpp"   // kBrightStillHoldDefault (1.5 row 20)
@@ -207,6 +208,7 @@ struct ViewerWindow::Impl {
     NetworkLinearImage precomposite;
     ViewerFrame frame;
     NetworkLinearImage baseline;
+    bool deferred_baseline = false;
     CompositeParams composite;
     ViewParams view;
     ViewportState viewport;
@@ -273,13 +275,16 @@ struct ViewerWindow::Impl {
     }
     std::function<void(const Grab&)> grab_cb;
     QRhiReadbackResult grab_rb;
+    detail::ScopePass scopes;
     bool grab_pending = false, grab_y_up = false;
     long long updates = 0, frames = 0, begin_failures = 0;
     int last_begin = 0;
 
     ViewSize viewer_size() const { return {double(w->width()), double(w->height())}; }
     ViewSize frame_view_size() const {
-        return has_frame ? ViewSize{double(baseline.width()), double(baseline.height())} : ViewSize{};
+        if (!has_frame) return {};
+        if (deferred_baseline) return {double(frame.sdr.width()), double(frame.sdr.height())};
+        return {double(baseline.width()), double(baseline.height())};
     }
     PlacedRect placed() const { return place(viewport, viewer_size(), frame_view_size()); }
 
@@ -519,6 +524,7 @@ struct ViewerWindow::Impl {
     }
 
     bool build_frame_resources(QSize size) {
+        scopes.release_frame();
         release_hold();
         hold_failed = !hold_frag.isValid();
         composite_pipe.reset();
@@ -799,8 +805,24 @@ struct ViewerWindow::Impl {
         QRhiCommandBuffer* cb = sc->currentFrameCommandBuffer();
         QRhiResourceUpdateBatch* u = rhi->nextResourceUpdateBatch();
 
+        // The plain model view reads only the SDR max code in baseline.a.
+        // Build the exact comparison RGB on demand, even for a held B key.
+        if (has_frame && deferred_baseline) {
+            const auto ev = effective_view();
+            if (ev.show != ViewSource::Model || ev.wipe >= 0 || ev.mode != ViewMode::Image || ev.show_changes) {
+                baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev,
+                    baseline_curve_params(frame.scalars, composite, frame.model.corpus_ev), shoulder_hue_keep_of(composite));
+                deferred_baseline = false;
+                if (!upload_dirty) {
+                    const auto data = detail::baseline_rgba(baseline.buffer(), &frame.sdr);
+                    u->uploadTexture(base_t.get(), QRhiTextureUploadDescription(QRhiTextureUploadEntry(
+                        0, 0, QRhiTextureSubresourceUploadDescription(data.data(), quint32(data.size() * sizeof(float))))));
+                }
+            }
+        }
         if (has_frame && upload_dirty) {
-            const QSize size(baseline.width(), baseline.height());
+            const QSize size = deferred_baseline ? QSize(frame.sdr.width(), frame.sdr.height())
+                                                 : QSize(baseline.width(), baseline.height());
             if (size != frame_size && !build_frame_resources(size)) {
                 has_frame = false;
             } else {
@@ -809,7 +831,7 @@ struct ViewerWindow::Impl {
                         0, 0, QRhiTextureSubresourceUploadDescription(v.data(), quint32(v.size() * sizeof(float))))));
                 };
                 upload(base_t.get(), precomposited ? detail::baseline_rgba(baseline.buffer(), pre_codes)
-                                                   : detail::baseline_rgba(baseline.buffer(), &frame.sdr));
+                                                   : detail::baseline_rgba(deferred_baseline ? frame.sdr.buffer() : baseline.buffer(), &frame.sdr));
                 if (precomposited) {
                     upload(model_t.get(), detail::rgba_of(precomposite.buffer()));
                     composite_dirty = false;
@@ -1015,6 +1037,7 @@ struct ViewerWindow::Impl {
             after->readBackTexture(QRhiReadbackDescription(), &grab_rb);
         }
         cb->endPass(after);
+        if (has_frame && model_t) scopes.record(*rhi, cb, model_t.get(), fetch.get());
         rhi->endFrame(sc.get());
         ++frames;
         // With frames in flight (D3D12, Vulkan, Metal) a readback completes
@@ -1025,7 +1048,7 @@ struct ViewerWindow::Impl {
         // 24 Sep: every window check waited two frames that nothing asked
         // for), so while a readback is out the viewer keeps drawing.
         if (grab_pending) rhi->finish();
-        if (grab_pending) w->requestUpdate();
+        if (grab_pending || scopes.pending()) w->requestUpdate();
         if (notify_soon) {   // revision 7: the OCIO view came on, went off or failed
             notify_soon = false;
             notify();
@@ -1074,6 +1097,7 @@ struct ViewerWindow::Impl {
     }
 
     void release_all() {
+        scopes.release();
         // A readback still in flight completes while the QRhi is torn down:
         // it must not call back into a half-destroyed viewer.
         grab_rb.completed = nullptr;
@@ -1192,8 +1216,11 @@ ViewerWindow::~ViewerWindow() {
 }
 
 void ViewerWindow::set_frame(ViewerFrame frame) {
-    d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev, baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev),
-                                      shoulder_hue_keep_of(d_->composite));
+    d_->scopes.invalidate(true);
+    d_->deferred_baseline = frame.defer_baseline;
+    if (!d_->deferred_baseline)
+        d_->baseline = corrected_baseline(frame.sdr, frame.model.corpus_ev,
+            baseline_curve_params(frame.scalars, d_->composite, frame.model.corpus_ev), shoulder_hue_keep_of(d_->composite));
     // The static hold: a frame shown unheld drops the state; a new held frame
     // steps it when it is composited; the same one again does not.
     if (!frame.hold.on) {
@@ -1217,11 +1244,13 @@ void ViewerWindow::set_composited(NetworkLinearImage model, NetworkLinearImage b
 
 void ViewerWindow::set_composited(NetworkLinearImage model, NetworkLinearImage baseline, std::vector<float> sdr_max_codes) {
     d_->pre_codes = std::move(sdr_max_codes);
+    d_->scopes.invalidate(true);
     d_->pre_sdr.reset();   // set_source_sdr after this gives it again
     d_->hold_last = -1;   // a card or a master: nothing held across it
     d_->hold_frame = -1;
     d_->hold_pending = true;
     d_->precomposite = std::move(model);
+    d_->deferred_baseline = false;
     d_->baseline = std::move(baseline);
     d_->precomposited = true;
     d_->has_frame = true;
@@ -1236,12 +1265,20 @@ void ViewerWindow::set_source_sdr(SdrImage sdr) {
     d_->changed_view();
 }
 
+void ViewerWindow::request_scopes(ScopeCallback done, bool stream, bool parade) {
+    if (!d_->has_frame) return;
+    d_->scopes.request(std::move(done), stream, parade);
+    requestUpdate();
+}
+
 void ViewerWindow::clear_frame() {
+    d_->scopes.invalidate();
     d_->has_frame = false;
     d_->moved();
 }
 
 void ViewerWindow::set_composite(const CompositeParams& params) {
+    d_->scopes.invalidate(true);
     // The source curve (3.1) is part of the baseline, so the baseline texture
     // the Baseline view and the Changes tint read follows it; the composite
     // shader recomputes its own from the uniforms either way.
@@ -1253,6 +1290,7 @@ void ViewerWindow::set_composite(const CompositeParams& params) {
         d_->masks_dirty = true;
     d_->composite = params;
     if (rebase) {
+        d_->deferred_baseline = false;
         d_->baseline = corrected_baseline(d_->frame.sdr, d_->frame.model.corpus_ev,
                                           baseline_curve_params(d_->frame.scalars, params, d_->frame.model.corpus_ev),
                                           shoulder_hue_keep_of(params));

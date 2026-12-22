@@ -9,8 +9,10 @@ from preencode import g
 from scaling_trial import matrices
 
 
-def regions(feed, fmt):
+def regions(feed, fmt, *, band=None):
     lo, hi = (78,141) if fmt == "hlg" else (96,229)
+    if band is not None:
+        lo,hi = band
     cmd = ["ffmpeg","-v","error","-xerror","-i",feed,"-vf","extractplanes=y",
            "-fps_mode","passthrough","-f","rawvideo","-"]
     counts = np.zeros((68,120),np.int64)
@@ -25,11 +27,11 @@ def regions(feed, fmt):
     return counts >= 300*256*.10
 
 
-def filters(mask):
+def filters(mask,offset=-20):
     for y,row in enumerate(mask):
         edges = np.flatnonzero(np.diff(np.pad(row.astype(int),1)))
         for left,right in edges.reshape(-1,2):
-            yield f"addroi=x={16*left}:y={16*y}:w={16*(right-left)}:h={min(16,1080-16*y)}:qoffset=-20/63"
+            yield f"addroi=x={16*left}:y={16*y}:w={16*(right-left)}:h={min(16,1080-16*y)}:qoffset={offset}/63"
 
 
 def run(root, fmt):

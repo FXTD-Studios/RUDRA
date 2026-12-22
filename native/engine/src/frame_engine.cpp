@@ -234,7 +234,11 @@ void FrameEngine::run() {
             bool still = true;
             {
                 std::lock_guard lk(mu_);
-                still = sequence == sequence_ && (job.priority == Priority::Interactive || wanted(job));
+                // A playback tick can promote the very frame being decoded.
+                // A sequential movie feeder has already consumed it. Cache it
+                // for the queued interactive request, which has the new generation.
+                still = sequence == sequence_ && (job.priority == Priority::Interactive || wanted(job) ||
+                                                   (playing_ && job.index == wanted_));
                 if (!still) ++stats_.cancelled;
             }
             if (!still) continue;

@@ -127,6 +127,22 @@
 
 namespace rudra::app {
 
+#ifdef RUDRA_HAVE_STILL_DECODE
+static void prepare_movie_frame(SdrImage& image, const auto& dead, const auto& sizes, bool clean) {
+    {
+        std::lock_guard lock(dead->mu);
+        if (!dead->pixels.empty()) fix_dead_pixels(image.buffer(), dead->pixels, dead->w, dead->h);
+    }
+    if (!clean) return;
+    int bits;
+    {
+        std::lock_guard lock(sizes->mu);
+        bits = sizes->last_bits;
+    }
+    if (bits == 8) clean_skies_sdr(image.buffer());
+}
+#endif
+
 struct MainWindow::FeederSlot {
     std::mutex mu;
     std::shared_ptr<MovieFeeder> feeder;
@@ -556,7 +572,15 @@ void MainWindow::bind_handlers() {
         if (measure_) copy_text("measurements", metrics_value(measure_->measured.metrics, measure_->compose_ms).stringify());
     };
     h["copy-scopes"] = [this] {
-        if (measure_) copy_text("scope data", scopes_value(measure_->measured.scopes).stringify());
+        if (!measure_) return;
+        const auto& m = measure_->measured;
+        if (m.scopes.histogram.empty()) {
+            // Even during GPU playback, Copy reports the measured CPU frame.
+            const auto grid = sample_grid(measure_->width, measure_->height);
+            copy_text("scope data", scopes_value(build_scopes(m.luma, grid.width, grid.height)).stringify());
+        } else {
+            copy_text("scope data", scopes_value(m.scopes).stringify());
+        }
     };
     h["copy-delivery"] = [this] { copy_text("delivery metadata", delivery_text()); };
     h["recent-clear"] = [this] {
@@ -1058,7 +1082,12 @@ void MainWindow::session_changed(std::uint32_t what) {
     if (what & Session::Grade) sync_reflection_card();
 #ifdef RUDRA_APP_VIEWER
     if (viewer_) {
-        if (what & Session::Grade) viewer_->set_composite(session_.composite_params());
+        if (what & Session::Grade) {
+            ++scope_epoch_;
+            last_scope_index_ = -1;
+            live_scopes_.reset();
+            viewer_->set_composite(session_.composite_params());
+        }
         if (what & Session::Grade) apply_reflection_view();   // 1.5 (5 Dec 2026): the frame through Reflection
         if (what & (Session::Peak | Session::Wipe | Session::View | Session::Delivery | Session::Grade)) {
             auto v = viewer_->view();
@@ -1587,18 +1616,7 @@ void MainWindow::start_engine(std::vector<std::filesystem::path> frames, int at)
             }
             if (feeder && feeder->covers(i))
                 if (auto img = feeder->take(i)) {
-                    {
-                        std::lock_guard lock(dead->mu);   // 1.5 final: the dead pixel fix, where its pixels land at this size
-                        if (!dead->pixels.empty()) fix_dead_pixels(img->buffer(), dead->pixels, dead->w, dead->h);
-                    }
-                    // 10 Dec 2026: Clean skies on the feeder's frame, at the preview's size while playing (its radius
-                    // scales with the width; the frame decodes again at full size where playback stops).
-                    int bits = 0;
-                    {
-                        std::lock_guard lock(sizes->mu);
-                        bits = sizes->last_bits;
-                    }
-                    if (clean && bits == 8) clean_skies_sdr(img->buffer());
+                    if (!feeder->prepared()) prepare_movie_frame(*img, dead, sizes, clean);
                     return std::move(*img);
                 }
             auto file = ensure_frame_file(files[std::size_t(i)]);   // a movie's frame is extracted on first use
@@ -1758,6 +1776,10 @@ void MainWindow::toggle_play() {
                         aces_rt_t0_ = std::chrono::steady_clock::now();
                         return;
                     }
+                    if (due != current_ + 1) {
+                        ++scope_epoch_;
+                        last_scope_index_ = -1;
+                    }
                     aces_rt_dropped_ += ((due - current_ + n) % n) - 1;
                     ++aces_rt_shown_;
                     current_ = due;
@@ -1774,6 +1796,32 @@ void MainWindow::toggle_play() {
                     if (viewer_) {
                         viewer_->set_composited(*aces_model_img_, side.base ? *side.base : *aces_model_img_, side.codes);
                         if (side.sdr) viewer_->set_source_sdr(*side.sdr);
+                        static const bool gpu_scopes = qEnvironmentVariableIntValue("RUDRA_GPU_SCOPES") == 1;
+                        if (gpu_scopes && scopes_wanted()) {
+                            QPointer<MainWindow> self(this);
+                            const int epoch = scope_epoch_;
+                            viewer_->request_scopes([self, due, epoch](ScopeData data, auto image, ViewerParade p) {
+                                if (!self || !self->aces_rt_playing_ || !self->aces_routed() ||
+                                    !self->scopes_wanted() || self->scope_epoch_ != epoch ||
+                                    due <= self->last_scope_index_) return;
+                                const int lag = self->aces_shown_ - due;
+                                if (lag < 0 || lag > 2) return;
+                                self->last_scope_index_ = due;
+                                self->scope_lag_max_ = std::max(self->scope_lag_max_, lag);
+                                ++self->live_scope_updates_;
+                                self->show_scopes(data, std::nullopt, image);
+                                if (self->parade_) {
+                                    QcScope q;
+                                    q.parade = parade_density(p.bins, 100, 120);
+                                    q.out_p3 = p.out_p3;
+                                    q.out_2020 = p.out_2020;
+                                    q.peak_nits = p.peak_nits;
+                                    q.avg_nits = p.avg_nits;
+                                    q.above_white = p.above_white;
+                                    self->parade_->set_scope(std::move(q));
+                                }
+                            }, true, true);
+                        }
                     }
 #endif
                     apply_fill_view();
@@ -1784,6 +1832,8 @@ void MainWindow::toggle_play() {
             aces_rt_timer_->setInterval(std::max(1, int(std::lround(500.0 / aces_rt_timer_fps_))));   // ticks twice a frame
             aces_rt_t0_ = std::chrono::steady_clock::now();
             aces_rt_from_ = current_;
+            ++scope_epoch_;
+            last_scope_index_ = -1;
             aces_rt_shown_ = aces_rt_dropped_ = aces_rt_waits_ = 0;
             aces_stream_ahead(current_);
             fill_view_cache_.clear();   // fills at the playback size while playing
@@ -1874,8 +1924,16 @@ void MainWindow::start_feeder(int at) {
         side = std::min(playback_side(), 512);
         if (preview_max_side_ > 0) side = std::min(side, preview_max_side_);
     }
+    // At high rates the analytic engine needs its full frame budget for
+    // reconstruction. Apply the same SDR corrections in decoder order.
+    std::function<void(SdrImage&)> prepare;
+    if (proxy && play_fps() > 30 && source_sizes_) {
+        prepare = [dead = dead_fix_, sizes = source_sizes_, clean = engine_clean_skies_](SdrImage& frame) {
+            prepare_movie_frame(frame, dead, sizes, clean);
+        };
+    }
     auto f = MovieFeeder::start(shot_video_->path, play_fps(), at, int(frames_.size()), side, 8,
-                                shot_video_->stream);
+                                shot_video_->stream, std::move(prepare));
     if (f) {
         if (proxy || (*f)->scaled()) {
             played_scaled_ = true;
@@ -1891,6 +1949,9 @@ void MainWindow::start_feeder(int at) {
 }
 
 void MainWindow::halt_playback() {
+    ++scope_epoch_;
+    last_scope_index_ = -1;
+    live_scopes_.reset();
     aces_playing_ = false;
     if (aces_rt_timer_) aces_rt_timer_->stop();
     aces_rt_playing_ = false;
@@ -2509,7 +2570,7 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
         hold.strength = pixel.strength;
         hold.reset = pixel.reset;
         hold.frame = current_;
-        viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, model, hold});
+        viewer_->set_frame({cur->sdr, cur->fields, cur->scalars, model, hold, play_.isActive() && frame_proxy_ && play_fps() > 30});
         viewer_->set_composite(session_.composite_params());
     }
 #endif
@@ -2523,11 +2584,39 @@ void MainWindow::present_frame(SdrImage sdr, Fields fields, FrameScalars scalars
     frame_ready_ok_ = true;
     cur->own_shadow_weight = own_shadow_weight.value_or(cur->scalars.shadow_weight);
     cur->hold_shot = play_hold_.shot();
+    if (!current_frame_ || current_frame_->index + 1 != cur->index || current_frame_->hold_shot != cur->hold_shot) {
+        ++scope_epoch_;
+        last_scope_index_ = -1;
+    }
     current_frame_ = std::move(cur);
     apply_reflection_view();   // 1.5: the frame through Reflection when it changes anything
     sync_reflection_card();    // 1.5 (10 Dec 2026): the Reflection keys on this frame (the card, the outline)
     sync_ai_frame_info();   // 1.2.6: the AI fill card's line (and "Where it fills") on this frame
     note_frame_in_strip(current_);
+    live_scopes_.reset();
+#ifdef RUDRA_APP_VIEWER
+    static const bool gpu_scopes = qEnvironmentVariableIntValue("RUDRA_GPU_SCOPES") == 1;
+    if (gpu_scopes && viewer_ && play_.isActive() && scopes_wanted() && !refl_shown_) {
+        QPointer<MainWindow> self(this);
+        const int index = current_frame_->index, epoch = scope_epoch_;
+        viewer_->request_scopes([self, index, epoch](ScopeData data, auto image, ViewerParade) {
+            if (!self || !self->current_frame_ || !self->play_.isActive() || epoch != self->scope_epoch_ ||
+                !self->scopes_wanted() || self->aces_routed() || self->headroom_routed() || self->refl_shown_) return;
+            const int lag = self->current_frame_->index - index;
+            if (lag < 0 || lag > 2 || index <= self->last_scope_index_) return;
+            self->last_scope_index_ = index;
+            self->scope_lag_max_ = std::max(self->scope_lag_max_, lag);
+            self->live_scopes_ = std::move(data);
+            ++self->live_scope_updates_;
+            // Do not carry a different frame's MaxCLL marker onto this waveform.
+            const auto& s = *self->live_scopes_;
+            self->wave_->set_data(s, std::nullopt);
+            if (self->float_wave_) self->float_wave_->set_data(s, std::nullopt);
+            self->hist_->set_data(s, std::nullopt);
+            self->vector_->set_image(image);
+        }, true);
+    }
+#endif
     run_stats();   // adopt(): computeStats at once for a new frame
     maybe_auto_clean_compression();   // 1.5: the shot's size is known now
     maybe_show_clean_compare();       // 1.5 final: a clean asked from the pixel check shows before and after
@@ -2636,9 +2725,13 @@ void MainWindow::run_stats() {
                                                frame->baseline_reference == params.reference
                                            ? frame->baseline.get() : nullptr;
     const double knee = session_.anchor_knee;
-    stats_worker_ = std::thread([self, frame, params, gen, cached, knee] {
+    // Skip duplicate binning only after a successful readback. Fall back
+    // automatically when the stream stalls or a new shot begins.
+    const bool cpu_scopes = !play_.isActive() || !scopes_wanted() || refl_shown_ ||
+        last_scope_index_ < 0 || frame->index < last_scope_index_ || frame->index - last_scope_index_ > 2;
+    stats_worker_ = std::thread([self, frame, params, gen, cached, knee, cpu_scopes] {
         auto m = std::make_shared<const FrameMeasure>(
-            measure_frame(frame->sdr, frame->fields, frame->scalars, frame->model, params, cached, knee));
+            measure_frame(frame->sdr, frame->fields, frame->scalars, frame->model, params, cached, knee, cpu_scopes));
         const int index = frame->index, shot = frame->hold_shot;
         QMetaObject::invokeMethod(qApp, [self, m, gen, index, shot] {
             if (!self) return;
@@ -2740,7 +2833,13 @@ void MainWindow::apply_measure(std::shared_ptr<const FrameMeasure> m, int index,
         clip_bar_->set(f.coverage.clipped_pct, f.coverage.highlight_pct);
         clip_bar_->show();
     }
-    show_scopes(f.measured.scopes, f.measured.metrics.maxcll, f.vector_rgba);
+    const bool live = live_scopes_ && play_.isActive() && current_frame_;
+    if (!live && !f.measured.scopes.histogram.empty()) {
+        show_scopes(f.measured.scopes, f.measured.metrics.maxcll, f.vector_rgba);
+    } else if (live && index == last_scope_index_) {
+        wave_->set_data(*live_scopes_, f.measured.metrics.maxcll);
+        if (float_wave_) float_wave_->set_data(*live_scopes_, f.measured.metrics.maxcll);
+    }
     // The clipping lane: gold where the SDR clipped, violet where the network
     // found crushed shadows (its shadow mask over 1 % of the frame).
     if (!frames_.empty() && !headroom_routed()) {

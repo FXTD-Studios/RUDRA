@@ -22,6 +22,21 @@ The three previously failing scenes passed all individual checks at 24, 30 and 6
 | Moonless Golf | 0.960 / 0.961 / 0.961 | 0.061 | 18,082 |
 | Syferfontein | 4.000 / 4.000 / 4.000 | 0.097 | 1,652 |
 
+### RC2 follow-up on missing measurements
+
+The diagnostic continuation finished 288 unique comparisons over 96 development clips at 24, 30 and 60 fps. Twenty-one distinct clips had measurable shadows, exceeding the registered minimum of 20. The nine originally failing measurements passed with the patch. No previously measurable shadow comparison lost coverage.
+
+| Phase B shadow band | Passed | Failed | Not measured | Worst measured p95 (stops) |
+|---|---:|---:|---:|---:|
+| Default | 54 | 9 | 225 | 4.000 |
+| Patch | 63 | 0 | 225 | 0.097 |
+
+The only recorded paired failures were the nine bilateral missing fits below. All nine also lacked measurable shadow support. The 279 complete comparisons had mean fitted PU21 changes of −0.00000017 dB at −3 EV and −0.00000783 dB at +3 EV. Those means exclude missing values and cannot certify the original all-row condition. See `G:/datasets/g02_phase_b_patch22/diagnostic.json` and the per-rate result files. The diagnostic job exited with the expected nonzero status and the opt-in patch remains off by default.
+
+The registered Phase B stopped after 33 comparisons. On Approaching Storm (1000–1047), neither arm produced a fitted PU21 score at any of the three rates. The diagnostic continuation subsequently found the same gap on Bloem Hill and Plains Sunset (both 1000–1047). The exposure fit requires 50 usable midtone samples in a frame. The maximum was 21 for Approaching Storm, zero for Bloem Hill and one for Plains Sunset.
+
+The [independent comparison](../tools/audit_1_5/shadow_absolute.py) decoded both arms again, verified the prior hashes and compared 48 RGB16 frames per rate and scene. Every pair was identical, covering 432 frame pairs across nine comparisons. Both arms therefore also give the same absolute PU21 scores at –3 and +3 EV using physical nits and the corpus diffuse white of 203 nits. These supplemental values are recorded in `build/rc2/absolute-pu-nine.json`. The fitted scores remain unavailable. The diagnostic continuation preserves all failures and cannot grant release approval.
+
 ## What causes the instability?
 
 The [seven-clip comparison](RC1_PICTURE_ACCEPTANCE.md) showed that a full-resolution chroma input did not clear two failures. The old three-frame filter requires exactly matching decoded RGB and excludes very low codes. The archived cleanup-off and static-hold-off variants also failed on all three scenes.
