@@ -1447,6 +1447,13 @@ private:
     void untone_map_for_fill();
     std::map<int, std::shared_ptr<const NetworkLinearImage>> fill_view_cache_;
     QStringList fill_view_files_;   // the last finished fill's frames, in order
+    // A review/export path may outlive the shot. Viewer images must not.
+    std::uint64_t shot_revision_ = 0;
+    std::uint64_t fill_render_revision_ = 0;
+    QString fill_view_out_;
+    void invalidate_shot_previews();
+    void cache_fill_frame(int index, std::shared_ptr<const NetworkLinearImage> image);
+    friend struct FillViewTestAccess;
     QString genfill_last_master_;   // the master folder the last fill was for (its frames are the fill once moved in place)
     QString fill_view_key_;
     std::shared_ptr<const NetworkLinearImage> fill_view_frame(int index);

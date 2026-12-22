@@ -238,6 +238,7 @@ Result<MasterRequest> master_request_from_json(const std::string& text) {
             }
             rf.amount = rj.value("amount", 1.0);
             rf.glass = rj.value("glass", false);
+            rf.protect_shadows = rj.value("protect_shadows", false);
             rf.glass_falloff = rj.value("glass_falloff", 2.0);
             rf.view = rj.value("view", std::string("picture"));
             rf.source_bits = rj.value("source_bits", 8);
@@ -360,6 +361,7 @@ std::string master_request_json(const MasterRequest& q) {
                                        {"feather", rf.window.feather}}},
                            {"amount", rf.amount}, {"glass", rf.glass}, {"glass_falloff", rf.glass_falloff}, {"view", rf.view},
                            {"source_bits", rf.source_bits}};
+        if (rf.protect_shadows) j["reflection"]["protect_shadows"] = true;
         if (!rf.keys.empty()) {   // 1.5 (10 Dec 2026): only with keys, so a master without them reads as before
             auto keys = nlohmann::json::array();
             for (const auto& k : rf.keys) {
@@ -481,6 +483,7 @@ void apply_reflection_request(NitsFrame& nits, const SdrImage& sdr, const Reflec
     src.own_codes = own_codes;
     ReflectionSettings rs;
     rs.glass_falloff = float(std::clamp(rf.glass_falloff, 0.0, 6.0));
+    rs.protect_shadows = rf.protect_shadows;
     const std::vector<float> region = reflection_window_weights(rf.window, w, h);
     const ReflectionLayers L = separate_reflection(img, src, region, rs, rf.seed);
     if (L.empty()) return;

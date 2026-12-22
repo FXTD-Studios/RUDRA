@@ -558,11 +558,24 @@ bool stage_frame(Stage& S, const SceneImage709& master, const ReflectionSource& 
     for (int c = 0; c < 3; ++c) Sv[std::size_t(c)] = Plane(W, H);
     for (std::size_t i = 0; i < N; ++i) {
         if (M.v[i] <= 0.0f) continue;
+        // Use a shared threshold so a saturated object alone cannot trigger
+        // the stronger protection reserved for bright, nearly white glare.
+        const float glare = st.protect_shadows
+            ? smoothstep(std::min({I[0].v[i], I[1].v[i], I[2].v[i]}), 0.15f, 0.65f) : 0.0f;
+        const float knee = 0.92f - 0.27f * glare;
         for (int c = 0; c < 3; ++c) {
             const float sraw = std::max(Sf[std::size_t(c)].v[i] - floor_level, 0.0f);
             const float sadj = sraw + g.v[i] * std::max(Ilp[std::size_t(c)].v[i] - sraw, 0.0f);
             const float iv = I[std::size_t(c)].v[i];
-            const float sv = std::min(M.v[i] * sadj, iv);
+            float sv = std::min(M.v[i] * sadj, iv);
+            // A smooth estimate can exceed the actual light at a dark texture
+            // sample. Roll off the last part of the subtraction instead of
+            // flattening every such channel to zero. Leave lost cores alone.
+            if (st.protect_shadows && iv > 0.0f && sv > knee * iv) {
+                const float over = sv / iv - knee;
+                const float reduced = iv * (knee + over / (1.0f + over / (0.11f + 0.34f * glare)));
+                sv += (reduced - sv) * (1.0f - g.v[i]);
+            }
             Sv[std::size_t(c)].v[i] = sv;
             B[std::size_t(c)].v[i] = iv - sv;
         }

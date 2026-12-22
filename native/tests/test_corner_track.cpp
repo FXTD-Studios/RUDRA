@@ -22,6 +22,60 @@
 using namespace rudra;
 namespace fs = std::filesystem;
 
+TEST(ReflectionTracking, RotatesScalesAndReturnsToTheAnchor) {
+    constexpr int width = 352, height = 192;
+    constexpr double angle = 0.035, scale = 1.025;
+    auto texture = [](int x, int y) {
+        unsigned n = unsigned(x + 997*y) * 2654435761u;
+        n ^= n >> 16;
+        return double(n * 2246822519u >> 24);
+    };
+    std::vector<std::uint8_t> a(width*height), b(width*height);
+    const double c = std::cos(angle), s = std::sin(angle);
+    for (int y = 0; y < height; ++y) for (int x = 0; x < width; ++x) {
+        a[y*width+x] = std::uint8_t(texture(x,y));
+        const double u = 176 + ((x-180)*c + (y-94)*s)/scale;
+        const double v = 96 + ((y-94)*c - (x-180)*s)/scale;
+        const int i = int(std::floor(u)), j = int(std::floor(v));
+        const double fx = u-i, fy = v-j;
+        b[y*width+x] = std::uint8_t(std::lround(
+            (1-fy)*((1-fx)*texture(i,j) + fx*texture(i+1,j)) +
+            fy*((1-fx)*texture(i,j+1) + fx*texture(i+1,j+1))));
+    }
+    const Grey8 first{a.data(), width, height, width}, second{b.data(), width, height, width};
+    for (int shape = 0; shape < 3; ++shape) {
+        SCOPED_TRACE(shape);
+        ReflectionWindow r;
+        r.cx = r.cy = 0.5f;
+        r.w = 0.42f;
+        r.h = 0.60f;
+        r.feather = 0.07f;
+        r.ellipse = shape == 0;
+        r.free = shape == 2;
+        if (r.free) {
+            r.smooth = false;
+            r.points = {{-0.5f,-0.5f},{0.5f,-0.5f},{0.5f,0.5f},{-0.5f,0.5f}};
+        }
+        const auto anchor = r;
+        ASSERT_TRUE(track_reflection_window(first, second, r));
+        EXPECT_NEAR(r.cx*width, 180, 0.5);
+        EXPECT_NEAR(r.cy*height, 94, 0.5);
+        EXPECT_NEAR(r.angle_deg, 2.005, 0.5);
+        EXPECT_NEAR(r.w/anchor.w, scale, 0.01);
+        EXPECT_NEAR(r.h/anchor.h, scale, 0.01);
+        ASSERT_TRUE(track_reflection_window(second, first, r));
+        EXPECT_NEAR(r.cx*width, 176, 0.5);
+        EXPECT_NEAR(r.cy*height, 96, 0.5);
+        EXPECT_NEAR(r.angle_deg, 0, 0.5);
+        EXPECT_EQ(r.feather, anchor.feather);
+        for (std::size_t k = 0; k < anchor.points.size(); ++k) {
+            auto p = reflection_point_px(anchor, k, width, height);
+            auto q = reflection_point_px(r, k, width, height);
+            EXPECT_LT(std::hypot(p[0]-q[0], p[1]-q[1]), 1.0);
+        }
+    }
+}
+
 TEST(ReflectionTracking, FollowsLocalPanForOneHundredFramesAndStopsOnLoss) {
     constexpr int w = 352, h = 160;
     auto frame = [](int f) {

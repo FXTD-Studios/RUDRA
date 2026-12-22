@@ -124,6 +124,29 @@ TEST(Reflection, GlassAtZeroEvIsTheSlider) {
     EXPECT_LT(b.buffer().plane(1)[centre], a.buffer().plane(1)[centre]);
 }
 
+TEST(Reflection, SoftSubtractionPreservesDarkTextureAndMaskBoundary) {
+    auto scene = make_scene(320, 180, 0.35f);
+    ReflectionSettings settings;
+    settings.denoise = 0;
+    ReflectionSource source{scene.top.data()};
+    auto old = separate_reflection(scene.master, source, scene.region, settings, 0);
+    settings.protect_shadows = true;
+    auto layers = separate_reflection(scene.master, source, scene.region, settings, 0);
+    ASSERT_FALSE(layers.empty());
+    EXPECT_TRUE(same_bytes(apply_reflection(scene.master, layers, 1), scene.master));
+    const auto dimmed = apply_reflection(scene.master, layers, 0);
+    int preserved = 0;
+    for (std::size_t i = 0; i < scene.region.size(); ++i) {
+        const auto m = scene.master.buffer().plane(0)[i];
+        const auto b = dimmed.buffer().plane(0)[i];
+        if (scene.region[i] == 0) EXPECT_EQ(m, b);
+        EXPECT_TRUE(std::isfinite(b));
+        EXPECT_LE(b, m + 1e-6f);
+        if (b > old.base.plane(0)[i] + 1e-4f && b < 0.5f * m) ++preserved;
+    }
+    EXPECT_GT(preserved, 50);
+}
+
 TEST(Reflection, OutsideTheRegionIsUntouched) {
     const Scene s = make_scene(320, 180, 1.0f);
     const ReflectionLayers L = split(s);
@@ -643,6 +666,12 @@ TEST(ReflectionKeys, TheRequestActsOnlyWhereItsKeysDimAndTheyRoundTripThroughJso
     const ReflectionRequest at5 = reflection_at_frame(q.reflection);
     EXPECT_DOUBLE_EQ(at5.amount, 0.5);
     EXPECT_FLOAT_EQ(at5.window.cx, 0.625f);
+    EXPECT_EQ(master_request_json(q).find("protect_shadows"), std::string::npos);
+    q.reflection.protect_shadows = true;
+    const auto protected_request = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(protected_request);
+    EXPECT_TRUE(reflection_at_frame(protected_request->reflection).protect_shadows);
+    q.reflection.protect_shadows = false;
     auto back = master_request_from_json(master_request_json(q));
     ASSERT_TRUE(back) << back.error().message;
     ASSERT_EQ(back->reflection.keys.size(), 2u);

@@ -1506,6 +1506,7 @@ void MainWindow::open_source(const QString& preset, bool folder) {
     shot_kind_ = video ? "movie" : QFileInfo(path).isDir() ? "folder" : "files";
     shot_sources_ = {to_path(QFileInfo(path).absoluteFilePath())};
     shot_video_ = std::move(video);
+    invalidate_shot_previews();
     start_engine(std::move(frames));
     mark_dirty();
     if (shot_video_)
@@ -1537,6 +1538,7 @@ void MainWindow::close_frames() {
     clear_auto_note();   // Auto's reason was for that shot (PR #109 review)
     engine_.reset();
     ++engine_gen_;
+    invalidate_shot_previews();
     frames_.clear();
     shot_video_.reset();
     if (!shot_kind_.empty()) {
@@ -3260,6 +3262,7 @@ void MainWindow::master(PrepareMasterFrame prepare, std::size_t count) {
     btn_master_->setToolTip("Click to stop after the frame being written");
     QPointer<MainWindow> self(this);
     // The QC report's context: this render's own request and what is on screen as it starts.
+    fill_render_revision_ = shot_revision_;
     render_with_fill_ = deliver_effective().ai_fill;   // 1.2.8: the fill is decided at the start
     render_qc_context_ = qc_context_now(QStringLiteral("Analytic reconstruction"),
                                         QJsonDocument::fromJson(QByteArray::fromStdString(master_request_json(q))).object());
@@ -3391,6 +3394,7 @@ void MainWindow::add_files(const std::vector<std::filesystem::path>& files) {
     }
     mark_dirty();
     // select(state.frames.length === files.length ? 0 : start)
+    invalidate_shot_previews();
     start_engine(std::move(all), all.size() == files.size() ? 0 : int(start));
 }
 
@@ -3560,6 +3564,7 @@ void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString&
     for (const auto& p : seq.frames) shot_sources_.push_back(std::filesystem::absolute(p));
     shot_video_.reset();
     pick_exr_input(seq.frames);
+    invalidate_shot_previews();
     start_engine(seq.frames);
     mark_dirty();
     say(line);   // after start_engine: stopping a shot that played clears the status bar (PR review)

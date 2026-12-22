@@ -9757,6 +9757,70 @@ TEST(GenFillSwap, FilledFramesReplaceTheMasterAndTheOriginalsAreKept) {
 }
 
 // ---- the viewer's AI fill (4 Nov 2026) ----
+namespace rudra::app {
+struct FillViewTestAccess {
+    static void replace_shot(MainWindow& w, const QString& next) {
+        const auto revision = w.shot_revision_;
+        w.genfill_preview_.emplace();
+        w.genfill_preview_->index = 0;
+        w.genfill_preview_pinned_ = true;
+        w.genfill_last_out_ = w.fill_view_out_ = QStringLiteral("saved-review");
+        w.genfill_last_master_ = QStringLiteral("old-master");
+        w.fill_view_files_ = QStringList{QStringLiteral("old-frame.exr")};
+        w.cache_fill_frame(0, std::make_shared<NetworkLinearImage>(8, 8));
+        w.open_source(next, true);
+        EXPECT_NE(w.shot_revision_, revision);
+        EXPECT_EQ(w.frame_count(), 1u);
+        EXPECT_FALSE(w.genfill_preview_);
+        EXPECT_FALSE(w.genfill_preview_pinned_);
+        EXPECT_TRUE(w.fill_view_out_.isEmpty());
+        EXPECT_TRUE(w.genfill_last_master_.isEmpty());
+        EXPECT_TRUE(w.fill_view_files_.isEmpty());
+        EXPECT_TRUE(w.fill_view_cache_.empty());
+        EXPECT_FALSE(w.fill_view_frame(0));
+        EXPECT_EQ(w.genfill_last_out(), QStringLiteral("saved-review"));
+    }
+    static void scrub(MainWindow& w) {
+        auto small = std::make_shared<NetworkLinearImage>(8, 8);
+        for (int i = 0; i < 50; ++i) w.cache_fill_frame(i, small);
+        EXPECT_EQ(w.fill_view_cache_.size(), 16u);
+        EXPECT_EQ(w.fill_view_cache_.begin()->first, 34);
+        for (int i = 49; i >= 0; --i) w.cache_fill_frame(i, small);
+        EXPECT_EQ(w.fill_view_cache_.rbegin()->first, 15);
+        w.fill_view_cache_.clear();
+        auto hd = std::make_shared<NetworkLinearImage>(1080, 1920);
+        for (int i = 0; i < 10; ++i) w.cache_fill_frame(i, hd);
+        EXPECT_EQ(w.fill_view_cache_.size(), 5u);
+        EXPECT_EQ(w.fill_view_cache_.begin()->first, 5);
+    }
+};
+}  // namespace rudra::app
+
+TEST(AppFillView, AnotherShotOrReloadCannotReuseTheLastFill) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "PNG source requires still decode";
+#else
+    QSettings().clear();
+    app::MainWindow w(false);
+    const auto root = fresh_dir("fill-shot-change");
+    for (const char* name : {"first", "next"}) {
+        std::filesystem::create_directories(root / name);
+        std::filesystem::copy_file(decode_dir() / "png8_rgb.png", root / name / "frame.png");
+    }
+    w.open_source(QString::fromStdString((root / "first").string()), true);
+    ASSERT_EQ(w.frame_count(), 1u);
+    const auto next = QString::fromStdString((root / "next").string());
+    app::FillViewTestAccess::replace_shot(w, next);
+    app::FillViewTestAccess::replace_shot(w, next);
+#endif
+}
+
+TEST(AppFillView, CacheBoundsBothSmallAndFullSizeFrames) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    app::FillViewTestAccess::scrub(w);
+}
+
 TEST(AppFillView, TheViewerHasAnAiFillToggleThatIsSafeWithoutAFill) {
     QSettings().clear();
     app::MainWindow w(false);

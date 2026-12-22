@@ -48,6 +48,8 @@ struct ReflectionSettings {
     float rise_stops = 1.5f;
     // Veil noise: smooth the recovered Base under a strong veil (the master's code noise the veil hid), 0..1.
     float denoise = 1.0f;
+    // Experimental soft limit on subtracting a veil from textured, non-clipped glass.
+    bool protect_shadows = false;
 };
 
 // What the source's codes are: `top` = max(R, G, B) code per pixel in [0, 1] at `bits` (8, 10, 12, 16).

@@ -319,7 +319,7 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
         // 24 Nov 2026 (Ahmed): one AI fill, on or off. On, the viewer shows the fill wherever there is one (the
         // preview's frames or the last finished fill); off, the master.
         if (ai_generation_ != was) {
-            if (ai_generation_ && !frames_.empty() && (genfill_preview_.has_value() || !genfill_last_out_.isEmpty()))
+            if (ai_generation_ && !frames_.empty() && (genfill_preview_.has_value() || !fill_view_out_.isEmpty()))
                 set_fill_view(true);
             else if (!ai_generation_ && fill_view_on_)
                 set_fill_view(false);
@@ -1066,6 +1066,7 @@ void MainWindow::aces_deliver() {
     // A movie with the AI fill (6 Nov 2026): the masters as EXR first (the fill reads EXR), the
     // movie made from the filled frames after it, with the same name, format, rate and timecode.
     aifill_movie_req_ = {};
+    fill_render_revision_ = shot_revision_;
     render_with_fill_ = deliver_effective().ai_fill;   // 1.2.8: the fill is decided at the start
     if (const DeliverChoice c = deliver_effective(); c.output == "movie" && c.ai_fill) {
         QJsonObject enc{{"op", "encode"}, {"out", req.value("out")}, {"name", req.value("name")}, {"log", req.value("log")},
@@ -1180,7 +1181,12 @@ void MainWindow::aces_deliver_finished(const QJsonObject& o, const QString& out)
                     else self->aifill_movie_req_ = {};
                 };
             }
-            if (!start_genfill(out, &why, then)) {
+            if (fill_render_revision_ != shot_revision_) {
+                why = tr("The source changed during rendering. AI fill stopped before reading a different shot.");
+                if (then) then(false, why);
+                log(why);
+                status->setText(why);
+            } else if (!start_genfill(out, &why, then)) {
                 aifill_movie_req_ = {};
                 status->setText(text + QStringLiteral(" · AI fill not run: ") + why);
                 log("AI fill not run: " + why);
@@ -1325,6 +1331,7 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
     // 7 Dec 2026 (the review of 1.5): a caller that names the source (the Queue: batch_fill_source, the job's own shot,
     // route and first frame) is taken at its word. Only the window's own render reads the shot that is open: the Queue's
     // fills did too, so a queued shot was filled from whichever shot was on screen when its master finished.
+    const auto revision = shot_revision_;
     const bool own_source = !fill_options.source.isEmpty();
     if (!own_source) {
         if (frames_.empty()) return refuse(QStringLiteral("AI fill: open the shot the master was made from."));
@@ -1418,7 +1425,7 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
             }
             st->show();
         },
-        [self, out, master_dir, finished, own_source, learned = fill_options.condition == QLatin1String("aces")](bool done, const QJsonObject& last) {
+        [self, out, master_dir, finished, own_source, revision, learned = fill_options.condition == QLatin1String("aces")](bool done, const QJsonObject& last) {
             if (!self) return;
             self->ai_progress_done();
             auto* st = self->findChild<QLabel*>("renderStatus");
@@ -1429,8 +1436,6 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                 if (nf > 0 && last.value("seconds").toDouble() > 0)
                     QSettings().setValue("genfill/secPerFrame", last.value("seconds").toDouble() / nf);
                 self->genfill_last_out_ = out;
-                self->genfill_last_master_ = master_dir;
-                self->fill_view_cache_.clear();
                 // 4 Nov 2026 (Ahmed: option a): the fill fixes the master in place; the
                 // originals go to <master>_before_aifill. Only after a fill that finished.
                 QString where = QStringLiteral("to %1").arg(QDir::toNativeSeparators(out));
@@ -1442,6 +1447,20 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                         where = QStringLiteral("fixed in place in %1; the originals are in %2")
                                     .arg(QDir::toNativeSeparators(master_dir), QDir::toNativeSeparators(sw.backup));
                 }
+                // Check coverage after the optional move into the master. A full
+                // delivery supersedes the short preview, including its pinned mask.
+                if (!own_source && revision == self->shot_revision_ && !self->frames_.empty() &&
+                    genfill_filled_frames(out, master_dir).size() == int(self->frames_.size())) {
+                    self->genfill_preview_.reset();
+                    self->genfill_preview_pinned_ = false;
+                    self->fill_view_out_ = out;
+                    self->genfill_last_master_ = master_dir;
+                    self->fill_view_key_.clear();
+                    self->fill_view_cache_.clear();
+                    self->fill_view_files_.clear();
+                    if (auto* label = self->findChild<QLabel*>("deliverAiPreviewStatus")) label->clear();
+                    if (self->fill_view_on_) self->apply_fill_view(true);
+                }
                 // 1.2.6 (checklist item 6): the disclosure record beside genfill.json. 7 Dec 2026: a queued shot's route
                 // is its own (the fill's condition), not the Deliver tab's of the moment.
                 const bool aces = own_source ? learned : self->deliver_choice().source == QLatin1String("aces");
@@ -1450,10 +1469,15 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                 if (!disclosure.isEmpty()) where += QStringLiteral(" · disclosure: %1").arg(QDir::toNativeSeparators(disclosure));
                 if (const QString qc = self->rewrite_qc_with_fill(master_dir, disclosure); !qc.isEmpty())   // 1.3
                     where += QStringLiteral(" · QC: %1").arg(QFileInfo(qc).fileName());
-                text = QStringLiteral("AI fill: %1 frame(s) %2 · %3 % of pixels generated")
+                const QString coverage = QStringLiteral("%1 % mask coverage")
+                    .arg(100.0 * last.value("generated_fraction").toDouble(), 0, 'f', 2);
+                const QString changed = last.value("changed_fraction").isDouble()
+                    ? QStringLiteral(" · %1 % RGB changed").arg(100.0 * last.value("changed_fraction").toDouble(), 0, 'f', 2)
+                    : QString();
+                text = QStringLiteral("AI fill: %1 frame(s) %2 · %3")
                            .arg(last.value("frames").toInt())
                            .arg(where)
-                           .arg(100.0 * last.value("generated_fraction").toDouble(), 0, 'f', 2) +
+                           .arg(coverage) + changed +
                        (last.value("flagged_frames").toInt() > 0
                             ? QStringLiteral(" · %1 frame(s) flicker: Review fill… before it goes out").arg(last.value("flagged_frames").toInt())
                             : QStringLiteral(" · Review fill… to check it"));

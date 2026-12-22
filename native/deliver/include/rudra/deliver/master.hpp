@@ -49,6 +49,7 @@ struct ReflectionRequest {
     // where seed is set (the viewer, MasterJob, the movie export).
     std::vector<ReflectionKey> keys;
     int frame = 0;
+    bool protect_shadows = false;
     bool operator==(const ReflectionRequest&) const = default;
 };
 // The request at its frame: the keys' window and amount in place of the one window and amount (as is with no keys).

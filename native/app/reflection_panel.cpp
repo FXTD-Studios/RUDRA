@@ -828,6 +828,7 @@ MasterRequest MainWindow::with_reflection(MasterRequest q) const {
     q.reflection.window = r.window;
     q.reflection.amount = r.amount;
     q.reflection.glass = r.glass;
+    q.reflection.protect_shadows = qEnvironmentVariableIntValue("RUDRA_PROTECT_GLASS") == 1;
     q.reflection.glass_falloff = r.glass_falloff;
     q.reflection.view = r.view;
     q.reflection.source_bits = current_frame_ && current_frame_->header.source_bits ? std::clamp(*current_frame_->header.source_bits, 8, 16) : 8;
@@ -1104,7 +1105,7 @@ void MainWindow::track_reflection(int direction) {
     connect(dialog, &QProgressDialog::canceled, dialog, [progress] { progress->cancelled = true; });
     connect(dialog, &QObject::destroyed, [progress] { progress->cancelled = true; });
     auto* timer = new QTimer(dialog);
-    connect(timer, &QTimer::timeout, dialog, [this, timer, task, dialog, progress, paths, original, start, here, anchor] {
+    connect(timer, &QTimer::timeout, dialog, [this, timer, task, dialog, progress, paths, original, start, here, anchor, revision = shot_revision_] {
         if (task->wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             if (!progress->cancelled) dialog->setValue(progress->done.load());
             return;
@@ -1112,7 +1113,7 @@ void MainWindow::track_reflection(int direction) {
         timer->stop();
         dialog->hide();
         dialog->deleteLater();
-        if (progress->cancelled || frames_ != *paths || !(session_.grade.reflection == original)) return;
+        if (progress->cancelled || revision != shot_revision_ || frames_ != *paths || !(session_.grade.reflection == original)) return;
         TrackResult result;
         try { result = task->get(); }
         catch (const std::exception& e) { result.reason = QString::fromUtf8(e.what()); }

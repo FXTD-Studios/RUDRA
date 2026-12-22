@@ -113,13 +113,90 @@ def white_scale(master: np.ndarray, codes: np.ndarray) -> float | None:
     return float(np.median((master[mid] @ LUMA_AP1) / np.maximum(light, 1e-6)))
 
 
+def _highlight_support(codes, on, state):
+    """Pair unambiguous near-white components across adjacent frames."""
+    import cv2
+
+    hot = ((codes.min(-1) >= 250) & on).astype(np.uint8)
+    count, labels, boxes, centers = cv2.connectedComponentsWithStats(hot, connectivity=8)
+    h, w = hot.shape
+    previous = state.pop('lights', [])
+    current = state['lights'] = []
+    old = state.get('light_context')
+    context = cv2.resize(codes, (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)
+    state['light_context'] = context
+    if old is None or np.mean(np.abs(context - old)) > 12 or state.get('light_size') != hot.shape:
+        previous = []
+    state['light_size'] = hot.shape
+    if count > 257:
+        return []
+    for i in range(1, count):
+        x, y, width, height, area = map(int, boxes[i])
+        short, long = sorted((width, height))
+        if (area < 48 or short < 2 or area > h * w // 8 or area < width * height * 0.6
+                or min(x, y, w - x - width, h - y - height) < 5):
+            continue
+        thin = long >= 5 * short and short <= max(6, round(h / 36))
+        if thin:
+            ring = codes[y-5:y+height+5, x-5:x+width+5].max(-1)
+            if np.median(np.r_[ring[0], ring[-1], ring[:, 0], ring[:, -1]]) >= 220:
+                continue
+        current.append(dict(box=(x, y, width, height), area=area, center=centers[i], thin=thin, index=i))
+
+    def similar(a, b):
+        return (a['thin'] == b['thin'] and abs(a['area'] - b['area']) <= a['area'] * 0.08
+                and all(abs(x - y) <= max(1, x * 0.1) for x, y in zip(a['box'][2:], b['box'][2:])))
+
+    result = []
+    for light in current:
+        if any(other is not light and similar(light, other) for other in current):
+            continue
+        x, y, width, height = light['box']
+        roi = np.s_[y:y + height, x:x + width]
+        shape = labels[roi] == light['index']
+        candidates = [p for p in previous if similar(light, p) and 'core' in p]
+        prior = None
+        if len(candidates) == 1:
+            other = candidates[0]
+            dx, dy = np.rint(light['center'] - other['center']).astype(int)
+            if 0 < np.hypot(dx, dy) <= min(width, height) / 2:
+                # Map only the prior luminance of a fully covered core. Do not
+                # propagate any RGB pixels or extend the current mask.
+                transform = np.float32([[1, 0, other['box'][0] + dx - x], [0, 1, other['box'][1] + dy - y]])
+                def align(a):
+                    return cv2.warpAffine(a, transform, (width, height), flags=cv2.INTER_NEAREST)
+                prior = dict(core=align(other['core'].astype(np.uint8)) > 0, luma=align(other['luma']))
+        result.append((roi, shape, light['thin'], light, prior))
+    return result
+
+
+def _steady_light_levels(log_y, mix, regions):
+    # In a translated, completely clipped core only the model contributes
+    # detail. Stabilize that luminance in local coordinates. Never move
+    # master pixels, edge pixels, chroma or the coverage mask between frames.
+    for roi, shape, thin, light, prior in regions:
+        if thin:
+            continue
+        local = log_y[roi]
+        core = shape & (mix[roi] >= 0.8)
+        if core.sum() < 16:
+            continue
+        if prior and 'luma' in prior:
+            common = core & prior['core']
+            if common.sum() >= 0.85 * core.sum():
+                delta = prior['luma'][common] - local[common]
+                if np.median(np.abs(delta)) < 0.75:
+                    local[common] += np.float32(0.85) * np.clip(delta, -1.0, 1.0)
+        light.update(luma=local.copy(), core=core)
+
+
 def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray, codes: np.ndarray, weight: np.ndarray,
                     hue: str = 'model', colour: float = 0.0, level: float = 0.0, smooth: float = 0.0,
                     white: float = 1.0, tau_high: int = 240, state: dict | None = None, dip: float = 0.0,
                     still: float = 0.0, rise: float = 0.0, calm: float = 0.0, hold: bool | str = False,
                     steady: int = 0, cap: bool = False, blend_still: float = 0.0, hold_calm: float = 0.0,
                     fast_low: bool = False, level_master: bool = False, from_code: int = 0,
-                    full_code: int = 0) -> np.ndarray:
+                    full_code: int = 0, isolated_lights: bool = False) -> np.ndarray:
     """The region re-render's fill, finished before the blend (10 Nov 2026, after the v4 gates on 09V:
     the v4 LoRA drew the structure, but too blue, at 1.2 x white where 2.5-4 was asked, its level
     drifting 0.85-1.72 x white along the shot with jumps at the window seams, and brighter where the
@@ -230,12 +307,15 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
     import cv2
     on = weight > 0
     if not on.any():
+        if isolated_lights and state is not None:
+            state.pop('lights', None)
         return fill
     y = np.maximum(fill @ LUMA_AP1, 1e-6).astype(np.float32)
     chroma = fill / y[..., None]
     log_y = np.log2(y)
     px = fill.shape[0] / 1080.0
     top_code = codes.max(-1).astype(np.float32)
+    lights = _highlight_support(codes, on, state) if isolated_lights and level > 0 and state is not None else []
     if level > 0:                                       # the interior's fill beside a darker neighbour
         r = max(1.0, RERENDER_FRINGE_PX * px)
         d = np.clip(cv2.distanceTransform((top_code >= tau_high - 8).astype(np.uint8), cv2.DIST_L2, 3) / r, 0.0, 1.0)
@@ -266,6 +346,13 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
         hi_code = float(full_code) if full_code > 0 else float(RERENDER_FULL_CODE)
         s = np.clip((top - lo_code) / max(1.0, hi_code - lo_code), 0.0, 1.0)
         s = s * s * (3.0 - 2.0 * s)
+        for roi, shape, thin, _, _ in lights:
+            if thin:
+                # The 2 px blur can erase a clipped filament. Restore a partial
+                # contribution only inside it and taper away from its centre.
+                pad = cv2.copyMakeBorder(shape.astype(np.uint8), 1, 1, 1, 1, cv2.BORDER_CONSTANT)
+                depth = cv2.distanceTransform(pad, cv2.DIST_L2, 3)[1:-1, 1:-1]
+                np.maximum(s[roi], 0.5 * depth / depth.max(), out=s[roi])
         if blend_still > 0 and state is not None:       # 1.3: the mix settles while its code holds still
             # Held while `top`, the code s is made from (blurred, and lifted beside something dark), stays within
             # RERENDER_STILL_TOP of where the hold began: the codec's noise moves it about there and back. A
@@ -379,6 +466,8 @@ def finish_rerender(fill: np.ndarray, master: np.ndarray, source_lin: np.ndarray
             own[both] = keep[both] * prev[both] + (1.0 - keep[both]) * own[both]
             log_y = ((1.0 - s) * (np.minimum(log_m, own) if cap else log_m) + s * own).astype(np.float32) if level > 0 else own
         state['log_y'], state['on'], state['codes'], state['trust'] = own, on, codes.copy(), trust
+    if lights:
+        _steady_light_levels(log_y, s, lights)
     out = np.array(fill, np.float32, copy=True)
     out[on] = (np.exp2(log_y)[..., None] * chroma)[on]
     return out

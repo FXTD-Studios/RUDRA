@@ -52,8 +52,12 @@ def test_fill_master_keeps_the_contract(tmp_path, ap0, half):
     assert json.loads((out / 'genfill.json').read_text())['release_authorized'] is False
     assert (out / 'master_provenance.json').exists()
     assert [e['index'] for e in events if e['event'] == 'frame'] == list(range(1, 8))
-    for name in names:
+    assert rep['stats']['changed_pixels'] == sum(f['changed_pixels'] for f in rep['frames'])
+    for name, row in zip(names, rep['frames'], strict=True):
         a, b = read_frame(master / name), read_frame(out / name)
+        changed = np.logical_or.reduce([a['channels'][c] != b['channels'][c] for c in 'RGB'])
+        assert row['changed_pixels'] == int(changed.sum())
+        assert row['changed_fraction'] == changed.mean()
         assert b['gamut'] == ('ap0' if ap0 else 'ap1') and b['dtype'] == a['dtype']
         gen = b['channels']['rudra.generated'].astype(np.float32)
         touched = gen > 0

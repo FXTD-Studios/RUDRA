@@ -409,7 +409,7 @@ void MainWindow::build_viewer_toolbar(QVBoxLayout* v, QWidget* parent) {
         if (on != ai_generation_) set_deliver("ai_generation", on ? "1" : "0");
         if (on && !aifill_runs_here_ && !aifill_why_.isEmpty())
             statusBar()->showMessage(QStringLiteral("AI fill is on. ") + aifill_why_, 12000);
-        else if (on && !genfill_preview_.has_value() && genfill_last_out_.isEmpty())
+        else if (on && !genfill_preview_.has_value() && fill_view_out_.isEmpty())
             statusBar()->showMessage(QStringLiteral("AI fill is on: Reconstruct \u203a AI generation \u203a Preview AI fill makes "
                                                     "one on this frame"),
                                      10000);

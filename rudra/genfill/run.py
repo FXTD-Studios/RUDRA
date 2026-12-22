@@ -125,6 +125,7 @@ class Rerender:
     level_master: bool = False   # 1.5 Step 17: with a level, the detail on the master's own level (finish_rerender level_master)
     from_code: int = 0           # 1.5 Step 17: the crossfade from this code (0: tau_high) ...
     full_code: int = 0           # ... to this one (0: RERENDER_FULL_CODE); Step 17: 250 to 255
+    isolated_lights: bool = False
     CONDITIONS = ('bt1886', 'aces')
 
 
@@ -247,7 +248,8 @@ def read_frame(path: Path) -> dict:
 
 def write_frame(path: Path, fr: dict, out_ap1: np.ndarray, alpha: np.ndarray, attrs: dict,
                 highlight: np.ndarray | None = None, keep_master_layer: bool = False):
-    """Writes the frame with the filled pixels replaced; every other pixel bit-identical.
+    """Write the filled frame and return the number of pixels whose stored RGB changed.
+    Pixels outside the fill keep their original bits.
     highlight: the frame's highlight fill region (bool); then rudra.generated.highlight / .shadow
     split rudra.generated between the regions (one of them is it, the other 0, per pixel).
     1.5: an ACES 2065-1 frame stays RGB only (ST 2065-4); its mask and the fill's channels go to mask/<frame>.exr.
@@ -258,13 +260,20 @@ def write_frame(path: Path, fr: dict, out_ap1: np.ndarray, alpha: np.ndarray, at
         for c, m in zip('RGB', MASTER_LAYER):
             ch.setdefault(m, fr['channels'][c].copy())
     idx = alpha > 0
+    changed_pixels = 0
     if idx.any():
         rgb = out_ap1[idx]
         if fr['gamut'] == 'ap0':
             from rudra.delivery.colorspace import convert
             rgb = convert(rgb, 'ap1', 'ap0')
+        # Count RGB changes after conversion and channel rounding. Alpha still
+        # records model coverage, even where the result equals the master.
+        changed = np.zeros(len(rgb), dtype=bool)
         for i, c in enumerate('RGB'):
-            ch[c][idx] = rgb[:, i].astype(ch[c].dtype)
+            values = rgb[:, i].astype(ch[c].dtype)
+            changed |= values != ch[c][idx]
+            ch[c][idx] = values
+        changed_pixels = int(np.count_nonzero(changed))
     old = ch.get(MASK)
     gen = alpha.astype(old.dtype if old is not None else np.float32)
     ch[MASK] = np.maximum(old, gen) if old is not None else gen
@@ -298,6 +307,7 @@ def write_frame(path: Path, fr: dict, out_ap1: np.ndarray, alpha: np.ndarray, at
         mpart = mf.with_name(mf.name + '.part')
         OpenEXR.File(mh, side).write(str(mpart))
         os.replace(mpart, mf)
+    return changed_pixels
 
 
 # ------------------------------------------------------------------------------ planning
@@ -976,14 +986,19 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
         gen_frac = float((alpha > 0).mean())
         temporal = e['temporal']
 
+        # Each writer owns its frame's counts until the queue drains.
+        counts = dict(name=name, generated_fraction=gen_frac, temporal_excess_stops=temporal,
+                      flagged=_over(temporal), fell_back=reason, regions=regions_n, regions_fell_back=regions_back)
+
         def write(fr=fr, out_ap1=out_ap1, alpha=alpha, name=name, hl=e['highlight'], index=e['i'] + 1 - P,
                   gen_frac=gen_frac, temporal=temporal, reason=reason):
             tw = time.time()
-            write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=hl, keep_master_layer=keep_master_layer)
+            changed = write_frame(out / name, fr, out_ap1, alpha, attrs, highlight=hl, keep_master_layer=keep_master_layer)
+            counts.update(changed_pixels=changed, changed_fraction=changed / float(H * W))
             tw = _lap('write_exr', tw)
             write_review(out, name, view, fr['ap1'], out_ap1, alpha)
             _lap('review', tw)
-            emit(event='frame', index=index, of=n_real, file=str(out / name), generated_fraction=gen_frac,
+            emit(event='frame', index=index, of=n_real, file=str(out / name), generated_fraction=gen_frac, changed_fraction=counts['changed_fraction'],
                  temporal_excess_stops=temporal, fell_back=reason, seconds=round(time.time() - t0, 1))
         writer(write)
         tc = time.time()
@@ -991,9 +1006,7 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
             flicker.add(e['codes'], out_ap1)              # 1.3.1: the picture as written, fallbacks included
         stripes.add(e['i'] - P, out_ap1, alpha, last=e['i'] == len(frames) - 1)   # 1.5: the picture as written
         tc = _lap('meters', tc)
-        per_frame.append({'name': name, 'generated_fraction': gen_frac, 'temporal_excess_stops': temporal,
-                          'flagged': _over(temporal), 'fell_back': reason, 'regions': regions_n,
-                          'regions_fell_back': regions_back})
+        per_frame.append(counts)
         stats['generated_pixels'] += int((alpha > 0).sum())
         stats['region_pixels'] += e['region_px']
 
@@ -1084,11 +1097,12 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
                                                steady=rerender.steady, cap=rerender.cap_master, blend_still=rerender.blend_still,
                                                hold_calm=rerender.hold_calm, fast_low=rerender.fast_low,
                                                level_master=rerender.level_master, from_code=rerender.from_code,
-                                               full_code=rerender.full_code)
+                                               full_code=rerender.full_code, isolated_lights=rerender.isolated_lights)
                 out_ap1, alpha = plain_blend(fr['ap1'], fill_lin, w_plain)
             else:
                 out_ap1, alpha = r_safe_blend(fr['ap1'], fill_lin, weight, view)
         else:
+            finish_state.pop('lights', None)
             out_ap1, alpha = fr['ap1'], np.zeros((H, W), np.float32)
         reason = None if np.isfinite(out_ap1).all() else 'non_finite'
         if reason:                                     # RUDRA 1.1: never write a broken fill
@@ -1260,6 +1274,8 @@ def fill_master(master: Path, out: Path, model, view, s, ms: MaskSettings, windo
     stats.update(stripes.report())
     stats['region_fallback_frames'] = sum(1 for f in per_frame if f.get('regions_fell_back') and not f['fell_back'])
     stats.setdefault('fallback_regions', 0)
+    stats['changed_pixels'] = sum(f['changed_pixels'] for f in per_frame)
+    stats['changed_fraction'] = stats['changed_pixels'] / float(max(1, len(per_frame) * H * W))
     stats['generated_fraction'] = stats['generated_pixels'] / float(max(1, n_real * H * W))
     report = {'master': str(master), 'out': str(out), 'model': model.identity, 'settings': asdict(s), 'brightness': bid,
               'mask': asdict(ms), 'region': asdict(recon_region) if region_on else None, 'fallback': fallback, 'window': window, 'overlap': overlap, 'max_area': max_area,
@@ -1510,7 +1526,7 @@ def serve(model, view, a, emit, FillSettings) -> int:
                                                 bool(r.get('rerender_fast_low', a.rerender_fast_low)),
                                                 bool(r.get('rerender_level_master', a.rerender_level_master)),
                                                 int(r.get('rerender_from_code', a.rerender_from_code)),
-                                                int(r.get('rerender_full_code', a.rerender_full_code)))
+                                                int(r.get('rerender_full_code', a.rerender_full_code)), a.isolated_lights)
                               if r.get('region_rerender', a.region_rerender) and r.get('source', a.source) else None)
             tagged(event='done', ok=True, out=str(out), **rep['stats'])
         except Exception as e:  # noqa: BLE001 - one failed request does not end the server
@@ -1659,6 +1675,8 @@ def main(argv=None):
                          "level x white: the fill adds detail, not brightness")
     ap.add_argument('--rerender-from-code', type=int, default=0,
                     help="with --rerender-level (1.5 Step 17): the crossfade into the master starts at this code (0: tau-high)")
+    ap.add_argument('--isolated-lights', action='store_true', default=os.getenv('RUDRA_ISOLATED_LIGHTS') == '1',
+                    help='Experimental v5 isolation of narrow lights and translated highlight levels')
     ap.add_argument('--rerender-full-code', type=int, default=0,
                     help="with --rerender-level (1.5 Step 17): ... and is the whole fill from this code (0: 253)")
     a = ap.parse_args(argv)
@@ -1716,7 +1734,7 @@ def main(argv=None):
                                             a.rerender_follow, a.rerender_full_last, hold_mode(a.rerender_hold_clipped), a.rerender_steady,
                                             a.rerender_cap_master, a.rerender_blend_still, a.rerender_hold_calm,
                                             a.rerender_fast_low, a.rerender_level_master, a.rerender_from_code,
-                                            a.rerender_full_code)
+                                            a.rerender_full_code, a.isolated_lights)
                           if a.region_rerender else None, save_raw=Path(a.save_raw) if a.save_raw else None)
         try:
             rep = run_fill()
