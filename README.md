@@ -1,20 +1,20 @@
 <p align="center">
-  <img src="ui/assets/brand/png/rudra-icon-512.png" width="140" alt="RUDRA icon">
+  <img src="ui/assets/brand/png/rudra-icon-512.png" width="96" alt="RUDRA icon">
 </p>
 
-<h1 align="center">RUDRA</h1>
+<h1 align="center">RUDRA 1.5.0</h1>
 
 <p align="center">
-  <b>SDR in, HDR out.</b><br>
-  Turn SDR stills and footage into HDR masters, and see exactly what was added.
+  <b>SDR to HDR for colourists and compositors</b><br>
+  Reconstruct highlights, compare the result with your source and deliver an HDR master.
 </p>
 
 <p align="center">
-  <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><b>Download</b></a> ·
-  <a href="https://www.fxtdstudios.com/rudra-docs/"><b>User guide</b></a> ·
-  <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><b>What's new</b></a> ·
-  <a href="https://github.com/FXTD-Studios/RUDRA/issues"><b>Get help</b></a> ·
-  <a href="https://www.fxtdstudios.com/rudra"><b>Website</b></a>
+  <a href="#download-and-install"><b>Download 1.5.0</b></a> ·
+  <a href="#features">Features</a> ·
+  <a href="#plug-ins">Plug-ins</a> ·
+  <a href="https://www.fxtdstudios.com/rudra-docs/">User guide</a> ·
+  <a href="https://www.fxtdstudios.com/rudra">Website</a>
 </p>
 
 <p align="center">
@@ -25,131 +25,75 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/rudra_reconstruct.png" width="900" alt="RUDRA, the Reconstruct page: a night shot of an aircraft on a wet runway as a wipe, the SDR original on the left and the learned ACES 2.0 result on the right, with the scopes and the look controls beside it">
-  <br><sub>The SDR original and RUDRA's result side by side, with the scopes beside the picture.</sub>
+  <img src="docs/images/rudra-studio-150.png" width="100%" alt="RUDRA Studio showing a night runway in Wipe view, with the media library on the left and Light controls on the right">
+  <br><sub>Wipe view · SDR at 203 nits on the left, RUDRA on the right. This screenshot shows an SDR simulation.</sub>
 </p>
 
----
+**New in 1.5.0** · After Effects and Premiere Pro on Windows, a compact Studio timeline, full-screen review, playback caching and batch delivery. [Release notes](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.0)
 
-## Contents
+## Features
 
-- [What RUDRA does](#what-rudra-does)
-- [Download and install](#download-and-install)
-- [Your first shot](#your-first-shot)
-- [Models and AI fill (optional)](#models-and-ai-fill-optional)
-- [RUDRA in DaVinci Resolve and Nuke](#rudra-in-davinci-resolve-and-nuke)
-- [System requirements](#system-requirements)
-- [Privacy](#privacy)
-- [Help and support](#help-and-support)
-- [Licence](#licence) · [Credits](#credits)
-- [For developers](#for-developers) · [Code signing policy](#code-signing-policy)
+| Workflow | What you can do |
+| --- | --- |
+| **Reconstruct** | Start with the built-in analytic tools. For SDR graded through the ACES 2.0 output transform, try the optional learned model. |
+| **Control light** | Adjust exposure and highlight detail, set a peak limit or restrict the adjustment to a luminance range. |
+| **Repair footage** | Check compression, reduce banding in skies, correct dead pixels and use tracked masks to dim reflections on glass. |
+| **Compare** | Wipe between the source and the reconstruction. Check the scopes and use **Invented pixels** to inspect estimated detail. |
+| **Review** | Scrub the compact timeline, replay cached frames or switch to full screen to check motion and highlight stability. |
+| **Deliver** | Queue multiple shots for ACES EXR grading masters, HDR10 movies or HLG broadcast delivery. |
 
----
+## Plug-ins
 
-## What RUDRA does
+Use **RUDRA SDR to HDR** inside your editor, grading suite or compositor. Install the desktop app first, close the host applications and choose the matching installer from **Help** in RUDRA.
 
-An 8-bit SDR picture throws away everything brighter than its white. RUDRA puts
-it back: it reads the SDR through the curve that made it, rebuilds the highlights
-the SDR clipped, and writes a master you can grade, deliver or hand to a colourist.
+| Host | Plug-in | Platform | Where to start |
+| --- | --- | --- | --- |
+| **After Effects** | [Adobe · new in 1.5](docs/ADOBE_PLUGIN.md) | Windows x64 | Apply the effect first on the layer. Use **Full** resolution for AI Fill. |
+| **Premiere Pro** | [Adobe · new in 1.5](docs/ADOBE_PLUGIN.md) | Windows x64 | Apply the effect first on the clip. For AI Fill, choose **Sequence › Render In to Out**. |
+| **DaVinci Resolve 20+** | [OFX](docs/OFX_PLUGIN.md) | Windows, macOS, Linux | On the Color page, find **RUDRA** in the OpenFX library. |
+| **Nuke 13+** | [OFX](docs/OFX_PLUGIN.md) | Windows, macOS, Linux | Use the Tab menu or RUDRA toolbar. Connect a matte to limit the effect. |
 
-- **See every step.** The viewer opens as a wipe, the original SDR beside RUDRA's
-  result, and **Invented pixels** marks every pixel RUDRA had to make up.
-- **Open what you have.** Stills, movies (MOV, MP4, MXF, MKV and more) and image
-  sequences (EXR, DPX, PNG, TIFF): drop any one frame and the whole sequence
-  opens, the way Nuke reads it.
-- **Clean up compressed sources.** Clean compression takes codec blocking and
-  crawl out of a compressed movie (it averages each frame with its neighbours,
-  then cleans the shadows a raised exposure would show), Clean skies takes the
-  bands out of 8-bit skies and gradients, and Check compression shows what it
-  finds, block by block.
-- **Deliver what you need.** ACES EXR, HDR10, HLG, ProRes or DPX, from one-click
-  presets.
-- **Work where you grade.** The RUDRA OFX plug-in runs the same reconstruction
-  inside DaVinci Resolve and Nuke.
-- **No account, no licence key.** RUDRA is free and open source, for commercial
-  work too.
+### AI Fill v5 in Adobe apps
+
+Both Windows packages include the Adobe plug-in. **AI Fill is experimental** and requires a separate model and an NVIDIA GPU with 16 GB of VRAM.
+
+1. Install AI Fill v5 from **File › Model packages** and complete **Reconstruct › AI generation › Setup**.
+2. Choose **Help › Install the After Effects and Premiere Pro plug-in**. Repeat after moving RUDRA or changing the model setup.
+3. In the host, select a short frame range, enter a prompt or use **Suggest from this frame**, then press **Generate**.
+4. Render the frames at full size. Follow progress, cancel if needed or reuse the cached fill. Play the result before delivery to check motion and flicker.
+
+[Adobe workflow and troubleshooting](docs/ADOBE_PLUGIN.md) · [OFX installation and colour management](docs/OFX_PLUGIN.md)
 
 ## Download and install
 
-**[Download the latest release](https://github.com/FXTD-Studios/RUDRA/releases/latest)**,
-and download RUDRA only from that page.
+RUDRA 1.5.0 is free and open source under [AGPL-3.0](#licence). No account, licence key or model download is required to start.
 
-| Your computer | Download | First start |
-|---|---|---|
-| **Windows** 10 or 11 (x64) | `…-windows-x64-setup.exe` (installer) or `…-windows-x64.zip` (portable) | If SmartScreen says "Windows protected your PC", choose **More info › Run anyway**. |
-| **macOS** 13 or later, Apple silicon | `…-macos-arm64.dmg` | Drag RUDRA to Applications, then right-click it › **Open** › **Open** (or **System Settings › Privacy & Security › Open Anyway**). |
-| **Linux** x86-64 (Rocky, Alma or RHEL 8 and newer) | `…-linux-x86_64.tar.gz` | Unpack it and run `RUDRA` inside the folder. |
+| Desktop | Download | Installation |
+| --- | --- | --- |
+| **Windows x64** | [Installer](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-windows-x64.zip) | Run the installer or extract the ZIP. Both include Adobe and OFX plug-ins. |
+| **macOS · Apple silicon** | [Disk image](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-macos-arm64.dmg) | Open the DMG and drag RUDRA to Applications. |
+| **Linux x86-64** | [Archive](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-linux-x86_64.tar.gz) | Extract the archive and run `RUDRA` inside the folder. |
 
-The builds are not code-signed yet, which is why Windows and macOS ask once.
-Every file has a SHA-256 checksum beside it so you can check your download
-([how](#code-signing-policy)).
-
-On first start, **Welcome to RUDRA** checks your display (HDR or SDR, and its real
-peak), names your GPU and finds any model you have installed.
+The Windows installer is unsigned. Check the [SHA-256 files on GitHub](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.0) before installing. See [system requirements](#system-requirements) and [code signing](#code-signing-policy).
 
 ## Your first shot
 
-RUDRA works in three steps, and starts in the **Simple** workspace with only what
-most shots need. **Full** has every control: masks, per-region exposure, batch
-queues, EDL conform and more.
+1. **Open** a still, movie or image sequence. Drop one frame of an EXR, DPX, PNG or TIFF sequence to load the sequence.
+2. **Compare** the bright areas in Wipe view. Check skin tones and shadows, then play the shot to look for changes between frames.
+3. **Deliver** a short test with the intended preset. Check it on the target display before adding the remaining shots to the queue.
 
-1. **Look.** Open a still, a movie, a folder of frames or one frame of a sequence,
-   or drop it on the window. Set the exposure, the strength and the display peak
-   (1,000 nits to start). Press **W** to turn the wipe off, or hold **B** to see
-   the original SDR.
-2. **Check.** Read the peak, the average light, how much is above SDR white and
-   how much is outside P3, with the scopes beside the picture. **Invented pixels**
-   shows what RUDRA made up.
-3. **Deliver.** Pick a preset: **Grading master** (ACES EXR), **HDR10 movie**,
-   **Broadcast HDR** (HLG), or **Custom…** for everything else. Files are written
-   whole or not at all, and nothing is ever overwritten.
-
-Every control, step by step: the **[user guide](https://www.fxtdstudios.com/rudra-docs/)**.
+Highlight flicker can remain on some shots. An SDR preview cannot verify physical HDR brightness. [Windows test results and limitations](docs/WINDOWS_1_5_0_VERIFICATION.md)
 
 ## Models and AI fill (optional)
 
-RUDRA works out of the box with its analytic reconstruction; you don't need any
-model to start. Models are free downloads from inside the app, each showing its
-licence first and checked file by file before use.
+Use **File › Model packages** to review model licences and download the packages you need.
 
-**The learned model, RUDRA ACES 2.** Get it from **Look › Download the model…** or
-**File › Model packages…**. It is the exact inverse of the ACES 2.0 SDR output, so
-it is the right tool for SDR that was made through ACES 2.0: its master renders
-back to your SDR within one 8-bit code, and it rebuilds clipped highlights and
-shadows better than the plain inverse ([the numbers](docs/MODELS.md)). For any
-other grade, the analytic route is better, and the app says so.
+- **RUDRA ACES 2** is designed for SDR made with the ACES 2.0 output transform. For a different source curve, start with the analytic route. [Model comparisons](docs/MODELS.md)
+- **AI Fill v5** generates plausible detail in bright areas such as windows and skies. It cannot recover the original content of clipped pixels. Allow about 23 GB for setup. For desktop exports, enable **AI fill** in Deliver to include the result.
 
-**AI fill (experimental)** draws light the SDR never held. What it draws is a
-plausible guess, not recovered detail, so play every fill before delivery.
+## Reference
 
-**AI fill v5** redraws a whole bright region (codes 240 and up): a window, an open
-door, a sky just under white, a practical lamp, a thin cable against the sky.
-Describe what is there in a short prompt. It fills highlights only; crushed shadows
-are for Reconstruct's Shadows mode and Clean compression. (AI fill v3, which filled
-only fully clipped pixels, is retired in 1.5.)
-
-AI fill needs an NVIDIA GPU with 16 GB (Windows) or an Apple silicon Mac with 16 GB
-of memory, and about 23 GB of disk for its setup. Set it up from
-**Reconstruct › AI generation › Setup…**. It runs only where your computer can run
-it, and a render includes it only when Deliver's **AI fill** box is ticked.
-
-## RUDRA in DaVinci Resolve and Nuke
-
-The **RUDRA SDR to HDR** OFX effect runs RUDRA's own reconstruction inside your
-grading or compositing app, so a frame from the plug-in matches a RUDRA master.
-
-1. Close Resolve and Nuke.
-2. In RUDRA, choose **Help › Install the OFX plug-in for Resolve and Nuke…**.
-3. Find the effect under **RUDRA › RUDRA SDR to HDR**: in Resolve's OpenFX library,
-   in Nuke from the Tab menu or the RUDRA toolbar.
-
-| Host | Windows | macOS (Intel and Apple silicon, 13.3+) | Linux (Rocky/Alma 8+) |
-|---|---|---|---|
-| Nuke 13 and later | yes | yes | yes |
-| DaVinci Resolve 20 and later | yes | yes | yes |
-
-Run the install again after updating RUDRA or adding a model. Setup details,
-colour management and every control: [docs/OFX_PLUGIN.md](docs/OFX_PLUGIN.md).
+[System requirements](#system-requirements) · [Privacy](#privacy) · [Support](#help-and-support) · [Licence](#licence) · [Credits](#credits) · [Developer guide](#for-developers) · [Code signing](#code-signing-policy)
 
 ## System requirements
 
