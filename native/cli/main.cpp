@@ -734,7 +734,7 @@ void usage() {
 int main(int argc, char** argv) {
     // A package's own ffmpeg and ffprobe go first on the PATH (platform/tools.hpp);
     // RUDRA_FFMPEG_DIR=path keeps the user's.
-    rudra::use_bundled_tools(rudra::executable_dir());
+    if (!rudra::use_bundled_tools(rudra::executable_dir())) rudra::use_installed_tools();   // macOS: Homebrew's
     std::vector<std::string> args(argv + 1, argv + argc);
     if (!args.empty() && args.front() == "qa") return cmd_qa({args.begin() + 1, args.end()});
     // 1.2.7 (multi-role review of 1.2.6): an HDR10 movie's mastering display is P3-D65, as the app writes

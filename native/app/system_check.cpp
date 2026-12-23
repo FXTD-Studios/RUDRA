@@ -331,8 +331,10 @@ std::vector<CheckLine> judge_machine(const MachineFacts& f) {
     CheckLine ff{QStringLiteral("ffmpeg"), QStringLiteral("Movies (ffmpeg)"), f.ffmpeg ? QStringLiteral("Found") : QStringLiteral("Not found"),
                  {}, f.ffmpeg ? CheckLevel::Ok : CheckLevel::Warn};
     if (!f.ffmpeg)
-        ff.note = QStringLiteral("Stills open without it; movies need it. The package carries one in its ffmpeg folder: "
-                                 "install RUDRA again, or put ffmpeg on the PATH.");
+        ff.note = f.mac ? QStringLiteral("Stills open without it; movies need it. In Terminal: brew install ffmpeg-full, "
+                                         "then start RUDRA again.")
+                        : QStringLiteral("Stills open without it; movies need it. The package carries one in its ffmpeg folder: "
+                                         "install RUDRA again, or put ffmpeg on the PATH.");
     out.push_back(ff);
     return out;
 }

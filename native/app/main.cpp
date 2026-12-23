@@ -74,7 +74,9 @@ int main(int argc, char** argv) {
     }
     for (const auto& line : ignored_env) rudra::app::app_log_line(QString::fromStdString(line));
     // The package's own ffmpeg and ffprobe, first on the PATH (platform/tools.hpp).
-    const auto tools = rudra::use_bundled_tools(rudra::executable_dir());
+    // Else, on macOS, the one Homebrew or MacPorts installed: Finder's PATH does not have it.
+    auto tools = rudra::use_bundled_tools(rudra::executable_dir());
+    if (!tools) tools = rudra::use_installed_tools();
     const QString tools_line = tools ? "ffmpeg: " + QDir::toNativeSeparators(QString::fromStdString(tools->string()))
                                      : QStringLiteral("ffmpeg: from the PATH");
     rudra::app::app_log_line(tools_line);

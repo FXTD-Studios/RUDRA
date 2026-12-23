@@ -32,7 +32,8 @@
 # Contents/MacOS/ffmpeg, which the app and the CLI put first on their PATH
 # (platform/tools.hpp), signed with the app. They must link nothing outside
 # the system (a Homebrew ffmpeg does). Without it ffmpeg is not bundled and
-# movies need one on the PATH (`brew install ffmpeg`); stills need nothing else.
+# movies need Homebrew's (`brew install ffmpeg-full`: the plain one has no zscale),
+# which the app finds by itself; stills need nothing else.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "package_mac.sh runs on Apple silicon" >&2; exit 2; }

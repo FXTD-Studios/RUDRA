@@ -1,5 +1,7 @@
 #include "rudra/platform/tools.hpp"
 
+#include "rudra/platform/process.hpp"
+
 #include <cstdlib>
 #include <string>
 
@@ -65,6 +67,18 @@ void prepend_path(const fs::path& dir) {
 #endif
 }
 
+void append_path(const fs::path& dir) {
+#ifdef _WIN32
+    const wchar_t* old = _wgetenv(L"PATH");
+    const std::wstring value = (old && *old ? std::wstring(old) + L";" : std::wstring()) + dir.wstring();
+    _wputenv_s(L"PATH", value.c_str());
+#else
+    const char* old = std::getenv("PATH");
+    const std::string value = (old && *old ? std::string(old) + ":" : std::string()) + dir.string();
+    setenv("PATH", value.c_str(), 1);
+#endif
+}
+
 // RUDRA_FFMPEG_DIR, empty when unset.
 fs::path chosen_tools_dir() {
 #ifdef _WIN32
@@ -98,6 +112,26 @@ std::optional<fs::path> use_bundled_tools(const fs::path& exe_dir) {
     if (dir.empty()) return std::nullopt;
     prepend_path(dir);
     return dir;
+}
+
+std::vector<fs::path> installed_tools_dirs() {
+#ifdef __APPLE__
+    return {"/opt/homebrew/opt/ffmpeg-full/bin", "/opt/homebrew/bin",   // Homebrew, Apple silicon
+            "/usr/local/opt/ffmpeg-full/bin", "/usr/local/bin",         // Homebrew on Intel, or by hand
+            "/opt/local/bin"};                                          // MacPorts
+#else
+    return {};
+#endif
+}
+
+std::optional<fs::path> use_installed_tools(const std::vector<fs::path>& dirs) {
+    if (find_executable("ffmpeg") && find_executable("ffprobe")) return std::nullopt;
+    for (const fs::path& d : dirs)
+        if (has_ffmpeg(d)) {
+            append_path(d);
+            return d;
+        }
+    return std::nullopt;
 }
 
 }  // namespace rudra
