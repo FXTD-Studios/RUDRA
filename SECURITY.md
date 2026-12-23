@@ -23,3 +23,17 @@ Fixes go into the newest release. Older releases are not patched: update to the 
 - **ffmpeg** in the Windows package is one pinned build, checked by SHA-256 when the package is made.
 - The Windows and macOS packages are not yet signed with a paid certificate. Download RUDRA only
   from the project's GitHub releases page and compare the SHA-256 listed there.
+
+## Pillow 13.0.0 in optional model tools
+
+[CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) can crash
+a Python process performing certain integer operations in ImageMath. The setup,
+prompt and fill commands block both ImageMath and its native extension before
+processing requests. Plugins needing ImageMath cannot run in those commands.
+The installed library remains affected in other processes, including Python
+programs that import RUDRA directly.
+
+CI reports this finding as a warning only for Pillow 13.0.0 until January 7,
+2027 UTC. A newer PyPI release or a listed fix triggers review sooner. Update
+the constraints and dependency floor, remove the temporary audit policy and
+guard, and retest the model commands when the upstream fix ships.

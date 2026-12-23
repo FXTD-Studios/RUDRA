@@ -1814,4 +1814,7 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    from ._pillow_guard import block_imagemath
+
+    block_imagemath()
     sys.exit(main())
