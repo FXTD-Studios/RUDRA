@@ -108,7 +108,7 @@ install = f'''<section class="page" id="installation" data-title="Installation">
 <tr><td>Any DirectX 12 GPU (DirectML) on Windows; Apple silicon on a Mac</td><td>The learned ACES 2.0 model</td><td>On Windows it runs on the GPU, else the CPU. On a Mac it runs on the CPU, or on the GPU / Neural Engine through Core ML. The GPU also draws the HDR viewer.</td></tr>
 <tr><td>16 GB NVIDIA GPU (Windows, Linux), or a Mac with 16 GB of memory or more</td><td>AI fill (experimental)</td><td>Only for the optional generative pass; everything else runs without it. On a Mac it runs on the GPU through Metal.</td></tr>
 <tr><td>HDR display (optional)</td><td>Seeing HDR 1000 as it is</td><td>On an SDR screen, choose the <strong>SDR 100</strong> monitor; the master is unchanged.</td></tr>
-<tr><td>FFmpeg / FFprobe</td><td>Movies in and out</td><td>Included in the Windows package. On macOS and Linux, install one with libx265, prores_ks and zscale and put it on the PATH.</td></tr>
+<tr><td>FFmpeg / FFprobe</td><td>Movies in and out</td><td>Included in the Windows and macOS packages. On Linux, install one with libx265, prores_ks and zscale and put it on the PATH.</td></tr>
 </tbody></table>
 {RC_NOTE}
 <p class="section-label">macOS · Apple silicon</p>

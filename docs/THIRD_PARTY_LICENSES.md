@@ -10,7 +10,7 @@ The record for RUDRA 1.5.0, on Windows, macOS and Linux, written 8 Dec 2026 from
 
 Every package copies `LICENSE`, `NOTICE` and a `licenses` folder (`docs/licenses/README.md`: the LGPL-3.0 and GPL-3.0
 texts for Qt, ONNX Runtime's ThirdPartyNotices, and on Windows DirectML's licence and notices and OpenCV's
-`etc/licenses`); the Windows package also carries ffmpeg with its `LICENSE.txt` and `SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
+`etc/licenses`); the Windows and macOS packages also carry ffmpeg with its `LICENSE.txt` and `SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
 
 | Component | Version | Where | How it ships | Licence | In NOTICE |
 |---|---|---|---|---|---|

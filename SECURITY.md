@@ -20,7 +20,7 @@ Fixes go into the newest release. Older releases are not patched: update to the 
   SHA-256 before it is put in place.
 - **AI fill's "Set up automatically"** downloads one fixed release of `uv` (checked by SHA-256),
   a private Python, and Python packages at the fixed versions in `scripts/genfill_constraints.txt`.
-- **ffmpeg** in the Windows package is one pinned build, checked by SHA-256 when the package is made.
+- **ffmpeg** in the Windows and macOS packages is one pinned build each, checked by SHA-256 when the package is made.
 - The Windows and macOS packages are not yet signed with a paid certificate. Download RUDRA only
   from the project's GitHub releases page and compare the SHA-256 listed there.
 

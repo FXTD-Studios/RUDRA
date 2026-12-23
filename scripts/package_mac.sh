@@ -27,13 +27,13 @@
 # or `xattr -dr com.apple.quarantine RUDRA.app`). An identity without
 # notarization fails, since that build would warn too (ALLOW_UNNOTARIZED=1 to
 # keep it for a local test).
-# ffmpeg: MAC_FFMPEG_DIR=<a folder with a static arm64 ffmpeg and ffprobe that
-# have libx265, prores_ks and zscale, and their LICENSE> bundles them in
+# ffmpeg: the pinned static build of scripts/fetch_mac_ffmpeg.sh goes into
 # Contents/MacOS/ffmpeg, which the app and the CLI put first on their PATH
-# (platform/tools.hpp), signed with the app. They must link nothing outside
-# the system (a Homebrew ffmpeg does). Without it ffmpeg is not bundled and
-# movies need Homebrew's (`brew install ffmpeg-full`: the plain one has no zscale),
-# which the app finds by itself; stills need nothing else.
+# (platform/tools.hpp), signed with the app. MAC_FFMPEG_DIR=<folder> takes
+# another one: a static arm64 ffmpeg and ffprobe with libx265, prores_ks and
+# zscale, and their LICENSE. They must link nothing outside the system (a
+# Homebrew ffmpeg does). MAC_FFMPEG_DIR=none leaves ffmpeg out: movies then
+# need Homebrew's (`brew install ffmpeg-full`: the plain one has no zscale).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "package_mac.sh runs on Apple silicon" >&2; exit 2; }
@@ -154,7 +154,11 @@ fi
 [ -f docs/USER_GUIDE.md ] && cp docs/USER_GUIDE.md "$APP/Contents/Resources/User guide.md"
 
 FFMPEG_BUNDLED=""
-if [ -n "${MAC_FFMPEG_DIR:-}" ]; then
+if [ -z "${MAC_FFMPEG_DIR:-}" ]; then
+  say "ffmpeg (pinned)"
+  MAC_FFMPEG_DIR=$(scripts/fetch_mac_ffmpeg.sh) || fail "the pinned ffmpeg (MAC_FFMPEG_DIR=none packages without it)"
+fi
+if [ "$MAC_FFMPEG_DIR" != none ]; then
   say "ffmpeg into the bundle ($MAC_FFMPEG_DIR)"
   for t in ffmpeg ffprobe; do [ -x "$MAC_FFMPEG_DIR/$t" ] || fail "MAC_FFMPEG_DIR has no executable $t"; done
   ls "$MAC_FFMPEG_DIR" | grep -qi '^licen[sc]e' || fail "MAC_FFMPEG_DIR has no LICENSE for the ffmpeg build (GPL: it must travel with it)"
@@ -170,7 +174,7 @@ if [ -n "${MAC_FFMPEG_DIR:-}" ]; then
   "$APP/Contents/MacOS/ffmpeg/ffmpeg" -hide_banner -h encoder=prores_ks >/dev/null || fail "the bundled ffmpeg does not run"
   FFMPEG_BUNDLED=1
 else
-  echo "ffmpeg not bundled (MAC_FFMPEG_DIR unset): movies need one on the PATH"
+  echo "ffmpeg not bundled (MAC_FFMPEG_DIR=none): movies need Homebrew's ffmpeg-full"
 fi
 
 IDENTITY=${MAC_SIGN_IDENTITY:-}
@@ -225,6 +229,7 @@ if [ -n "$IDENTITY" ]; then
   fi
 else
   say "Sign (ad hoc: no MAC_SIGN_IDENTITY, macOS will warn on first open)"
+  if [ -n "$FFMPEG_BUNDLED" ]; then codesign --force --sign - "$APP/Contents/MacOS/ffmpeg/ffmpeg" "$APP/Contents/MacOS/ffmpeg/ffprobe"; fi
   codesign --force --deep --sign - "$APP"
   codesign --verify --deep --strict "$APP"
 fi
@@ -239,6 +244,16 @@ if [ -n "$BUNDLE_MODELS" ]; then
     fail "rudra-native in the bundle cannot read its model"
 else
   "$PY" tools/check_package_weights.py "$APP" || fail "the public bundle carries model weights"
+fi
+if [ -n "$FFMPEG_BUNDLED" ]; then
+  # 24 Dec 2026: with the PATH Finder gives an app, which has no Homebrew: 1.5.0 found no ffmpeg there. The check
+  # also decodes and encodes a small movie with it.
+  ffcheck=$(env -u RUDRA_FFMPEG_DIR PATH=/usr/bin:/bin:/usr/sbin:/sbin "$APP/Contents/MacOS/rudra-native" ffmpeg-check --force) ||
+    { printf '%s\n' "$ffcheck"; fail "the bundled ffmpeg does not pass ffmpeg-check"; }
+  case "$ffcheck" in
+    *RUDRA.app/Contents/MacOS/ffmpeg/ffmpeg*) ;;
+    *) printf '%s\n' "$ffcheck"; fail "RUDRA does not use the bundled ffmpeg" ;;
+  esac
 fi
 # The Cocoa platform: macdeployqt ships that one, not offscreen.
 "$APP/Contents/MacOS/RUDRA" --theme-check "$OUT/theme-check.json" >/dev/null ||
