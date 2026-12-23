@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 
-from tools.audit_release import EXPIRES, eligible
+from tools.audit_release import EXPIRES, collect, eligible
 
 
 class TestPillowIsolation(unittest.TestCase):
@@ -19,6 +19,17 @@ class TestPillowIsolation(unittest.TestCase):
         self.assertFalse(eligible(dep, dict(finding, id="unrelated"), day))
         self.assertFalse(eligible(dict(dep, version="12.3.0"), finding, day))
         self.assertFalse(eligible(dict(dep, name="another"), finding, day))
+
+    def test_editable_checkout(self):
+        project = dict(name="rudra-hdr", skip_reason="editable package")
+        dependency = dict(name="pillow", vulns=[dict(id="another")])
+        report = dict(dependencies=[project, dependency])
+        self.assertEqual(collect(report, True), [(dependency, {"id": "another"})])
+        with self.assertRaises(ValueError):
+            collect(report, False)
+        project["name"] = "other"
+        with self.assertRaises(ValueError):
+            collect(report, True)
 
     def test_commands(self):
         for command in ("setup", "prompts", "run"):

@@ -20,6 +20,18 @@ def eligible(dep, finding, today):
     )
 
 
+def collect(report, skip_editable):
+    findings = []
+    for dep in report["dependencies"]:
+        if "skip_reason" in dep:
+            print(dep["name"], dep["skip_reason"])
+            if skip_editable and dep["name"] == "rudra-hdr" and "editable" in dep["skip_reason"].lower():
+                continue
+            raise ValueError("Unexpected skipped dependency")
+        findings.extend((dep, vuln) for vuln in dep["vulns"])
+    return findings
+
+
 def main():
     result = subprocess.run(
         ["pip-audit", "--format=json", "--progress-spinner=off", *sys.argv[1:]],
@@ -28,7 +40,7 @@ def main():
     if result.returncode not in (0, 1):
         return 1
     report = json.loads(result.stdout)
-    findings = [(d, v) for d in report["dependencies"] for v in d["vulns"]]
+    findings = collect(report, "--skip-editable" in sys.argv)
     if not findings:
         return result.returncode
     today = dt.datetime.now(dt.timezone.utc).date()
