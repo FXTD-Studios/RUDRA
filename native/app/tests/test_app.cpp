@@ -3351,6 +3351,7 @@ TEST(AppHelp, InstallTheAdobePlugInCopiesItOnceAndReplacesADifferentOne) {
     std::ofstream(root / "app" / "adobe" / "RUDRA.aex", std::ios::binary) << "MZ stand-in for RUDRA.aex";
     qputenv("RUDRA_ADOBE_APP_DIR", QString::fromStdString((root / "app").string()).toUtf8());
     qputenv("RUDRA_ADOBE_PLUGIN_DIR", QString::fromStdString((root / "MediaCore" / "FXTD").string()).toUtf8());
+    qputenv("RUDRA_OFX_ENGINE_CONFIG", QString::fromStdString((root / "cfg" / "ofx_engine.json").string()).toUtf8());   // not the user's
     QSettings().clear();
     app::MainWindow w(false);
     EXPECT_EQ(w.action("install-adobe")->text(), "Install the After Effects and Premiere Pro plug-in\u2026");
@@ -3359,15 +3360,19 @@ TEST(AppHelp, InstallTheAdobePlugInCopiesItOnceAndReplacesADifferentOne) {
     EXPECT_TRUE(said.contains("RUDRA SDR to HDR is in")) << said.toStdString();
     const fs::path installed = root / "MediaCore" / "FXTD" / "RUDRA.aex";
     EXPECT_EQ(app::adobe_installed(root / "app" / "adobe" / "RUDRA.aex", installed), app::OfxInstalled::Same);
+    EXPECT_TRUE(said.contains("AI fill: ")) << said.toStdString();
+    EXPECT_TRUE(fs::is_regular_file(root / "cfg" / "ofx_engine.json"));   // 23 Dec 2026: what AI fill runs on
+    fs::remove(root / "cfg" / "ofx_engine.json");
     said = w.install_adobe(false);
     EXPECT_TRUE(said.contains("already in")) << said.toStdString();
+    EXPECT_TRUE(fs::is_regular_file(root / "cfg" / "ofx_engine.json"));   // written again: AI fill may be set up since
     std::ofstream(installed, std::ios::binary) << "an older build";
     EXPECT_EQ(app::adobe_installed(root / "app" / "adobe" / "RUDRA.aex", installed), app::OfxInstalled::Older);
     said = w.install_adobe(false);
     EXPECT_EQ(app::adobe_installed(root / "app" / "adobe" / "RUDRA.aex", installed), app::OfxInstalled::Same) << said.toStdString();
     fs::remove(root / "app" / "adobe" / "RUDRA.aex");
     EXPECT_TRUE(w.install_adobe(false).contains("carries no After Effects"));
-    for (const char* v : {"RUDRA_ADOBE_APP_DIR", "RUDRA_ADOBE_PLUGIN_DIR"}) qunsetenv(v);
+    for (const char* v : {"RUDRA_ADOBE_APP_DIR", "RUDRA_ADOBE_PLUGIN_DIR", "RUDRA_OFX_ENGINE_CONFIG"}) qunsetenv(v);
     std::filesystem::remove_all(root);
 }
 

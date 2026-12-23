@@ -47,6 +47,12 @@ struct Params {
     int route = 1;           // analytic, learned
     int limit = 1;           // off, highlights, shadows, both, band
     double highlights_from = 0.75, shadows_below = 0.15, softness = 0.10;
+    // AI fill (23 Dec 2026, adobe_fill.hpp).
+    bool ai_fill = false;
+    double prompt_strength = 1.0;
+    int from = 0, to = 0;    // 1 = the clip's first frame; 0: its first and its last
+    int steps = 30, seed = 0;
+    int alpha = 1;           // source alpha, what AI drew
 };
 // "A|B|C", the After Effects popup string of each menu.
 std::string source_menu();
@@ -54,10 +60,13 @@ std::string recovery_menu();
 std::string output_menu();
 std::string route_menu();
 std::string limit_menu();
+std::string alpha_menu();
 rudra_ofx::Settings settings(const Params& p, const std::string& host_label);
 
 // The whole effect on one image: host pixels in, host pixels out (they may be the same image). An 8- or 16-bit output
 // cannot hold values above 1, so a linear Output there is refused with a message rather than clipped.
 rudra_ofx::Outcome render(const Params& p, const std::string& host_label, const Image& in, const Image& out);
+// The same with settings made elsewhere (adobe_fill.cpp); `codes` takes the RGBA float picture that came in.
+rudra_ofx::Outcome render(const rudra_ofx::Settings& s, const Image& in, const Image& out, std::vector<float>* codes = nullptr);
 
 }  // namespace rudra_adobe

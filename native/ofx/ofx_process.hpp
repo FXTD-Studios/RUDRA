@@ -55,6 +55,8 @@ struct Settings {
     // AI fill (phase 3).
     bool ai_fill = false;
     std::string shot_id;                   // the instance's own (a hidden parameter, made at the first Generate)
+    std::string clip_key;                  // 23 Dec 2026 (After Effects, Premiere Pro): which piece of the clip, for the stored
+                                           // fill's key, where frame 1 is the clip's own first frame ("" for OFX hosts)
     std::string prompt;
     int seed = 0;
     int steps = 30;                        // the fill's steps (27 Nov 2026): fewer is faster, below 20 can draw stripes
@@ -65,7 +67,8 @@ struct Settings {
     std::string colour_style;              // 1.3.2: the OpenFX colour management style the host chose ("" without it)
     std::string input_colourspace;         // 1.3.2: with it, the colourspace the host says the source arrives in
     bool full_size = true;                 // render scale 1: only then is a frame stored or a stored fill shown
-    std::string host_label;                // 1.3.2: "Resolve", "Nuke" or "": the guide in the picture names it
+    std::string host_label;                // 1.3.2: "Resolve", "Nuke" or "" (23 Dec 2026: "After Effects", "Premiere Pro"):
+                                           // the guide in the picture names it
     // The Mask input (27 Nov 2026): width x height weights, the top row first, 0 .. 1; empty = none. Where it is 0
     // the picture is RUDRA's plain inverse (no reconstruction, no AI fill), where it is 1 RUDRA's in full.
     // With mask_use "reflection" it marks the reflection instead, and the reconstruction acts on the whole frame.
@@ -149,6 +152,15 @@ std::string ai_cancel(const Settings& s);
 std::string ai_clear(const Settings& s);
 std::string ai_status(const Settings& s);   // one line for the Status parameter
 std::string new_shot_id();                  // 16 hex digits, for the hidden parameter
+// How far AI fill is, for a progress bar and for a host's frame cache (23 Dec 2026, adobe/): `state` none, collecting,
+// running, done, failed or cancelled ("off" with AI fill off); `fraction` 0 .. 1 of that state's work; `text` ai_status's
+// line; `detail` the job's last word.
+struct AiProgress {
+    std::string state = "off";
+    double fraction = 0.0;
+    std::string text, detail;
+};
+AiProgress ai_progress(const Settings& s);
 
 // Suggest prompt (1.3.2): a prompt for AI fill from one frame, as the RUDRA app's Suggest a prompt makes it (what the
 // clipped areas point to and, when RUDRA's AI fill setup installed Florence-2, "From this shot" first).

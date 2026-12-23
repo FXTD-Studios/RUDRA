@@ -2,6 +2,7 @@
 #include "main_window.hpp"
 
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 #include <QCoreApplication>
@@ -109,6 +110,39 @@ QString run_elevated(const std::vector<std::string>& argv, const fs::path& error
 #endif
 }
 
+// What either plug-in uses beside its host (23 Dec 2026: After Effects and Premiere Pro read the same file): this RUDRA's
+// engine and learned model, and AI fill v5 where it is set up; `learned` and `aifill` say how each stands.
+OfxEngineSettings plugin_settings(const std::optional<AcesEngine::Config>& engine, QString& learned, QString& aifill) {
+    OfxEngineSettings s;
+    if (engine) {
+        s.cli = engine->cli, s.package = engine->package, s.runtime = engine->runtime, s.device = engine->device;
+        learned = QStringLiteral("ready (%1, %2)").arg(from_path(engine->package.filename()), QString::fromStdString(engine->device));
+    } else {
+        learned = QStringLiteral("not yet: install the learned ACES 2.0 model (Help › Check this computer…), then "
+                                 "install the plug-in again");
+    }
+    QString why;
+    if (const auto g = genfill_setup(&why); g && g->v5) {
+        s.genfill = OfxEngineSettings::GenFill{g->python, g->repo, g->base, g->lora, genfill_florence_dir(*g)};
+        aifill = QStringLiteral("ready (AI fill v5)");
+    } else {
+        aifill = g ? QStringLiteral("not yet: it needs AI fill v5 (File › Model packages), then install the plug-in again")
+                   : QStringLiteral("not set up (Reconstruct › AI generation › Setup…, then install the plug-in again)");
+    }
+    return s;
+}
+
+// The file the plug-ins read, written; false when it could not be.
+bool write_plugin_settings(const OfxEngineSettings& s) {
+    const fs::path cfg = ofx_engine::engine_config_path();
+    std::error_code ec;
+    fs::create_directories(cfg.parent_path(), ec);
+    std::ofstream f(cfg, std::ios::binary | std::ios::trunc);
+    f << ofx_engine_json(s);
+    f.close();
+    return bool(f);
+}
+
 fs::path nuke_home() {
     if (const QString t = qEnvironmentVariable("RUDRA_NUKE_HOME"); !t.isEmpty()) return to_path(t);   // tests
     return to_path(QDir::homePath()) / ".nuke";
@@ -140,23 +174,8 @@ QString MainWindow::install_ofx(bool interactive) {
     }
 
     // What the plug-in will use: this RUDRA's engine and learned model, and AI fill v5 where it is set up.
-    OfxEngineSettings s;
     QString learned, aifill;
-    if (const auto c = aces_engine_config(model_roots())) {
-        s.cli = c->cli, s.package = c->package, s.runtime = c->runtime, s.device = c->device;
-        learned = QStringLiteral("ready (%1, %2)").arg(from_path(c->package.filename()), QString::fromStdString(c->device));
-    } else {
-        learned = QStringLiteral("not yet: install the learned ACES 2.0 model (Help › Check this computer…), then "
-                                 "install the plug-in again");
-    }
-    QString why;
-    if (const auto g = genfill_setup(&why); g && g->v5) {
-        s.genfill = OfxEngineSettings::GenFill{g->python, g->repo, g->base, g->lora, genfill_florence_dir(*g)};
-        aifill = QStringLiteral("ready (AI fill v5)");
-    } else {
-        aifill = g ? QStringLiteral("not yet: it needs AI fill v5 (File › Model packages)")
-                   : QStringLiteral("not set up (Reconstruct › AI generation › Setup…)");
-    }
+    const OfxEngineSettings s = plugin_settings(aces_engine_config(model_roots()), learned, aifill);
 
     const fs::path dest = system_ofx_dir();
     const fs::path installed = dest / "RUDRA.ofx.bundle";
@@ -193,14 +212,8 @@ QString MainWindow::install_ofx(bool interactive) {
             return finish(QStringLiteral("The plug-in is not in %1 after the copy.").arg(from_path(dest)), false);
     }
     // 2. Where this RUDRA's engine, model and AI fill are.
-    const fs::path cfg = ofx_engine::engine_config_path();
-    {
-        std::error_code ec;
-        fs::create_directories(cfg.parent_path(), ec);
-        std::ofstream f(cfg, std::ios::binary | std::ios::trunc);
-        f << ofx_engine_json(s);
-        if (!f) return finish(QStringLiteral("The plug-in is installed, but its settings could not be written to %1.").arg(from_path(cfg)), false);
-    }
+    if (!write_plugin_settings(s))
+        return finish(QStringLiteral("The plug-in is installed, but its settings could not be written to %1.").arg(from_path(ofx_engine::engine_config_path())), false);
     // 3. Nuke's toolbar icon (no administrator: the user's own ~/.nuke).
     QString nuke;
     if (const fs::path menu = shipped_nuke_menu(app_dir); !menu.empty()) {
@@ -229,7 +242,8 @@ QString MainWindow::install_ofx(bool interactive) {
 }
 
 // Help > Install the After Effects and Premiere Pro plug-in (20 Dec 2026, ofx_install.hpp): RUDRA.aex from the package's
-// adobe/ folder into Adobe's shared MediaCore folder, as an administrator. The plug-in reads nothing of RUDRA's.
+// adobe/ folder into Adobe's shared MediaCore folder, as an administrator. 23 Dec 2026: and, as for the OFX
+// plug-in, where this RUDRA's engine, model and AI fill are (ofx_engine.json, one file for both plug-ins).
 QString MainWindow::install_adobe(bool interactive) {
     const QString app_env = qEnvironmentVariable("RUDRA_ADOBE_APP_DIR");   // tests: a package's adobe/ folder
     const fs::path app_dir = to_path(app_env.isEmpty() ? QCoreApplication::applicationDirPath() : app_env);
@@ -256,10 +270,17 @@ QString MainWindow::install_adobe(bool interactive) {
     }
     const fs::path installed = dest / "RUDRA.aex";
     const OfxInstalled state = adobe_installed(plugin, installed);
-    if (state == OfxInstalled::Same)
+    QString learned, aifill;
+    const OfxEngineSettings settings = plugin_settings(aces_engine_config(model_roots()), learned, aifill);
+    const QString uses = QStringLiteral("\nLearned ACES 2.0: %1\nAI fill: %2").arg(learned, aifill);
+    const QString unwritten = QStringLiteral("The plug-in is in %1, but its settings could not be written to %2.")
+                                  .arg(from_path(dest), from_path(ofx_engine::engine_config_path()));
+    if (state == OfxInstalled::Same) {   // the settings again all the same: the model or AI fill may be new since
+        if (!write_plugin_settings(settings)) return finish(unwritten, false);
         return finish(QStringLiteral("This RUDRA's plug-in is already in %1. In After Effects: Effect › FXTD Studios › RUDRA SDR "
-                                     "to HDR; in Premiere Pro: search RUDRA in the Effects panel.").arg(from_path(dest)),
+                                     "to HDR; in Premiere Pro: search RUDRA in the Effects panel.").arg(from_path(dest)) + uses,
                       true);
+    }
     if (interactive) {
         const QString what = state == OfxInstalled::None ? QStringLiteral("Install RUDRA SDR to HDR for After Effects and Premiere Pro into %1?")
                                                          : QStringLiteral("Replace the RUDRA plug-in in %1 with this RUDRA's?");
@@ -281,9 +302,10 @@ QString MainWindow::install_adobe(bool interactive) {
     }
     if (adobe_installed(plugin, installed) != OfxInstalled::Same)
         return finish(QStringLiteral("The plug-in is not in %1 after the copy.").arg(from_path(dest)), false);
+    if (!write_plugin_settings(settings)) return finish(unwritten, false);
     return finish(QStringLiteral("RUDRA SDR to HDR is in %1. Start After Effects or Premiere Pro (again, if one was open): "
                                  "in After Effects, Effect › FXTD Studios › RUDRA SDR to HDR, in a 32-bit project for HDR; in "
-                                 "Premiere Pro, search RUDRA in the Effects panel.").arg(from_path(dest)),
+                                 "Premiere Pro, search RUDRA in the Effects panel.").arg(from_path(dest)) + uses,
                   true);
 }
 

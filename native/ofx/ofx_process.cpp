@@ -383,6 +383,7 @@ rudra::ofx_fill::FillRequest fill_request(const Settings& s, const rudra::OfxGra
     std::snprintf(b, sizeof b, "%s|%s|%.6f|%s|%d|%d", g.route.c_str(), g.source_curve.c_str(), g.strength, g.recovery_mode.c_str(),
                   int(g.clip_fill), int(g.anchor));
     r.master_key = b;
+    if (!s.clip_key.empty()) r.master_key += "|" + s.clip_key;   // empty in OFX: its stored fills keep their keys
     return r;
 }
 
@@ -616,6 +617,15 @@ int brightest_code(const rudra::SdrImage& codes) {
     return int(std::lround(std::clamp(top, 0.0f, 1.0f) * 255.0f));
 }
 
+bool adobe(const std::string& host_label) { return host_label == "After Effects" || host_label == "Premiere Pro"; }
+
+// How the host's frames are rendered once each at full size, in its own words. Premiere's playback skips frames to keep
+// up, so there the clip is rendered (23 Dec 2026).
+std::string render_once(const std::string& host_label) {
+    return host_label == "After Effects" ? "preview the whole layer once with Resolution at Full"
+                                         : "render the clip once (Sequence > Render In to Out)";
+}
+
 std::string keep_open(const std::string& host) { return " Keep " + host + " open; press Refresh status to update this."; }
 
 // The words while the fill is drawn: how far it got, from the job's last word ("window 2 of 5, step 12 of 30").
@@ -753,6 +763,11 @@ std::string host_advice(const std::string& host_label, bool is_managed) {
                           : "In Resolve, turn on Enable OpenFX Color Management (Project Settings > Color Management), or use a "
                             "DaVinci YRGB project with the timeline color space Rec.709 Gamma 2.4.";
     if (host_label == "Nuke") return "In Nuke, read the clip with Raw Data on.";
+    if (host_label == "After Effects")
+        return "In After Effects, set the project's Working Space to None or Rec.709 Gamma 2.4 (Project Settings > Color), and put "
+               "RUDRA first on the layer.";
+    if (host_label == "Premiere Pro")
+        return "In Premiere Pro, use a Rec.709 sequence, and put RUDRA first on the clip.";
     return "Give RUDRA the clip's own SDR Rec.709 codes.";
 }
 
@@ -931,6 +946,9 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
     const bool inside = s.frame >= req.first && s.frame <= req.last;
     Guide guide;
     auto guided = [&](Outcome o) -> Outcome {
+        if (adobe(s.host_label))   // no nodes there
+            for (std::string* t : {&guide.text, &o.note})
+                for (std::size_t at; (at = t->find("the node")) != std::string::npos;) t->replace(at, 8, "the effect");
         if (!guide.text.empty()) {
             draw_guide(dst, dst_row, width, height, guide, g.output);
             o.guide = guide.text;
@@ -957,6 +975,8 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
         out.note = "AI fill: " + why + ". The master is shown.";
         if (!s.full_size)   // Resolve draws a paused frame small first, then at full size
             guide = {resolve ? "RUDRA AI fill is ready; it shows on full-size frames (Resolve draws a paused frame small first)."
+                     : s.host_label == "After Effects" ? "RUDRA AI fill is ready; it is shown at full size only (set Resolution to Full)."
+                     : s.host_label == "Premiere Pro"  ? "RUDRA AI fill is ready; it is shown at full size only (set the monitor's resolution to Full)."
                              : "RUDRA AI fill is ready; it is shown at full size only (turn the proxy off).",
                      1.0, GuideKind::Info};
         else if (inside)
@@ -978,6 +998,7 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
             out.note = "AI fill: frames are collected from full-size renders only (turn the proxy off).";
             guide = collecting_guide(st, resolve ? "This frame came at a reduced size, so it is not taken: play the clip through on the "
                                                    "Color page, with no timeline proxy."
+                                         : adobe(s.host_label) ? "This frame came at a reduced size, so it is not taken: " + render_once(s.host_label) + "."
                                                  : "Frames are taken from full-size renders only: turn the proxy and the viewer's "
                                                    "downscale off.");
         } else if (!inside) {
@@ -1019,6 +1040,7 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
             } else {
                 out.note = fill::status_text(now);
                 guide = collecting_guide(now, resolve ? "Play the clip through once on the Color page; the fill starts when all are in."
+                                              : adobe(s.host_label) ? "To send the rest, " + render_once(s.host_label) + "; the fill starts when all are in."
                                                       : "Play frames " + std::to_string(req.first) + " to " + std::to_string(req.last) +
                                                             " once; the fill starts when all are in.");
             }
@@ -1049,6 +1071,7 @@ Outcome render_frame(const Settings& s, const float* src, std::ptrdiff_t src_row
                          0.0, GuideKind::Info};
             } else {
                 guide = {resolve ? "RUDRA AI fill: put the playhead on the first frame to fill, then press Generate."
+                         : adobe(s.host_label) ? "RUDRA AI fill: press Generate, then " + render_once(s.host_label) + "."
                                  : "RUDRA AI fill: press Generate, then play the frames once.",
                          0.0, GuideKind::Info};
             }
@@ -1137,6 +1160,35 @@ std::string ai_status(const Settings& s) {
                 " steps.";
     }
     return text;
+}
+
+AiProgress ai_progress(const Settings& s) {
+    namespace fill = rudra::ofx_fill;
+    AiProgress p;
+    p.text = ai_status(s);
+    if (!s.ai_fill) return p;
+    p.state = "none";
+    if (s.shot_id.empty()) return p;
+    const fill::Status st = fill::status(fill_request(s, rudra::ofx_grade(s)));
+    p.detail = st.message;
+    switch (st.state) {
+        case fill::State::None: break;
+        case fill::State::Collecting:
+            p.state = "collecting";
+            p.fraction = st.of > 0 ? double(st.done) / st.of : 0.0;
+            break;
+        case fill::State::Running:
+            p.state = "running";
+            p.fraction = running_guide(st, {}).fraction;
+            break;
+        case fill::State::Done:
+            p.state = "done";
+            p.fraction = 1.0;
+            break;
+        case fill::State::Failed: p.state = "failed"; break;
+        case fill::State::Cancelled: p.state = "cancelled"; break;
+    }
+    return p;
 }
 
 namespace {

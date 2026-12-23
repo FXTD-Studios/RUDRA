@@ -22,7 +22,7 @@ gtest_discover_tests(rudra_conform_tests DISCOVERY_MODE PRE_TEST)
 target_sources(rudra_conform_tests PRIVATE test_ofx_process.cpp test_ofx_engine.cpp test_ofx_fill.cpp)   # test_ofx_fill: AI fill (26 Nov 2026)
 target_link_libraries(rudra_conform_tests PRIVATE rudra_ofx_process)
 # RUDRA.aex's host layouts and parameters (1.5, 20 Dec 2026): no Adobe SDK needed.
-target_sources(rudra_conform_tests PRIVATE test_adobe_pixels.cpp)
+target_sources(rudra_conform_tests PRIVATE test_adobe_pixels.cpp test_adobe_fill.cpp)   # test_adobe_fill: AI fill (23 Dec 2026)
 target_link_libraries(rudra_conform_tests PRIVATE rudra_adobe_pixels)
 # The learned route's tests talk to a stand-in for `rudra-native aces-v2-serve` (25 Nov 2026).
 add_executable(rudra_ofx_fake_engine ofx_fake_engine.cpp)
