@@ -46,6 +46,13 @@
   --warn:#e0893c;
   --bad:#d9705f;
 
+  /* Studio's switch, and the two edges of the Luminance Range histogram */
+  --switch-on:#347fe5;
+  --switch-off:#53545a;
+  --switch-knob:#fafafa;
+  --range-low:#409cff;
+  --range-high:#ffbb62;
+
   --radius:2px;
   --radius-card:2px;
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;

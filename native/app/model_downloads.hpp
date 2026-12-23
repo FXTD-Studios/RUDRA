@@ -77,9 +77,6 @@ inline constexpr const char* kFlorenceModelId = "florence2_base";
 // used since 1.5) beside v5. A model of any other kind is not affected.
 bool genfill_model_runs_here(const RemoteModel& m);
 void drop_genfill_not_run_here(std::vector<RemoteModel>& models);
-// The download folder an older RUDRA put AI fill v3 in (<root>/rudra_genfill_v3), when it is still there: 1.5 no
-// longer uses it (Check this computer says so, and the log once).
-QString retired_genfill_v3_folder(const QString& root);
 QString default_download_root();     // QSettings models/downloadRoot, else <AppLocalData>/models
 
 // "12.4 MB", "2.1 GB".

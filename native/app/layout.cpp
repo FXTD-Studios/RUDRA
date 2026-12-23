@@ -444,7 +444,9 @@ QWidget* MainWindow::build_toolbar() {
     brand->setContentsMargins(0,0,0,0);
     brand->setSpacing(7);
     auto* mark = new QLabel(preview_brand_);
-    mark->setPixmap(QIcon(QCoreApplication::applicationDirPath() + "/studio.png").pixmap(26,26));
+    // The preview folder can carry its own mark; a package has the app's.
+    const QString own_mark = QCoreApplication::applicationDirPath() + "/studio.png";
+    mark->setPixmap(QIcon(QFile::exists(own_mark) ? own_mark : QStringLiteral(":/assets/rudra-mark-large.png")).pixmap(26,26));
     brand->addWidget(mark);
     brand->addWidget(label("RUDRA", "studioName", {}, preview_brand_));
     preview_brand_->hide();

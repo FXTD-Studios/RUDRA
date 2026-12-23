@@ -125,6 +125,8 @@ public:
     // The run's HDR10 light level goes into an HEVC's SEI (0: none measured).
     Result<void> finish(double maxcll = 0, double maxfall = 0);
     nlohmann::json provenance() const;
+    // Set by finish() when source audio had to be left out of the movie; "" otherwise.
+    const std::string& audio_warning() const { return audio_warning_; }
 
     // The code values each file holds, in [0, 1]: the log curve in its gamut, or PQ.
     PlanarBuffer codes(const PlanarBuffer& acescg) const;
@@ -150,7 +152,8 @@ private:
     std::string timecode_, reel_;
     double fps_ = 24.0;
     int width_ = 0, height_ = 0, frames_ = 0;
-    std::string verified_pixel_format_;
+    std::string verified_pixel_format_, audio_warning_;
+    int audio_tracks_ = 0;
     std::unique_ptr<Process> ffmpeg_;
 };
 

@@ -296,12 +296,6 @@ void drop_genfill_not_run_here(std::vector<RemoteModel>& models) {
                  models.end());
 }
 
-QString retired_genfill_v3_folder(const QString& root) {
-    if (root.isEmpty()) return {};
-    const QString dir = QDir(root).filePath(QStringLiteral("rudra_genfill_v3"));
-    return QFileInfo(dir).isDir() ? QDir::cleanPath(dir) : QString();
-}
-
 void add_missing_builtins(std::vector<RemoteModel>& models) {
     for (RemoteModel& b : builtin_models())
         if (std::none_of(models.begin(), models.end(), [&](const RemoteModel& m) { return m.kind == b.kind || m.id == b.id; }))

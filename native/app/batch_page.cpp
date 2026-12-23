@@ -704,9 +704,10 @@ void BatchPage::thumb_ready(const QString& src, const QImage& img) {
     thumbs_.insert(src, px);
     for (int i = 0; i < list_->topLevelItemCount(); ++i)
         if (QTreeWidgetItem* it = list_->topLevelItem(i); it->data(0, kSrc).toString() == src) it->setIcon(0, QIcon(px));
-    if (const BatchJob* j = w_->batch_queue().find(shown_); j && !j->shot.sources.empty() && from_path(j->shot.sources.front()) == src)
+    if (const BatchJob* j = w_->batch_queue().find(shown_); j && !j->shot.sources.empty() && from_path(j->shot.sources.front()) == src) {
         p_thumb_->show();
         p_thumb_->setPixmap(px.scaled(p_thumb_->size() * 2, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+    }
 }
 
 void BatchPage::refresh() {

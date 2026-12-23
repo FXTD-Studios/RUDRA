@@ -725,6 +725,7 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                     json done = {{"id", id}, {"ok", true}, {"done", true}, {"cancelled", stopped}, {"frames", run["frames"].size()},
                                  {"appearance_pass", all_ok}, {"provenance", aces_provenance_file(*opts, out).string()},
                                  {"maxcll", run_maxcll}, {"maxfall", run_maxfall}, {"scene_peak_nits", run_scene_peak}};
+                    if (logw && !logw->audio_warning().empty()) done["audio_warning"] = logw->audio_warning();
                     if (run.contains("hdr10_file")) done["hdr10"] = aces_hdr10_file(*opts, out).string();
                     if (run.contains("dolby_vision")) done["dolby_vision"] = aces_dovi_xml_file(*opts, out).string();
                     send(done);

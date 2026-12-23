@@ -15,6 +15,10 @@ namespace rudra::app {
 // The folder the running executable is in (before QApplication exists).
 std::filesystem::path executable_dir();
 
+// The names the settings, queue, autosaves and model folders are kept under. A build with
+// RUDRA_STUDIO_PREVIEW=ON has its own, with its settings beside the program; every other build is RUDRA.
+void apply_app_identity();
+
 // The platform plugins this build ships: <exe>/platforms on Windows and Linux
 // packages, <bundle>/Contents/PlugIns/platforms on macOS. Empty when there is
 // none beside the executable (a development build on the system's Qt).

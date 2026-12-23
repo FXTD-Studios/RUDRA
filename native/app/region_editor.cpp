@@ -11,6 +11,7 @@
 #include <cmath>
 
 #include "rudra/core/js_format.hpp"
+#include "theme.hpp"
 #include "widgets.hpp"
 
 namespace rudra::app {
@@ -395,8 +396,8 @@ void RegionHistogramView::paintEvent(QPaintEvent*) {
             p.setBrush(Qt::white);
             p.drawEllipse(QPointF(std::clamp(x,6.,double(width()-6)),cy),5.,5.);
         };
-        handle(range_.band ? range_.band_low : range_.shadow_below,QColor("#409cff"),false);
-        handle(range_.band ? range_.band_high : range_.highlight_from,QColor("#ffbb62"),true);
+        handle(range_.band ? range_.band_low : range_.shadow_below,theme_colour("range-low"),false);
+        handle(range_.band ? range_.band_high : range_.highlight_from,theme_colour("range-high"),true);
     }
     p.setPen(palette().color(QPalette::Text));
     const auto summary=valid_ ? tr("Affected %1%   ·   Half strength or more %2%")

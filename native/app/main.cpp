@@ -58,20 +58,7 @@ int main(int argc, char** argv) {
         rudra::app::ignore_foreign_qt_environment(rudra::app::shipped_platforms_dir(rudra::app::executable_dir()));
     QApplication app(argc, argv);
     rudra::app::keep_c_numbers();   // before anything formats or parses a number (startup.hpp)
-    QApplication::setApplicationName("RUDRA Studio Preview");
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
-                       QCoreApplication::applicationDirPath() + "/PreviewSettings");
-    QApplication::setOrganizationName("FXTD Studios Preview");
-    QSettings preview;
-    if (!preview.contains("preview/initialized")) {
-        preview.setValue("preview/initialized", true);
-        preview.setValue("firstRun/done", true);
-        preview.setValue("window/workspace", "full");
-        preview.setValue("window/scopes", true);
-        preview.setValue("ui/splash", false);
-        preview.setValue("updates/auto", false);
-    }
+    rudra::app::apply_app_identity();   // before the first QSettings or data folder (startup.hpp)
 #ifdef RUDRA_VERSION_LABEL
     QApplication::setApplicationVersion(QStringLiteral(RUDRA_VERSION_LABEL));
 #endif

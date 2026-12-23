@@ -1021,6 +1021,8 @@ void BatchRunner::finished(const QString& id, const QJsonObject& o) {
             j->done = j->total = o.value("frames").toInt();
             j->maxcll = o.value("maxcll").toDouble();
             j->maxfall = o.value("maxfall").toDouble();
+            const QString sound = o.value("audio_warning").toString();   // a track left out of the movie
+            if (!sound.isEmpty()) j->note = sound;
             // Then the AI fill of this shot's master, when it is asked for (29 Oct 2026).
             if (batch_effective(*j).ai_fill && !stop_now_) {
                 QString why;
@@ -1029,11 +1031,12 @@ void BatchRunner::finished(const QString& id, const QJsonObject& o) {
                 j->status = "filling";
                 queue_.touch();
                 if (changed) changed();
-                if (fill && fill(*j, &why, [this, alive, jid](bool ok, const QString& text) {
+                if (fill && fill(*j, &why, [this, alive, jid, sound](bool ok, const QString& text) {
                         if (!(alive.lock() && *alive.lock())) return;
                         if (BatchJob* job = queue_.find(jid)) {
                             job->status = ok ? "done" : "failed";
                             job->note = ok ? QStringLiteral("AI fill done") : QString();
+                            if (!sound.isEmpty()) job->note = job->note.isEmpty() ? sound : sound + QLatin1Char(' ') + job->note;
                             if (!ok) job->error = text;
                             if (log) log(job->shot.title + ": " + text);
                         }
@@ -1043,7 +1046,7 @@ void BatchRunner::finished(const QString& id, const QJsonObject& o) {
                     }))
                     return;
                 j->status = "done";
-                j->note = QStringLiteral("AI fill not run: ") + (fill ? why : QStringLiteral("no AI fill here"));
+                j->note = (sound.isEmpty() ? QString() : sound + QLatin1Char(' ')) + QStringLiteral("AI fill not run: ") + (fill ? why : QStringLiteral("no AI fill here"));
             }
         }
         if (log) log(j->shot.title + ": " + j->status + (j->error.isEmpty() ? QString() : " (" + j->error + ")") +

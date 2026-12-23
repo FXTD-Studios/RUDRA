@@ -2,6 +2,8 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QCoreApplication>
+#include <QSettings>
 #include <QFile>
 #include <QFileInfo>
 #include <QMutex>
@@ -159,6 +161,28 @@ QString app_log_path() {
     LogState& s = state();
     QMutexLocker lock(&s.mutex);
     return s.file ? s.file->fileName() : QString();
+}
+
+void apply_app_identity() {
+#ifdef RUDRA_STUDIO_PREVIEW
+    QCoreApplication::setApplicationName("RUDRA Studio Preview");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       QCoreApplication::applicationDirPath() + "/PreviewSettings");
+    QCoreApplication::setOrganizationName("FXTD Studios Preview");
+    QSettings preview;
+    if (!preview.contains("preview/initialized")) {
+        preview.setValue("preview/initialized", true);
+        preview.setValue("firstRun/done", true);
+        preview.setValue("window/workspace", "full");
+        preview.setValue("window/scopes", true);
+        preview.setValue("ui/splash", false);
+        preview.setValue("updates/auto", false);
+    }
+#else
+    QCoreApplication::setApplicationName("RUDRA");
+    QCoreApplication::setOrganizationName("FXTD Studios");
+#endif
 }
 
 void keep_c_numbers() {

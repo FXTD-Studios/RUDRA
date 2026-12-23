@@ -267,6 +267,7 @@ int cmd_aces_v2(const std::vector<std::string>& args) {
     }
     if (logw) {
         if (auto fin = logw->finish(run_maxcll, run_maxfall); !fin) return fail_v2(fin.error());
+        if (!logw->audio_warning().empty()) std::fprintf(stderr, "warning: %s\n", logw->audio_warning().c_str());
         run["log_delivery"] = logw->provenance();
     }
     if (opts->copies.any() && opts->copies.hdr10()) {   // the HDR10 numbers beside the PQ files

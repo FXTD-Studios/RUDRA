@@ -148,9 +148,9 @@ void CheckRow::paintEvent(QPaintEvent*) {
     if (window()->property("studioUI").toBool()) {
         const QRectF track(width()-40., height()/2.-11.,38.,22.);
         p.setPen(Qt::NoPen);
-        p.setBrush(on_ ? QColor("#347fe5") : QColor("#53545a"));
+        p.setBrush(theme_colour(on_ ? "switch-on" : "switch-off"));
         p.drawRoundedRect(track,11,11);
-        p.setBrush(QColor("#fafafa"));
+        p.setBrush(theme_colour("switch-knob"));
         p.drawEllipse(QPointF(on_ ? track.right()-11 : track.left()+11, track.center().y()),9,9);
         return;
     }

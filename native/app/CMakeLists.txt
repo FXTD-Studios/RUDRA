@@ -11,6 +11,9 @@ add_library(rudra_app_ui STATIC getting_started.cpp getting_started.hpp main_win
 target_include_directories(rudra_app_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(rudra_app_ui PUBLIC Qt6::Widgets Qt6::Network rudra::rudra_engine rudra::rudra_infer rudra::rudra_video
                       PRIVATE nlohmann_json::nlohmann_json rudra_ofx_process)   # ofx: engine_config_path (Help > Install the OFX plug-in)
+if(RUDRA_STUDIO_PREVIEW)
+  target_compile_definitions(rudra_app_ui PUBLIC RUDRA_STUDIO_PREVIEW)
+endif()
 if(TARGET rudra_render_gpu)
   target_link_libraries(rudra_app_ui PUBLIC rudra::rudra_render_gpu)
   target_compile_definitions(rudra_app_ui PUBLIC RUDRA_APP_VIEWER)

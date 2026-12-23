@@ -54,6 +54,7 @@
 #include <QUrl>
 #include <QTest>
 #include <QToolButton>
+#include <QThreadPool>
 #include <QTreeWidget>
 
 #include "clean_compression.hpp"
@@ -797,9 +798,9 @@ TEST(AppLayout, TheWordsAreThePages) {
 
 // The frame is the Pro board's ("Pro direction: main window"): the unified
 // toolbar across the top, the 240 px sidebar, the 320 px inspector, and in
-// the middle the compare bar, the 24 px compare line (beta 3: what RUDRA
-// changed and how much of it the view shows), the viewer, the 30 px colour
-// pipeline and the 128 px timeline; a rail that is hidden gives its width to
+// the middle the badges, the viewer, the 30 px colour pipeline and the 68 px
+// timeline (the Studio redesign: the compare line shows only when it has
+// something to say); a rail that is hidden gives its width to
 // the viewer.
 TEST(AppLayout, TheFrameIsTheProBoards) {
     for (const std::string state : {"full", "rails_hidden"}) {   // Simple's frame: AppSimple
@@ -840,14 +841,12 @@ TEST(AppLayout, TheFrameIsTheProBoards) {
         const bool one_row = hud0[1] < hdr0[1] + hdr0[3];
         if (one_row) { EXPECT_EQ(tools[3], 52) << state; }
         else { EXPECT_GT(tools[3], 52) << state; }
-        const auto line = box("compareBar");
-        EXPECT_EQ(line[1], tools[1] + tools[3]) << state;
-        EXPECT_EQ(line[3], 24) << state;
-        EXPECT_EQ(viewer[1], line[1] + line[3]) << state;
+        EXPECT_FALSE(win.shown(win.get("compareBar"))) << state;   // nothing measured: no line, no gap for one
+        EXPECT_EQ(viewer[1], tools[1] + tools[3]) << state;
         EXPECT_EQ(pipe[1], viewer[1] + viewer[3]) << state;
         EXPECT_EQ(pipe[3], 30) << state;
         EXPECT_EQ(time[1], pipe[1] + pipe[3]) << state;
-        EXPECT_EQ(time[3], 88) << state;   // 1.5 final, second audit: one row (was 160; 1.5: 240, before it 128)
+        EXPECT_EQ(time[3], 68) << state;   // the Studio redesign: the controls and the ruler (was 88)
         EXPECT_EQ(time[1] + time[3], centre[1] + centre[3]) << state;
         // The compare bar sits in the middle of the surround when the badges
         // leave it room, and between them always.
@@ -6340,6 +6339,67 @@ for line in sys.stdin:
     QSettings().clear();
 }
 
+TEST(Batch, APictureThatLoadsLaterDoesNotReplaceTheSelectedShots) {
+    QTemporaryDir root;
+    ASSERT_TRUE(root.isValid());
+    QSettings().clear();
+    QSettings().setValue("firstRun/done", true);
+    QSettings().setValue("batch/file", root.filePath("queue.json"));
+    // One reader, so the pictures arrive in the list's order: the selected shot's, then the other's.
+    auto* pool = QThreadPool::globalInstance();
+    const int threads = pool->maxThreadCount();
+    pool->waitForDone();
+    pool->setMaxThreadCount(1);
+    {
+        app::MainWindow w(false);
+        for (const auto& [name, colour] : {std::pair{"a", QColor(220, 0, 0)}, std::pair{"b", QColor(0, 0, 220)}}) {
+            const QString file = root.filePath(QString::fromLatin1(name) + ".png");
+            QImage img(64, 36, QImage::Format_RGB888);
+            img.fill(colour);
+            ASSERT_TRUE(img.save(file));
+            w.batch_queue().add({app::BatchShot{name, "still", {std::filesystem::path(file.toStdString())}}}, w.deliver_choice(),
+                                root.filePath("out"), 1);
+        }
+        w.open_batch();
+        auto* page = w.batch_page();
+        page->refresh();
+        auto* list = page->findChild<QTreeWidget*>("batchList");
+        ASSERT_EQ(list->topLevelItemCount(), 2);
+        list->clearSelection();
+        list->setCurrentItem(list->topLevelItem(0));
+        list->topLevelItem(0)->setSelected(true);
+        auto shown = [page] {
+            const QImage i = page->findChild<QLabel*>("batchPanelThumb")->pixmap().toImage();
+            return i.isNull() ? QColor() : i.pixelColor(i.rect().center());
+        };
+        auto icon_blue = [list](int row) {
+            const QImage i = list->topLevelItem(row)->icon(0).pixmap(32, 18).toImage();
+            return i.isNull() ? 0 : i.pixelColor(i.rect().center()).blue();
+        };
+        ASSERT_TRUE(wait_for([&] { return icon_blue(1) > 150; }));   // the other shot's picture is in
+        EXPECT_GT(shown().red(), 150);
+        EXPECT_LT(shown().blue(), 100);
+    }
+    pool->setMaxThreadCount(threads);
+    QSettings().clear();
+}
+
+TEST(AppShell, AReleaseBuildKeepsTheRudraNamesAndSettings) {
+#ifdef RUDRA_STUDIO_PREVIEW
+    GTEST_SKIP() << "a preview build has its own names";
+#endif
+    const QString org = QCoreApplication::organizationName(), name = QCoreApplication::applicationName();
+    const auto format = QSettings::defaultFormat();
+    QSettings::setDefaultFormat(QSettings::NativeFormat);
+    app::apply_app_identity();
+    EXPECT_EQ(QCoreApplication::organizationName(), "FXTD Studios");
+    EXPECT_EQ(QCoreApplication::applicationName(), "RUDRA");
+    EXPECT_EQ(QSettings::defaultFormat(), QSettings::NativeFormat);
+    QCoreApplication::setOrganizationName(org);
+    QCoreApplication::setApplicationName(name);
+    QSettings::setDefaultFormat(format);
+}
+
 // 1.3 (24 Nov 2026): EXR compression in Deliver: ZIP (the default since 1.2.6), ZIPS or none, to the
 // learned engine and the analytic master; the ACES 2065-1 container stays uncompressed (ST 2065-4).
 TEST(AppDeliver, TheExrCompressionGoesToTheEnginesAndAcesTakesItToo) {
@@ -8204,9 +8264,9 @@ TEST(AppSimple, LookCheckDeliverAndAdvancedGoesToFull) {
     w.show_tab("check");
     EXPECT_EQ(w.shown_tab(), "rec");
     EXPECT_EQ(w.findChild<QPushButton*>("tabRec")->text(), "Reconstruct");
-    for (const char* id : {"compareBar", "pipe", "recAnalytic", "frameStats", "mediaPanel", "emptyFull"})   // 1.2.6: Media
+    for (const char* id : {"pipe", "recAnalytic", "frameStats", "mediaPanel", "emptyFull"})   // 1.2.6: Media
         EXPECT_TRUE(win.shown(win.get(id))) << id;
-    for (const char* id : {"holdHint", "viewMenuBtn", "tabCheck", "deliverPresets", "emptySimple"})
+    for (const char* id : {"holdHint", "viewMenuBtn", "tabCheck", "deliverPresets", "emptySimple", "compareBar"})   // no shot: nothing to compare
         EXPECT_FALSE(win.shown(win.get(id))) << id;
     QSettings().clear();
 }
@@ -9192,14 +9252,12 @@ TEST(GenFill, RegionRerenderIsOptInAndRunsAsTested) {
     EXPECT_EQ(after("--condition"), "aces");
     QSettings().clear();
     {   // 1.2.6: v3 or region was a switch in the card. 1.5 final (7 Dec 2026, Ahmed): v3 is retired; the region fill is
-        // the AI fill, the switch is hidden, and a v3 asked for (a project, a script, an old setting) is the region fill.
+        // the AI fill, the switch is gone, and a v3 asked for (a project, a script, an old setting) is the region fill.
         qunsetenv("RUDRA_GENFILL_V4");
         QSettings().setValue("deliver/aiRerender", false);   // an old setting
         app::MainWindow w(false);
         EXPECT_TRUE(w.deliver_choice().ai.rerender);
-        auto* sw = dynamic_cast<app::Seg*>(w.findChild<QWidget*>("deliverAiVersion"));
-        ASSERT_NE(sw, nullptr);
-        EXPECT_TRUE(sw->isHidden());
+        EXPECT_EQ(w.findChild<QWidget*>("deliverAiVersion"), nullptr);
         w.set_deliver("ai_rerender", "0");
         EXPECT_TRUE(w.deliver_choice().ai.rerender);
         EXPECT_TRUE(QSettings().value("deliver/aiRerender").toBool());
@@ -9231,7 +9289,7 @@ TEST(GenFill, KeepDetailIsOptInAndReachesTheFill) {
 }
 
 // 1.3 (23 Nov 2026): AI fill v5. Its LoRA is found by its SHA-256 and preferred over v4.3; a v5 setup adds the
-// thin hold (--rerender-hold-clipped thin) and nothing else; the card's switch and the frame line name it.
+// thin hold (--rerender-hold-clipped thin) and nothing else.
 TEST(GenFill, AiFillV5IsFoundByItsShaAndTakesTheThinHold) {
     QSettings().clear();
     QTemporaryDir tmp;
@@ -9286,13 +9344,6 @@ TEST(GenFill, AiFillV5IsFoundByItsShaAndTakesTheThinHold) {
     a = app::genfill_arguments(s, o, "m", "o");
     EXPECT_TRUE(a.contains("--region-rerender"));
     EXPECT_EQ(a.value(a.indexOf("--rerender-hold-clipped") + 1), "thin");
-    {
-        app::MainWindow w(false);
-        auto* sw = dynamic_cast<app::Seg*>(w.findChild<QWidget*>("deliverAiVersion"));
-        ASSERT_NE(sw, nullptr);
-        w.set_deliver("ai_rerender", "1");
-        EXPECT_EQ(sw->button("v4")->text(), "v5 region");
-    }
     QSettings().clear();
 }
 
@@ -9432,10 +9483,8 @@ TEST(AppModels, ADownloadedLoraIsUsedOnlyWhenItIsTheRegionFills) {
     EXPECT_TRUE(QSettings().value("genfill/loraV5").toString().isEmpty());
     EXPECT_TRUE(QSettings().value("genfill/lora").toString().isEmpty());
     EXPECT_TRUE(last_line().contains("is not RUDRA AI fill v5")) << last_line().toStdString();
-    // An older RUDRA's v3 download: the log says once that it is not used, and Check this computer shows it.
+    // An older RUDRA's v3 download is left alone, and neither the log nor Check this computer brings it up.
     ASSERT_TRUE(QDir().mkpath(tmp.path() + "/models/rudra_genfill_v3"));
-    w.rescan_models();
-    EXPECT_TRUE(last_line().contains("AI fill v3 in")) << last_line().toStdString();
     w.log("next");
     w.rescan_models();
     EXPECT_EQ(last_line(), "next");
@@ -9451,8 +9500,8 @@ TEST(AppModels, ADownloadedLoraIsUsedOnlyWhenItIsTheRegionFills) {
     f.ram_gb = 32;
     f.free_gb = 120;
     d->set_facts(f);
-    EXPECT_NE(d->findChild<QPushButton*>("checkShowGenfillV3"), nullptr);
-    EXPECT_TRUE(d->report().contains("Retired AI fill v3 found (not used)")) << d->report().toStdString();
+    EXPECT_FALSE(d->report().contains("AI fill v3")) << d->report().toStdString();
+    EXPECT_TRUE(QDir(tmp.path() + "/models/rudra_genfill_v3").exists());
     d->accept();
     QSettings().clear();
 }
@@ -10044,13 +10093,14 @@ TEST(AppFillView, TheFrameLineSaysWhyANearWhiteAreaIsNotFilled) {
     door.specks_pct = 0.4;
     EXPECT_TRUE(app::ai_fill_frame_text(door, 250).contains("nothing to fill"));
     EXPECT_TRUE(app::ai_fill_frame_text(door, 250).contains("250\u2013254"));
-    EXPECT_TRUE(app::ai_fill_frame_tip(door, 250).contains("specks"));
-    EXPECT_TRUE(app::ai_fill_frame_tip(door, 250).contains("never changes what the source shows"));
+    const QString tip = app::ai_fill_frame_tip(door, 250);   // the region fill's, the one AI fill since v3 was retired
+    EXPECT_TRUE(tip.contains("code 250 and above")) << tip.toStdString();
+    EXPECT_TRUE(tip.contains("Tinted areas keep the original picture")) << tip.toStdString();
+    EXPECT_FALSE(tip.contains("v3")) << tip.toStdString();
     AiFillRegion sky;
     sky.seen_pct = 9.0;
     sky.filled_pct = 0.26;
     EXPECT_EQ(app::ai_fill_frame_text(sky, 250), QStringLiteral("This frame: fills 0.26 % \u00b7 the model sees 9.0 %"));
-    EXPECT_FALSE(app::ai_fill_frame_tip(sky, 250).contains("specks"));
 }
 
 // ---- 1.2.6 (user request): a progress bar while the AI fill runs ----
@@ -10191,7 +10241,7 @@ TEST(AppFillView, TheAiFillIsSplitIntoViewerReconstructAndDeliver) {
         QWidget* del = w.findChild<QWidget*>("deliverAiCard");
         ASSERT_NE(rec, nullptr);
         ASSERT_NE(del, nullptr);
-        for (const char* id : {"reconAiGeneration", "deliverAiFillOptions", "deliverAiVersion", "deliverAiKeepDetail",
+        for (const char* id : {"reconAiGeneration", "deliverAiFillOptions", "deliverAiKeepDetail",
                                "deliverAiShowRegion", "deliverAiPromptHighlight", "deliverAiSuggest", "deliverAiPreview",
                                "deliverAiShowMask", "deliverAiProgress", "deliverAiSetupButton", "deliverAiReview",
                                "deliverAiAdvancedBox", "deliverAiTauHigh"}) {
@@ -13062,6 +13112,13 @@ TEST(CleanCompression, TheMotionCleanMakesATenBitCopyWithEveryFrame) {
                                     app::clean_encode_arguments(src, out, 320, 192, "24/1", app::ShadowClean::Off, "420", {}),
                                     320, 192, "420", 3.0f, QString::fromStdString(dir.string()), [](int f) { return f < 5; }),
               "stopped");
+    // Stopped after its first frame, with the shadow clean: ffmpeg 6.1.1 does not end by itself there.
+    const auto t0 = std::chrono::steady_clock::now();
+    EXPECT_EQ(app::run_motion_clean(ffmpeg, app::clean_decode_arguments(src, 0, "420"),
+                                    app::clean_encode_arguments(src, out, 320, 192, "24/1", app::ShadowClean::Standard, "420", {}),
+                                    320, 192, "420", 3.0f, QString::fromStdString(dir.string()), [](int) { return false; }),
+              "stopped");
+    EXPECT_LT(std::chrono::steady_clock::now() - t0, std::chrono::seconds(20));
     std::filesystem::remove_all(dir);
 }
 
@@ -13480,7 +13537,7 @@ std::vector<std::filesystem::path> dead_pixel_frames(const std::filesystem::path
         QImage img(96, 64, QImage::Format_RGB888);
         for (int y = 0; y < img.height(); ++y)
             for (int x = 0; x < img.width(); ++x) {
-                const int v = 40 + ((x + 5 * i) * 120) / img.width() + ((x * 7 + y * 13 + i) % 5);
+                const int v = std::min(255, 40 + ((x + 5 * i) * 120) / img.width() + ((x * 7 + y * 13 + i) % 5));
                 img.setPixelColor(x, y, QColor(v, v, v));
             }
         img.setPixelColor(20, 10, QColor(255, 255, 255));

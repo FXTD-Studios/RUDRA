@@ -771,7 +771,6 @@ private:
     bool use_model_released_ = false;   // 1.2.5: said in Check this computer
     std::vector<std::filesystem::path> retired_;   // 1.2.5: Beta 2 packages found and not opened
     bool retired_logged_ = false;
-    bool genfill_v3_logged_ = false;   // 1.5 (row 54): an old AI fill v3 download, said once
     std::optional<bool> machine_blocked_;   // judged once a run (system_check.hpp)
     bool clip_pick_armed_ = false;
     bool region_pick_armed_ = false;   // 1.5: the next click on the picture sets the luminance region

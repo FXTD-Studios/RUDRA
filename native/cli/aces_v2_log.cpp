@@ -431,6 +431,36 @@ Result<void> AcesLogWriter::write(const PlanarBuffer& acescg, const std::string&
     return {};
 }
 
+namespace {
+// The source's audio streams that this ffmpeg can decode and write as AAC. One it cannot (iPhone
+// spatial audio, a damaged track) would otherwise fail the whole movie after the last frame.
+struct SourceAudio {
+    std::vector<int> usable;   // absolute stream indices
+    int found = 0;
+    bool probed = false;
+};
+SourceAudio source_audio(const std::string& ffmpeg, const fs::path& source) {
+    SourceAudio a;
+    auto probe = require_executable("ffprobe");
+    if (!probe) return a;
+    auto listed = run_process({probe->string(), "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                               "-of", "json", source.string()});
+    if (!listed || listed->exit_code != 0) return a;
+    const auto info = nlohmann::json::parse(listed->out, nullptr, false);
+    if (!info.is_object()) return a;
+    a.probed = true;
+    for (const auto& s : info.value("streams", nlohmann::json::array())) {
+        const int index = s.value("index", -1);
+        if (index < 0) continue;
+        ++a.found;
+        auto tried = run_process({ffmpeg, "-hide_banner", "-v", "error", "-nostdin", "-t", "0.1", "-i", source.string(),
+                                  "-map", "0:" + std::to_string(index), "-c:a", "aac", "-b:a", "256k", "-f", "null", "-"});
+        if (tried && tried->exit_code == 0) a.usable.push_back(index);
+    }
+    return a;
+}
+}  // namespace
+
 Result<void> AcesLogWriter::finish(double maxcll, double maxfall) {
     if (!ffmpeg_) return {};
     ffmpeg_->close_input();
@@ -451,13 +481,22 @@ Result<void> AcesLogWriter::finish(double maxcll, double maxfall) {
         std::vector<std::string> argv = {ff->string(), "-hide_banner", "-v", "error", "-y", "-i", part_.string()};
         // The picture intermediate is silent. Limit only the second input to the
         // rendered interval so missing or short audio can never cut off a frame.
+        SourceAudio audio;
         if (!o_.audio_source.empty()) {
+            audio = source_audio(ff->string(), o_.audio_source);
+            audio_tracks_ = int(audio.usable.size());
+            if (!audio.probed) audio_warning_ = "The source's audio could not be read: the movie has no sound.";
+            else if (audio_tracks_ < audio.found)
+                audio_warning_ = std::to_string(audio.found - audio_tracks_) + " of " + std::to_string(audio.found) +
+                                 " source audio track(s) could not be decoded and were left out.";
+        }
+        if (!audio.usable.empty()) {
             argv.insert(argv.end(), {"-ss", std::to_string(o_.audio_first / fps_),
                                      "-t", std::to_string(frames_ / fps_), "-i", o_.audio_source.string()});
         }
         argv.insert(argv.end(), {"-map", "0:v:0"});
-        if (!o_.audio_source.empty())
-            argv.insert(argv.end(), {"-map", "1:a?", "-c:a", "aac", "-b:a", "256k"});
+        for (int index : audio.usable) argv.insert(argv.end(), {"-map", "1:" + std::to_string(index)});
+        if (!audio.usable.empty()) argv.insert(argv.end(), {"-c:a", "aac", "-b:a", "256k"});
         for (auto& a : hevc_arguments(maxcll, maxfall, o_.display_target().peak_nits)) argv.push_back(std::move(a));
         if (!timecode_.empty()) argv.insert(argv.end(), {"-timecode", timecode_});
         argv.insert(argv.end(), {"-f", "mp4", hevc_part.string()});
@@ -559,6 +598,8 @@ nlohmann::json AcesLogWriter::provenance() const {
         files.back()["encoder_input_bits"] = 12;
         files.back()["encoder"] = "rudra-12 experimental";
     }
+    if (o_.hevc10 && !o_.audio_source.empty()) files.back()["audio_tracks"] = audio_tracks_;
+    if (!audio_warning_.empty()) files.back()["audio_warning"] = audio_warning_;
     if (!verified_pixel_format_.empty()) files.back()["verified_pixel_format"] = verified_pixel_format_;
     if (o_.pq) {
         const AcesDisplayTarget& t = o_.display_target();

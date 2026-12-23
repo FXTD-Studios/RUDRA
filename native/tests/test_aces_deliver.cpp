@@ -683,6 +683,48 @@ TEST(AcesDeliver, Hdr10HevcCarriesTheMeasuredLightLevelAndTheMasteringDisplay) {
     EXPECT_NE(j["x265"].get<std::string>().find("max-cll=813,302"), std::string::npos);
 }
 
+TEST(AcesDeliver, AnAudioTrackThatCannotBeDecodedDoesNotFailTheMovie) {
+    if (!have("ffmpeg") || !have("ffprobe")) GTEST_SKIP() << "ffmpeg and ffprobe are not on the PATH";
+    if (run("ffmpeg -hide_banner -encoders").find("libx265") == std::string::npos) GTEST_SKIP() << "no libx265";
+    const auto d = tmp("hevc_audio");
+    // AAC, then ALAC whose codec tag is renamed to one no decoder claims. The second file has the ALAC only.
+    run("ffmpeg -v error -y -f lavfi -i sine=d=1 -f lavfi -i sine=d=1:frequency=900 -map 0:a -map 1:a -c:a:0 aac -c:a:1 alac \"" +
+        (d / "two.mov").string() + "\"");
+    run("ffmpeg -v error -y -f lavfi -i sine=d=1 -c:a alac \"" + (d / "bad.mov").string() + "\"");
+    for (const char* name : {"two.mov", "bad.mov"}) {
+        std::ifstream in(d / name, std::ios::binary);
+        std::string b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        in.close();
+        int renamed = 0;
+        for (std::size_t p = 0; (p = b.find("alac", p)) != std::string::npos; p += 4, ++renamed) b.replace(p, 4, "zzzz");
+        ASSERT_GT(renamed, 0) << name;
+        std::ofstream(d / name, std::ios::binary) << b;
+    }
+    run("ffmpeg -v error -y -f lavfi -i testsrc=d=1:s=64x36 -c:v ffv1 \"" + (d / "silent.mkv").string() + "\"");
+    struct Case { const char* source; int tracks; bool warned; };
+    for (const Case& c : {Case{"two.mov", 1, true}, Case{"bad.mov", 0, true}, Case{"silent.mkv", 0, false}}) {
+        SCOPED_TRACE(c.source);
+        auto o = parse_aces_log("pq1000", "hevc10");
+        ASSERT_TRUE(o);
+        o->audio_source = d / c.source;
+        FakeHdr hdr;
+        const auto movie = d / (std::string(c.source) + ".mp4");
+        auto w = AcesLogWriter::open(*o, d, movie, 24.0, &hdr);
+        ASSERT_TRUE(w) << w.error().message;
+        for (int i = 0; i < 3; ++i) ASSERT_TRUE((*w)->write(ramp(16, 32), "f.exr"));
+        const auto done = (*w)->finish(800, 300);
+        ASSERT_TRUE(done) << done.error().message << " " << done.error().detail;
+        EXPECT_EQ(!(*w)->audio_warning().empty(), c.warned) << (*w)->audio_warning();
+        const auto file = (*w)->provenance()["files"][0];
+        EXPECT_EQ(file["audio_tracks"], c.tracks);
+        EXPECT_EQ(file.contains("audio_warning"), c.warned);
+        const auto streams = run("ffprobe -v error -count_frames -show_entries stream=codec_name,nb_read_frames -of csv=p=0 \"" +
+                                 movie.string() + "\"");
+        EXPECT_NE(streams.find("hevc,3"), std::string::npos) << streams;
+        EXPECT_EQ(streams.find("aac") != std::string::npos, c.tracks == 1) << streams;
+    }
+}
+
 TEST(AcesDeliver, AnSrgbSourceReachesTheModelAsTheSameDisplayLight) {
     // Review 28 Oct: the model reads Rec.709 on BT.1886 (2.4); an sRGB or 2.2 master is re-encoded first.
     EXPECT_FALSE(aces_deliver_from_json({{"source_display", "gamma26"}}));

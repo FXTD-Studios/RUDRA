@@ -339,6 +339,9 @@ QString run_motion_clean(const QString& ffmpeg, const QStringList& decode, const
         while (mc.ready() && !broken && !stopped) send(mc.pop());
     }
     if (stopped || broken) (*dec)->kill();
+    // Its copy is thrown away. Left to finish, ffmpeg 6.1.1 never ends with the shadow clean's graph after a single
+    // frame, and a stop at the first frame kept this thread, the ffmpeg and the unfinished copy for good.
+    if (stopped) (*enc)->kill();
     (*enc)->close_input();
     const int ec = (*enc)->wait(), dc = (*dec)->wait();
     if (stopped) return QStringLiteral("stopped");
