@@ -416,9 +416,18 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
     // index / average rate repeated some frames and skipped others.
     std::vector<double> pts;
     bool pts_known = true;
+    std::string probe_problem;   // 24 Dec 2026: why ffprobe gave nothing, in its own words
     {
         auto r = run_process({"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
                               "-of", "csv=p=0", utf8_of(path)});
+        if (!r) {
+            probe_problem = r.error().message;
+        } else if (r->exit_code != 0) {
+            // The first line: a broken install says "dyld: Library not loaded: ..." there, a bad file its fault.
+            const std::string err = strip(r->err, " \t\r\n");
+            probe_problem = strip(err.substr(0, err.find('\n')), " \t\r");
+            if (probe_problem.empty()) probe_problem = "ffprobe stopped with code " + std::to_string(r->exit_code);
+        }
         if (r && r->exit_code == 0) {
             std::size_t at = 0;
             while (at < r->out.size()) {
@@ -435,7 +444,9 @@ Result<FrameSequence> open_sequence(const std::string& raw) {
         }
     }
     const int count = int(pts.size());
-    if (!count) return make_error(ErrorCode::NotFound, "ffprobe found no video frames in " + utf8_of(path.filename()));
+    if (!count)
+        return make_error(ErrorCode::NotFound, "ffprobe found no video frames in " + utf8_of(path.filename()) +
+                                                   (probe_problem.empty() ? "" : ": " + probe_problem));
     seq.fps = fps;
     if (pts_known) {
         std::sort(pts.begin(), pts.end());   // decode order to display order
