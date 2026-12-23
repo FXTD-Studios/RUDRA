@@ -4,6 +4,7 @@
 // float32 as the Python's tensors are; the smoother's weight is a Python float
 // (double). The network itself runs through infer (engine/video_predictor).
 
+#include <cstdint>
 #include <map>
 #include <span>
 #include <string>
@@ -39,8 +40,10 @@ std::vector<float> torch_linspace(float start, float end, int steps);
 // same cuts (rudra/video.py ShadowSmoother.hold, 10 Oct 2026). update() first.
 class ShadowSmoother {
 public:
-    explicit ShadowSmoother(double retention = 0.0, double cut_threshold = 0.15, bool static_hold = false)
-        : retention_(retention), cut_threshold_(cut_threshold), static_hold_(static_hold) {}
+    explicit ShadowSmoother(double retention = 0.0, double cut_threshold = 0.15, bool static_hold = false,
+                            bool bright_still_hold = false)
+        : retention_(retention), cut_threshold_(cut_threshold), static_hold_(static_hold),
+          bright_still_hold_(bright_still_hold) {}
     // (the weight to use, whether this frame starts a new shot)
     std::pair<double, bool> update(const PlanarBuffer& thumbnail, double weight);
     std::vector<double> hold(const std::string& key, const std::vector<double>& value);
@@ -55,19 +58,27 @@ public:
     // `peak`: the decoded frame's luma and largest code (source_code_luma);
     // `linear`: its luminance (source_luminance); `hdr`: 3 x h x w network
     // units. Off (or retention 0): `hdr` unchanged.
+    // bright_still_hold (1.5 row 20, configs/experiments/row20_bright_still_hold_1_5.json): a pixel bright in
+    // either frame (largest code >= kStaticClipped) whose largest code moved by at most kStaticBrightStill is
+    // held as a still pixel, released only by the HDR's own change from kStaticBrightHdrStill to
+    // kStaticBrightHdrMoved; every other pixel is held as without it.
+    // Optional decoded RGB for adaptive highlight release. A change in any channel
+    // releases the hold even if the source luma and peak stay constant.
     PlanarBuffer hold_pixels(std::vector<double> luma, std::vector<double> peak, const std::vector<double>& linear,
-                             const PlanarBuffer& hdr);
+                             const PlanarBuffer& hdr, const PlanarBuffer* adaptive_rgb = nullptr);
     bool static_hold() const noexcept { return static_hold_; }
+    bool bright_still_hold() const noexcept { return bright_still_hold_; }
     double retention() const noexcept { return retention_; }
     double cut_threshold() const noexcept { return cut_threshold_; }
 
 private:
     double retention_, cut_threshold_;
-    PlanarBuffer previous_;
+    PlanarBuffer previous_, previous_rgb_, held_chroma_;
     bool has_weight_ = false;
     double weight_ = 0.0;
     std::map<std::string, std::vector<double>> held_;
     bool static_hold_ = false;
+    bool bright_still_hold_ = false;
     std::vector<double> pixel_luma_, pixel_peak_, pixel_gain_, pixel_yh_;   // hold_pixels' state; empty: none
 };
 
@@ -79,6 +90,36 @@ inline constexpr double kStaticClipped = 0.98, kStaticCrushed = 0.02;
 // Inside highlights clipped in both frames the HDR's own change decides (EV,
 // 3x3 mean of |dlog2|): held under kStaticHdrStill, its own over kStaticHdrMoved.
 inline constexpr double kStaticHdrStill = 0.05, kStaticHdrMoved = 0.25;
+// 1.5 row 20 (bright_still_hold): the reach, a largest code that moved by at most 2 codes (the flicker gate's own
+// 'still'; 1e-6 for the rounding of k/255), and the HDR's own change that releases such a pixel (EV, 3x3 mean).
+inline constexpr double kStaticBrightStill = 2.0 / 255.0 + 1e-6;
+inline constexpr double kStaticBrightHdrStill = 0.25, kStaticBrightHdrMoved = 0.50;
+// Whether exports and playback hold bright still pixels: off until row 20's gate passes.
+inline constexpr bool kBrightStillHoldDefault = false;
+
+// G02's short shadow filter (RC1, 19 Dec 2026; tools/t3/shadow_fir.py ShadowHistory, configs/experiments/
+// g02_shadow_fir_1_5.json). In the shadows (largest code > 0.02 and < 64/255) a pixel whose decoded SDR codes are
+// identical to the frame before takes the mean of its log2 HDR luminance over that run of frames, at most three
+// (this one and two before), all channels scaled by the same gain. A frame whose luminance differs by more than 0.5
+// stop from an earlier one ends the run there; a cut, a new shot or a change of size empties the history. Only
+// shadow pixels the source shows as unchanged are touched, so a change in the source is followed at once.
+class ShadowCodeFilter {
+public:
+    // `codes`: 3 x h x w full-range SDR code values in [0, 1] (rgb_from_frame); `hdr`: 3 x h x w linear Rec.2020
+    // (any scale). Returns the filtered `hdr`; `changed`, when given, gets the number of pixels it changed.
+    PlanarBuffer apply(const PlanarBuffer& codes, const PlanarBuffer& hdr, bool cut, std::size_t* changed = nullptr);
+    void reset() { history_.clear(); }
+
+private:
+    struct Frame {
+        int height = 0, width = 0;
+        std::vector<float> code;      // 3 planes, as given
+        std::vector<double> log;      // log2(max(Y, 1e-12))
+        std::vector<std::uint8_t> positive;
+    };
+    std::vector<Frame> history_;      // oldest first, at most two
+};
+inline constexpr double kShadowFilterLow = 0.02, kShadowFilterHigh = 64.0 / 255.0, kShadowFilterSpan = 0.5;
 
 // exp(-1/(fps*seconds)), the retention of a hold with that time constant; 0
 // for 0 seconds. `fps` as ffprobe gives it ("24", "30000/1001").

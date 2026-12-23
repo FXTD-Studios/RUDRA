@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Accounting audit only. No new candidate scores or refits. Reconstruct H7's pre- and post-restoration masks on all 96 existing dev inputs using frozen H6 grids. The H7 reset flag counts every marked pixel, including potentially an unchanged endpoint of a split tie.",
+ "order_sha256":"ffa82d0ee9158cd09c4a5c98cb9325cf6613950c0d5e5a6f10e54a8d43837b78",
+ "partial_sha256":"693cdecc55d87ef409989882e439a4d22204a8de3b54fef79928ec1cfd249e7c",
+ "pass":"Reproduce the reported H7 reset flags and pass counts per frame. Report actual changed-then-restored count independently. Compare H7b against the actual H7 value as well as the registered reference. Do not override a failed candidate."
+}

@@ -1,0 +1,15 @@
+{
+  "registered": "2026-12-19",
+  "scope": "Offline development only. No frozen, reserved or test material. Keep production, grading and default behaviour unchanged.",
+  "manifest_sha256": "61f0b53906273d326be381cc2813bb225bbc28dc0a9cd0c67b88ec638800bbe2",
+  "cli_sha256": "3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+  "prior": {
+    "h50_shot/h18": "b284557a7cb060817bbc0e8ce0e96e462a9fef1e82ca6bad5409657a08eec381",
+    "h50_shot/h49": "874dae892aef0070cb28d9879e48d9f793a657f9c4e88bf8fac154b70ead3aee",
+    "h50_shot/fresh": "dec3073b9edf10fe719d0a5a07a549b86af5193a3ca73e32f538bbddcc674675"
+  },
+  "start": 64,
+  "selection": "Replay all 89 H50 scenes and use the next 32 scenes in H49 hash order, ranks 65-96. Same H14 paired 9-frame views, two looks and support criteria. Repeat the H42 33-frame extension separately.",
+  "method": "Start with H50 shot. From decoded Rec.709 luma only, compare 7x7 patches at zero shift and at 1-4 pixels along eight compass directions. Accept a full patch with mean absolute difference at least 0.5 code lower than stationary and at most half the stationary difference. Require a reciprocal match within one pixel with the same quality requirements, and local luma change at least 0.5 code in the direction of the shipped change. On bright linked steps >0.10 stop attenuated by H50, restore the shipped step. Compare all accepted matches (track) against a sparse variant (sparse) allowing at most 1% of bright linked pairs per shot, ranked by absolute shipped step times relative improvement. Reset at cuts. No reference, original codes, QA mask, scene or look in filtering.",
+  "decision": "Keep H9 checks by panel and look. Require measured clipped p95 <=0.10 and <= shipped +0.01, including the five H48 regressions. Require no temporal regression. Report support gaps. Compare mean absolute error in signed steps on moving and stable clipped pairs against both shipped and H50 shot without pooling across looks or panels. Require no increase versus either. Count changes above 0.10 and large errors. No promotion without all picture and coverage requirements."
+}

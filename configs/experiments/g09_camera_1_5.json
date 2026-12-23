@@ -1,0 +1,7 @@
+{
+  "date":"2026-12-17",
+  "scope":"G09 development camera cut comparison only. No frozen or competition shots.",
+  "selection":"All 16 val scenes in FXTD camera 20261016 in sorted scene_id order, eight consecutive EXRs starting four frames before fifth listed sample. 128 frames, start 0, 15 joins every eight frames.",
+  "picture":"640x268 area resize, linear RWG to Rec.709, nonnegative RGB x/(1+x) and gamma 1/2.4, 24fps. Same limited BT.709 ultrafast CRF1 H.264 as tagged control.",
+  "checks":"No assumptions, exact length, compare every native inclusive range to A1, separately require all known joins and no extra cuts. No threshold changes."
+}

@@ -1,0 +1,463 @@
+{
+  "what": "G03: the long-form check the 15 Dec studies required before the higher-quality encode may become the export default",
+  "registered": "2026-12-19T20:30+02:00",
+  "decision": "Ahmed, 19 Dec 2026: make the higher-quality encode the default if the long HD/UHD and lossy-source checks pass",
+  "candidate": "HDR10 and HLG movies: --hevc-quality qp1 (x265 slow, QP 1, psy-rd and psy-rdoq off), unchanged from configs/experiments/g03_video_cost_check_1_5.json; image sequences keep their own registered QP4",
+  "inputs": "Netflix Open Content Meridian, the SDR UHD 59.94p H.264 encode (real camera footage, already lossy, CC BY 4.0, attribution in NOTICE): three 5 s excerpts starting at 60, 330 and 480 s (amendment 1) (fixed before any render), each at UHD as delivered and at HD (lanczos to 1920x1080), as 8-bit 4:2:0 FFV1. 300 frames each.",
+  "renders": "rudra-native video - with configs/b0_grade_1_5.json and the source's BT.709 limited tags; once as the ffv1rgb16 master and once per arm: hdr10, hdr10_qp1, hlg, hlg_qp1 (tools/g03/long_check.py)",
+  "measure": {
+    "flicker": "the encode's own still-pixel change against the master: pixels at 0.05-10 nits in both frames whose master moves by at most 0.01 stop; p95 of the delivered frame's |dlog2| with a 0.005-nit floor; at least 1000 pairs, otherwise NOT_MEASURED (never a pass); limit 0.10 stop (the 15 Dec G03 metric)",
+    "bitrate": "mean and the largest 1-second window, from the packets",
+    "compatibility": "signalled profile, level and tier; frame count equal to the input; a full decode with ffmpeg -xerror",
+    "cost": "export wall time (frames per second) and peak memory of the CLI and its children, two exports at a time"
+  },
+  "pass": {
+    "flicker": "every measured qp1 export at or under 0.10 stop; at least 4 of the 12 qp1 exports measured",
+    "bitrate": "every qp1 export's largest 1-second window within the HEVC Main 10 High tier maximum for the level it signals, and UHD at no more than level 5.2, HD at no more than level 4.1",
+    "decode": "every export decodes without error with the input's frame count and the format's tags",
+    "cost": "reported, with the shipped arm beside it; no limit (the owner accepted the size cost on 19 Dec)"
+  },
+  "if_bitrate_fails": "the default stays shipped; a capped variant (x265 VBV at the level's High tier rate) is registered in an amendment and checked the same way before any default change",
+  "not_allowed": "no excerpt, frame or limit changed after a render; NOT_MEASURED is never a pass",
+  "amendment_1": {
+    "date": "2026-12-19T22:35+02:00",
+    "what": "While testing this tool, 1 s of the 240 s excerpt was rendered at UHD (not scored) and 0.5 s (30 frames) at HD was rendered and scored: shipped HDR10 p95 0.155 (FAIL), HLG QP1 p95 0.121 (FAIL) at 154 Mbit/s against level 4.1's 50 Mbit/s. That excerpt is replaced by one starting at 330 s, not looked at; nothing else changes.",
+    "inputs": "three 5 s excerpts starting at 60, 330 and 480 s"
+  },
+  "amendment_2": {
+    "date": "2026-12-21",
+    "scope": "Source preparation correction and exact RC1 verification only. Preserve all previous files and results as the 299-frame series. No change to defaults or thresholds.",
+    "inputs": "In a separate directory use the registered 60, 330 and 480 second input seeks, take the first 300 consecutive decoded frames with no frame synthesis, rebase timestamps to zero at 60000/1001. Duration is 5.005 seconds. Verify HD and UHD frame count, timing and lossless content against direct extraction. Do not mix old and new scores. Direct comparison found output-only color tags altered untagged source pixels in the first preparation trial. Before rendering, assign the known BT.709 limited interpretation with setparams before scaling. Verify UHD against direct decode and HD against explicit same-matrix Lanczos scaling."
+  },
+  "amendment_3": {
+    "date": "2026-12-21",
+    "scope": "Exploratory 300-frame corrected HD source series only. Development screen on first excerpt m060_hd, then m480_hd and m330_hd. Preserve original QP1 failures. No native default, benchmark or promotion.",
+    "comparison": "Use the RC1 FFV1 PQ16 master as a common high-precision proxy, invert the HLG OOTF at 1000 nits for HLG only. Compare moving vs fixed phase TPDF (frame index vs 0, one 10-bit limited code, shared RGB noise) with medium CRF12. Also test fixed phase slow CRF1, psy-rd and psy-rdoq off, level 4.1 high tier, VBV 38000/10000 kbit with headroom for 50 Mbit/s peak. CRF is a separate candidate from constant QP. All trials are proxy-only and must be repeated on the exact native path before adoption.",
+    "decision": "Use the original G03 thresholds, tag, packet, decode and frame checks for each encode. Reject if any measured export exceeds 0.10 stop or bitrate/level limits. Unmeasured is not a pass. Require motion, banding and fixed-pattern checks before any further qualification."
+  },
+  "amendment_4": {
+    "scope": "Diagnostic only on corrected m480_hd, no default changes.",
+    "comparison": "Reproduce the two native scores with the original mask. Round-trip the common PQ16 master through the same transfer and zscale conversions without dither or HEVC at 420p10, 444p10 and 444p16. Preserve all 300 frames and the original flicker measure. Proxy estimates do not qualify delivery."
+  },
+  "amendment_5": {
+    "scope": "Diagnostic on m480_hd only. No defaults or promotion.",
+    "comparison": "Reproduce amendment 4 undithered 420p10 support and p95, encode the identical YUV bytes through amendment 3 medium CRF12 and capped slow CRF1. Verify decoded timing, tags, flicker, packet rates and level on all 300 frames. Original limits unchanged. Any subsequent candidate needs banding and motion controls plus full native testing."
+  },
+  "amendment_6": {
+    "date": "2026-12-21",
+    "scope": "Offline diagnostic on m480_hd, corrected native 300-frame PQ16 master. Use the same verified undithered YUV feed as amendment 5. No production changes.",
+    "comparison": "Test medium CRF 8, no psycho-visual bias, AQ, cuTree, SAO or frame-type QP offsets. Compare normal GOP, no B frames, and no B frames with CU lossless enabled. Limit VBV to 38000/10000 kbit and level 4.1. Check both transfers. Report native default and plain CRF12 as controls. Do not promote a proxy.",
+    "decision": "Reject any arm over 0.10 stop, 50 Mbit/s or level 4.1. For a surviving arm require suppression count and p95 motion residual no higher than native and plain controls using paired delivery definitions. No adjustment of limits."
+  },
+  "amendment_7": {
+    "date": "2026-12-21",
+    "scope": "Lossless diagnostic ceiling on m480_hd only. No promotion or production changes.",
+    "comparison": "Encode the same 300-frame amendment 5 undithered YUV420p10 through x265 medium lossless. Require identical SHA256 on full decoded raw YUV, original tags and count, agreement with uncompressed score and report level and rate. Does not relax the 50 Mbit/s or Main 10 requirements for delivery."
+  },
+  "amendment_8": {
+    "date": "2026-12-21",
+    "scope": "m480_hd only. Diagnostic on the hash-verified undithered amendment 7 streams. No default changes.",
+    "comparison": "At medium preset, cap CRF 0 at 38000/10000 kbit, High tier 4.1. Compare default AQ, AQ3 dark bias and disabled AQ with no CU tree and no psy. Test both transfers. Recheck YUV hash, frames and tags.",
+    "decision": "Reject any paired arm above 0.10 stop or 50 Mbit/s or level 4.1. A survivor needs motion suppression, residual and precision checks against default, all clips and native verification."
+  },
+  "amendment_9": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic on corrected m480_hd. No threshold change.",
+    "comparison": "Partition the registered native, plain CRF12, capped uniform and lossless scores by current master luminance. Preserve original eligibility. Count moving pairs above 0.10 stop suppressed to <=0.10, compute p95 absolute signed motion error at 0.001 stop resolution. Require matching still support and p95."
+  },
+  "amendment_10": {
+    "date": "2026-12-21",
+    "scope": "Offline m480_hd only, no change to release criteria.",
+    "comparison": "For each transfer replace just Y or just Cb/Cr in decoded plain_tagged with corresponding verified exact planes. Require both control scores and support to match, score hybrids on identical masks. Diagnostic only."
+  },
+  "amendment_11": {
+    "date": "2026-12-21",
+    "scope": "Corrected m480_hd matched diagnostic only. Original release criteria retained.",
+    "comparison": "Evaluate x265 tune grain for temporal QP stability using amendment 7 exact inputs, medium CRF12, 38000/10000 kbit VBV and level 4.1 High tier enabled. Test both transfers. Require stable support, p95 <=0.10, level <=4.1 and peak <=50 Mbit/s, no increased suppression or p95 motion error versus both native and plain_tagged. A survivor would still need native and full-panel checks."
+  },
+  "amendment_12": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic only on m480_hd. Test if luma flicker persists with another encoder. No adoption or change of defaults.",
+    "comparison": "Verify exact feed and round-trip P010 bytes, NVENC p7 HQ multipass fullres 32-frame lookahead, VBR CQ10 and CQ1 with 38000/10000 kbit VBV, Main 10 High tier 4.1. Both transfers. Apply original limits. Require no increase in motion suppression or p95 motion error vs native and plain_tagged for survivors. Full native tags, metadata and all excerpts required before qualification."
+  },
+  "amendment_13": {
+    "date": "2026-12-21",
+    "scope": "Encoder budget diagnostic only on corrected m480_hd. Neutral images cannot be accepted as deliveries.",
+    "comparison": "Replace Cb and Cr by 512 and encode the verified exact Y plane using medium x265 lossless. Verify decoded Y bytes and neutral chroma, tags, and timing. Report mean and peak versus the 50 Mbit/s ceiling and full-color lossless control. This is not a theoretical bound."
+  },
+  "amendment_14": {
+    "date": "2026-12-21",
+    "scope": "Development proxy m480_hd. No change to shipping settings.",
+    "comparison": "Medium x265 10-bit internal CQP -6, no psy, no frame type offsets. Require confirmation of active negative average QP from logs. No VBV since constant QP bypasses it. Compare decoded still p95, support, motion suppression and motion error vs native and plain_tagged controls in both transfers. Reject above 0.10 stop, 50 Mbit/s, level 4.1 or increased motion loss. A survivor requires full-panel native verification."
+  },
+  "amendment_15": {
+    "date": "2026-12-21",
+    "scope": "m480_hd proxy only. Amendment 14 rejected at preflight due to unsupported encoder settings.",
+    "comparison": "Use HEVC scaling lists with luma 8, chroma 16, x265 medium CRF0 high tier 4.1 VBV 38000/10000 kbit, dark AQ3, QG8, psy disabled. Require signaled scaling list and unmodified input digest. Compare against native and plain_tagged at both transfers under amendment 11 limits. No promotion without native full-panel verification."
+  },
+  "amendment_16": {
+    "date": "2026-12-21",
+    "scope": "Repeat amendment 15 after trace_headers rejected the 32x32 inter matrix reference delta 3. Do not score invalid output.",
+    "comparison": "Use 9 for 32x32 inter luma and 8 for other luma to force explicit matrix signaling. Same limits and full decode. Require successful trace_headers."
+  },
+  "amendment_17": {
+    "date": "2026-12-21",
+    "scope": "m480_hd proxy only. Compare block lossless decisions with the previous forward-only CRF8 diagnosis.",
+    "comparison": "x265 medium CRF0, normal GOP, RD6, RDOQ2, transform skip and CU lossless enabled, dark AQ3 QG8, psy disabled, High tier 4.1 38000/10000 kbit VBV. Check transform skip and transquant bypass flags in bitstream. Require identical input digest, support, full decode, <=0.10 stop, <=50 Mbit/s, level <=4.1 and no increased motion suppression or p95 error versus native and plain_tagged. No promotion without native full-panel verification."
+  },
+  "amendment_18": {
+    "date": "2026-12-21",
+    "scope": "Development proxy m480_hd. Offline two-pass allocation from input luma only. No access to errors, truth, or scoring pairs for allocation.",
+    "comparison": "Select 16x16 blocks with at least 10 percent of all samples in limited Y codes 78-141 HLG or 96-229 PQ, aggregated across the clip. Merge runs. Request addroi -20/63, medium CRF12, AQ1 strength 0.15, no cuTree or psy, QG16, amendment 16 matrices, same VBV. Verify active ROI by matched zero-offset control if candidate passes. Require original support, input digest, timing, headers, full decode and amendment 17 quality and rate limits for both transfers."
+  },
+  "amendment_19": {
+    "date": "2026-12-21",
+    "scope": "Proxy m480_hd. Test temporal prediction independently of spatial filtering. No changes to YUV or defaults.",
+    "comparison": "Medium CRF12 with x265 integer motion search radius 1, subme 0, one merge candidate, no temporal MVP, weighted P or B prediction. Same 38000/10000 kbit VBV High tier 4.1. Verify effective x265 options, digest, decoded motion, support, bitrate and still change against amendment 17 limits. Reject increased motion suppression or error."
+  },
+  "amendment_20": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic only on both m480_hd plain_tagged transfers. No new renders or settings.",
+    "comparison": "Verify every frame against amendment 9 eligibility and crossing counts. Histogram absolute limited-range 10-bit Y changes for input, delivery, residual, maximum 3x3 input change and current local range, separately for eligible and above-limit pairs."
+  },
+  "amendment_21": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Compare median-directed one-code correction on isolated small Y reversals, endpoints within one code, both offsets 2 to 4 HLG or 2 to 6 PQ. Only Y 65-149 HLG or 65-229 PQ. No chroma or endpoint changes. Medium CRF6 VBV 38000/10000 High tier 4.1. Both transfers must meet amendment 17 requirements. Survivors require flash, cut, RMSE, and full panel checks."
+  },
+  "amendment_22": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Reduce spatial mixing of residuals. Medium x265 CRF4, maximum transform 4x4 with transform skip allowed, no psy, RDOQ, SAO or deblocking. Require bitstream confirmation of transform and filter settings, paired motion controls and all amendment 17 limits. Same 38000/10000 VBV and Main 10 level 4.1."
+  },
+  "amendment_23": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Five-frame symmetric average of shadow Y only, with at least three agreeing neighbours within 3 HLG or 5 PQ codes per pixel and 5x5 mean absolute change. Preserve endpoints, black, and chroma. Medium CRF4 High tier 4.1 38000/10000 VBV. Reject against all amendment 17 limits, including motion suppression. Any survivor requires independent detail, flash, cut and RMSE checks before further work."
+  },
+  "amendment_24": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Amendment 23 with cap 5 in both transfers. Accept a nonzero neighbour delta only if opposite motion occurs in its 3x3 footprint and the signed majority is less than five in the delta direction. Test positive and negative pulses, steps, endpoints, black and chroma before encoding. Original amendment 17 delivery criteria still apply."
+  },
+  "amendment_25": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Matched medium CRF4 unfiltered input with the same VBV as amendments 23 and 24 to isolate the effect of the temporal filters. Compare 300 frames, support, motion, rate and flicker. Measure separate Y Cb Cr code RMSE against exact feed for control and both trials. No acceptance without native tests."
+  },
+  "amendment_26": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Amendment 24 repeated with 7x7 signed coherence instead of 3x3, requiring opposite motion and absolute majority threshold 25 instead of 5 in the delta direction. Keep the 5x5 mean absolute change criterion, CRF4 settings, pulse controls, support and amendment 17 gates. Check plane error and mixed-motion signals before any further qualification."
+  },
+  "amendment_27": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Test both guards on adjacent bright and dark squares of 2, 4, 8, 16 pixels per side at 1, 2 and 5 Y codes against background 92. Five frames with isolated pulse or moving by one square width per frame. Count erased and changed signal pixels and ghosts in the centre frame. Require zero lost or changed signals and zero ghosts before promotion."
+  },
+  "amendment_28": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Amendment 26 with additional protection of each nonzero signed change identical throughout any valid containing 2x2 cell. Require all amendment 27 samples retained and no ghosts before encoding. Same motion and flicker gates, level and peak bitrate. Apply original controls and plane RMSE checks before qualification."
+  },
+  "amendment_29": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Also evaluate unchanged amendment 28 HDR10 on m060_hd and m330_hd using the same undithered master conversion. Check controls for native and plain CRF12, support, shadow p95, motion suppression and error, plane RMSE vs both, tags, timing, level and rate. HLG already failed. This diagnostic is not a release qualification."
+  },
+  "amendment_30": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Only if all three HD screens pass, test amendment 28 HDR10 unchanged at 3840x2160, same pixel radii and CRF4, VBV 120000/32000 kbit High tier 5.1, 160 Mbit/s ceiling. Order 480, 60, 330. Apply amendment 29 controls on the same 300 frames per excerpt. No native adoption on proxy evidence."
+  },
+  "amendment_31": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG nine-frame centered luma consensus below code 110 with the same five-code cap, opposite signs, 7x7 balance and 2x2 protection as 28. Require six of eight neighbors and three of the four nearest. Use 28 for higher codes. Preserve four endpoints per side. Reject mixed motion loss, ghosts or paired failures."
+  },
+  "amendment_32": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG 4x4 transforms only with scaling-list luma 4 and 5 for intra and inter respectively, chroma 16. Medium CRF4, level 4.1 High, VBV 38000/10000, no psy, AQ, cuTree, RDOQ, deblock or SAO. Verify signaled matrix and transform size, paired checks and 300 frames."
+  },
+  "amendment_33": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG temporal protection from 28 plus 5x5 spatial averaging only where temporal consensus allows and local range at most 10 codes, average limited to two codes from the center. Compare CRF4 and fine32. Preserve black and chroma, reject pulse and mixed-motion losses or any paired failure. Check plane errors for passing encodes."
+  },
+  "amendment_34": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Repeat 33 only allowing spatial correction if at least two accepted neighbors differ from center. Preserve static detail. Reject ghosts before either encode."
+  },
+  "amendment_35": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG guarded spatial34fine, expand allowed range from 10 to 18 codes and correction from 2 to 3 codes while retaining same consensus, same two differing neighbors and coherent detail exclusions. Check paired failures and per-plane RMSE against both controls."
+  },
+  "amendment_36": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG fine32. Below Y 100 and within 5x5 luma range 10 use spatially pooled accepted temporal sums and counts, at least one accepted difference and three accepted neighbors. Clamp to two codes. Elsewhere use 34. Preserve static texture, reject flashes, mixed motion loss, ghosts, paired or plane failures."
+  },
+  "amendment_37": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Use 34 guarded 5x5 filter plus fine32 in HDR10 with PQ mask. UHD 120000/32000 VBV High tier 5.1 and 160 Mbit/s limit. Recompute native and plain controls, compare 300 decoded frames, motion, flicker, peak, timing, tags and each plane RMSE."
+  },
+  "amendment_38": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "On HLG use 34fine plus near-black 7x7 mean over accepted samples where at least one neighbor differs, at least two qualify, local range <=12, codes 65 to 109. Preserve coherent changes and isolated pulses. Limit to 3 codes. Reject on existing checks."
+  },
+  "amendment_39": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG 36 shared feed. Select 16x16 blocks with >=10 percent of pixels across excerpt between limited Y 74 and 94. Fine32 plus AQ1 strength 0.1 QG16, paired positive 9/63 ROI vs zero, no cuTree. Check logs, actual stream difference, plane RMSE, motion and flicker. No preset or default changes."
+  },
+  "amendment_40": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Same ROI and settings as 39 but qoffset -9/63 and 0 over trial 38 feed. Compare control and candidate against native and plain, include RMSE and verify different decoded bytes."
+  },
+  "amendment_41": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG fine32 plus trial 38. Extend 7x7 pooling to near-black samples when 16 or more accepted nonzero differences fall within the area and at least two neighbors qualify. No changes to fully static neighborhoods. Reject synthetic ghosts, losses, motion, rate, flicker and plane failures."
+  },
+  "amendment_42": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG fine32. Extend 41 near-black spatial pooling to 9x9, luma span <=16 and one qualifying neighbor, require >=16 accepted nonzero differences in area or a participating difference at pixel. Preserve clip edges, static texture, reject synthetic losses, ghosts or any paired failure. Check plane errors."
+  },
+  "amendment_43": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG trial 42 with x265 deblocking enabled at beta and tc offsets +6. Keep SAO off. Check signaled flags and offsets, motion and plane RMSE, no other changes."
+  },
+  "amendment_44": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Use the trial 42 HLG feed. Fine32 plus bframes=0, ipratio=1, pbratio=1 and weightp=0. Compare against trial 42, verify no B frames, paired and plane checks."
+  },
+  "amendment_45": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HDR10 UHD trial 42 filter with PQ cutoff 160 for 9x9 pooling and 230 for 5x5. Use medium CRF9 standard transforms, High tier 5.1 120000/32000. Verify all original controls, motion, peaks, decoded planes and flicker."
+  },
+  "amendment_46": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG trial 43 deblock on. Eight fixed B frames, B pyramid on and no weighted B prediction. Verify actual reordered frames. Compare paired limits including motion, sharpness by plane and bitrate. Retain exact same filtered feed for subsequent controlled tests."
+  },
+  "amendment_47": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG trial 43 same verified filtered feed, default adaptive B frames. Compare CRF 2 and 6 at fixed VBV, paired and plane checks."
+  },
+  "amendment_48": {
+    "date": "2026-12-21",
+    "scope": "Development HLG HD and UHD proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Reproduce HLG 47 CRF2 over remaining 60s and 330s HD and all UHD excerpts. Same 42 filter and 43 deblock. High tier 4.1 or 5.1, 38/10 or 120/32 Mbit VBV. Recompute both controls, all frames, plane errors, motion, flicker, tags and peak."
+  },
+  "amendment_49": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Check headroom at CRF 0 and 1 on 47 HD HLG feed. Same deblock, standard GOP, VBV and paired limits. Do not replace the trial 48 verification settings."
+  },
+  "amendment_50": {
+    "date": "2026-12-21",
+    "scope": "Development synthetic proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Synthetic detail diagnostic before encoding. HLG base 92, five frames of seeded independent noise -1 to +1, adjacent opposite pulses or moving squares at 2, 4, 8 and 16 pixels and amplitudes 1, 2 and 5. Compare broad and coherent against same noise without detail, measure signed signal retention and changed background. No promotion based on diagnostic."
+  },
+  "amendment_51": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG 47 with bypass for quiet areas. Preserve pixels where at least three of five frames span at most two luma codes in a 5x5 region. Check clean and noisy detail gain before 300-frame paired measurement and plane errors."
+  },
+  "amendment_52": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG 51 with any quiet frame in the 5x5 region triggering bypass. Require unchanged synthetic detail and no changed background before encoding."
+  },
+  "amendment_53": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG 52 using two quiet frames, and an alternative requiring low activity across the neighborhood via 5x5 median on the any-quiet mask. Only run encodes passing clean and noisy signal checks."
+  },
+  "amendment_54": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HDR10, use filter 45 with local quiet bypass 53. Compare x265 slow preset CRF9 deblock +4/+4 High tier 5.1 VBV 120000/32000 against both verified controls. Require identical support, motion, flicker, peak and all planes."
+  },
+  "amendment_55": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG 53 with broad uniform-region guard, require at least 80 percent of centers in 9x9 neighborhood to show a quiet frame. Reject change in any of the trial 50 fixtures. Same CRF2 encoding and all paired checks."
+  },
+  "amendment_56": {
+    "date": "2026-12-21",
+    "scope": "Development HD HLG proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Repeat trial 48 HD 60 and 330 seconds with trial 55 uniform-region guard. Verify 300 frames, same timing, paired masks, motion, bitrate, color and plane errors. Use previously measured controls only if regenerated bytes and all control plane errors agree."
+  },
+  "amendment_57": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Separate C++17 OpenCV development implementation of HLG trial 55. Require byte equality over generated frames, clean short shots, boundaries, all luma and chroma planes plus all 300 HD dark frames against Python. Do not package."
+  },
+  "amendment_58": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HEVC encode from prototype 57, same configuration as 55. Require exact digest of raw output and decoded comparison to 55, same timing, tags, level, tier and packet budget. No application integration."
+  },
+  "amendment_59": {
+    "date": "2026-12-21",
+    "scope": "Development m480_hd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Independent full score of native58. Investigate reproducibility by encoding same verified 55 bytes twice with frame-threads=1 and WPP disabled on x265. Compare decoded hashes and peak, measure results independently."
+  },
+  "amendment_60": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Guarded UHD dark scene. Double accepted luma difference cap to 10 and local range to 32. Retain area activity and uniform quiet guard. Limit deep change to six codes and raise pooling cutoffs to 145 HLG and 220 PQ. Medium CRF9 PQ or fine CRF2 HLG. Verify both controls, all paired limits and synthetic detail before encoding."
+  },
+  "amendment_61": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HDR10. Repeat 60 at CRF 6 then 4. Reuse controls only with identical recomputed reference plane errors and matched native baseline. Score all 300 frames and enforce motion, rate and plane criteria."
+  },
+  "amendment_62": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG UHD. Repeat 60 with extra 5x5 spatial mean below code 100 on noisy regions where local span <=18 and at least 48 accepted differences across 9x9. Limit added correction to 3 codes. Preserve uniform quiet guard. Require clean and noisy signal pass before encoding, same CRF2 and full paired controls."
+  },
+  "amendment_63": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Trial 61 UHD HDR10 precision follow-up. CRF0 and CRF2 on large60 filter. Same full controls and paired gates."
+  },
+  "amendment_64": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG near black. Trial 62 but mean 7x7 below 104 where 5x5 range <=24 and activity >=12. Guard noisy fixture. Cap correction at 4 codes. Test CRF2 and CRF8 against same controls, require motion and plane checks."
+  },
+  "amendment_65": {
+    "date": "2026-12-21",
+    "scope": "Development m060_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG m060 use trial 55 guarded filtering with standard x265 medium CRF4 and 8 under 120000/32000 VBV High 5.1. Compare to 48 native and plain after plane error and mask verification. Require no regressions."
+  },
+  "amendment_66": {
+    "date": "2026-12-21",
+    "scope": "Development UHD HDR10 proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Repeat 63 CRF0 large filter and caps on m060 and m330. Use trial 30 controls after verifying native baseline and all recomputed plane errors unchanged. Require all original gates per scene."
+  },
+  "amendment_67": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "On trial 64 HLG dark feed hold previous filtered Y for a single-code change only within codes 65-99 and where current and previous filtered samples changed from source. Do not touch four endpoints. Require clean and noisy signal equality and all original paired gates. Test fine CRF2 and standard CRF0 under same limit."
+  },
+  "amendment_68": {
+    "date": "2026-12-21",
+    "scope": "Development m330_uhd and m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG standard CRF4 and trial 55 uniform guard from 65 on both 330 and 480. Check all controls, no changes to criteria."
+  },
+  "amendment_69": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG. Replace one-code hold by centered 5-frame 7x7 mean below Y 104 in low-contrast areas with maximum local mean change 3 codes, 5x5 range <=20, 9x9 activity >=12, limit 4 codes from original. Retain uniform texture guard. Verify synthetic details and fine CRF2 and CRF0 against 60 controls."
+  },
+  "amendment_70": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "C++ trial 63 and 66 HDR10 guarded filter. Match Python on synthetic shots and 300 UHD frames, verify changed-sample count against trial 60. No native shipping changes."
+  },
+  "amendment_71": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG. Trial 64 with 11x11 mean below 110, lower activity threshold 4, protect black centers and allow black neighbors with local range <=28, clamp correction to five codes, same quiet guard. Verify detail and motion. Fine CRF2."
+  },
+  "amendment_72": {
+    "date": "2026-12-21",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG with fine CRF2. Smooth transition over luma codes 100 through 176, same 7x7 spatial support for low-contrast dark samples, limiting change to 4 codes. Preserve black, quiet area guard and coherent clean motion. Verify paired and synthetic gates."
+  },
+  "amendment_73": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG test motion-adaptive temporal blending after filter 71. Within near-black active areas only, combine current and previous two filtered frames with weights 1:1:1 when all three fit a two-code interval. Require at least one filter change in the 3-frame group. Never include shot endpoints. Check clean and noisy detail, motion and plane gates, fine CRF2."
+  },
+  "amendment_74": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Diagnostic only. Evaluate trial 73 pre-encode filtered raw frames using the original master eligibility, HLG conversion and 300-frame band metrics. Enforce complete raw length and compare support with trial 48."
+  },
+  "amendment_75": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG 73 feed, compare luma scaling-list weights 3/3 vs 2/2 intra/inter, chroma 16. Use VBV 140000/16000 kbit and level 5.1 High under same 160 Mbit/s limit. Same CRF2, no other change. Enforce original paired and plane checks."
+  },
+  "amendment_76": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "HLG UHD trial 75 larger weights 6 and 8 at CRF0, retaining original VBV limit and paired gates. Compare decoded output and reject if motion or detail regresses."
+  },
+  "amendment_77": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "UHD HLG trial 76 at larger luma weights 9, 10 and 12. Same CRF0, VBV 140000/16000 and matched controls. Require all original checks."
+  },
+  "amendment_78": {
+    "date": "2026-12-22",
+    "scope": "Development m060_uhd and m330_uhd proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Test the UHD HLG trial 77 weight 9 candidate without retuning on 60 and 330 clips using 48 controls. Require exact reference plane errors, same support, motion, timing, peak, flicker, tags. Do not select settings by filename or time in production."
+  },
+  "amendment_79": {
+    "date": "2026-12-22",
+    "scope": "Development development proxy only. No promotion or changes to shipping settings.",
+    "comparison": "Standalone C++ UHD HLG trial 77 filter comparison and HD PQ trial 28. Verify generated frame sequences all four variants. Check all 300 dark UHD HLG filtered frames including chroma and edit count against Python."
+  },
+  "amendment_80": {
+    "date": "2026-12-22",
+    "scope": "Development native HD and UHD. No promotion or changes to shipping settings.",
+    "comparison": "Experimental compile-time disabled by default. Native CLI only, guarded export via separate option. Stream undithered PNG spool through zscale, C++ luma guard and x265. Preserve audio, metadata, automatic and explicit cuts, no default output changes. Verify on actual native inputs before considering adoption."
+  },
+  "amendment_81": {
+    "date": "2026-12-22",
+    "scope": "Development HD UHD development. No promotion or changes to shipping settings.",
+    "comparison": "Validate exact native CLI 80 on all corrected sources. Use g03 HDR10, g03 HD HLG and standard g03 or explicit g03-dark for UHD HLG. Independently score timing, bitrate, flicker, movement and plane errors against exact prior controls. Preserve any failed rows. No default or package changes."
+  },
+  "amendment_82": {
+    "date": "2026-12-22",
+    "scope": "Development HD HDR10 native. No promotion or changes to shipping settings.",
+    "comparison": "HD HDR10 28 fails noisy synthetic check. Apply the same quiet-area guard 55 to the temporal-only HD HDR10 candidate. Require exact generated sequence match, then all three independent native exports including paired and plane checks. Preserve native81."
+  },
+  "amendment_83": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd native. No promotion or changes to shipping settings.",
+    "comparison": "Native UHD HLG dark only. Use one frame thread and disable WPP for stable rate control. Retain weight 9, all original limits and compare exact 300-frame native path."
+  },
+  "amendment_84": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd native. No promotion or changes to shipping settings.",
+    "comparison": "Dark HLG UHD native serial test with additional chroma QP offsets +3 and VBV 145000/14000. Keep one explicit temporary YUV input for controlled x265 comparisons in a dedicated development build only. Preserve original limits and test all planes."
+  },
+  "amendment_85": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd native. No promotion or changes to shipping settings.",
+    "comparison": "Dark UHD HLG only. Increase the three-frame blend span from two to three codes with the same black, activity and detail protection and the trial 84 encoder. Require synthetic parity, noisy-detail protection and all native gates. No recording hook."
+  },
+  "amendment_86": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd native. No promotion or changes to shipping settings.",
+    "comparison": "Replay recorded 84 feed with trial 83 serial VBV and negative chroma QP offsets of -3. Screen against controls, require full native validation including plane errors for any candidate."
+  },
+  "amendment_87": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd native. No promotion or changes to shipping settings.",
+    "comparison": "Replay 84 feed at 145000/30000 VBV with serial 83 settings and neutral chroma offsets to relieve rate pressure on short bursts. Same screen as 86, preserve rate cap and require full native verification."
+  },
+  "amendment_88": {
+    "date": "2026-12-22",
+    "scope": "Development m480_uhd native. No promotion or changes to shipping settings.",
+    "comparison": "Native validation of 87. Restore two-code span, serial x265, neutral chroma offsets and VBV 145000/30000. No recording. Require all paired gates, plane errors and measured rate."
+  }
+}

@@ -1,8 +1,12 @@
 #include "rudra/core/video_predict.hpp"
 
+#include "parallel.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "rudra/core/baseline.hpp"
@@ -25,21 +29,25 @@ Result<PlanarBuffer> canonicalize_sdr(const PlanarBuffer& rgb, std::string_view 
     const float lo = static_cast<float>(16.0 / 255.0), span = static_cast<float>(219.0 / 255.0);
     const float inv045 = static_cast<float>(1.0 / 0.45);
     PlanarBuffer out = rgb;
-    for (float& v : out.span()) {
-        float x = v;
-        if (limited) x = (x - lo) / span;
-        x = std::clamp(x, 0.0f, 1.0f);
-        if (transfer == "srgb") {
-            v = x;
-            continue;
+    auto samples = out.span();
+    detail::parallel_chunks(samples.size(), detail::worker_count(samples.size(), 65536),
+                            [&](int, std::size_t begin, std::size_t end) {
+        for (float& v : samples.subspan(begin, end - begin)) {
+            float x = v;
+            if (limited) x = (x - lo) / span;
+            x = std::clamp(x, 0.0f, 1.0f);
+            if (transfer == "srgb") {
+                v = x;
+                continue;
+            }
+            float linear;
+            if (transfer == "rec709")
+                linear = x < 0.081f ? x / 4.5f : std::pow((x + 0.099f) / 1.099f, inv045);
+            else
+                linear = std::pow(x, transfer == "gamma22" ? 2.2f : 2.4f);
+            v = linear_to_srgb(linear);
         }
-        float linear;
-        if (transfer == "rec709")
-            linear = x < 0.081f ? x / 4.5f : std::pow((x + 0.099f) / 1.099f, inv045);
-        else
-            linear = std::pow(x, transfer == "gamma22" ? 2.2f : 2.4f);
-        v = linear_to_srgb(linear);
-    }
+    });
     return out;
 }
 
@@ -52,10 +60,13 @@ PlanarBuffer srgb_code_to_rec2020(const PlanarBuffer& code, Primaries src) {
     const std::size_t n = code.plane_size();
     const float* in[3] = {code.plane(0), code.plane(1), code.plane(2)};
     float* dst[3] = {out.plane(0), out.plane(1), out.plane(2)};
-    for (std::size_t p = 0; p < n; ++p) {
-        const float l[3] = {srgb_to_linear(in[0][p]), srgb_to_linear(in[1][p]), srgb_to_linear(in[2][p])};
-        for (int i = 0; i < 3; ++i) dst[i][p] = linear_to_srgb(m[i][0] * l[0] + m[i][1] * l[1] + m[i][2] * l[2]);
-    }
+    detail::parallel_chunks(n, detail::worker_count(n, 65536),
+                            [&](int, std::size_t begin, std::size_t end) {
+        for (std::size_t p = begin; p < end; ++p) {
+            const float l[3] = {srgb_to_linear(in[0][p]), srgb_to_linear(in[1][p]), srgb_to_linear(in[2][p])};
+            for (int i = 0; i < 3; ++i) dst[i][p] = linear_to_srgb(m[i][0] * l[0] + m[i][1] * l[1] + m[i][2] * l[2]);
+        }
+    });
     return out;
 }
 
@@ -119,6 +130,8 @@ std::pair<double, bool> ShadowSmoother::update(const PlanarBuffer& thumbnail, do
         pixel_peak_.clear();
         pixel_gain_.clear();
         pixel_yh_.clear();
+        previous_rgb_ = {};
+        held_chroma_ = {};
     }
     return {weight_, cut};
 }
@@ -154,7 +167,8 @@ double smooth_release(double t) { return 1.0 - t * t * (3.0 - 2.0 * t); }
 }  // namespace
 
 PlanarBuffer ShadowSmoother::hold_pixels(std::vector<double> luma, std::vector<double> peak,
-                                         const std::vector<double>& linear, const PlanarBuffer& hdr) {
+                                         const std::vector<double>& linear, const PlanarBuffer& hdr,
+                                         const PlanarBuffer* adaptive_rgb) {
     if (!static_hold_ || retention_ == 0.0) return hdr;
     const int h = hdr.height(), w = hdr.width();
     const std::size_t n = hdr.plane_size();
@@ -164,7 +178,20 @@ PlanarBuffer ShadowSmoother::hold_pixels(std::vector<double> luma, std::vector<d
         yh[i] = double(h0[i]) * kLuma2020[0] + double(h1[i]) * kLuma2020[1] + double(h2[i]) * kLuma2020[2];
         gain[i] = (yh[i] + kStaticHdrFloor) / (linear[i] + kStaticSdrFloor);
     }
-    if (pixel_luma_.size() != n) {   // a shot's first frame
+    if (adaptive_rgb && (adaptive_rgb->channels() != 3 || adaptive_rgb->width() != w || adaptive_rgb->height() != h))
+        adaptive_rgb = nullptr;
+    if (!adaptive_rgb && !previous_rgb_.empty()) {
+        previous_rgb_ = {};
+        held_chroma_ = {};
+    }
+    if (pixel_luma_.size() != n || (adaptive_rgb && (previous_rgb_.width() != w || previous_rgb_.height() != h))) {
+        if (adaptive_rgb) {
+            previous_rgb_ = *adaptive_rgb;
+            held_chroma_ = PlanarBuffer(3, h, w);
+            for (std::size_t i = 0; i < n; ++i)
+                for (int c = 0; c < 3; ++c)
+                    held_chroma_.plane(c)[i] = yh[i] > kStaticHdrFloor ? float(hdr.plane(c)[i] / yh[i]) : 1.0f;
+        }
         pixel_luma_ = std::move(luma);
         pixel_peak_ = std::move(peak);
         pixel_gain_ = std::move(gain);
@@ -177,8 +204,9 @@ PlanarBuffer ShadowSmoother::hold_pixels(std::vector<double> luma, std::vector<d
     for (std::size_t i = 0; i < n; ++i) diff[i] = std::fabs(luma[i] - pixel_luma_[i]);
     const std::vector<double> moved = mean3x3(diff, h, w);
     bool any_both_clipped = false;
-    for (std::size_t i = 0; i < n && !any_both_clipped; ++i)
-        any_both_clipped = std::min(peak[i], pixel_peak_[i]) >= kStaticClipped;
+    for (std::size_t i = 0; !adaptive_rgb && i < n && !any_both_clipped; ++i)
+        any_both_clipped = (bright_still_hold_ ? std::max(peak[i], pixel_peak_[i]) : std::min(peak[i], pixel_peak_[i])) >=
+                           kStaticClipped;
     std::vector<double> hdr_moved;
     if (any_both_clipped) {
         for (std::size_t i = 0; i < n; ++i)
@@ -191,24 +219,93 @@ PlanarBuffer ShadowSmoother::hold_pixels(std::vector<double> luma, std::vector<d
     for (std::size_t i = 0; i < n; ++i) {
         const double t = std::clamp((moved[i] - kStaticStill) / (kStaticMoved - kStaticStill), 0.0, 1.0);
         double hold = retention_ * smooth_release(t);
+        double stable = 0.0;
         const bool both_clipped = std::min(peak[i], pixel_peak_[i]) >= kStaticClipped;
-        if (both_clipped) {
+        const bool bright = std::max(peak[i], pixel_peak_[i]) >= kStaticClipped;
+        // 1.5 row 20: a bright pixel whose source held still is held as a still one; a real change of its HDR
+        // (over kStaticBrightHdrStill a frame) still goes through.
+        const bool bright_still = bright_still_hold_ && bright && std::fabs(peak[i] - pixel_peak_[i]) <= kStaticBrightStill;
+        // Codec noise can straddle the clipping threshold in a nearly white
+        // patch. Extend hold only where all channels stay near white in both
+        // frames. A moving coloured edge still uses the original release.
+        double white = 0.0;
+        if (adaptive_rgb && std::min(peak[i], pixel_peak_[i]) > 0.95) {
+            white = 1.0;
+            for (int c = 0; c < 3; ++c)
+                white = std::min(white, double(std::min(adaptive_rgb->plane(c)[i], previous_rgb_.plane(c)[i])));
+        }
+        const double near_white = white > 0.95 ? smooth_release(std::clamp((0.97 - white) / 0.02, 0.0, 1.0)) : 0.0;
+        if (adaptive_rgb && (bright || near_white > 0.0)) {
+            hold = 0.0;
+            if (yh[i] > 0.0 && pixel_yh_[i] > 0.0 && std::min(peak[i], pixel_peak_[i]) > kStaticCrushed) {
+                double change = 0.0;
+                for (int c = 0; c < 3; ++c)
+                    change = std::max(change, std::fabs(double(adaptive_rgb->plane(c)[i]) - previous_rgb_.plane(c)[i]));
+                // A moving neighbour alone cannot release a stationary glint. A large
+                // change in reconstruction still releases it, even on clipped white.
+                const double motion = std::clamp((change * 255.0 - 2.5 - 1.5 * near_white) / 3.5, 0.0, 1.0);
+                const double ratio = (yh[i] + kStaticHdrFloor) / (pixel_yh_[i] + kStaticHdrFloor);
+                const double jump = std::clamp(std::fabs(std::log2(ratio)) - 2.0, 0.0, 1.0);
+                stable = smooth_release(motion) * smooth_release(jump) * (bright ? 1.0 : near_white);
+                hold = retention_ * (stable + (bright ? 0.0 : (1.0 - near_white) * smooth_release(t)));
+                // Release a coherent near-white light change. An isolated noisy
+                // pixel or coloured edge cannot trigger the whole-patch rule.
+                if (near_white > 0.0 && change * 255.0 > 2.0) {
+                    const double direction = luma[i] >= pixel_luma_[i] ? 1.0 : -1.0;
+                    double common = 1.0;
+                    const int x = int(i % w), y = int(i / w);
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            const auto j = std::size_t(std::clamp(y + dy, 0, h - 1)) * w + std::clamp(x + dx, 0, w - 1);
+                            for (int c = 0; c < 3; ++c) {
+                                const double delta = double(adaptive_rgb->plane(c)[j]) - previous_rgb_.plane(c)[j];
+                                common = std::min(common, direction * delta);
+                            }
+                        }
+                    const double keep = smooth_release(std::clamp((common * 255.0 - 2.0) / 0.25, 0.0, 1.0));
+                    stable *= keep;
+                    hold *= keep;
+                }
+            }
+        } else if (bright_still) {
+            const double tb =
+                std::clamp((hdr_moved[i] - kStaticBrightHdrStill) / (kStaticBrightHdrMoved - kStaticBrightHdrStill), 0.0, 1.0);
+            hold = retention_ * smooth_release(t) * smooth_release(tb);
+        } else if (both_clipped) {
             const double th = std::clamp((hdr_moved[i] - kStaticHdrStill) / (kStaticHdrMoved - kStaticHdrStill), 0.0, 1.0);
             hold = retention_ * smooth_release(th);
         }
-        if ((std::max(peak[i], pixel_peak_[i]) >= kStaticClipped && !both_clipped) ||
-            std::min(peak[i], pixel_peak_[i]) <= kStaticCrushed || yh[i] < 0.0)
+        if ((!adaptive_rgb && bright && !both_clipped && !bright_still) || std::min(peak[i], pixel_peak_[i]) <= kStaticCrushed || yh[i] < 0.0)
             hold = 0.0;
-        const double held = hold * pixel_gain_[i] + (1.0 - hold) * gain[i];
+        double held = hold * pixel_gain_[i] + (1.0 - hold) * gain[i];
+        if (stable > 0.0 && pixel_gain_[i] > 0.0) {
+            // Limit only changes of inferred gain, never the source itself.
+            // Ease out the limit on motion or a flash, just like the hold.
+            constexpr double step = 1.0424657608411214;  // exp2(0.06) per frame
+            const double bounded = std::clamp(held, pixel_gain_[i] / step, pixel_gain_[i] * step);
+            held += stable * (bounded - held);
+        }
         pixel_gain_[i] = held;
         const double f = held / gain[i];
         o0[i] = static_cast<float>(double(h0[i]) * f);
         o1[i] = static_cast<float>(double(h1[i]) * f);
         o2[i] = static_cast<float>(double(h2[i]) * f);
+        if (adaptive_rgb) {
+            // Fully clipped RGB has no reliable hue. Its inferred colour can
+            // flicker through the peak fit even with steady luminance.
+            const double blend = hold * stable * near_white;
+            for (int c = 0; c < 3; ++c) {
+                float& history = held_chroma_.plane(c)[i];
+                const double current = yh[i] > kStaticHdrFloor ? hdr.plane(c)[i] / yh[i] : 1.0;
+                history = float(current + blend * (history - current));
+                if (blend > 0.0 && yh[i] > kStaticHdrFloor) out.plane(c)[i] = float(history * yh[i] * f);
+            }
+        }
     }
     pixel_luma_ = std::move(luma);
     pixel_peak_ = std::move(peak);
     pixel_yh_ = std::move(yh);
+    if (adaptive_rgb) previous_rgb_ = *adaptive_rgb;
     return out;
 }
 
@@ -345,6 +442,60 @@ std::vector<float> video_tile_blend(int y, int x, int th, int tw, int h, int w, 
     for (int r = 0; r < th; ++r)
         for (int c = 0; c < tw; ++c) blend[std::size_t(r) * std::size_t(tw) + std::size_t(c)] = wy[std::size_t(r)] * wx[std::size_t(c)];
     return blend;
+}
+
+PlanarBuffer ShadowCodeFilter::apply(const PlanarBuffer& codes, const PlanarBuffer& hdr, bool cut, std::size_t* changed) {
+    const int h = hdr.height(), w = hdr.width();
+    const std::size_t n = std::size_t(h) * std::size_t(w);
+    if (changed) *changed = 0;
+    if (cut || (!history_.empty() && (history_.back().height != h || history_.back().width != w))) history_.clear();
+    // Y = rgb @ W2020 in float64, as NumPy does for a float32 frame times a float64 vector.
+    constexpr double kR = 0.2627, kG = 0.6780, kB = 0.0593;
+    Frame now;
+    now.height = h, now.width = w;
+    now.code.resize(3 * n);
+    for (int c = 0; c < 3; ++c) std::memcpy(now.code.data() + std::size_t(c) * n, codes.plane(c), n * sizeof(float));
+    now.log.resize(n);
+    now.positive.resize(n);
+    std::vector<double> total(n);
+    std::vector<std::uint8_t> keep(n), count(n, 1);
+    const float* r = hdr.plane(0); const float* g = hdr.plane(1); const float* b = hdr.plane(2);
+    for (std::size_t i = 0; i < n; ++i) {
+        const double y = kR * double(r[i]) + kG * double(g[i]) + kB * double(b[i]);
+        now.log[i] = std::log2(std::max(y, 1e-12));
+        now.positive[i] = y > 0.0;
+        total[i] = now.log[i];
+        // The largest of the 16-bit codes over 65535 in double, as the pilot divides its uint16 codes (64/255 exactly
+        // on the limit, which float32 rounds below it).
+        const auto u16 = [](float v) { return double(std::lround(double(v) * 65535.0)); };
+        const double peak = std::max({u16(now.code[i]), u16(now.code[n + i]), u16(now.code[2 * n + i])}) / 65535.0;
+        keep[i] = peak > kShadowFilterLow && peak < kShadowFilterHigh && now.positive[i];
+    }
+    for (auto old = history_.rbegin(); old != history_.rend(); ++old) {
+        for (std::size_t i = 0; i < n; ++i) {
+            if (!keep[i]) continue;
+            const bool same = old->code[i] == now.code[i] && old->code[n + i] == now.code[n + i] &&
+                              old->code[2 * n + i] == now.code[2 * n + i];
+            if (!(old->positive[i] && same && std::fabs(now.log[i] - old->log[i]) <= kShadowFilterSpan)) {
+                keep[i] = 0;
+                continue;
+            }
+            total[i] += old->log[i];
+            ++count[i];
+        }
+    }
+    PlanarBuffer out = hdr;
+    std::size_t touched = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (count[i] <= 1) continue;
+        const double gain = std::exp2(total[i] / count[i] - now.log[i]);
+        for (int c = 0; c < 3; ++c) out.plane(c)[i] = float(double(out.plane(c)[i]) * gain);
+        ++touched;
+    }
+    if (changed) *changed = touched;
+    if (history_.size() == 2) history_.erase(history_.begin());
+    history_.push_back(std::move(now));
+    return out;
 }
 
 }  // namespace rudra

@@ -1,0 +1,8 @@
+{
+ "registered":"2026-12-16",
+ "cli_sha256":"3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+ "scope":"Development feasibility only. All 25 unique mix2 validation panorama scenes outside the 18 H9-H13 eligible scenes, original EXRs, reused G02 sources. No training, test, reserve, tuning or product changes.",
+ "panel":"480x270 rectilinear, 75 degrees horizontal field, pitch and roll zero, yaw 88 through 92 by 0.5, 24fps. Nonnegative linear Rec709 at 203 nits, no storage ceiling. OCIO ACES1.3 and 2.1 neutral EV0, nearest RGB8 then BT709 limited 420 FFV1. Include each view with >=50 H9 primary middle pixels. Record exclusions. Analytic shipped 1000 nit FFV1 PQ16. Require only initial cut.",
+ "arms":"Truth-assisted diagnostics only. For positive shipped Y and MaxRGB <=1000, original peak >165 and decoded peak strictly between 165 and 250, target reference Y by common gain within +/-2 stops. Hard applies directly. Feather multiplies signed stops by H10 weight. Both cap MaxRGB at 1000 and requantize PQ16. Apply to all permitted pixels, no primary mask selection.",
+ "gate":"Apply h9_report.check unchanged separately per version to all eligible clips using H9 picture and temporal endpoints. Joint feasibility for an arm requires both versions pass including >=8 scenes each, >=20% gain, no new failures, measured still highlights <=0.10 stop and motion p95 increase <=0.02 stop per clip. Missing required evidence incomplete. Report gain and motion separately even if other gates fail. No inference of deployability or general impossibility."
+}

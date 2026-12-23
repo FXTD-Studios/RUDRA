@@ -6,3 +6,7 @@ rudra_library(rudra_video SOURCES src/predictor.cpp src/qc.cpp src/convert.cpp s
               src/headroom_stream.cpp src/headroom_budget.cpp src/headroom_playback.cpp)
 target_link_libraries(rudra_video PUBLIC rudra::rudra_infer rudra::rudra_media rudra::rudra_deliver
                       PRIVATE nlohmann_json::nlohmann_json)
+
+if(RUDRA_EXPERIMENTAL_G03)
+  target_compile_definitions(rudra_video PUBLIC RUDRA_EXPERIMENTAL_G03)
+endif()

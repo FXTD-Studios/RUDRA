@@ -1,0 +1,8 @@
+{
+  "registered": "2026-12-15",
+  "scope": "New offline dev candidate following the failed whole-curve selector. Synthetic and real single frames only. No changes to shipped processing.",
+  "picker_sha256": "450a0fee08cecc2a8746ae7870b2925a5bc0a28a678af737b06183436a1f5b20",
+  "measurements_sha256": "afbd43ba09289eb54793e7c08c780003440c18cf785d51ce567b3dcec3404a3c",
+  "change": "Reuse all frozen picker choices. Apply only a luminance ratio in linear RGB. Smoothstep from SDR maximum code 165 to 230. Limit correction to +/-1.5 stops and prevent new excursions past 1000 nits maxRGB. Bit-identical at or below the knee and on fallback. No direct chromaticity changes or added detail. Same reference and coverage as H0.",
+  "pass": "Same picker acceptance gates including >=0.60 original oracle headroom captured, >=0.50 eligible coverage, <0.02 switched eligible samples losing >1 dB at 0 EV, real raw PU21 means nondecreasing at -3,0,+3 and paired mean real highlight colour-only delta E ITP nonincreasing. Require bit identity below knee and on fallback, no new excursions, at least 50 percent of eligible bright pixels actually changed across eligible inputs, and positive lower paired 95 percent confidence bound on error reduction by shot (20k draws, seed 20261215). Log failures regardless. Diagnostic only."
+}

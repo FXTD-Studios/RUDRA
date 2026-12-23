@@ -1,0 +1,10 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Development diagnostic only, no training. FXTD owned pipeline corpus val scenes, separate from H0-H7 titles. Older shoulder research used this corpus. Not fresh product validation. No BM1, reserved footage, thresholds, app or defaults.",
+ "manifest":"G:/datasets/corpora/rudra_fxtd_pipeline_20261017/sdr_hdr_manifest.jsonl",
+ "manifest_sha256":"28ad4a7355677ded72e9c453b13f7ca0410c65794c5dabdf8b6d9167f8fbe97d",
+ "cli_sha256":"3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+ "sample":"All 16 val scenes. Require no scene overlap with non-val. One middle record sorted by frame index per scene. Use step20_realsdr.read canonical video codes at 320 wide with even height, HDR target BT.2020 nits, shared FFV1 source per scene. Keep 4000-nit cases separate from primary 1000-nit analysis.",
+ "curves":["bt1886_shoulder","agx","aces"],
+ "pass":"Preselected H0 transfer hypothesis: AgX improves equally weighted median absolute log error per shot by >=20% over default on pooled ACES 1000-nit val. At least 8 eligible shots with >=50 pixels at 203..1000 nits and all codes <250, paired shot bootstrap lower 95% bound >0 (20000, seed 20261215). Require no loss >0.10 dB in mean raw PU21 at each EV on all 1000-nit scenes, no increase in mean eligible p95 contrast error, hue or colour error. Missing endpoint blocks qualification. Always report support, ACES1 vs ACES2 breakdown, weak coverage and 4000 separately. ACES menu diagnostic only. No picker or default selection."
+}

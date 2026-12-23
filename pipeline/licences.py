@@ -29,6 +29,9 @@ RULES: tuple[tuple[str, tuple[str, ...], str, bool], ...] = (
     # stuttgart_suburbs and matched the HdM rule (23 Sep 2026).
     ("polyhaven_moves", ("rudra_v02", "pairs_moves", "hdri_moves"), "CC0 (rendered from Poly Haven)", True),
     ("polyhaven", ("polyhaven", "poly haven", "poly_haven"), "CC0", True),
+    # 6 Dec 2026: Blender Foundation's open film; the actors keep personality rights (training only, never published).
+    ("tears_of_steel", ("tears_of_steel", "tearsofsteel"),
+     "CC BY 3.0 (Blender Foundation | mango.blender.org); training only, frames never published", True),
     ("hdm", ("stuttgart_hdr", "stuttgart", "hdm-hdr", "hdm_hdr", "hdm-hfr", "hdm_hfr", "/hdm/", "hdm_commercial"),
      "HdM Stuttgart academic licence", False),
     ("netflix_sparks", ("sparks",), "CC BY 4.0 (Netflix Open Content)", True),

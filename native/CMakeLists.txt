@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 # RUDRA native: the layered C++ app described in docs/NATIVE_ARCHITECTURE.md.
 # The dependency rule (a layer links only to layers below it) is enforced by
 # PRIVATE linkage here and by tools/check_layers.py in CI.
-project(RudraNative VERSION 1.3.3 LANGUAGES CXX)   # 1.2.0: the ACES 2 lock (package contract major 3); 1.2.1-1.2.3: first-run feedback; 1.2.4: security review; 1.2.5: 1.2.4 feedback, signed Windows builds; 1.2.6: 1.2.5 feedback, readiness report (QC JSON, ZIP EXR, offline AI fill, Linux package); 1.2.7: multi-role review fixes (clip fill hue and specks, v4.3 region view, QC speck rule, headless defaults); 1.2.8: AI fill in three places (the viewer's AI fill button, Reconstruct > AI generation, Deliver's one checkbox), the fill shown over the start-up wipe; 1.2.9: AI fill v4.3's last window whole (no lamp pumping or horizon step at the end of a shot), About's Licences line not cut off; 1.3.0: AI fill v5 with the thin hold, Output size in Deliver, the QC report's AI fill section, super-whites measured in the Source panel, the AI fill pre-flight; 1.3.1: analytic colour through the Source curve, Source sRGB and BT.1886 shoulder, flicker inside the AI fill in the QC report, the flicker fallback per fill region; 1.3.2: the OFX plug-in for Resolve and Nuke (Help > Install), AI fill in an installed app again (no tools/ import); 1.3.3: 1.3.2 feedback (AI fill manifest shipped, Nuke 13 and universal Mac OFX plug-in, Nuke-style sequences, EXR colourspace, DPX, EXR display window, Check compression measures every clip)
+project(RudraNative VERSION 1.5.0 LANGUAGES CXX)   # 1.2.0: the ACES 2 lock (package contract major 3); 1.2.1-1.2.3: first-run feedback; 1.2.4: security review; 1.2.5: 1.2.4 feedback, signed Windows builds; 1.2.6: 1.2.5 feedback, readiness report (QC JSON, ZIP EXR, offline AI fill, Linux package); 1.2.7: multi-role review fixes (clip fill hue and specks, v4.3 region view, QC speck rule, headless defaults); 1.2.8: AI fill in three places (the viewer's AI fill button, Reconstruct > AI generation, Deliver's one checkbox), the fill shown over the start-up wipe; 1.2.9: AI fill v4.3's last window whole (no lamp pumping or horizon step at the end of a shot), About's Licences line not cut off; 1.3.0: AI fill v5 with the thin hold, Output size in Deliver, the QC report's AI fill section, super-whites measured in the Source panel, the AI fill pre-flight; 1.3.1: analytic colour through the Source curve, Source sRGB and BT.1886 shoulder, flicker inside the AI fill in the QC report, the flicker fallback per fill region; 1.3.2: the OFX plug-in for Resolve and Nuke (Help > Install), AI fill in an installed app again (no tools/ import); 1.3.3: 1.3.2 feedback (AI fill manifest shipped, Nuke 13 and universal Mac OFX plug-in, Nuke-style sequences, EXR colourspace, DPX, EXR display window, Check compression measures every clip); 1.5.0: Auto, the Batch tab, Deliver presets and SDR as graded, clean skies, Keep super-whites finished, AI fill steadier and faster (v5 at 20 steps), the Log panel, the Media panel, the viewer timeline, the playback disk cache
 # The release label after the version: "beta.5" for the fifth public beta,
 # empty for a final release. RUDRA_VERSION_LABEL is what the app shows.
 set(RUDRA_RELEASE "" CACHE STRING "Pre-release tag appended to the version (empty for a release)")
@@ -40,6 +40,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(RUDRA_BUILD_TESTS       "Build the GoogleTest suite"                        ON)
 option(RUDRA_BUILD_CLI         "Build the headless rudra-native CLI"              ON)
 option(RUDRA_BUILD_APP         "Build the Qt application (needs Qt 6)"            OFF)
+option(RUDRA_STUDIO_PREVIEW    "Give the app its own preview name and settings"    OFF)
 option(RUDRA_BUILD_HDR_PROBE   "Build rudra-hdr-probe and rudra-gpu-parity (Qt 6.6+)" OFF)
 option(RUDRA_BUILD_RENDER      "Build the QRhi render library (Qt 6.6+)"          OFF)
 if(RUDRA_BUILD_HDR_PROBE)
@@ -50,6 +51,7 @@ option(RUDRA_WITH_ONNXRUNTIME  "Build the ONNX Runtime inference backend"       
 option(RUDRA_WITH_OCIO         "ACES v2 view through OpenColorIO 2.5.2 (infer/)"   OFF)
 option(RUDRA_WITH_OPENCV       "Still decode in media/ (OpenCV core + imgcodecs)"  OFF)
 option(RUDRA_BUILD_OFX         "Build the OFX plug-in (needs the OpenFX SDK)"       OFF)
+option(RUDRA_BUILD_ADOBE       "Build RUDRA.aex for After Effects and Premiere Pro (needs Adobe's After Effects SDK)" OFF)
 set(ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime package root (include/, lib/)")
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -73,11 +75,17 @@ add_subdirectory(platform)
 add_subdirectory(core)
 add_subdirectory(infer)
 add_subdirectory(media)
+# Qt collects the renderer's runtime dependencies when it finalizes the
+# desktop executable. Both sibling directories need the imported targets.
+if(RUDRA_BUILD_RENDER)
+  find_package(Qt6 6.6 REQUIRED COMPONENTS Gui ShaderTools)
+endif()
 add_subdirectory(render)
 add_subdirectory(deliver)
 add_subdirectory(video)
 add_subdirectory(engine)
 add_subdirectory(ofx)   # roadmap 5.1: the picture always, the plug-in with RUDRA_BUILD_OFX
+add_subdirectory(adobe)   # 1.5: the host layouts always, RUDRA.aex with RUDRA_BUILD_ADOBE
 
 if(RUDRA_BUILD_CLI)
   add_subdirectory(cli)
@@ -93,4 +101,4 @@ if(RUDRA_BUILD_TESTS)
 endif()
 
 message(STATUS "RUDRA native: tests=${RUDRA_BUILD_TESTS} cli=${RUDRA_BUILD_CLI} app=${RUDRA_BUILD_APP} hdr_probe=${RUDRA_BUILD_HDR_PROBE} render=${RUDRA_BUILD_RENDER} "
-               "libtorch=${RUDRA_WITH_LIBTORCH} onnxruntime=${RUDRA_WITH_ONNXRUNTIME} opencv=${RUDRA_WITH_OPENCV} ocio=${RUDRA_WITH_OCIO} ofx=${RUDRA_BUILD_OFX}")
+               "libtorch=${RUDRA_WITH_LIBTORCH} onnxruntime=${RUDRA_WITH_ONNXRUNTIME} opencv=${RUDRA_WITH_OPENCV} ocio=${RUDRA_WITH_OCIO} ofx=${RUDRA_BUILD_OFX} adobe=${RUDRA_BUILD_ADOBE}")

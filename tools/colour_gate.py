@@ -88,6 +88,34 @@ def measure(codes: np.ndarray, master: np.ndarray, primaries: str = "ap1", sourc
     return out
 
 
+
+def measure_pair(codes: np.ndarray, reference: np.ndarray, test: np.ndarray, where: np.ndarray | None = None,
+                 primaries: str = "ap1") -> dict:
+    """The fill's own colour change (1.5, 2 Dec 2026): ``test`` (the filled frame) against ``reference`` (the master),
+    both scene-linear in ``primaries``, per SDR code range, only where ``where`` (H x W, e.g. rudra.generated > 0).
+
+    Same keys as measure(), so summarise() gates it with the same tolerances: "sat_sdr" holds the reference's
+    saturation and "sat_master" the test's; hue is taken where the reference's C/L >= MIN_SDR_SAT."""
+    if not (codes.shape == reference.shape == test.shape):
+        raise ValueError(f"shape mismatch: {codes.shape}, {reference.shape}, {test.shape}")
+    to709 = (lambda x: x.astype(np.float64) @ rgb_to_rgb_matrix(primaries, "rec709").T) if primaries != "rec709" else (lambda x: x)
+    lab_r = oklab(to709(reference)).reshape(-1, 3)
+    lab_t = oklab(to709(test)).reshape(-1, 3)
+    top = (codes.max(-1) * 255.0).reshape(-1)
+    inside = np.ones(top.shape, bool) if where is None else np.asarray(where, bool).reshape(-1)
+    out = {}
+    for name, (lo, hi) in RANGES.items():
+        sel = inside & (top >= lo) & (top < hi) & (lab_r[:, 0] > 1e-4) & (lab_t[:, 0] > 1e-4)
+        cr = np.hypot(lab_r[sel, 1], lab_r[sel, 2]) / lab_r[sel, 0]
+        ct = np.hypot(lab_t[sel, 1], lab_t[sel, 2]) / lab_t[sel, 0]
+        hued = cr >= MIN_SDR_SAT
+        hr = np.arctan2(lab_r[sel, 2], lab_r[sel, 1])[hued]
+        ht = np.arctan2(lab_t[sel, 2], lab_t[sel, 1])[hued]
+        dh = np.degrees(np.abs(np.angle(np.exp(1j * (ht - hr)))))
+        out[name] = {"sat_sdr": cr, "sat_master": ct, "hue_deg": dh}
+    return out
+
+
 def summarise(frames: list[dict]) -> dict:
     """Medians over every measured frame, and the gate."""
     r: dict = {"ranges": {}, "tolerance": {"saturation": SAT_TOLERANCE, "hue_deg": HUE_TOLERANCE_DEG}}
@@ -106,6 +134,38 @@ def summarise(frames: list[dict]) -> dict:
                              "hue_median_deg": round(hue, 2),
                              "hue_p90_deg": round(float(np.percentile(dh, 90)), 2) if dh.size else 0.0,
                              "pass": bool(p)}
+        ok.append(p)
+    r["pass"] = None if not ok else bool(all(ok))
+    return r
+
+
+
+def no_further(codes: np.ndarray, master: np.ndarray, fill: np.ndarray, where: np.ndarray, primaries: str = "ap1",
+               source: str = "bt1886") -> dict:
+    """Gate C of the shot check from 2 Dec 2026 (step11 amendment_2026_12_02_shot_check_b), for one frame: the master
+    and the fill each against the SDR, on the same pixels (inside ``where``). Collect over frames and call
+    summarise_no_further()."""
+    sdr = sdr_light(codes, source)
+    ref = sdr @ rgb_to_rgb_matrix("rec709", primaries).T if primaries != "rec709" else sdr
+    return {"master": measure_pair(codes, ref, master, where, primaries), "fill": measure_pair(codes, ref, fill, where, primaries)}
+
+
+def summarise_no_further(frames: list[dict]) -> dict:
+    """Per range: the fill no further from the SDR than the master, within SAT_TOLERANCE and HUE_TOLERANCE_DEG."""
+    m = summarise([f["master"] for f in frames])
+    f = summarise([f["fill"] for f in frames])
+    r: dict = {"ranges": {}, "tolerance": m["tolerance"], "rule": "inside the mask, the fill no further from the SDR than the master"}
+    ok = []
+    for name in RANGES:
+        a, b = m["ranges"][name], f["ranges"][name]
+        if a.get("pass") is None or b.get("pass") is None:
+            r["ranges"][name] = {"pixels": b["pixels"], "pass": None}
+            continue
+        p = (abs(b["saturation_change"]) <= abs(a["saturation_change"]) + SAT_TOLERANCE
+             and b["hue_median_deg"] <= a["hue_median_deg"] + HUE_TOLERANCE_DEG)
+        r["ranges"][name] = {"pixels": b["pixels"], "pass": bool(p),
+                             "saturation_change": b["saturation_change"], "hue_median_deg": b["hue_median_deg"],
+                             "master_saturation_change": a["saturation_change"], "master_hue_median_deg": a["hue_median_deg"]}
         ok.append(p)
     r["pass"] = None if not ok else bool(all(ok))
     return r

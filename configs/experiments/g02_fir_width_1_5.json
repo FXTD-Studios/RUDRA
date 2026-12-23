@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Development stress screen only. All 17 other clips from g02_shadow_input.jsonl excluding the pilot. Reuse existing shipped masters. Baseline shadow results already known. Unchanged offline FIR.",
+ "pass":"Reproduce all historical band verdicts and p95. Require identical supports and cuts, no new failing band, all measured shadow p95 <=0.10 stop and zero delayed releases. Use g02_fir_local metrics per clip with the same 1000 minimum per endpoint, <=0.01 stop added mean absolute level error and <=0.02 stop added motion p95. Report insufficient endpoints separately, never as a pass. Require full coverage for qualification. Preserve measured failures."
+}

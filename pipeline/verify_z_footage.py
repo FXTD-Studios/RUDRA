@@ -20,7 +20,8 @@ from training.sdr2hdr_dataset import corpus_ev_of
 
 BASE = Path('G:/datasets/corpora/rudra_commercial_review_20261018_v1/primary_fxtd_pipeline.jsonl')
 BASE_HASH = 'e1871a61c180af34e96f74c993e9648ff78a32e3d8c7af352359854e6888aa74'
-OLD_SPLITS = {'seta1':'train', 'lab':'train', 'setc':'val', 'setd':'test'}
+from rudra.fxtd_names import with_aliases as _with_aliases  # FXTD datasets: labels -> real names
+OLD_SPLITS = _with_aliases({'seta1':'train', 'lab':'train', 'setc':'val', 'setd':'test'})
 
 
 def inspect(row):

@@ -1,0 +1,79 @@
+{
+  "name": "step13_light_surface_1_5",
+  "purpose": "RUDRA 1.5 Step 13 (docs/PLAN_1_5.md Part S): lamps glow, white surfaces stay. The near-white areas of the SDR are sorted into light (lamps, the sun, speculars) and surface (paper, walls, shirts), and the 1.5 shoulder (BT.1886 x 2^(2 t^3) above code 165) is steered by that map: light lifted further, surfaces kept nearer the grade's white. Deterministic, CPU, the analytic route only; no pixel is invented.",
+  "registered": "2026-12-02, before any Step 13 study, rule or code",
+  "registered_before_training": true,
+  "status": "closed 5 Dec 2026: FAIL at the val trigger (+0.16 dB, interval -0.33 to +0.66; at least +0.3 dB with the interval above 0 needed); the gate was not run, as registered; not in 1.5, the fixed BT.1886 shoulder stays",
+  "base": "the 1.5 analytic route with the fixed BT.1886 shoulder (core/source_curve.cpp; tools/step10_baselines.analytic(shoulder=True))",
+  "method": {
+    "near_white": "SDR max code >= 230 at the working size (960 wide for the study and the gate)",
+    "map": "per connected near-white area (and smoothed between areas): a class or a continuous score from features the SDR alone gives: size, share clipped (code >= 250), contrast with its surround, the falloff around it, saturation, shape. Rules first.",
+    "steer": "a gain in stops on top of the shoulder, above the knee only, from -1 to +2 stops, feathered in space; over time the area's gain follows its previous value where the area holds still (no flicker)",
+    "model": "only if the rules miss on the validation split (their val gain under +0.3 dB, or their val interval includes 0): a small model on the same features or a low-resolution picture, registered by amendment before it is trained (GPU, an hour or two). The app still runs it on the CPU."
+  },
+  "data": {
+    "development": "the training pairs' train and val splits only: G:/datasets/corpora/rudra_1_5_mix2 polyhaven_stills (train/val), netflix_open Nocturne (train), fxtd_camera (train/val), the camera moves (train/val clips). Labels come from the HDR truth: each near-white pixel's true level against the shoulder's, in stops, after the mid-tone exposure fit (step10_baselines.fit).",
+    "held_out": "configs/compare_set_step10.json: Meridian (gated) and the camera moves test (reported). Never used to choose a rule, a threshold or a model.",
+    "check_shots": "the ten in D:/video and D:/v02/04.mp4, for flicker"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) PU21-PSNR (luminance, step9_baselines.pu_psnr) at -3 EV inside the near-white area of each frozen Meridian frame that has at least 200 such pixels, after the shoulder's mid-tone exposure fit (one fit for both: the steering leaves the mid-tones alone): the steered result minus the shoulder, mean over frames, 95 % interval by bootstrap over shots (20,000 draws, seed 20261202) above 0; (2) surfaces: on near-white pixels whose truth is at most 1 stop over the SDR white's level (k x 203 nits), the median |log2 error| per frame no more than 0.05 stop worse than the shoulder's (the same bootstrap's upper end under 0.05); (3) below code 165 (max of R, G, B) every pixel equal to the shoulder's; (4) flicker: on each check shot, the analytic master without AI fill keeps T p95 at or under 0.10 EV (shot_gates.py's T)",
+    "reported": "the moves test the same way; PU21 at 0 and +3 EV; the median level against the truth for light and surface pixels; time per frame",
+    "fallback": "if the gate fails, 1.5 keeps the fixed shoulder"
+  },
+  "after_pass": "the steering in core (Source: BT.1886 shoulder and Auto), the app, OFX and the CLI; release notes and user guide",
+  "compute": "CPU; the GPU only for a model registered by amendment",
+  "study_2026_12_04": {
+    "data": "reports/step13/regions.jsonl and frames.jsonl (tools/step13_study.py collect, 2 Dec 2026): 750 development pairs (train and val; 44 skipped), 43,194 near-white areas, 30.2 M pixels; Meridian and the moves test never read",
+    "target": "each area's truth over the 1.5 shoulder after the mid-tone fit, median in stops",
+    "spread": "all areas: median -0.16, pixel-weighted +0.31, p10 -1.46, p90 +0.97. By the curve that made the SDR (not known at run time): bt2390 +1.41, camera_log +0.68, reinhard +0.70, hable +0.25, mix:v2 +0.40, clip -0.25, agx -0.16, aces2 -0.35, aces1 -1.01 (pixel-weighted)",
+    "features": "size, share clipped, contrast with the surround, falloff, saturation, mean code, fill of the bounding box, touching the border (as the registration's method.map)",
+    "rules_on_val": "pixel-weighted mean |error| in stops on the val areas (polyhaven, fxtd, moves): no steer 0.784; the best constant from train (+0.37) 0.759; a linear rule on the features, fitted on train 0.761 (MSE 1.035 -> 1.054, worse). Within a frame (each area against its frame's mean), no steer 0.157, the rule 0.206 (worse); correlation of the rule with the truth on val 0.01; the strongest single feature, the area's size, correlates 0.13 (val) / 0.17 (train)",
+    "finding": "what an area's truth is over the shoulder is set mostly by the curve that made the SDR (the same finding as Step 16: the curve cannot be told from the picture's statistics); between areas of one frame the SDR's own features say almost nothing about light against surface. The rules miss the registration's trigger (val gain under +0.3 dB) by a wide margin: measured in stops, a constant beats every rule tried",
+    "next": "by method.model: a small model on a low-resolution picture around each area, registered by amendment before training (GPU, an hour or two), or the step closed with the fixed shoulder (fallback). Ahmed decides",
+    "pu21_note": "the trigger is written in PU21 dB on val; the study's numbers are stops on areas (the collect pass kept no images). A PU21 val pass needs the images read again (tools/step13_study.py, a scoring command added with the model)"
+  },
+  "amendment_2026_12_04_model": {
+    "registered_before": "any Step 13 model was built or trained (Ahmed chose the small model on 4 Dec 2026 after study_2026_12_04)",
+    "code": "tools/step13_model.py (export, train, val, gate, flicker, report), tests/test_step13_model.py, tmp/STEP13.ps1",
+    "inputs": "per near-white area (SDR max code >= 230, at least 4 px, 960 wide): a 48 x 48 picture of the square around it (3 times its size, at least 48 px, at most the frame) with 5 channels (R, G, B codes, the area's own mask, the near-white mask) and the 8 features of the study (log10 share of the frame, share clipped, contrast with the surround, falloff, saturation, mean code, bounding-box fill, touches the border)",
+    "model": "a CNN of 3 stride-2 convolutions (16, 32, 48 channels), global average, then 2 linear layers with the features: about 30 k weights, so the app can run it on the CPU; output squashed to -1 .. +2 stops, 0 = the shoulder as it is",
+    "target_and_loss": "each area's truth over the 1.5 shoulder after the mid-tone fit, median in stops, clipped to -1 .. +2; mean squared error weighted by the square root of the area's pixels",
+    "data": "the development pairs only (tools/step13_study.py rows_of: train and val splits, Meridian and the moves test never read): up to 300 train and 100 val pairs per source (polyhaven, nocturne train only, fxtd, moves), the order fixed by a hash of the id; exported to G:/rudra_training/step13_1_5/areas",
+    "training": "AdamW lr 2e-3, weight decay 1e-4, batch 256 areas, seed 20261204, at most 90 minutes or 200,000 steps on the GPU; the checkpoint with the lowest val loss (checked every 500 steps) is the candidate; nothing else is chosen on val",
+    "application": "the gain map: each area's gain, feathered (Gaussian sigma 4 px at 960 wide), faded in from code 165 to 230 (smoothstep of max(R, G, B)), so below code 165 the master is the shoulder's bit for bit; master = shoulder x 2^gain; over time, where no channel moves more than 2 codes since the frame before, the gain is 0.8 x the previous + 0.2 x the new",
+    "val_trigger": "the registration's: on the val pairs, PU21-PSNR at -3 EV inside the near-white area (frames with at least 200 such pixels; one mid-tone fit for both), steered minus shoulder, mean over frames, 95 % interval by bootstrap over scenes (20,000 draws, seed 20261204): at least +0.3 dB with the interval above 0. If it misses, the gate is not run and the step closes with the fixed shoulder",
+    "gate": "unchanged from success_criteria.gate, parts (1) to (4); the check shots for part (4) are the ten frozen in step10 (sha256) plus D:/v02/04.mp4, at 960 wide, the analytic master without AI fill",
+    "after_pass": "as registered: the steering in core (the network exported for the CPU), the app, OFX and the CLI"
+  },
+  "result_2026_12_05": {
+    "run": "tmp/STEP13.ps1 -Phase night, started 5 Dec 2026 03:17 Cairo (code and amendment unchanged since 4 Dec 11:52 UTC); log reports/step13_night_2026-12-05_0317.txt; result reports/step13/val.json",
+    "export": "1,200 train pairs and 288 val pairs, 8 shards each, all finished; 65,377 train areas and 19,084 val areas",
+    "training": {
+      "steps": "200,000 (the step limit) in 25 minutes on the GPU",
+      "val_loss_no_steer": 0.7055,
+      "candidate": "lowest val loss 0.6694 at step 1,000 (runs/step13_model/best.pt), as registered",
+      "curve": "val loss was under no steer only at steps 500 to 2,500 (4 of 400 checks); it then rose to about 1.0 at step 200,000 while train loss fell to about 0.1: the model fits the train areas and what it learns does not carry over to val"
+    },
+    "val_trigger": {
+      "frames": 173,
+      "scenes": 90,
+      "gain_pu21_-3ev_db": 0.1621,
+      "ci95": [
+        -0.3346,
+        0.6613
+      ],
+      "limit": "at least +0.3 dB with the interval above 0",
+      "verdict": "FAIL",
+      "by_source_db": {
+        "fxtd": 0.2876,
+        "moves": 0.148,
+        "polyhaven": -0.0043
+      }
+    },
+    "gate": "not run, as registered (amendment_2026_12_04_model.val_trigger); Meridian and the moves test were not read",
+    "export_warning": "every val export shard warned 'overflow encountered in cast' at tools/step13_model.py line 253: the val truth is stored as float16, so truth above 65,504 nits (sun pixels in the renders) became inf. The scorer multiplies by 2^-3 and PU21 clips at 10,000 nits, so only truth between 65,504 and 80,000 nits moves (to the PU21 ceiling); both arms are scored against the same stored truth. The verdict does not rest on it. Train export stores no truth and has no warning",
+    "reading": "the same as study_2026_12_04: how far a near-white area sits above the shoulder is set mostly by the curve that made the SDR, which neither the area's features nor a small picture around it reveals",
+    "decision": "closed with the fixed BT.1886 shoulder (fallback); nothing goes into core, the app, OFX or the CLI; the candidate stays on disk only (runs/step13_model/best.pt, not shipped). Release notes 'What is not in 1.5' and docs/PLAN_1_5.md updated"
+  }
+}

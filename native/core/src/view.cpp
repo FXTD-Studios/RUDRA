@@ -99,8 +99,52 @@ std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> ta
     return out;
 }
 
+std::vector<float> sdr_graded_light_rgba(const SdrImage* sdr, float white_nits) {
+    if (!sdr) return {};
+    const PlanarBuffer& c = sdr->buffer();
+    const std::size_t n = c.plane_size();
+    std::vector<float> out(n * 4);
+    const float white = white_nits / kPeak;   // network units of the white (100 nits as graded, 203 placed)
+    for (std::size_t i = 0; i < n; ++i) {
+        int flags = 0;
+        float mx = 0.0f;
+        for (int k = 0; k < 3; ++k) {
+            const float v = c.plane(k)[i];
+            out[i * 4 + std::size_t(k)] = std::pow(std::clamp(v, 0.0f, 1.0f), 2.4f) * white;
+            if (v >= kSdrClipCode) flags |= (1 << k);
+            mx = std::max(mx, v);
+        }
+        if (mx <= kSdrCrushCode) flags |= kFlagCrush;
+        out[i * 4 + 3] = float(flags);
+    }
+    return out;
+}
+
+// Match display.frag's strict pixel-centre comparison, including odd widths.
+int wipe_column(int width, double wipe) {
+    int x = 0;
+    while (x < width && (float(x) + 0.5f) / float(width) < float(wipe)) ++x;
+    return x;
+}
+
 std::vector<float> view_sdr_light(const SdrImage* sdr, const ViewParams& p) {
     if (!sdr) return {};
+    if (!p.mixed_sdr())
+        return p.sdr_as_graded ? sdr_graded_light_rgba(sdr, p.sdr_graded_nits)
+                               : sdr_reading_light(sdr, p, SdrReading::Curve);
+    auto left = sdr_reading_light(sdr, p, p.sdr_readings[0]);
+    const auto right = sdr_reading_light(sdr, p, p.sdr_readings[1]);
+    const int stride = sdr->width() * 4;
+    const int split = wipe_column(sdr->width(), p.wipe) * 4;
+    for (std::size_t i = 0; i < left.size(); i += stride)
+        std::copy_n(right.data() + i + split, stride - split, left.data() + i + split);
+    return left;
+}
+
+std::vector<float> sdr_reading_light(const SdrImage* sdr, const ViewParams& p, SdrReading reading) {
+    if (!sdr) return {};
+    if (reading != SdrReading::Curve)
+        return sdr_graded_light_rgba(sdr, reading == SdrReading::Placed203 ? kSdrPlacedNits : kSdrGradedNits);
     if (p.original && p.original->cpu) return sdr_light_through(*sdr, *p.original, p.source);
     return sdr_light_rgba(sdr, p.anchor_knots);
 }

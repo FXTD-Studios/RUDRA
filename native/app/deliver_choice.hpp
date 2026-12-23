@@ -7,7 +7,7 @@
 //             reconstruction (Master EXR and the movie exports, as before).
 //   output    "still" (the frame on screen), "sequence" (every loaded frame,
 //             one file each) or "movie" (one MOV).
-//   image     a still or a sequence: "exr32", "exr16" or "dpx10".
+//   image     a still or a sequence: "exr32", "exr16" "dpx10", "dpx12", "dpx16" or "tiff16".
 //   gamut     an EXR: "ap0" (ACES 2065-1) or "acescg" (AP1); the analytic
 //             source's other choice is "linear" (Rec.2020 scene linear).
 //   encoding  a DPX or a movie: "logc4", "acescct", "pq" (at pq_peak), "hlg" or "sdr"
@@ -24,6 +24,9 @@
 
 #include <QJsonObject>
 #include <QString>
+
+#include <utility>
+#include <vector>
 
 #include "genfill_job.hpp"
 
@@ -53,13 +56,40 @@ struct DeliverChoice {
     // "rle", "piz", "pxr24", "b44", "b44a", "dwaa", "dwab"), on both routes and for ACES 2065-1 too, which is then
     // no longer the SMPTE ST 2065-4 container (uncompressed) and says so in its header.
     QString exr_compression = "zip";
+    bool dpx() const { return image == "dpx10" || image == "dpx12" || image == "dpx16"; }
+    bool encoded_image() const { return dpx() || image == "tiff16"; }
+    bool supports_movie12() const { return codec == "prores4444xq" || dnx(); }
+    bool dnx() const { return codec == "dnxhr_hqx" || codec == "dnxhr_444"; }
+    QString image_label() const {
+        return dpx() ? QStringLiteral("DPX %1-bit").arg(image.right(2)) : QStringLiteral("TIFF 16-bit");
+    }
     bool operator==(const DeliverChoice&) const = default;
 };
 
 // What the analytic source can write, for a shot that is a movie, a folder of
 // frames or a still: the choice moved to the nearest one it can (EXR 32-bit,
 // a 16-bit movie in PQ, a folder's movie in PQ). The learned source takes all.
+bool movie12_available();
 DeliverChoice deliver_fit(DeliverChoice c, bool aces_source, bool shot_movie, bool shot_folder);
+
+// 1.5 Step 18 (2 Dec 2026): Deliver presets per screen (configs/experiments/step18_show_at_best_1_5.json). A preset
+// only sets the tab's own choices; deliver_fit then moves what the route and the shot cannot write to the nearest
+// they can (the analytic route writes PQ for HLG, and a 32-bit EXR).
+//   hdr_tv_1000    HDR TV at 1,000 nits (HDR10): movie (still for a still), PQ at 1,000 nits, 10-bit, HEVC HDR10
+//                  (the learned route; ProRes 422 HQ on the analytic one)
+//   phone_web_hlg  iPhone and YouTube (HLG): movie (still for a still), HLG, 10-bit, ProRes 422 HQ
+//   aces_master    the ACES master for the colourist: sequence (still for a still), OpenEXR half, ACES 2065-1, no
+//                  compression (SMPTE ST 2065-4)
+struct DeliverPreset {
+    QString id, label, tip;
+};
+const std::vector<DeliverPreset>& deliver_presets();
+// The set_deliver() keys and values a preset sets, in order ({} for an id that is not a preset).
+std::vector<std::pair<QString, QString>> deliver_preset_fields(const QString& id, bool shot_movie, bool shot_folder);
+// The choice with a preset's fields set, then deliver_fit: what the tab writes. An unknown id: deliver_fit alone.
+DeliverChoice deliver_with_preset(DeliverChoice c, const QString& id, bool aces_source, bool shot_movie, bool shot_folder);
+// The first preset the choice already is (setting it changes nothing after deliver_fit), or "custom".
+QString deliver_preset_of(const DeliverChoice& c, bool aces_source, bool shot_movie, bool shot_folder);
 
 // Whether this choice can have the AI fill: the learned source's EXR (still or sequence) or
 // movie (6 Nov 2026), or the analytic EXR in ACES 2065-1.

@@ -68,6 +68,7 @@
 #include "video.hpp"
 #endif
 #include "deliver.hpp"
+#include "qa.hpp"
 #ifdef RUDRA_HAVE_ACES_V2
 #include "aces_v2_cmd.hpp"
 #include "aces_v2_serve.hpp"
@@ -317,7 +318,8 @@ Result<std::unique_ptr<InferenceBackend>> backend_for(const ModelManifest& m, co
 }
 
 int cmd_master(const fs::path& pkg, const fs::path& image, const fs::path& out, const std::string& runtime,
-               Device device, const std::string& params) {
+               Device device, const std::string& params, bool qa_report) {
+    if (qa_report && !qa_paths_available(out)) return 2;
     if (pkg == "analytic") {   // RUDRA 1.1: no package, no model; the app's default reconstruction
         auto q = master_request_from_json(params.empty() ? "{}" : params);
         if (!q) return fail(q.error());
@@ -326,7 +328,7 @@ int cmd_master(const fs::path& pkg, const fs::path& image, const fs::path& out, 
         std::printf("%s  %dx%d, %d-bit source, MaxCLL %d, MaxFALL %d, peak %.1f nits (analytic)\n  sidecar %s\n",
                     r->exr.string().c_str(), r->width, r->height, r->source_bits, r->maxcll, r->maxfall, r->peak_nits,
                     r->sidecar.string().c_str());
-        return 0;
+        return qa_report ? qa_saved_master(r->exr, q->container) : 0;
     }
     auto m = read_manifest(pkg);
     if (!m) return fail(m.error());
@@ -340,7 +342,7 @@ int cmd_master(const fs::path& pkg, const fs::path& image, const fs::path& out, 
     std::printf("%s  %dx%d, %d-bit source, MaxCLL %d, MaxFALL %d, peak %.1f nits\n  sidecar %s\n",
                 r->exr.string().c_str(), r->width, r->height, r->source_bits, r->maxcll, r->maxfall, r->peak_nits,
                 r->sidecar.string().c_str());
-    return 0;
+    return qa_report ? qa_saved_master(r->exr, q->container) : 0;
 }
 
 int half_ulp(std::uint16_t a, std::uint16_t b) {
@@ -698,16 +700,20 @@ void usage() {
                  "       rudra-native bench <package> [--runtime ...] [--device ...] [--precision fp32|fp16] [--size WxH[,WxH]] [--iters N]\n"
                  "                          [--json FILE] [--budget FILE --machine LABEL]\n"
                  "       rudra-native aces-v2 <aces-v2-package> <image|folder> --out <dir> [--runtime libtorch|onnxruntime] [--device cpu|cuda|directml] [--ocio-threads N] [--no-smoothing] [--luminance-guard|--no-luminance-guard]\n"
-                 "       rudra-native master <package|analytic> <image> --out <file.exr> [--runtime ...] [--device ...] [--params JSON]\n"
+                 "       rudra-native master <package|analytic> <image> --out <file.exr> [--runtime ...] [--device ...] [--params JSON] [--qa-report on|off]\n"
                  "       rudra-native master-check <package> <golden-dir> [--runtime ...] [--device ...]\n"
                  "       rudra-native master-compare <package> <workflow-report.json> [--runtime ...] [--device ...]\n"
-                 "       rudra-native video <package> <input> --output <file> [rudra/video.py options] [--grade FILE] [--shots FILE]\n"
+                 "       rudra-native video <package> <input> --output <file> [rudra/video.py options] [--grade FILE] [--shots FILE] [--bright-hold off|on|adaptive]\n"
+                 "                          [--hevc-quality qp1]  experimental high bitrate HDR10/HLG, replaces --crf and --preset\n"
                  "                          [--runtime ...] [--device ...]\n"
                  "       rudra-native conform <movie> (--edl FILE | --fcpxml FILE | --detect) --output <shots.json> [--base FILE]\n"
                  "                            [--record-start TC] [--fps RATE] [--threshold X] [--key-each-shot]\n"
                  "       rudra-native batch run <queue.json> [--retry-failed] [--package DIR] [--runtime ...] [--device ...]\n"
                  "       rudra-native batch status <queue.json>\n"
-                 "       rudra-native deliver <frames> --output <stem> [--target hdr10|hlg|prores422hq|prores4444|ffv1rgb16|rgb16mov] [--fps N]\n"
+                 "       rudra-native qa <EXR folder> --primaries SPACE --unit-nits N --referred scene|display [--out DIR]\n"
+                 "       rudra-native deliver <frames> --output <stem> [--target hdr10|hlg|prores422hq|prores4444|ffv1rgb16|rgb16mov] [--fps N] [--qa-report on|off]\n"
+                 "                            [--strict-colour --source-space rec709|rec2020|p3d65 --nits-scale N]\n"
+                 "                            [--hevc-quality qp4]  experimental high bitrate, HDR10/HLG only\n"
                  "                            [--peak-nits N] [--min-nits N] [--source-space rec709|rec2020|p3d65] [--nits-scale N] [--no-verify-tags]\n"
                  "       rudra-native correction-log open <dir> --by NAME --terms VERSION --source-id ID --rights owner|licensed|unknown\n"
                  "                                   [--at ISO] [--scope TEXT] [--note TEXT]\n"
@@ -719,7 +725,8 @@ void usage() {
                  "       rudra-native bench-scopes [--iters N]\n"
                  "       rudra-native bench-clip-fill <bench> [--corpus-ev EV] [--tree NAME] [--glow K] [--force]\n"
                  "  any command: [--mastering-display p3d65|rec2020] (an HDR10 movie's mastering display; p3d65, as the app)\n"
-                 "  master: \"source_curve\" defaults to bt1886 and a JPEG gets \"lossy_source\", as in the app\n");
+                 "  master: \"source_curve\" defaults to bt1886 and a JPEG gets \"lossy_source\", as in the app\n"
+                 "  master, video: an 8-bit source is cleaned of banding on the analytic route (\"clean_skies\": false turns it off)\n");
 }
 
 }  // namespace
@@ -729,6 +736,7 @@ int main(int argc, char** argv) {
     // RUDRA_FFMPEG_DIR=path keeps the user's.
     rudra::use_bundled_tools(rudra::executable_dir());
     std::vector<std::string> args(argv + 1, argv + argc);
+    if (!args.empty() && args.front() == "qa") return cmd_qa({args.begin() + 1, args.end()});
     // 1.2.7 (multi-role review of 1.2.6): an HDR10 movie's mastering display is P3-D65, as the app writes
     // it (Deliver > mastering display); --mastering-display rec2020 anywhere on the line for the old one.
     // The engine's own default stays BT.2020, the Python reference's, for the parity tests.
@@ -747,7 +755,8 @@ int main(int argc, char** argv) {
     }
     if (args.empty()) { usage(); return 64; }
     if (args[0] == "version") {
-        std::printf("rudra-native 0.1.0 (model contract %d.x)\n", kSupportedContractMajor);
+        // RC1 (19 Dec 2026): the release's version, as RUDRA.exe and the version resource give it (it said 0.1.0).
+        std::printf("rudra-native %s (model contract %d.x)\n", RUDRA_VERSION_LABEL, kSupportedContractMajor);
         return 0;
     }
     if (args[0] == "ffmpeg-check") return cmd_ffmpeg_check(std::vector<std::string>(args.begin() + 1, args.end()));
@@ -791,11 +800,15 @@ int main(int argc, char** argv) {
     if (args[0] == "master" || args[0] == "master-check" || args[0] == "master-compare") {
         if (args.size() < 3) { usage(); return 64; }
         std::string runtime = "auto", device = "cpu", out, params;
+        bool qa_report = false;
+        if ((args.size()-3) % 2) { usage(); return 64; }
         for (std::size_t i = 3; i + 1 < args.size(); i += 2) {
             if (args[i] == "--runtime") runtime = args[i + 1];
             else if (args[i] == "--device") device = args[i + 1];
             else if (args[i] == "--out") out = args[i + 1];
             else if (args[i] == "--params") params = args[i + 1];
+            else if (args[0] == "master" && args[i] == "--qa-report" &&
+                     (args[i+1] == "on" || args[i+1] == "off")) qa_report = args[i+1] == "on";
             else { usage(); return 64; }
         }
         auto d = parse_device(device);
@@ -806,7 +819,7 @@ int main(int argc, char** argv) {
         std::vector<std::string> notes;   // 1.2.7: the app's Source curve and lossy-source defaults
         params = with_app_defaults(params, args[2], false, &notes);
         for (const auto& n : notes) std::fprintf(stderr, "note: %s\n", n.c_str());
-        return cmd_master(pkg, args[2], out, runtime, *d, params);
+        return cmd_master(pkg, args[2], out, runtime, *d, params, qa_report);
     }
 #endif
     if (args[0] == "bench") {

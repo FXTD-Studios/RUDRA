@@ -27,6 +27,7 @@ FrameEngine::~FrameEngine() {
 void FrameEngine::set_sequence(int count) {
     std::lock_guard lk(mu_);
     generation_.bump();
+    ++sequence_;
     stats_.cancelled += queue_.size();
     queue_.clear();
     cache_.clear();
@@ -153,6 +154,7 @@ Generation::value_type FrameEngine::show(int index) {
         // wrapping; further while playing. Not twice.
         const int ahead = playing_ ? std::max(opt_.play_ahead, opt_.read_ahead) : opt_.read_ahead;
         for (int k = 1; k <= ahead && k < count_; ++k) {
+            if (!opt_.wrap_read_ahead && k >= count_ - index) break;
             const int i = (index + k) % count_;
             if (cache_.count(i)) continue;
             if (std::any_of(queue_.begin(), queue_.end(), [&](const Job& j) { return j.index == i; })) continue;
@@ -187,6 +189,7 @@ void FrameEngine::deliver(const ReadyFrame& f) {
 void FrameEngine::run() {
     for (;;) {
         Job job;
+        unsigned long long sequence;
         {
             std::unique_lock lk(mu_);
             cv_.wait(lk, [&] { return stop_ || !queue_.empty(); });
@@ -195,6 +198,7 @@ void FrameEngine::run() {
             auto it = std::find_if(queue_.begin(), queue_.end(), [](const Job& j) { return j.priority == Priority::Interactive; });
             if (it == queue_.end()) it = queue_.begin();
             job = *it;
+            sequence = sequence_;
             queue_.erase(it);
             if (!wanted(job)) {
                 ++stats_.cancelled;
@@ -230,7 +234,11 @@ void FrameEngine::run() {
             bool still = true;
             {
                 std::lock_guard lk(mu_);
-                still = job.priority == Priority::Interactive || wanted(job);
+                // A playback tick can promote the very frame being decoded.
+                // A sequential movie feeder has already consumed it. Cache it
+                // for the queued interactive request, which has the new generation.
+                still = sequence == sequence_ && (job.priority == Priority::Interactive || wanted(job) ||
+                                                   (playing_ && job.index == wanted_));
                 if (!still) ++stats_.cancelled;
             }
             if (!still) continue;
@@ -246,6 +254,10 @@ void FrameEngine::run() {
         bool asked = job.priority == Priority::Interactive;
         {
             std::lock_guard lk(mu_);
+            if (sequence != sequence_) {
+                ++stats_.cancelled;
+                continue;
+            }
             if (f->error) ++stats_.errors;
             else {
                 ++stats_.inferred;

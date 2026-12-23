@@ -114,9 +114,23 @@ void MainWindow::sync_aces_trims() {
                               ? QStringLiteral("Locked to the monitor: %1 nits, as the deliverable is").arg(aces_monitor_ == "sdr100" ? 100 : 1000)
                               : base);
     }
+    if (studio_preview_) {
+        // Keep Luminance Range and the scene peak available on the learned route.
+        mode_seg_->setVisible(!routed && workspace_ != "simple");
+        exposure_->parentWidget()->setVisible(!routed);
+        strength_->parentWidget()->setVisible(!routed);
+        peak_->parentWidget()->setVisible(!routed || aces_monitor_ == "scene");
+        if (auto* fold = findChild<QPushButton*>("recMore")) {
+            fold->setVisible(!routed);
+            if (auto* more = findChild<QWidget*>("recMoreBox"))
+                more->setVisible(!routed && fold->isChecked());
+        }
+        if (picture_only_)
+            if (auto* curve = findChild<QWidget*>("sourceCurveRow")) curve->setVisible(!routed);
+    }
     if (parade_ && !routed) parade_->clear();   // the parade is the learned frame's
     for (const char* id : {"routeNoteRec", "routeNoteGrade"})
-        if (auto* n = findChild<QLabel*>(id)) n->setVisible(routed);
+        if (auto* n = findChild<QLabel*>(id)) n->setVisible(routed && !(studio_preview_ && n->objectName() == "routeNoteRec"));
     // 1.2.6: Region EV (the old Grade tab) grades the analytic route only: shown there only.
     if (auto* f = findChild<QPushButton*>("recRegionEv")) {
         f->setVisible(!routed);
@@ -124,11 +138,8 @@ void MainWindow::sync_aces_trims() {
     }
     if (auto* n = dynamic_cast<NoteLabel*>(findChild<QLabel*>("acesCurveNote"))) {
         const bool steer = routed && aces_curve_mismatch();
-        // 14 Nov 2026: two lines here, the whole note in the tooltip (it was ten lines above the trims),
-        // as the Deliver column's since 12 Nov.
         const auto label = source_curve_label(session_.source_curve());
-        const QString brief = QStringLiteral("The source's curve is %1, not ACES: bright areas may come back too bright. "
-                                             "Deliver > Source > Analytic is the route for it (hover for more).")
+        const QString brief = tr("%1  ·  Analytic recommended")
                                   .arg(QString::fromUtf8(label.data(), int(label.size())));
         if (steer && n->text() != brief) n->setText(brief);
         if (steer) n->setToolTip(aces_curve_note());
@@ -316,14 +327,24 @@ void MainWindow::render_file_edited() {
     }
     // The extension picks the file type, as the Write's file type follows its name.
     const DeliverChoice c = deliver_effective();
-    if (p.ext == "dpx" && c.image != "dpx10" && deliver_aces()) {
+    if ((p.ext == "tif" || p.ext == "tiff") && deliver_aces()) {
         if (c.output == "movie") set_deliver("output", "sequence");
-        set_deliver("image", "dpx10");
-    } else if (p.ext == "exr" && (c.image == "dpx10" || c.output == "movie")) {
-        if (c.output == "movie") set_deliver("output", "sequence");
-        if (c.image == "dpx10") set_deliver("image", "exr32");
-    } else if (p.ext == "mov" && c.output != "movie") {
+        set_deliver("image", "tiff16");
+    } else if (p.ext == "mxf" && deliver_aces()) {
         set_deliver("output", "movie");
+        // Renaming an MXF must not lower the selected DNxHR precision.
+        if (c.bits == 16) set_deliver("bits", "10");
+        if (!c.dnx()) set_deliver("codec", "dnxhr_hqx");
+    } else if (p.ext == "dpx" && deliver_aces()) {
+        if (c.output == "movie") set_deliver("output", "sequence");
+        if (!c.dpx()) set_deliver("image", "dpx10");
+    } else if (p.ext == "exr" && (c.encoded_image() || c.output == "movie")) {
+        if (c.output == "movie") set_deliver("output", "sequence");
+        if (c.encoded_image()) set_deliver("image", "exr32");
+    } else if (p.ext == "mov") {
+        if (c.output != "movie") set_deliver("output", "movie");
+        if (deliver_aces() && c.bits != 16 && (c.dnx() || c.codec == "hevc10"))
+            set_deliver("codec", c.bits == 12 ? "prores4444xq" : "prores422hq");
     }
     sync_render_file();   // the path as it will be written (folder, name, padding, the type's extension)
     sync_deliver();
@@ -337,6 +358,9 @@ void MainWindow::browse_render_file() {
     const RenderPath now = parse_render_path(file->text());
     QString start = now.dir.isEmpty() ? QString() : QDir(now.dir).filePath(now.name + "." + ext);
     const QString filter = ext == "mov"   ? QStringLiteral("QuickTime (*.mov)")
+                           : ext == "mxf" ? QStringLiteral("MXF (*.mxf)")
+                           : ext == "tif" ? QStringLiteral("TIFF (*.tif *.tiff)")
+                           : ext == "mp4" ? QStringLiteral("MP4 (*.mp4)")
                            : ext == "dpx" ? QStringLiteral("DPX (*.dpx)")
                                           : QStringLiteral("OpenEXR (*.exr)");
     const QString picked = QFileDialog::getSaveFileName(this, QStringLiteral("Render to"), start, filter, nullptr,

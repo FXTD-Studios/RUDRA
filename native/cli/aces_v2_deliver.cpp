@@ -167,7 +167,7 @@ Result<void> aces_prepare_out(const AcesDeliverOptions& o, const fs::path& out, 
             if (auto r = taken(out / (stem + ".exr")); !r) return r;
         if (o.writes_exr() && o.exr_gamut == "ap0")
             if (auto r = taken(aces_mask_file(out / (stem + ".exr"))); !r) return r;
-        if (o.copies.encoded() && o.copies.dpx10)
+        if (o.copies.encoded() && o.copies.dpx_bits)
             if (auto r = taken(out / (stem + ".dpx")); !r) return r;
         if (o.copies.encoded() && o.copies.tiff16)
             if (auto r = taken(out / (stem + ".tif")); !r) return r;

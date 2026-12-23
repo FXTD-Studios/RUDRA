@@ -110,6 +110,8 @@ def load_jobs(path):
         raise ValueError('Queue requires version 1 and a nonempty jobs list')
     parser = argparse.ArgumentParser(exit_on_error=False)
     video.add_arguments(parser)
+    native_parser = argparse.ArgumentParser(exit_on_error=False)
+    video.add_arguments(native_parser, native_grade=True)
     jobs = []
     for job in spec['jobs']:
         options = dict(spec.get('defaults', {}))
@@ -123,7 +125,7 @@ def load_jobs(path):
         for key, value in options.items():
             tokens.extend(['--' + key.replace('_', '-'), str(value)])
         try:
-            args = parser.parse_args(tokens)
+            args = (native_parser if grade else parser).parse_args(tokens)
         except (SystemExit, argparse.ArgumentError) as exc:
             raise ValueError('Invalid video options in queue') from exc
         for key in ('input', 'output', 'checkpoint', 'work_dir'):

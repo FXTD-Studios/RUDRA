@@ -1,0 +1,181 @@
+{
+ "what": "G02 shadow band: diagnose and qualify a fix on 48-frame development camera moves, never on BM1's test or competitor clips",
+ "registered": "2026-12-19T19:30+02:00",
+ "decision": "Ahmed, 19 Dec 2026: fix the picture blockers for 1.5; keep the clipped band as a documented limit; real-footage stability (G04) released as not verified",
+ "why_a_new_panel": "The 9 test FAILs are a tail of 48-frame ambientCG moves. The 9-frame mix2 val clips cannot show it: tools/t3/diagnose.py measured master shadow p95 on 8 of 20 val clips, median 0.025, none over 0.10. The 18-clip G02 selection is spent (it chose the pilot).",
+ "panel": {
+  "source": "G:/datasets/sources/polyhaven_skies_4k (Poly Haven, CC0, 4K): a different library from BM1's ambientCG test scenes; BM1's fresh screen compared every test panorama with every panorama under folders named polyhaven at the 0.98 signature threshold",
+  "pick": "tools/t3/g02_dev48.py pick: panoramas with ground (no *_puresky), ranked by sha256('g02-dev48-20261219' + stem), the lowest 48",
+  "render": "pipeline/render_hdri_moves.py as configs/benchmark_hdr_v1/fresh_render.json (2 clips per panorama, 48 frames, 1280x720, hfov 75, max upscale 2, mix2 SDR, no exposure drift or jitter), seed 20261219",
+  "inputs": "8-bit 4:2:0 FFV1, BT.709 tags, at 24, 30 and 60 fps (B0 v2's input format)",
+  "cli": "rudra-native video - --format ffv1rgb16 --grade configs/b0_grade_1_5.json --input-transfer rec709 --input-primaries rec709 (B0 master's command), from the RC1 tree",
+  "smoke": "two panoramas outside the pick (clarens_night_01, aarfontein_dusk) were used only to make the tools run; they are not in the panel"
+ },
+ "phase_a_diagnosis": "Render every clip shipped at 24 fps and score with B0 master's scorer. For every clip whose shadow band FAILs, and as many passing clips with shadow support, render each variant switching one part: shadow_filter on, clean_skies off, static hold off. This names the cause; nothing is chosen from the test set.",
+ "candidate_rule": "A candidate is fixed in a dated amendment to this file before phase B runs. It may use only what the renderer sees (the SDR codes, its own output, cuts); no truth, no per-clip setting, no shot names.",
+ "phase_b_pass": {
+  "flicker": "every panel render at 24, 30 and 60 fps: shadow band not FAIL where measured; no band FAILs that passed shipped; the shadow band's measured pairs within 1% of shipped (support kept)",
+  "picture": "panel mean PU21 at -3 and +3 EV no more than 0.10 dB below shipped; per clip no more than 0.5 dB below",
+  "local": "per render with at least 1000 samples: shadow mean absolute log2 error against the truth at most +0.01 stop over shipped; shadow motion p95 (error change where the truth moves over 0.10 stop) at most +0.02 stop over shipped",
+  "lag": "tools/t3/fir_lag.py's 18 synthetic controls: at most 2 frames extra settling",
+  "cuts": "scene cuts identical to shipped",
+  "coverage": "renders with too few shadow samples are counted and reported apart, never as passes; qualification needs at least 20 panel clips with a measured shadow band",
+  "limit": "0.10 stop, unchanged"
+ },
+ "after": "Only if phase B passes: the candidate becomes the default (owner approval given on 19 Dec for a fix that passes this), then BM1's frozen test set is rendered and scored once (P02). If it fails, G02's shadow band stays FAIL and is reported.",
+ "not_allowed": "no limit, band, clip or frame dropped or changed after a render; no tuning on BM1 test or competitor clips; NOT_MEASURED is never a pass",
+ "phase_a_result": {
+  "date": "2026-12-20",
+  "shipped_24fps": "96 clips: shadows 18 PASS, 3 FAIL (dry_cracked_lake 1000-1047: 0.151; moonless_golf 0-47: 0.96; syferfontein_18d_clear 0-47: 4.0, the histogram's cap), 75 NOT_MEASURED; clipped 15 FAIL, 15 PASS, 66 NOT_MEASURED",
+  "ablation": "none of shadow_filter, no_clean, no_static clears any of the 3 FAILs (no_static makes them worse and fails one control); shadow_filter lowers the 4 controls' shadow p95 (0.032 to 0.019, 0.055 to 0.048, 0.036 to 0.020, 0.011 to 0.008) with PU21, level and motion unchanged to 3 decimals",
+  "evidence": "G:/datasets/g02_dev48_1_5/g02_dev48_scores.jsonl, g02_phase_a_clips.json"
+ },
+ "amendment_1": {
+  "date": "2026-12-20T08:30+02:00",
+  "hypothesis": "the shadow tail comes from the input's 4:2:0 chroma: the meter judges stillness by the 8-bit RGB frames, but RUDRA reads 4:2:0 YUV, where a pixel whose RGB code is unchanged can still change colour as the pan moves its neighbours; near black a small change is several stops",
+  "phase_a2": "the 3 FAIL and 4 control clips of phase A, rendered shipped from the same 8-bit frames as 4:4:4 FFV1 (variant yuv444_in) and scored the same way. Diagnosis only: 4:4:4 is not what users deliver; a candidate fix must work on 4:2:0 input and is registered in a further amendment"
+ },
+  "amendment_2": {
+    "date": "2026-12-21",
+    "scope": "Development rejection screen only, using all seven phase A clips at 24 fps. No phase B, promotion or frozen evaluation.",
+    "motivation": "The original Y plane was stationary in every above-limit pair of the three failures. The decoded RGB was often different. Check a luma-guided guard on the 4:2:0 inputs.",
+    "candidate": "From each shipped lossless master, hold luminance to within 0.06 stop of the previous corrected sample only for identical consecutive Y codes, both decoded RGB peaks below code 64, maximum RGB channel change at most 3/255 and both HDR luminances positive. Preserve current chromaticity. Release immediately at cuts, black or outside this condition. Requantize to nearest linear value in the PQ16 table. No truth or original PNG data in correction.",
+    "decision": "Reject on any registered shadow, support, cut, picture, level or motion failure. Even a clean screen needs a separate native implementation and the full phase B registration before adoption."
+  },
+  "amendment_3": {
+    "date": "2026-12-21",
+    "scope": "Offline early rejection on all seven phase A clips at 24 fps only. Retain amendment 2 as the comparison. No production change or frozen scoring.",
+    "motivation": "155 of 185 residual Syferfontein failures involve a decoded RGB zero crossing. Check whether a local light correction can compensate without adding light at black.",
+    "candidate": "After amendment 2, only at unchanged limited Y=16 with both decoded RGB peaks <=3/255, bound the sum of each overlapping 2x2 neighborhood to a 0.06 stop step from the previous corrected frame. Use only blocks where all four pixels qualify, a zero crossing occurred and both sums are positive. Three parallel multiplicative updates using mean log correction per pixel. Limit additional gain to [0.5,2]. Never change zero to positive or positive to zero. Reset on cuts. No source PNG, reference HDR, scene name or scoring geometry available to correction.",
+    "decision": "Same rejection criteria as amendment 2, plus exact preservation of the master black mask. No deployment from this screen."
+  },
+  "amendment_4": {
+    "date": "2026-12-21",
+    "scope": "Decoder diagnosis only. Use neutral and RGB primary moving edges and the 48 SDR frames of the unresolved phase A Syferfontein clip. No HDR scoring or promotion.",
+    "comparison": "Compare automatic zscale with left or centered point, bilinear and bicubic. Check synthetic edge placement, black leakage, faint losses and RGB error. Check source peak codes 1-8 for RGB error, black loss and zero crossings at identical consecutive RGB. Reject shifts, lost color or worse source preservation."
+  },
+  "amendment_5": {
+    "date": "2026-12-21",
+    "scope": "Offline SDR decoder screen on amendment 4 fixtures and Syferfontein only. No production change or HDR promotion.",
+    "motivation": "Of 2686 crossings on identical faint RGB, 1707 involved only neighboring chroma changes under left bilinear.",
+    "candidate": "Centered bilinear. At Y16 only, suppress diagonal spill when the containing, horizontal and vertical chroma samples are neutral and the diagonal differs from neutral by one code in exactly one channel. No temporal history or source reference in correction.",
+    "decision": "Reject for any shifted edge or foreground loss, increased synthetic leakage, or worse scene black leakage, faint loss, faint MAE or stable crossings versus auto. Require fewer crossings for further study."
+  },
+  "amendment_6": {
+    "date": "2026-12-21",
+    "scope": "Offline SDR only, same Syferfontein clip and synthetic RGB one-frame flashes, blinks and moving corners. No HDR promotion.",
+    "motivation": "Only 117 of 1669 neighbor-only crossings with a next frame returned to the initial chroma footprint. 47 had unchanged source RGB across three frames.",
+    "candidate": "Auto decode, Y16 throughout, one-frame zero-status reversal with identical flanking RGB and chroma taps. Require unchanged containing chroma and a total excursion of one code in the remaining distinct taps. Replace middle pixel with prior decoded RGB. No feedback or crossing cuts.",
+    "decision": "Reject any decoded control change, any worse leakage, faint loss or faint MAE, or no reduction in stable crossings versus automatic."
+  },
+  "amendment_7": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic only. Original three failing phase A shipped 24 fps masters. Keep the QA mask, p95 and 0.10 stop threshold unchanged.",
+    "comparison": "At every above-limit pair compare signed log2 steps to aligned HDR reference luminance after area resize. Separate zero reference, quiet (absolute step <=0.10) and moving. Count opposite directions on moving pairs, signed differences <=0.10 and output magnitude more than 0.10 above reference. No correction or promotion."
+  },
+  "amendment_8": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic only. Use the three amendment 7 development clips and the same 2070 opposite-direction pairs. No score or renderer changes.",
+    "comparison": "Trace area-averaged linear Rec.709 luminance from PNG and decoded 420/444, and PQ-decoded linear 2020 luminance in the corresponding masters. Compare directions with reference, track unchanged values and zero endpoints separately. Verify master shadow p95 against RC1 and 420 sample values against amendment 7. No inference of causality from a sign alone."
+  },
+  "amendment_9": {
+    "date": "2026-12-21",
+    "scope": "Offline diagnostic on 497 identical decoded input pairs selected by amendment 8. No production or benchmark changes.",
+    "comparison": "Compare shipped, no_clean and no_static archives separately at fixed coordinates. Separate zero endpoints, quiet steps, reference-direction motion and opposite motion above 0.10 stop. Compare signed agreement within 0.10 stop, median absolute signed-step error and archived whole-clip shadow motion and level errors. No promotion from selected pairs."
+  },
+  "amendment_10": {
+    "date": "2026-12-21",
+    "scope": "Development rejection screen only. Seven phase A 24 fps 4:2:0 inputs. Hash-checked RC1 CLI. No defaults or frozen scoring.",
+    "candidate": "Enable only protect_black in the B0 grade, preserving cleanup and static hold. Compare shipped masters with native protected renders. Count nonzero HDR at decoded black, new zero output at faint positive decoded peak <=8/255 and lost faint detail relative to original PNG peak 1-8. Inspect the 497 amendment 9 pairs separately.",
+    "decision": "Use amendment 2 rejection criteria including coverage, cuts, motion, level and picture metrics. Require decoded black preservation and no new zero outputs at previously positive decoded faint samples. No promotion."
+  },
+  "amendment_11": {
+    "date": "2026-12-21",
+    "scope": "Offline rejection screen on the seven 24 fps phase A clips only. No production changes.",
+    "candidate": "Before amendment 2, attenuate intermittent chroma energy at Y=16 by 4 stops in linear RGB if a black output occurs within two frames in either direction, with Y=16 and peak decoded RGB <=3/255 throughout and no cut. Preserve the exact shipped zero mask. No reference inputs.",
+    "decision": "All amendment 2 rejection criteria, require exact shipped black mask. Inspect intermittent detail and synthetic flashes separately before any promotion. No change of support or thresholds."
+  },
+  "amendment_12": {
+    "date": "2026-12-21",
+    "scope": "Offline phase A only. Compare 216 transients, then seven development clips. No renderer changes.",
+    "candidate": "Use amendment 11 only where a neighboring sample in the 3x3 footprint stays lit at fixed limited black Y throughout the interval. Require the neighboring decoded RGB peak to stay <=3/255 and nonzero shipped output. Scale intermittent contribution to 1/64 before the positive-preserving limiter. No source PNG or reference in correction.",
+    "decision": "Apply amendment 2 checks, exact shipped zero mask and require no real flash or blink dimmed over 0.10 stop. Measure moving corners separately. No promotion."
+  },
+  "amendment_13": {
+    "date": "2026-12-21",
+    "scope": "Development only, same seven clips and synthetic controls as amendment 12. No production changes.",
+    "candidate": "For amendment 12 mixed neighborhoods, cap a transient's light at 1/128 of the weakest lit neighbor in the current 3x3 area that stays nonzero throughout the interval. Bound gain to [1/256,1], preserve PQ16 nonzero and use a 0.03 stop luma slew limit for eligible Y=16 pixels only. Check how many samples are raised or lowered versus fixed 1/64. No references in correction.",
+    "decision": "Amendment 12 checks and no increase in affected corner sequences. No promotion. Inspect changes to true motion separately."
+  },
+  "amendment_14": {
+    "date": "2026-12-21",
+    "scope": "Offline phase A only. Separate transient cap from slew rate before considering any native work.",
+    "candidate": "Use the amendment 13 relative neighbor cap with the original 0.06 stop amendment 2 limiter for all eligible pixels. Retain the exact black mask. No references used in correction.",
+    "decision": "Amendment 13 criteria including at most 20 moving corner sequences, no flash or blink dimmed. Require all seven clips to pass and report motion cost separately. No promotion."
+  },
+  "amendment_15": {
+    "date": "2026-12-21",
+    "scope": "Development-only seven phase A scenes and 216 synthetic controls. No production changes.",
+    "candidate": "Amendment 13 relative cap. Limit the 0.03-stop step to mixed near-black regions only. Both current and previous decoded peaks must be <=3/255 at Y=16 and a 3x3 neighbor must cross zero between those two outputs. Else keep the amendment 2 step. Do not mix history across cuts.",
+    "decision": "Apply amendment 13 conditions including no flash/blink losses and at most 20 affected corners. Recheck lag before native work. Do not promote from the rejection screen."
+  },
+  "amendment_16": {
+    "date": "2026-12-21",
+    "scope": "Offline phase A only. The extra synthetic near-black recovery test exposed persistent loss in amendment 15.",
+    "candidate": "Restrict amendment 15 transient attenuation to crossings accompanied by a luma change in the surrounding 5x5 area. Keep the ordinary positive limiter. The current pixel must retain Y=16. Reset at cuts.",
+    "decision": "Require amendment 15 conditions plus zero positive step samples outside 0.10 stop in the six near-black recovery controls. No promotion. Evaluate additional lag separately."
+  },
+  "amendment_17": {
+    "date": "2026-12-21",
+    "scope": "Offline development screen. Protect sustained steps independently of background changes.",
+    "candidate": "Apply amendment 16 transient cap after updating the positive limiter. Use the uncapped limiter history so transient attenuation cannot feed back. Require a sub-code decoded peak (<1/255) for the transient cap. Retain the near-crossing rule and exact black mask.",
+    "decision": "Amendment 16 criteria and repeat the six recovery controls with simultaneous background movement. Inspect sub-code steps independently and require release within two frames. No native promotion."
+  },
+  "amendment_18": {
+    "date": "2026-12-21",
+    "scope": "Offline phase A. Test finite transient history with chroma evidence independently of source luma changes.",
+    "candidate": "Amendment 15, plus a different pixel in the 3x3 area must change decoded R-G or B-G by at least 1/16 code. Keep a parallel cap-free limiter. Return to that path after at most two frames without a new transient correction. Reset both histories at cuts.",
+    "decision": "Use amendment 17 requirements including all twelve recovery tests. Check finite history with a second color transition. No production changes."
+  },
+  "amendment_19": {
+    "date": "2026-12-21",
+    "scope": "Offline only. Reduce persistence of the mixed cap further.",
+    "candidate": "Same as amendment 18 but discard filtered history on the first frame without a transient trigger. Keep the parallel uncapped limiter across all frames. Hard cuts reset both.",
+    "decision": "Amendment 18 conditions. Also require the simultaneous color rise to recover after at most two dimmed frames. No production adoption."
+  },
+  "amendment_20": {
+    "date": "2026-12-21",
+    "scope": "Offline phase A. Keep the bounded cap during changes only. No native changes.",
+    "candidate": "Amendment 18 with early return to uncapped history once the current and two preceding decoded RGB samples are identical. Clear the repeat counter on cuts. Preserve the two-frame limit after a trigger.",
+    "decision": "Same requirements as amendment 19, including two-frame settling on simultaneous color rise and all 18 synthetic lag checks before native work. No production adoption."
+  },
+  "amendment_21": {
+    "date": "2026-12-21",
+    "scope": "Development only. No changing any frame, eligibility or limit.",
+    "candidate": "Amendment 20 with early release when the same 3x3 footprint used to detect color motion is stationary for the two preceding intervals. Constant border outside image. Preserve two-frame feedback ceiling after last trigger.",
+    "decision": "Amendment 20 requirements including simultaneous color recovery and lag. Report exact development p95, moving corners and risk from small margins. Native verification still required."
+  },
+  "amendment_22": {
+    "date": "2026-12-21",
+    "scope": "Development CLI only. Preserve off and on. Refuse patch outside limited BT.709 yuv420p Rec.709 SDR to PQ or HLG.",
+    "candidate": "Apply amendment 21 in PQ16 before delivery dither, reset at cuts and shot boundaries. Use corrected display light for HLG and metadata.",
+    "decision": "Require exact decoded FFV1 RGB16 equality to amendment 21 on all 336 phase A frames with identical cuts, scores and black masks. Check default parity and HDR10 and HLG smoke before wider development tests. No promotion or frozen evaluation."
+  },
+  "amendment_23": {
+    "date": "2026-12-21",
+    "scope": "Phase B qualification of the unchanged amendment 22 CLI. No production changes or frozen runs.",
+    "method": "Same binary for shipped and patch. Pipe 48 PNGs at each registered rate and require identical decoded YUV420p to original 24 fps input. Run known phase A failures first, one batch per scene with 60, 30, 24 fps. Stop on a failing batch, report untested remainder.",
+    "decision": "Apply all phase_b_pass limits. Compare both CLI and QA cuts. Retain separate counts of unmeasured scenes."
+  },
+  "amendment_24": {
+    "date": "2026-12-21",
+    "scope": "Diagnostic continuation only. Preserve amendment 23 stop and all failed rows. No promotion.",
+    "method": "For missing PU21 in both arms, verify the decoded 48-frame RGB16 masters are byte-identical before continuing. Keep all scores null, retain missing failures, report comparison hashes separately. Stop on any other failure or mismatch.",
+    "decision": "The diagnostic summary cannot pass qualification. Do not impute missing scores or change coverage or limits."
+  },
+  "amendment_25": {
+    "date": "2026-12-21",
+    "scope": "Supplemental evidence only. Do not fill in missing fitted scores or change phase B verdicts.",
+    "method": "On every available bilateral missing-PU identity pair, independently compare all decoded RGB16 frames and their hashes, confirm the fit is absent, and score PU21 at -3 and +3 EV in absolute nits against the original HDR reference using its registered diffuse white. Report separately."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "registered": "2026-12-19",
+  "kind": "companion diagnostic gate (owner option 2, G01-D)",
+  "scope": "Offline development only, H53 caches, the 118 views with clipped fidelity support. The registered 0.10-stop screen-space clipped gate and its relative limit are unchanged and stay mandatory.",
+  "definition": {
+    "pairs": "Identical to the registered clipped gate: decoded SDR max channel >= clipped band lower code in the later frame and per-channel decoded change <= still_codes_clipped.",
+    "flow": "OpenCV DIS, PRESET_MEDIUM, on 8-bit decoded SDR luma (BT.709 weights). Backward flow later->earlier frame. Forward-backward consistency <= 0.5 px and the source position inside the frame.",
+    "step": "log2 Rec.2020 luminance of output at x in the later frame minus bilinear sample of the earlier frame at x + backward flow.",
+    "measured": "Consistent pairs only. Inconsistent pairs are reported as unsupported, never counted as passes.",
+    "result": "p95 of absolute step <= 0.10 stop with at least temporal_min_pixels measured pairs, else NOT_MEASURED. Coverage = measured / clipped pairs, reported per view."
+  },
+  "validity": "Adopt as a companion diagnostic only if HDR truth passes on every view where it is measured. Any truth failure is listed and the metric is not adopted in that form. No threshold, flow setting or mask is changed after seeing results.",
+  "use": "Report shipped, H52 adaptive and H53 quiet alongside the registered gate. It cannot turn a registered-gate failure into a pass.",
+  "truth_use": "Validity check and scoring only."
+}

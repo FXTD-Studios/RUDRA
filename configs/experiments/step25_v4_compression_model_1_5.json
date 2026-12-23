@@ -1,0 +1,23 @@
+{
+  "name": "step25_v4_compression_model_1_5",
+  "purpose": "RUDRA 1.5 Step 25, fourth run, aimed at VERY GOOD (Ahmed, 10 Dec 2026: 'VERY GOOD first'): mean gains of at least +0.5 dB at +0 and +3 and G2 to G8 of step25_compression_model_1_5, on fresh held-out shots.",
+  "status": "DRAFT, not registered: registered when the fresh held-out FXTD shots are named (Ahmed: 'New FXTD shots') and before any v4 training",
+  "why_these_changes": {
+    "v3_result": "held-out +0.459 / +0.389 dB, chroma +0.424, crawl -8 %, detail 0.557 vs the encode's 0.571; fails VERY GOOD on the mean gains (just), G2 (x264 CRF 20 pairs slightly worse), G3, G4, G5, G7",
+    "gap_diagnosis": "reports/step25_gap_diagnose.md: the select score was optimistic because of the drawn settings, not the footage; at the gate's settings the model gains about the same on training, select and held-out shots; light encodes (CRF <= 24) gain least",
+    "test_set": "v3's held-out pairs have shaped three rounds of decisions; v4's gate is read on fresh shots only"
+  },
+  "changes": {
+    "D1_select_at_the_gate_settings": "the 8 select shots (seed 25) are scored as the gate scores: 0 EV, the three web encodes (x264 CRF 20 and 28 medium, x265 CRF 30 medium), 32 frames from the middle, full frame. best.pt = the highest min(gain at +0, gain at +3) among checkpoints where every select pair gains at both views and the select chroma gain is at least +0.5",
+    "D2_training_mix": "half of the training segments drawn in the gate's regime (preset medium; x264 CRF 18-30 or x265 CRF 26-34; EV -0.5 to +0.3; the drawn grade as v3), half drawn as v3 (CRF 18-36, any preset, EV -1.5 to +0.5); at least a fifth of all segments at x264 CRF <= 22",
+    "D3_do_no_harm": "a hinge term on pixels the model makes worse: mean(max(0, |y - m| - |x - m|)) over luma (the lifted +3 view) and chroma, weight 0.5, so a light encode is left alone where it is already right (G2, G5, G6)",
+    "D4_recurrence_for_crawl": "the previous cleaned frame, warped onto the current one by a small flow head (bilinear grid_sample, ONNX opset 16), is a sixth input; trained unrolled over 3 frames of each 6-frame sample, the first frame with a zero previous; the temporal term as v3 (G4)",
+    "D5_chroma": "4:2:0 chroma at full weight in the loss instead of half (G3)"
+  },
+  "unchanged": "the source footage (FXTD camera footage only, 100 % commercially clear: no Netflix, no academic-only data), the display SDR rendering, roles and splits other than the new held-out shots, the measures, the gate G1 to G8 and the grades, the 15 dev pairs (G7), the optimiser, schedule, batch and crop size, the time budget, bf16, the 5 fps floor at 1080p (G8)",
+  "held_out": "fresh FXTD shots named at registration (folder from Ahmed), never trained on or chosen on: 32 frames from the middle, the three web encodes; at least 12 shots",
+  "gate": "step25_compression_model_1_5's gate, unchanged, scored once by evaluate.py on runs/step25_v4/best.pt; target VERY GOOD (EXCELLENT if it gets there)",
+  "before_the_night": "a 30-minute smoke run on the RTX 4080 SUPER: loss falls, the do-nothing check passes, the recurrence keeps 5 fps at 1080p; no score of the held-out shots before the gate",
+  "after_fail": "as v3: the motion clean stays; 'What is not in 1.5' keeps its line",
+  "code": "tools/compression_model/build_data.py (D2), train.py (D1, D3, D4, D5), model.py (D4), evaluate.py (the recurrent model in order over each clip), tests/test_step25_v4.py"
+}

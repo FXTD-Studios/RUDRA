@@ -77,7 +77,8 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     setObjectName("exportSheet");
     setWindowTitle("Export");
     setModal(true);
-    setFixedWidth(800);
+    const bool studio = window()->parentWidget() && window()->parentWidget()->window()->property("studioUI").toBool();
+    setFixedWidth(studio ? 920 : 800);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(26, 22, 26, 16);
     v->setSpacing(14);
@@ -111,11 +112,21 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
         tiles_[f.id] = t;
         const QString id = f.id;
         t->picked = [this, id] { pick(id); };
-        tg->addWidget(t, col / 4, col % 4);
-        tg->setColumnStretch(col % 4, 1);
+        const int columns=studio ? 2 : 4;
+        tg->addWidget(t, col / columns, col % columns);
+        tg->setColumnStretch(col % columns, 1);
         ++col;
     }
-    v->addWidget(tiles);
+    auto* body=new QHBoxLayout;
+    if (studio) {
+        body->setSpacing(20);
+        body->addWidget(tiles,1);
+        v->addLayout(body);
+    } else {
+        v->addWidget(tiles);
+        delete body;
+        body=nullptr;
+    }
 
     auto* card = new QWidget(this);
     card->setProperty("role", "card");
@@ -197,7 +208,7 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     row("Frames", frames_);
     row("Save to", dest_);
     row("White", label("diffuse 1.0 = 203 nits", {}, {}, card));
-    v->addWidget(card);
+    if (studio) body->addWidget(card,1); else v->addWidget(card);
     hint_ = label("", "exportHint", "note", this);
     hint_->setWordWrap(true);
     v->addWidget(hint_);
@@ -220,6 +231,10 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
                        {}, "note", checks);
     side->setWordWrap(true);
     chv->addWidget(side);
+    if (studio) {
+        checks->setToolTip(side->text());
+        side->setText(tr("Settings and measurements are saved beside each file. Change paths in Deliver."));
+    }
     v->addWidget(checks);
 
     auto* foot = new QWidget(this);
@@ -234,7 +249,15 @@ ExportSheet::ExportSheet(MainWindow* w) : QDialog(w), w_(w) {
     fh->insertWidget(0, queue);
     auto* cancel = new QPushButton("Cancel", foot);
     cancel->setObjectName("exportCancel");
-    auto* go = new QPushButton("Export", foot);
+    auto* why = new QLabel(foot);   // 1.5 final: why Add to Batch could not take it
+    why->setObjectName("exportWhy");
+    why->setProperty("role", "note");
+    why->setWordWrap(true);
+    why->hide();
+    fh->addWidget(why, 1);
+    auto* go = new QPushButton("Add to Queue", foot);
+    go->setToolTip("The export joins Queue with this format; Queue renders it (a folder of frames into a movie renders "
+                   "from here)");
     go->setObjectName("exportGo");
     go->setProperty("role", "primary");
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
@@ -296,6 +319,10 @@ void ExportSheet::refresh() {
     const QString shot = frames.empty() ? QStringLiteral("no shot") : w_->shot_title();
     title_->setText("Export " + shot);
     sub_->setText(QStringLiteral("%1 frame%2 loaded").arg(frames.size()).arg(frames.size() == 1 ? "" : "s"));
+    if (!frames.empty() && is_video_format(picked_)) {
+        const auto& curve = w_->session().grade.source;
+        sub_->setText(sub_->text() + QStringLiteral(" · full shot · ") + QString::fromStdString(curve));
+    }
     const QString dir = w_->findChild<QLineEdit*>("renderDir")->text().trimmed();
     const QString name = w_->findChild<QLineEdit*>("renderName")->text().trimmed();
     const bool prores = is_prores(picked_);
@@ -346,8 +373,21 @@ void ExportSheet::refresh() {
 }
 
 void ExportSheet::export_now() {
-    if (is_video_format(picked_) && !w_->shot_is_video()) {
+    if (is_video_format(picked_) && !w_->shot_is_video()) {   // a folder of frames into a movie: here, in two steps
         if (w_->export_frames_to_movie(video_format(), fps())) accept();
+        return;
+    }
+    // 1.5 final (every render starts in Batch): the export joins Batch with its own format, on the analytic route;
+    // a legacy package model's export still runs from here.
+    if (!w_->package_model_on()) {
+        QString why;
+        if (w_->batch_add_current(&why, {}, is_video_format(picked_) ? video_format() : QStringLiteral("exr"))) {
+            accept();
+            w_->sync_batch_count();
+        } else if (auto* note = findChild<QLabel*>(QStringLiteral("exportWhy"))) {
+            note->setText(why);
+            note->show();
+        }
         return;
     }
     if (is_video_format(picked_)) {

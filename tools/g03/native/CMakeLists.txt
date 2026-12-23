@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(g03_comparison LANGUAGES CXX)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc)
+add_executable(g03_compare compare.cpp)
+target_compile_features(g03_compare PRIVATE cxx_std_17)
+target_link_libraries(g03_compare PRIVATE ${OpenCV_LIBS})

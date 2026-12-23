@@ -14,7 +14,8 @@
 //   linear_rec2020   scene-linear Rec.2020, 1.0 = diffuse white (203 nits)
 //   linear_acescg    scene-linear ACEScg (AP1), 1.0 = diffuse white
 //   pq_rec2020       ST 2084 code in [0, 1], Rec.2020 (an HDR10 timeline)
-// Alpha: the source's (default), or, for a matte in the host, the luminance limit or what AI drew.
+// Alpha: the source's (default), or, for a matte in the host, the luminance limit, what AI drew, the reflection (its share
+// of the pixel) or what the reflection's fill drew (4 Dec 2026).
 //
 // Two routes (25 Nov 2026, phase 2): "analytic", in this process on the CPU, and "learned",
 // RUDRA's learned ACES 2.0 engine run beside the host (engine_client.hpp). The learned route
@@ -50,10 +51,13 @@ struct Settings {
     // shadows (below shadows_below), both, band (band_from .. band_to); each edge `limit_softness` wide.
     std::string limit = "off";
     double highlights_from = 0.75, shadows_below = 0.15, band_from = 0.50, band_to = 0.90, limit_softness = 0.10;
-    std::string alpha = "source";          // source, limit, ai_fill
+    std::string alpha = "source";          // source, limit, ai_fill, reflection, reflection_fill
     // AI fill (phase 3).
     bool ai_fill = false;
+    bool prefetch_prompt = true;
     std::string shot_id;                   // the instance's own (a hidden parameter, made at the first Generate)
+    std::string clip_key;                  // 23 Dec 2026 (After Effects, Premiere Pro): which piece of the clip, for the stored
+                                           // fill's key, where frame 1 is the clip's own first frame ("" for OFX hosts)
     std::string prompt;
     int seed = 0;
     int steps = 30;                        // the fill's steps (27 Nov 2026): fewer is faster, below 20 can draw stripes
@@ -64,10 +68,21 @@ struct Settings {
     std::string colour_style;              // 1.3.2: the OpenFX colour management style the host chose ("" without it)
     std::string input_colourspace;         // 1.3.2: with it, the colourspace the host says the source arrives in
     bool full_size = true;                 // render scale 1: only then is a frame stored or a stored fill shown
-    std::string host_label;                // 1.3.2: "Resolve", "Nuke" or "": the guide in the picture names it
+    std::string host_label;                // 1.3.2: "Resolve", "Nuke" or "" (23 Dec 2026: "After Effects", "Premiere Pro"):
+                                           // the guide in the picture names it
     // The Mask input (27 Nov 2026): width x height weights, the top row first, 0 .. 1; empty = none. Where it is 0
     // the picture is RUDRA's plain inverse (no reconstruction, no AI fill), where it is 1 RUDRA's in full.
+    // With mask_use "reflection" it marks the reflection instead, and the reconstruction acts on the whole frame.
     std::vector<float> mask;
+    // Reflection (4 Dec 2026, core/reflection.hpp, research/reflection_sep): inside the region the Mask marks, the master
+    // is split into Base (what is under the glass) + Specular (the reflection). Nothing happens without a Mask marking
+    // the reflection: a smooth bright layer is also fog, fire and sky, so RUDRA does not look for one itself.
+    std::string mask_use = "reconstruction";   // reconstruction (the Mask limits RUDRA, as before), reflection
+    double reflection = 1.0;                   // the reflection's strength: 1 = the master unchanged, 0 = removed
+    bool glass = false;                        // the reflection follows Exposure like glass (falls faster below 0 EV)
+    double glass_falloff = 2.0;                // stops of reflection per stop of exposure taken away, beyond Exposure's own
+    std::string reflection_view = "picture";   // picture, base (under the glass), specular (the reflection alone)
+    int source_bits = 8;                       // the source's bit depth: how much detail its codes can still hold
 };
 
 // What a render did: `error` empty on success; `note` AI fill's state in one line ("" when off); `log` a line for the
@@ -119,7 +134,7 @@ std::string input_conversion(const Settings& s);
 // with rows 4 * width floats apart.
 std::vector<float> srgb_display_to_bt1886(const float* rgba, std::ptrdiff_t row, int width, int height);
 
-std::vector<std::string> source_ids();      // the Source menu, in order
+std::vector<std::string> source_ids();      // the Source menu, in the plug-in's append-only order (a host stores the index)
 std::vector<std::string> source_labels();
 int default_source();                       // BT.1886's index
 
@@ -138,6 +153,15 @@ std::string ai_cancel(const Settings& s);
 std::string ai_clear(const Settings& s);
 std::string ai_status(const Settings& s);   // one line for the Status parameter
 std::string new_shot_id();                  // 16 hex digits, for the hidden parameter
+// How far AI fill is, for a progress bar and for a host's frame cache (23 Dec 2026, adobe/): `state` none, collecting,
+// running, done, failed or cancelled ("off" with AI fill off); `fraction` 0 .. 1 of that state's work; `text` ai_status's
+// line; `detail` the job's last word.
+struct AiProgress {
+    std::string state = "off";
+    double fraction = 0.0;
+    std::string text, detail;
+};
+AiProgress ai_progress(const Settings& s);
 
 // Suggest prompt (1.3.2): a prompt for AI fill from one frame, as the RUDRA app's Suggest a prompt makes it (what the
 // clipped areas point to and, when RUDRA's AI fill setup installed Florence-2, "From this shot" first).
@@ -176,7 +200,7 @@ struct OfxGrade {
     bool anchor = true;
     std::string output = "linear_rec2020";
     ReconstructionRegion region;           // the luminance limit (off: the whole frame)
-    std::string alpha = "source";          // source, limit, ai_fill (no fill here: 0)
+    std::string alpha = "source";          // source, limit, ai_fill (no fill here: 0), reflection, reflection_fill
 };
 
 // The output choices, in the plug-in's menu order.

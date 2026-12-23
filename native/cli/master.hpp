@@ -24,10 +24,9 @@ Result<MasterResult> render_master(const ModelManifest& package, InferenceBacken
                                    const std::filesystem::path& image, const MasterRequest& request,
                                    const std::filesystem::path& out);
 
-// 1.2.7 (multi-role review of 1.2.6): the app's defaults for a headless render, so a script and the
-// app make the same master from the same shot. Into `params_json` (an object, or empty for {}):
-// "source_curve": "bt1886" (the app's Source default; the engine's own is "unknown", which made the
-// 09V frame's MaxFALL 142 nits against 39) and, for a lossy source (a JPEG still; a movie when
+// CLI compatibility defaults. New desktop sessions use bt1886_shoulder. Pass that curve
+// explicitly to match the desktop. Into params_json (an object, or empty for {}):
+// "source_curve": "bt1886" and, for a lossy source (a JPEG still; a movie when
 // `lossy_movie`), "lossy_source": true, each only when the parameters do not say. `notes` gets one
 // line per default taken. Not JSON: returned as it is (the parser then says why).
 std::string with_app_defaults(const std::string& params_json, const std::filesystem::path& source, bool lossy_movie,

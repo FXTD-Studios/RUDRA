@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <stdexcept>
 
 namespace rudra {
 namespace {
@@ -62,7 +64,7 @@ MaskCoverage mask_coverage(const std::vector<float>& hi, const std::vector<float
 Measured measure_view(const PlanarBuffer& ms, const PlanarBuffer& bs, const SampleGrid& g,
                       const std::vector<float>& hi_mask, const std::vector<float>& sh_mask,
                       const MaskCoverage& cov, const Reductions& model, const Reductions& base,
-                      std::size_t full_pixels) {
+                      std::size_t full_pixels, bool include_scopes) {
     const std::size_t n = std::size_t(g.width) * std::size_t(g.height);
     Measured out;
     std::vector<float>& luma = out.luma;
@@ -146,12 +148,14 @@ Measured measure_view(const PlanarBuffer& ms, const PlanarBuffer& bs, const Samp
     m.above_1000_nits_pct = 100.0 * double(above_1k) / double(channels);
     m.highlight_mask_pct = cov.highlight_pct;
     m.shadow_mask_pct = cov.shadow_pct;
-    out.scopes = build_scopes(luma, g.width, g.height);
+    if (include_scopes) out.scopes = build_scopes(luma, g.width, g.height);
     return out;
 }
 
-ScopeData build_scopes(const std::vector<float>& luma, int w, int h) {
-    constexpr int kColumns = 230, kHistBins = 76, kColBins = 512;
+static ScopeData scope_bins(std::span<const float> luma, int w, int h, bool code, bool legacy = false) {
+    constexpr int kHistBins = 76;
+    const int kColumns = legacy ? 230 : std::min(230, w);
+    const int kColBins = code ? 1024 : 512;
     const double lo_log10 = std::log10(kScopeLoNits), span10 = std::log10(kScopeHiNits / kScopeLoNits);
     const double lo_log2 = std::log2(kScopeLoNits), span2 = std::log2(kScopeHiNits) - lo_log2;
     const std::size_t rows = std::size_t(std::max(h, 0));
@@ -164,11 +168,15 @@ ScopeData build_scopes(const std::vector<float>& luma, int w, int h) {
         hh.assign(kHistBins, 0);
         for (std::size_t y = y0; y < y1; ++y)
             for (int x = 0; x < w; ++x) {
-                const double v = std::min(std::max(double(luma[y * std::size_t(w) + std::size_t(x)]), kScopeLoNits), kScopeHiNits);
-                const double t = (std::log10(v) - lo_log10) / span10;
-                const int col = int(std::min(double(kColumns - 1), std::floor(double(x) / double(w) * kColumns)));
+                const double sample = luma[y * std::size_t(w) + std::size_t(x)];
+                const double v = std::clamp(sample, kScopeLoNits, kScopeHiNits);
+                const double t = code ? std::clamp(sample, 0.0, 1.0) : (std::log10(v) - lo_log10) / span10;
+                const int col = legacy
+                    ? int(std::min(double(kColumns - 1), std::floor(double(x) / double(w) * kColumns)))
+                    : int(std::int64_t(x) * kColumns / w);
                 c[std::size_t(col) * kColBins + std::size_t(std::min(double(kColBins - 1), std::floor(t * kColBins)))]++;
-                hh[std::size_t(std::min(double(kHistBins - 1), std::floor(((std::log2(v) - lo_log2) / span2) * kHistBins)))]++;
+                const double u = code ? t : (std::log2(v) - lo_log2) / span2;
+                hh[std::size_t(std::min(double(kHistBins - 1), std::floor(u * kHistBins)))]++;
             }
     });
     std::vector<double> cols(std::size_t(kColumns) * kColBins, 0.0), counts(kColumns, 0.0), hist(kHistBins, 0.0);
@@ -201,6 +209,25 @@ ScopeData build_scopes(const std::vector<float>& luma, int w, int h) {
     return out;
 }
 
+ScopeData build_scopes(const std::vector<float>& luma, int w, int h) {
+    return scope_bins(luma, w, h, false, true);
+}
+
+DeliveryScopes delivery_scopes(const PlanarBuffer& rgb, ScopeScale scale) {
+    if (rgb.empty() || rgb.channels() != 3 ||
+        !std::all_of(rgb.span().begin(), rgb.span().end(), [](float v) { return std::isfinite(v); }))
+        throw std::invalid_argument("Expected finite RGB scope samples");
+    const bool code = scale != ScopeScale::LogNits;
+    DeliveryScopes result{scale, {}, {}};
+    std::vector<float> peak(rgb.plane_size());
+    for (std::size_t i = 0; i < peak.size(); ++i)
+        peak[i] = std::max({rgb.plane(0)[i], rgb.plane(1)[i], rgb.plane(2)[i]});
+    result.max_rgb = scope_bins(peak, rgb.width(), rgb.height(), code);
+    for (int c = 0; c < 3; ++c)
+        result.parade[std::size_t(c)] = scope_bins({rgb.plane(c), peak.size()}, rgb.width(), rgb.height(), code);
+    return result;
+}
+
 std::vector<std::uint8_t> vectorscope(const PlanarBuffer& ms) {
     const std::size_t n = ms.plane_size();
     constexpr double kr = 0.2627, kg = 0.6780, kb = 0.0593;
@@ -225,12 +252,16 @@ std::vector<std::uint8_t> vectorscope(const PlanarBuffer& ms) {
             a[std::size_t(py) * kVectorSize + std::size_t(px)]++;
         }
     });
-    std::vector<double> acc(cells, 0.0);
-    double peak = 0.0;
+    std::vector<std::uint32_t> acc(cells, 0);
     for (std::size_t k = 0; k < cells; ++k) {
-        for (int wk = 0; wk < workers; ++wk) acc[k] += double(wacc[std::size_t(wk)][k]);
-        peak = std::max(peak, acc[k]);   // the page's running maximum is the final one
+        for (int wk = 0; wk < workers; ++wk) acc[k] += wacc[std::size_t(wk)][k];
     }
+    return vector_density_rgba(acc);
+}
+
+std::vector<std::uint8_t> vector_density_rgba(const std::vector<std::uint32_t>& acc) {
+    if (acc.size() != kVectorSize * kVectorSize) throw std::invalid_argument("Wrong vectorscope grid");
+    const double peak = *std::max_element(acc.begin(), acc.end());
     std::vector<std::uint8_t> img(acc.size() * 4, 0);
     const double scale = 1.0 / std::log1p(std::max(peak, 1.0));
     for (std::size_t j = 0; j < acc.size(); ++j) {

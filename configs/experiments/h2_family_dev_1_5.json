@@ -1,0 +1,8 @@
+{
+  "registered": "2026-12-15",
+  "scope": "Offline known-family diagnostic only. No automatic classifier. Original trim is one declared family, not a standardized look. No production or test data.",
+  "inputs_sha256": "a99c778246c3b5fa56435f774330f25f52c5ac2eab9b61ad22a052a9505e9bd4",
+  "measurements_sha256": "afbd43ba09289eb54793e7c08c780003440c18cf785d51ce567b3dcec3404a3c",
+  "method": "Leave one entire title out. For each family fit median across other-title shots of median log2(reference Y/default Y) by maximum SDR code, knots 170..250 every 10, window +/-10, unclipped, positive Y and >=50 samples per shot and >=3 shots per knot. Interpolate with constant ends. Limit +/-2 stops. Smoothstep 165..205. Attenuate saturated pixels by 1-smoothstep over default RGB relative spread 0.15..0.45. MaxRGB ceiling 1000, no new excursions. Fallback to default for <2 knots or unknown family.",
+  "pass": "All H1 highlight-only gates unchanged including original 5-curve denominator. Also require <2% of ALL switched inputs losing >1dB raw PU21 at 0 EV and 22 paired real colour observations. Report per-family results even on failure. No promotion without temporal checks."
+}

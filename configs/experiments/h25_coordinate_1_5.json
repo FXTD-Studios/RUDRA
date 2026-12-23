@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H25 offline development only. Reuse all 50 H18 manifest entries and H23 controls. No training, frozen or production changes. Original SDR eligibility and truth-assisted luma gain retained.",
+ "rule":"On each contiguous block of enabled runs at a fixed coordinate within a shot, add offsets to H20 requested log gains. Minimize the maximum absolute offset difference across consecutive runs, retaining a single gain per linked run. For each run choose the feasible offset nearest zero within the lower and upper Lipschitz envelopes at that minimum slope. Enforce H23 switch-direction bounds at disabled neighbours, +/-2 stops, strictest 1000-nit cap and H23 run fallback on PQ16 sign loss. No scoring masks, frame labels, per-view limits or gate results in gain selection.",
+ "integrity":"Verify H23 and H21 rows, H18 input hashes, unchanged shipped/luma/direction gate counts and scores, H23 attribution counts. Retain exclusions, validate cut isolation, post-rounding sign and protection, compare optimization to independent small problems.",
+ "decision":"H9 unchanged on both looks. Report motion failures including three H23 views, clipped and other stillness, brightness, contrast, hue and coverage. Require fewer >0.10 signed change errors than luma on both H21 five-view clipped and broader bright groups and no new motion failures. Record movement against H23 separately. No retuning."
+}

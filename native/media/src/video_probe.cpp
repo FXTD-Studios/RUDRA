@@ -117,7 +117,8 @@ Result<VideoProbe> probe_video(const fs::path& file, rudra::stop_token stop, con
     if (!streams) return streams.error();
     auto frames = run_tool({exe, "-v", "error", "-show_streams", "-show_format", "-select_streams", "v:0",
                             "-show_frames", "-show_entries",
-                            "frame=best_effort_timestamp_time,duration_time,pkt_duration_time,width,height:frame_side_data",
+                            "frame=best_effort_timestamp_time,duration_time,pkt_duration_time,width,height,"
+                            "color_transfer,color_primaries,color_space,color_range:frame_side_data",
                             "-of", "json", path}, stop);
     if (!frames) return frames.error();
     auto parsed = parse_video_probe(*streams, *frames);
@@ -226,6 +227,38 @@ Result<VideoSource> open_video_source(const fs::path& file, const VideoArgs& arg
     return open_video_source(*probe, args);
 }
 
+Result<VideoSource> open_video_source_sdr(const VideoProbe& probe, std::vector<std::string>* assumed) {
+    if (assumed) assumed->clear();
+    auto strict = open_video_source(probe, VideoArgs{});
+    if (strict || probe.video_streams.size() != 1) return strict;
+    const VideoStreamInfo& s = probe.video_streams.front();
+    VideoArgs a;
+    auto known = [](const std::optional<std::string>& tag, std::initializer_list<const char*> ok) {
+        if (!tag) return false;
+        for (const char* k : ok)
+            if (*tag == k) return true;
+        return false;
+    };
+    if (!known(s.color_transfer, {"bt709", "iec61966-2-1", "gamma22", "smpte2084", "arib-std-b67"})) {
+        a.input_transfer = "rec709";
+        if (assumed) assumed->push_back("transfer");
+    }
+    if (!known(s.color_primaries, {"bt709", "bt2020"})) {
+        a.input_primaries = "rec709";
+        if (assumed) assumed->push_back("primaries");
+    }
+    if (a.input_transfer == "auto" && a.input_primaries == "auto") return strict;   // something else is missing
+    auto v = open_video_source(probe, a);
+    if (!v && assumed) assumed->clear();
+    return v;
+}
+
+Result<VideoSource> open_video_source_sdr(const fs::path& file, std::vector<std::string>* assumed) {
+    auto probe = probe_video(file);
+    if (!probe) return probe.error();
+    return open_video_source_sdr(*probe, assumed);
+}
+
 bool SourceWhiteProbe::present() const noexcept {
     const int k = 1 << std::max(bits - 8, 0);
     return measured && above_share() >= 1e-4 && max_code >= white_code + 2 * k;
@@ -236,6 +269,23 @@ int planar_luma_bits(std::string_view pix_fmt) {
     std::cmatch m;
     if (!std::regex_match(pix_fmt.data(), pix_fmt.data() + pix_fmt.size(), m, re)) return 0;
     return m[1].matched ? std::atoi(m[1].str().c_str()) : 8;
+}
+
+bool pix_fmt_above_8_bits(std::string_view p) {
+    if (p.size() < 3) return false;
+    const std::string_view end = p.substr(p.size() - 2);
+    if (end != "le" && end != "be") return false;
+    std::size_t first = p.size() - 2;
+    while (first > 0 && p[first - 1] >= '0' && p[first - 1] <= '9') --first;
+    const std::string_view digits = p.substr(first, p.size() - 2 - first);
+    if (digits.empty() || digits.size() > 3) return false;
+    int n = 0;
+    for (const char c : digits) n = n * 10 + (c - '0');
+    if (n >= 100) n %= 100;   // y210, p210, p410, p216, p416, y212: the depth is the last two digits
+    switch (n) {
+        case 9: case 10: case 12: case 14: case 16: case 20: case 30: case 32: case 36: case 48: case 64: return true;
+        default: return false;   // 565, 555, 444: packed 8-bit-or-less formats
+    }
 }
 
 void add_source_white_samples(SourceWhiteProbe& s, const std::uint16_t* luma, std::size_t n) {
@@ -249,7 +299,7 @@ void add_source_white_samples(SourceWhiteProbe& s, const std::uint16_t* luma, st
 }
 
 Result<SourceWhiteProbe> probe_source_whites(const fs::path& file, const VideoStreamInfo& stream, int frames, double fps,
-                                           int samples, rudra::stop_token stop) {
+                                           int samples, rudra::stop_token stop, std::function<void()> before_sample) {
     SourceWhiteProbe s;
     const int bits = planar_luma_bits(stream.pix_fmt);
     const bool limited = stream.color_range.value_or("tv") == "tv";   // untagged YCbCr is read as limited
@@ -266,6 +316,8 @@ Result<SourceWhiteProbe> probe_source_whites(const fs::path& file, const VideoSt
     const double seconds = fps > 0 && frames > 1 ? (frames - 1) / fps : 0.0;   // to the last frame's start
     std::vector<std::uint16_t> luma(n);
     for (int i = 0; i < samples; ++i) {
+        if (before_sample) before_sample();
+        if (stop.stop_requested()) break;
         char at[32];
         std::snprintf(at, sizeof at, "%.3f", seconds > 0 ? seconds * (i + 0.5) / samples : 0.0);
         auto r = run_process({ffmpeg->string(), "-v", "error", "-nostdin", "-ss", at, "-i", file.string(), "-map",

@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-17",
+ "scope":"H28 offline development. H18 input cache, H25 controls, all 50 views. No tuning or frozen scoring. Original RGB eligibility and true HDR gain are still privileged. Only the selection weight uses decoded data alone.",
+ "rule":"At each coordinate measure the fraction of available four-connected spatial neighbours within 2 code equivalents in decoded BT.709 nonlinear luma. Mean this fraction over the fixed decoded-luma run within each shot. Starting from H25 log gain, move toward the independently direction-constrained H23 log gain by half that mean (smooth) or half its complement (edge). Uniform quarter blend is the midpoint control. Preserve disabled runs, peak cap and post-rounding direction. No scoring masks, primary labels, look IDs, reference inputs or scene-specific thresholds in weight selection.",
+ "integrity":"Verify H25 and H21 rows, input hashes, control bands, counts, picture endpoints within 1e-8, motion p95 within 1e-9 and H25 attribution totals. Check cut isolation, border handling, peak, protection, constant gain per linked run and final sign.",
+ "decision":"Evaluate each arm separately against unchanged H9 checks on both looks. Require no motion failures and fewer large errors than decoded luma in both H21 five clipped views and full broken bright population. Compare relative to H25 and uniform on ACES 2.1 contrast, ACES 1.3 hue and bright errors, including scenes 04, 16 and 23. Record exclusions. No production changes."
+}

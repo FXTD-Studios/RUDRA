@@ -448,7 +448,10 @@ void Session::toggle_changes() {
 }
 
 namespace {
-bool viewer_source(std::string_view s) { return s == "model" || s == "baseline" || s == "sdr"; }
+bool viewer_source(std::string_view s) {
+    // 1.5 Step 18: the SDR as graded; 10 Dec 2026: "sdr_203", the plain SDR at 203 nits
+    return s == "model" || s == "baseline" || s == "sdr" || s == "sdr_graded" || s == "sdr_203";
+}
 }  // namespace
 
 void Session::set_view_ev(double ev) {
@@ -548,6 +551,60 @@ void Session::toggle_carry_chroma() {
 void Session::toggle_clip_fill() {
     push_undo();
     grade.clip_fill = !grade.clip_fill;
+    notify(Grade);
+}
+
+void Session::toggle_clean_skies() {
+    push_undo();
+    grade.clean_skies = !grade.clean_skies;
+    notify(Grade);
+}
+
+namespace {
+ReflectionState clamped(ReflectionState r) {
+    auto fin = [](double v, double d) { return std::isfinite(v) ? v : d; };
+    r.amount = std::clamp(fin(r.amount, 1.0), 0.0, 1.0);
+    r.glass_falloff = std::clamp(fin(r.glass_falloff, 2.0), 0.0, 6.0);
+    if (r.view != "picture" && r.view != "base" && r.view != "specular") r.view = "picture";
+    ReflectionWindow& w = r.window;
+    auto ff = [](float v, float d) { return std::isfinite(v) ? v : d; };
+    w.cx = std::clamp(ff(w.cx, 0.5f), -0.5f, 1.5f), w.cy = std::clamp(ff(w.cy, 0.5f), -0.5f, 1.5f);
+    w.w = std::clamp(ff(w.w, 0.4f), 0.005f, 2.0f), w.h = std::clamp(ff(w.h, 0.4f), 0.005f, 2.0f);
+    w.angle_deg = std::remainder(ff(w.angle_deg, 0.0f), 360.0f);
+    w.feather = std::clamp(ff(w.feather, 0.03f), -0.5f, 0.5f);   // 10 Dec 2026: < 0 softens inward
+    for (auto& pt : w.points)   // 10 Dec 2026: a free shape's points
+        pt = {std::clamp(ff(pt[0], 0.0f), -2.0f, 2.0f), std::clamp(ff(pt[1], 0.0f), -2.0f, 2.0f)};
+    if (w.free && w.points.size() < 3) w.points = reflection_points_like(ReflectionWindow{});   // never a shape without points
+    if (w.free) w.ellipse = false;   // one rule with the readers (project, master): a free shape is not an ellipse
+    for (ReflectionKey& k : r.keys) {   // 1.5 (10 Dec 2026): each key as the window and amount are
+        ReflectionState one;
+        one.window = k.window, one.amount = k.amount;
+        one.window.free = false;        // a key's own points are checked here, the shape is the shot's
+        one = clamped(std::move(one));
+        k.window = one.window, k.window.ellipse = w.ellipse, k.window.free = w.free, k.window.smooth = w.smooth, k.amount = one.amount;
+        if (w.free && k.window.points.size() < 3) k.window.points = w.points;
+        if (!w.free) k.window.points.clear();
+        k.frame = std::max(k.frame, 0);
+    }
+    sort_reflection_keys(r.keys);
+    return r;
+}
+}  // namespace
+
+void Session::set_reflection(ReflectionState r) {
+    r = clamped(std::move(r));
+    if (r == grade.reflection) return;
+    push_undo();
+    grade.reflection = std::move(r);
+    notify(Grade);
+}
+
+void Session::reflection_press() { push_undo(); }
+
+void Session::reflection_input(ReflectionState r) {
+    r = clamped(std::move(r));
+    if (r == grade.reflection) return;
+    grade.reflection = std::move(r);
     notify(Grade);
 }
 

@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "prior": "Initial CLI run 6/7. Subset failed because declared 996 and 84 were serialized as integers rather than Python CLI float values.",
+ "change": "Preserve double precision for declared metadata. Reject nonfinite/negative values. Keep integer measured levels. Compare raw normalized bytes directly.",
+ "pass": "All original CLI checks, plus fractional declaration in subset, and all seven core goldens. Same development fixtures. No threshold changes."
+}

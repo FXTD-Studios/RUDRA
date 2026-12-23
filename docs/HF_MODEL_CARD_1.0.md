@@ -1,5 +1,5 @@
 ---
-license: agpl-3.0
+license: apache-2.0
 library_name: rudra
 inference: false
 pipeline_tag: image-to-image
@@ -18,7 +18,7 @@ tags:
 # RUDRA models — FXTD Studios
 
 The models behind [RUDRA](https://github.com/FXTD-Studios/RUDRA), FXTD Studios'
-SDR → scene-linear HDR reconstruction for VFX and grading. **GNU AGPL-3.0,
+SDR → scene-linear HDR reconstruction for VFX and grading. **Apache 2.0,
 commercial use permitted.**
 
 | Folder | What it is | Size |
@@ -103,11 +103,7 @@ Not covered here: the older Beta 2 weights (`sdr2hdr_image_v8`,
 
 ## Licence
 
-[GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only), from
-16 December 2026, the same licence as the RUDRA code. Copyright 2026 FXTD Studios.
-You may use the models commercially; if you distribute them, changed or not, or let
-people use a changed version over a network, offer them under the same licence.
-Files downloaded before 16 December 2026 under the Apache License 2.0 keep it.
-Wan2.1-VACE-1.3B is © Wan-AI under Apache 2.0 and is not covered by this licence.
+[Apache License 2.0](LICENSE). Copyright 2026 FXTD Studios. Wan2.1-VACE-1.3B
+is © Wan-AI under Apache 2.0.
 
 [www.fxtdstudios.com](https://www.fxtdstudios.com) · FXTD Studios

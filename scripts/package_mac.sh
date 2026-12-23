@@ -129,6 +129,11 @@ if [ -n "$BUNDLE_MODELS" ]; then
   find "$APP/Contents/Resources/models" -name "*.safetensors" -delete -o -name "*.config.json" -delete
 fi
 cp LICENSE NOTICE "$APP/Contents/Resources/"
+# 1.5 (8 Dec 2026, checklist row 64): the licence texts the components ask to travel with them (docs/licenses/README.md)
+mkdir -p "$APP/Contents/Resources/licenses"
+cp docs/licenses/* "$APP/Contents/Resources/licenses/"
+[ -f "$ORT_ROOT/ThirdPartyNotices.txt" ] || fail "no $ORT_ROOT/ThirdPartyNotices.txt for the package's licenses folder"
+cp "$ORT_ROOT/ThirdPartyNotices.txt" "$APP/Contents/Resources/licenses/onnxruntime-ThirdPartyNotices.txt"
 # 7 Nov 2026: the Python side of the AI fill (rudra/, config/, the bootstrap), no weights; the app
 # finds it in Resources/python and "Set up automatically" builds its own Python environment from it.
 PYDIR="$APP/Contents/Resources/python"

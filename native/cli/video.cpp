@@ -9,13 +9,11 @@
 #include <iterator>
 
 #include "rudra/core/model_manifest.hpp"
+#include "rudra/core/hdr10.hpp"
 #include "rudra/deliver/conform.hpp"
 #include "rudra/infer/backend.hpp"
 #include "rudra/media/video_probe.hpp"
 #include "rudra/video/convert.hpp"
-#include "rudra/core/clip_fill.hpp"
-#include "rudra/deliver/master.hpp"
-#include "master.hpp"
 
 namespace rudra {
 namespace fs = std::filesystem;
@@ -43,6 +41,7 @@ int cmd_video(const std::vector<std::string>& args) {
     a.input = args[1];
     std::string runtime = "auto", device = "cpu";
     bool have_output = false;
+    bool manual_encoder = false;
     for (std::size_t i = 2; i < args.size(); ++i) {
         const std::string& k = args[i];
         if (i + 1 >= args.size()) return usage_error("argument " + k + ": expected one argument");
@@ -61,7 +60,7 @@ int cmd_video(const std::vector<std::string>& args) {
         double d = 0;
         if (k == "--output") a.output = v, have_output = true;
         else if (k == "--format") {
-            if (!one_of(v, {"hdr10", "hlg", "prores422", "prores422hq", "prores4444", "ffv1rgb16", "rgb16mov"})) return usage_error("invalid --format: " + v);
+            if (!find_delivery_profile(v)) return usage_error("invalid --format: " + v);
             a.format = v;
         } else if (k == "--alpha-mode") {
             if (v != "straight") return usage_error("invalid --alpha-mode: " + v);
@@ -84,8 +83,22 @@ int cmd_video(const std::vector<std::string>& args) {
         } else if (k == "--peak-nits") { if (!number(a.peak_nits)) return usage_error("invalid --peak-nits: " + v); }
         else if (k == "--min-nits") { if (!number(a.min_nits)) return usage_error("invalid --min-nits: " + v); }
         else if (k == "--knee-nits") { if (!number(d)) return usage_error("invalid --knee-nits: " + v); a.knee_nits = d; }
-        else if (k == "--crf") { if (!integer(a.crf)) return usage_error("invalid --crf: " + v); }
+        else if (k == "--hevc-quality") {
+#ifdef RUDRA_EXPERIMENTAL_G03
+            if (!a.guarded_hevc.empty()) return usage_error("expected --hevc-quality once");
+            if (!a.hevc_qp1 && (v=="g03" || v=="g03-dark")) {
+                a.guarded_hevc=v;
+                continue;
+            }
+#endif
+            if (a.hevc_qp1 || v != "qp1") return usage_error("expected --hevc-quality qp1 once");
+            a.hevc_qp1 = true;
+        } else if (k == "--crf") {
+            manual_encoder = true;
+            if (!integer(a.crf)) return usage_error("invalid --crf: " + v);
+        }
         else if (k == "--preset") {
+            manual_encoder = true;
             if (!one_of(v, {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}))
                 return usage_error("invalid --preset: " + v);
             a.preset = v;
@@ -100,6 +113,12 @@ int cmd_video(const std::vector<std::string>& args) {
         } else if (k == "--static-hold") {
             if (!one_of(v, {"on", "off"})) return usage_error("invalid --static-hold: " + v);
             a.static_hold = v;
+        } else if (k == "--shadow-filter") {   // G02: the short shadow filter (ShadowCodeFilter)
+            if (!one_of(v, {"on", "off", "patch"})) return usage_error("invalid --shadow-filter: " + v);
+            a.shadow_filter = v;
+        } else if (k == "--bright-hold") {   // 1.5 row 20: the static hold on bright still pixels
+            if (!one_of(v, {"on", "off", "adaptive"})) return usage_error("invalid --bright-hold: " + v);
+            a.bright_hold = v;
         }
         else if (k == "--work-dir") a.work_dir = fs::path(v);
         else if (k == "--grade") a.grade_file = fs::path(v);
@@ -109,6 +128,15 @@ int cmd_video(const std::vector<std::string>& args) {
         else return usage_error("unrecognized argument: " + k);
     }
     if (!have_output) return usage_error("the following arguments are required: --output");
+#ifdef RUDRA_EXPERIMENTAL_G03
+    if (!a.guarded_hevc.empty() && manual_encoder)
+        return usage_error("G03 cannot be combined with --crf or --preset");
+#endif
+    a.manual_hevc = manual_encoder;
+    if (a.hevc_qp1 && manual_encoder)
+        return usage_error("--hevc-quality qp1 cannot be combined with --crf or --preset");
+    if (a.hevc_qp1 && a.format != "hdr10" && a.format != "hlg")
+        return usage_error("--hevc-quality qp1 requires --format hdr10 or hlg");
 
     auto fail = [](const Error& e) {
         std::fprintf(stderr, "error [%s]: %s\n", to_string(e.code), e.message.c_str());
@@ -130,17 +158,8 @@ int cmd_video(const std::vector<std::string>& args) {
             return 0;
         }
     } else if (a.grade_file) {
-        // 1.2.7 (multi-role review of 1.2.6): the app's Source curve, and its lossy-source fill for an
-        // 8-bit H.264 / HEVC / VP9 / AV1 movie, when the settings file does not say (cli/master.hpp).
-        std::ifstream in(*a.grade_file, std::ios::binary);
-        if (!in) return fail(make_error(ErrorCode::NotFound, "The export's settings file is missing", a.grade_file->string()));
-        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        bool lossy = false;
-        if (text.find("\"lossy_source\"") == std::string::npos)
-            if (auto p = probe_video(a.input); p && !p->video_streams.empty())
-                lossy = is_lossy_video(p->video_streams.front().codec_name, p->video_streams.front().pix_fmt);
         std::vector<std::string> notes;
-        auto g = master_request_from_json(with_app_defaults(text, a.input, lossy, &notes));
+        auto g = read_grade_file(*a.grade_file, a.input, &notes);
         for (const auto& n : notes) std::printf("note: %s\n", n.c_str());
         if (!g) return fail(g.error());
         a.grade = *g;

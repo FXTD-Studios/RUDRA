@@ -234,3 +234,166 @@ TEST(OfxProcess, ResolvesAiFillFramesComeFromThePlayheadToTheClipsEnd) {
     EXPECT_EQ(f.first, 16);
     EXPECT_EQ(f.last, 16);
 }
+
+// ---- Reflection (4 Dec 2026, core/reflection.hpp) ------------------------------------------------------------------
+
+namespace {
+
+constexpr int kRW = 320, kRH = 180;
+
+// A dark dial with brighter index bars under a soft, bright reflection (an SDR softbox on a watch crystal), as the
+// host's display codes, and a soft disc around the reflection for the Mask.
+struct ReflectionFrame {
+    std::vector<float> rgba, mask;
+};
+ReflectionFrame reflection_frame() {
+    ReflectionFrame f;
+    f.rgba.resize(std::size_t(kRW) * kRH * 4);
+    f.mask.resize(std::size_t(kRW) * kRH);
+    const float cx = 0.45f * kRW, cy = 0.4f * kRH, sg = 0.08f * kRH;
+    for (int y = 0; y < kRH; ++y)
+        for (int x = 0; x < kRW; ++x) {
+            const std::size_t i = std::size_t(y) * kRW + std::size_t(x);
+            float d = 0.01f * (1.0f + 0.3f * std::sin(float(x) * 0.33f) * std::sin(float(y) * 0.26f));
+            if (std::fmod(float(x) / 22.5f, 1.0f) < 0.25f && std::fmod(float(y) / 30.0f, 1.0f) < 0.5f) d = 0.2f;
+            const float r2 = ((float(x) - cx) * (float(x) - cx) + (float(y) - cy) * (float(y) - cy)) / (sg * sg);
+            const float scene = d + 2.0f * std::exp(-0.5f * r2);
+            const float code = std::round(std::pow(std::clamp(scene / 3.0f, 0.0f, 1.0f), 1.0f / 2.4f) * 255.0f) / 255.0f;
+            for (int c = 0; c < 3; ++c) f.rgba[i * 4 + std::size_t(c)] = code;
+            f.rgba[i * 4 + 3] = 1.0f;
+            f.mask[i] = std::clamp((4.5f - std::sqrt(r2)) / 0.5f, 0.0f, 1.0f);
+        }
+    return f;
+}
+
+std::vector<float> render_reflection(const rudra_ofx::Settings& s, const ReflectionFrame& f, rudra_ofx::Outcome* outcome = nullptr) {
+    std::vector<float> out(f.rgba.size());
+    const rudra_ofx::Outcome o = rudra_ofx::render(s, f.rgba.data(), kRW * 4, out.data(), kRW * 4, kRW, kRH);
+    EXPECT_EQ(o.error, "");
+    if (outcome) *outcome = o;
+    return out;
+}
+
+rudra_ofx::Settings marking(const ReflectionFrame& f) {
+    rudra_ofx::Settings s;
+    s.mask = f.mask;
+    s.mask_use = "reflection";
+    return s;
+}
+
+}  // namespace
+
+TEST(OfxProcess, ReflectionAtItsDefaultsChangesNothing) {
+    const ReflectionFrame f = reflection_frame();
+    const std::vector<float> plain = render_reflection(rudra_ofx::Settings{}, f);
+    // A Mask marking the reflection, every Reflection control at its default: the same bytes as no Mask at all.
+    EXPECT_EQ(render_reflection(marking(f), f), plain);
+}
+
+TEST(OfxProcess, ReflectionWithoutAMaskSaysSoAndChangesNothing) {
+    const ReflectionFrame f = reflection_frame();
+    const std::vector<float> plain = render_reflection(rudra_ofx::Settings{}, f);
+    rudra_ofx::Settings s;
+    s.reflection = 0.25;   // asked for, but nothing marks the reflection
+    rudra_ofx::Outcome o;
+    EXPECT_EQ(render_reflection(s, f, &o), plain);
+    EXPECT_EQ(o.note.rfind("Reflection: nothing to act on", 0), 0u);
+    s.mask = f.mask;       // a Mask that limits RUDRA is not one that marks the reflection
+    render_reflection(s, f, &o);
+    EXPECT_EQ(o.note.rfind("Reflection: nothing to act on", 0), 0u);
+}
+
+TEST(OfxProcess, ReflectionDimsInsideTheMaskOnly) {
+    const ReflectionFrame f = reflection_frame();
+    const std::vector<float> plain = render_reflection(rudra_ofx::Settings{}, f);
+    rudra_ofx::Settings s = marking(f);
+    s.reflection = 0.25;
+    rudra_ofx::Outcome o;
+    const std::vector<float> dim = render_reflection(s, f, &o);
+    EXPECT_EQ(o.note.rfind("Reflection: the Mask marks", 0), 0u);
+    const std::size_t centre = std::size_t(0.4f * kRH) * kRW + std::size_t(0.45f * kRW);
+    EXPECT_LT(dim[centre * 4 + 1], 0.6f * plain[centre * 4 + 1]);   // the reflection's centre comes down
+    std::size_t outside = 0;
+    for (std::size_t i = 0; i < f.mask.size(); ++i) {
+        if (f.mask[i] > 0.0f) continue;
+        ++outside;
+        for (int c = 0; c < 4; ++c) ASSERT_EQ(dim[i * 4 + std::size_t(c)], plain[i * 4 + std::size_t(c)]);
+    }
+    EXPECT_GT(outside, 10000u);
+}
+
+TEST(OfxProcess, ReflectionBasePlusSpecularIsThePicture) {
+    const ReflectionFrame f = reflection_frame();
+    rudra_ofx::Settings s = marking(f);
+    const std::vector<float> picture = render_reflection(rudra_ofx::Settings{}, f);
+    s.reflection_view = "base";
+    const std::vector<float> base = render_reflection(s, f);
+    s.reflection_view = "specular";
+    const std::vector<float> spec = render_reflection(s, f);
+    double worst = 0.0;
+    for (std::size_t i = 0; i < f.mask.size(); ++i)
+        for (int c = 0; c < 3; ++c) {
+            const std::size_t k = i * 4 + std::size_t(c);
+            ASSERT_GE(base[k], 0.0f);
+            ASSERT_GE(spec[k], 0.0f);
+            worst = std::max(worst, std::fabs(double(base[k]) + spec[k] - picture[k]) / (std::fabs(double(picture[k])) + 1e-3));
+        }
+    EXPECT_LT(worst, 1e-4);   // linear output: the layers add up to the picture (Rec.2020 conversion is linear)
+}
+
+TEST(OfxProcess, ReflectionMattesInTheAlpha) {
+    const ReflectionFrame f = reflection_frame();
+    rudra_ofx::Settings s = marking(f);
+    s.alpha = "reflection";
+    const std::vector<float> a = render_reflection(s, f);
+    const std::size_t centre = std::size_t(0.4f * kRH) * kRW + std::size_t(0.45f * kRW);
+    EXPECT_GT(a[centre * 4 + 3], 0.8f);   // the softbox's centre is nearly all reflection
+    for (std::size_t i = 0; i < f.mask.size(); ++i) {
+        ASSERT_GE(a[i * 4 + 3], 0.0f);
+        ASSERT_LE(a[i * 4 + 3], 1.0f);
+        if (f.mask[i] == 0.0f) {
+            ASSERT_EQ(a[i * 4 + 3], 0.0f);
+        }
+    }
+    s.alpha = "reflection_fill";
+    const std::vector<float> g = render_reflection(s, f);
+    for (std::size_t i = 0; i < f.mask.size(); ++i)
+        if (f.mask[i] == 0.0f) {
+            ASSERT_EQ(g[i * 4 + 3], 0.0f);
+        }
+    rudra_ofx::Settings none;   // no Mask: the reflection's mattes are empty, not the source's alpha
+    none.alpha = "reflection";
+    const std::vector<float> e = render_reflection(none, f);
+    for (std::size_t i = 0; i < f.mask.size(); ++i) ASSERT_EQ(e[i * 4 + 3], 0.0f);
+}
+
+TEST(OfxProcess, GlassFollowsExposureInsideTheMaskOnly) {
+    const ReflectionFrame f = reflection_frame();
+    rudra_ofx::Settings plain;
+    plain.exposure_ev = -2.0;
+    const std::vector<float> exposed = render_reflection(plain, f);
+    rudra_ofx::Settings s = marking(f);
+    s.exposure_ev = -2.0;
+    s.glass = true;
+    const std::vector<float> glass = render_reflection(s, f);
+    const std::size_t centre = std::size_t(0.4f * kRH) * kRW + std::size_t(0.45f * kRW);
+    EXPECT_LT(glass[centre * 4 + 1], 0.5f * exposed[centre * 4 + 1]);   // the reflection falls faster than the picture
+    for (std::size_t i = 0; i < f.mask.size(); ++i)
+        if (f.mask[i] == 0.0f) {
+            for (int c = 0; c < 3; ++c) ASSERT_EQ(glass[i * 4 + std::size_t(c)], exposed[i * 4 + std::size_t(c)]);   // plain Exposure, byte for byte
+        }
+    s.exposure_ev = 0.0;   // at 0 EV Glass changes nothing
+    plain.exposure_ev = 0.0;
+    EXPECT_EQ(render_reflection(s, f), render_reflection(plain, f));
+}
+
+// 5 Dec 2026: a host stores the Source choice's index, so the plug-in's order never moves (1.3.x's nine first, then
+// appended). Reinhard had been put in the middle on 3 Dec: a project saved with AgX opened as Reinhard.
+TEST(OfxProcess, TheSourceChoiceKeepsItsIndicesAcrossVersions) {
+    const auto ids = rudra_ofx::source_ids();
+    const std::vector<std::string> want = {"unknown", "bt1886", "bt1886_shadows", "bt1886_shoulder", "aces", "hable", "agx",
+                                           "camera_log", "clip", "reinhard", "aces2_sdr"};
+    EXPECT_EQ(ids, want);
+    EXPECT_EQ(rudra_ofx::source_labels().size(), want.size());
+    EXPECT_EQ(rudra_ofx::default_source(), 1);   // BT.1886, as in 1.3.x
+}

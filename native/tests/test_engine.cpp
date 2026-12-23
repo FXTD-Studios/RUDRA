@@ -81,6 +81,28 @@ bool wait_for(const std::function<bool()>& done, int ms = 3000) {
 
 }  // namespace
 
+TEST(FrameEngine, SequenceResetDiscardsInferenceAlreadyInFlight) {
+    Fakes fk;
+    Seen seen;
+    std::atomic<bool> entered{false}, release{false};
+    FrameEngine engine(fk.loader(), [&](const SdrImage& image) {
+        entered = true;
+        while (!release) std::this_thread::yield();
+        return fk.infer()(image);
+    }, {32, 0});
+    engine.on_ready([&](const ReadyFrame& f) { seen.add(f); });
+    engine.set_sequence(3);
+    engine.show(1);
+    const bool started = wait_for([&] { return entered.load(); });
+    engine.set_sequence(3);
+    engine.show(1);
+    release = true;
+    ASSERT_TRUE(started);
+    ASSERT_TRUE(wait_for([&] { return !seen.all().empty(); }));
+    EXPECT_EQ(fk.decoded.load(), 2);
+    EXPECT_EQ(seen.all().size(), 1u);
+}
+
 TEST(FrameEngine, DeliversOnlyTheFrameItWasAskedFor) {
     Fakes fk;
     Seen seen;
@@ -175,6 +197,31 @@ TEST(FrameEngine, AFailedFrameIsReportedNotShownAsAnother) {
 // ahead of the playhead, so inference runs continuously in front of it and the
 // ticks are served from the cache; a proxy frame the playhead stops on is shown
 // at once and inferred again at full size.
+TEST(FrameEngine, PlaybackReusesReadAheadWhenThePlayheadCatchesUp) {
+    Fakes fk;
+    Seen seen;
+    std::atomic<int> reads{0};
+    std::atomic<bool> resume{false};
+    FrameLoader loader = [&](int index) -> Result<SdrImage> {
+        if (index == 1 && ++reads == 1) wait_for([&] { return resume.load(); });
+        return SdrImage(PlanarBuffer(3, 2, 2, float(index)));
+    };
+    FrameEngine engine(loader, fk.infer(), {8, 1, 1});
+    engine.on_ready([&](const ReadyFrame& f) { seen.add(f); });
+    engine.set_sequence(10);
+    engine.set_playing(true);
+    engine.show(0);
+    ASSERT_TRUE(wait_for([&] { return reads.load() == 1; }));
+    const auto generation = engine.show(1);
+    resume = true;
+    ASSERT_TRUE(wait_for([&] { return engine.is_cached(2); }));
+    const auto frames = seen.all();
+    ASSERT_EQ(frames.size(), 2u);
+    EXPECT_EQ(frames.back().index, 1);
+    EXPECT_EQ(frames.back().generation, generation);
+    EXPECT_EQ(reads.load(), 1);
+}
+
 TEST(FrameEngine, PlaybackKeepsInferenceAheadOfThePlayhead) {
     Fakes fk;
     fk.infer_time = std::chrono::milliseconds(4);

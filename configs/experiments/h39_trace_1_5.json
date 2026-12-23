@@ -1,0 +1,7 @@
+{
+ "scope":"H39 development diagnostic. All 23 measured clipped views from H35, H36 and H38. Verify input and row hashes, pair counts, p95 and signed errors. No renderer changes.",
+ "groups":"A suppressed transition exceeds 0.10 stop shipped and is at or below 0.10 on H35. Split by HDR change above 0.10, whether shipped or H35 has lower absolute signed error, and decoded BT.709 agreement. Strong evidence requires local and 3x3 mean changes both agreeing with shipped direction and each at least half a code. Compare remaining pairs. Report per look.",
+ "bounds":"Substitute shipped signed changes into H35 independently on suppressed pairs with strong evidence and separately on all pairs where preserving shipped reduces absolute error. Replay clipped p95 with unchanged histogram. These are arithmetic comparisons only, not consistent renders.",
+ "quiet":"Trace all measured H36 local and spatial and H38 soft and adaptive relative regressions. Count pairs newly over shipped p95 + 0.01 and split by reference movement and whether absolute signed error increased or decreased. Record original p95 and replayed candidate p95.",
+ "decision":"Check whether agreement improves precision for preserving shipped versus all suppressed pairs on each look, and whether substitution passes all absolute and relative checks. Retain original limits. No tuning or frozen scores."
+}

@@ -5,9 +5,12 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <set>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -118,4 +121,30 @@ TEST(Queue, OneRunnerAtATime) {
     EXPECT_EQ(inner.error().message, "This queue is already running");
     EXPECT_EQ(queue_status(d / "queue.json"), text_of(d / "queue.json.state.json"));
     EXPECT_EQ(queue_status(d / "nothing.json"), "Queue has not run yet.");
+}
+
+// 12 Dec 2026: a reader holding the state file while the queue replaces it (the Queue window reads it while the queue
+// runs) no longer stops the queue. On the Windows test run of 11 Dec the replace failed, the message read "could not be
+// replaced (The operation completed successfully.)" and the state stayed "running". Elsewhere this passes either way.
+TEST(Queue, AReaderHoldingTheStateDoesNotStopTheQueue) {
+    const fs::path d = fresh_project("reader");
+    const fs::path state = d / "queue.json.state.json";
+    std::thread reader;
+    auto r = run_queue(d / "queue.json", false, [&](const QueueJob& job, const QueueProgress& progress) -> Result<void> {
+        if (!reader.joinable()) {
+            std::promise<void> opened;
+            auto ready = opened.get_future();
+            reader = std::thread([&state, p = std::move(opened)]() mutable {
+                std::ifstream held(state, std::ios::binary);   // open, as the Queue window reads it
+                p.set_value();
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            });
+            ready.wait();
+        }
+        return stand_in({"b.mov"})(job, progress);
+    });
+    if (reader.joinable()) reader.join();
+    ASSERT_TRUE(r) << r.error().message;
+    EXPECT_EQ(*r, 1);
+    EXPECT_EQ(text_of(state), text_of(kDir / "state_first.json"));
 }

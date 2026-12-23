@@ -60,16 +60,16 @@ printf '{"event": "bootstrap", "python": "%s"}\n' "$PY"
 if [ "$(uname -s)" = "Darwin" ]; then IDX="${RUDRA_TORCH_INDEX:-}"; else IDX="${RUDRA_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}"; fi
 if ! "$PY" -c "import torch" 2>/dev/null; then
   step "Installing PyTorch (about 2.5 GB on Linux with CUDA, 0.3 GB on a Mac)"
-  if [ -n "$IDX" ]; then "$UV" pip install --python "$PY" torch --index-url "$IDX" >&2 || fail "PyTorch did not install (see the log)"
-  else "$UV" pip install --python "$PY" torch >&2 || fail "PyTorch did not install (see the log)"; fi
+  if [ -n "$IDX" ]; then "$UV" pip install --python "$PY" "torch<2.16" --index-url "$IDX" >&2 || fail "PyTorch did not install (see the log)"
+  else "$UV" pip install --python "$PY" "torch<2.16" >&2 || fail "PyTorch did not install (see the log)"; fi
 fi
 step "Installing the AI fill's Python packages"
 # Fixed versions for every package (genfill_constraints.txt beside this script): the tested set, not the newest.
 CONS="$(cd "$(dirname "$0")" && pwd)/genfill_constraints.txt"
 if [ -f "$CONS" ]; then set -- -c "$CONS"; else set --; echo "no genfill_constraints.txt beside the bootstrap: installing unpinned versions" >&2; fi
 "$UV" pip install --python "$PY" "$@" "numpy>=1.26,<3" "opencv-python-headless>=4.9" "OpenEXR>=3.2" "opencolorio>=2.5" \
-  "safetensors>=0.4" "diffusers>=0.35" "transformers>=4.45" "peft>=0.13" "accelerate>=1.0" sentencepiece ftfy \
-  "huggingface-hub>=0.25" "PyYAML>=6" "tqdm>=4.66" >&2 || fail "the AI fill's packages did not install (see the log)"
+  "safetensors>=0.4" "diffusers>=0.43.0" "transformers>=5.25.0" "peft>=0.13" "accelerate>=1.0" sentencepiece ftfy \
+  "huggingface-hub>=2.4.0" "PyYAML>=6" "tqdm>=4.66" >&2 || fail "the AI fill's packages did not install (see the log)"
 
 export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 cd "$REPO"

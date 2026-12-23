@@ -201,7 +201,7 @@ Result<AcesFrameIn> aces_read_one(const fs::path& source, int frame, const fs::p
     return from_raw(*raw, source, *vs, frame);
 }
 
-AcesFrameReader::AcesFrameReader(fs::path decode_log) : log_(std::move(decode_log)) {}
+AcesFrameReader::AcesFrameReader(fs::path decode_log, int preview_side) : log_(std::move(decode_log)), preview_side_(preview_side) {}
 
 AcesFrameReader::~AcesFrameReader() {
     if (decoder_) decoder_->close();
@@ -225,7 +225,7 @@ Result<AcesFrameIn> AcesFrameReader::read(const fs::path& source, int frame, Exr
     if (!decoder_ || frame != next_) {   // not the next one: a decoder from this frame on
         if (decoder_) decoder_->close();
         decoder_.reset();
-        auto d = aces_open_video_decoder_range(source, *video_, frame, frames > 0 ? frames - frame : 1, log_);
+        auto d = aces_open_video_decoder_range(source, *video_, frame, frames > 0 ? frames - frame : 1, log_, preview_side_);
         if (!d) return d.error();
         decoder_ = std::move(*d);
         next_ = frame;

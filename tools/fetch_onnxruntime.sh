@@ -44,7 +44,7 @@ else got=$(shasum -a 256 "$tmp/ort.nupkg" | cut -d' ' -f1); fi
 
 mkdir -p "$tmp/x"
 if command -v unzip >/dev/null; then
-  unzip -q "$tmp/ort.nupkg" 'build/native/include/*' "runtimes/$plat/native/*" -d "$tmp/x"
+  unzip -q "$tmp/ort.nupkg" 'ThirdPartyNotices.txt' 'build/native/include/*' "runtimes/$plat/native/*" -d "$tmp/x"
 else
   py=$(command -v python3 || command -v python3.12 || command -v python) || fail "no unzip and no Python to unpack the package"
   "$py" - "$tmp/ort.nupkg" "$tmp/x" "$plat" <<'EOF'
@@ -52,14 +52,16 @@ import sys, zipfile
 src, out, plat = sys.argv[1:]
 with zipfile.ZipFile(src) as z:
     for n in z.namelist():
-        if n.startswith("build/native/include/") or n.startswith(f"runtimes/{plat}/native/"):
+        if n == "ThirdPartyNotices.txt" or n.startswith("build/native/include/") or n.startswith(f"runtimes/{plat}/native/"):
             z.extract(n, out)
 EOF
 fi
 native="$tmp/x/runtimes/$plat/native"
 [ -f "$tmp/x/build/native/include/onnxruntime_cxx_api.h" ] || fail "the package has no C++ headers"
+[ -s "$tmp/x/ThirdPartyNotices.txt" ] || fail "the package has no third-party notices"
 rm -rf "$dest"
 mkdir -p "$dest/include" "$dest/lib"
+cp "$tmp/x/ThirdPartyNotices.txt" "$dest/"
 cp "$tmp/x/build/native/include/"*.h "$dest/include/"
 case "$plat" in
   linux-*)

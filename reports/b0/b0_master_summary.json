@@ -1,0 +1,100 @@
+{
+ "what": "B0 v2 read on RUDRA's lossless master (ffv1rgb16), registered in configs/b0_master_flicker_1_5.json",
+ "registration_sha256": "3687e12979e8ed8d95c2ff73ded56c5e5485e9490f7aacab194569a58279d7e2",
+ "limit_stops": 0.1,
+ "cli_sha256": "61c5a5b06ce77e90ed08a4ebc3fd429cfb0e6be82d3e7634a116696ab064b78b",
+ "clips": 192,
+ "scored": 190,
+ "errors": [],
+ "pu_-3ev_mean": 60.151214698503715,
+ "pu_+3ev_mean": 39.02411689251379,
+ "flicker": {
+  "gate": "FAIL",
+  "clips": {
+   "PASS": 129,
+   "REVIEW": 0,
+   "FAIL": 46,
+   "NOT_MEASURED": 17
+  },
+  "band_fail": {
+   "shadows": 9,
+   "midtones": 0,
+   "highlights": 0,
+   "clipped": 38
+  },
+  "fail_clips": [
+   "tif_DayEnvironmentHDRI002_0-47_1",
+   "tif_DayEnvironmentHDRI003_0-47_1",
+   "tif_DayEnvironmentHDRI008_0-47_1",
+   "tif_DayEnvironmentHDRI015_0-47_1",
+   "tif_DayEnvironmentHDRI019_1000-1047_1",
+   "tif_DayEnvironmentHDRI020_0-47_1",
+   "tif_DayEnvironmentHDRI020_1000-1047_1",
+   "tif_DayEnvironmentHDRI022_1000-1047_1",
+   "tif_DayEnvironmentHDRI026_0-47_1",
+   "tif_DayEnvironmentHDRI027_1000-1047_1",
+   "tif_DayEnvironmentHDRI028_1000-1047_1",
+   "tif_DayEnvironmentHDRI030_1000-1047_1",
+   "tif_DayEnvironmentHDRI037_0-47_1",
+   "tif_DayEnvironmentHDRI039_1000-1047_1",
+   "tif_DayEnvironmentHDRI042_0-47_1",
+   "tif_DayEnvironmentHDRI044_1000-1047_1",
+   "tif_DayEnvironmentHDRI045_1000-1047_1",
+   "tif_DayEnvironmentHDRI048_0-47_1",
+   "tif_DayEnvironmentHDRI056_0-47_1",
+   "tif_DayEnvironmentHDRI056_1000-1047_1",
+   "tif_DayEnvironmentHDRI058_1000-1047_1",
+   "tif_DayEnvironmentHDRI066_0-47_1",
+   "tif_DayEnvironmentHDRI068_0-47_1",
+   "tif_DayEnvironmentHDRI068_1000-1047_1",
+   "tif_DayEnvironmentHDRI069_0-47_1",
+   "tif_DayEnvironmentHDRI072_0-47_1",
+   "tif_DayEnvironmentHDRI073_0-47_1",
+   "tif_DayEnvironmentHDRI073_1000-1047_1",
+   "tif_DayEnvironmentHDRI078_0-47_1",
+   "tif_DayEnvironmentHDRI078_1000-1047_1",
+   "tif_DayEnvironmentHDRI084_1000-1047_1",
+   "tif_DayEnvironmentHDRI086_0-47_1",
+   "tif_DayEnvironmentHDRI088_0-47_1",
+   "tif_DayEnvironmentHDRI100_1000-1047_1",
+   "tif_DayEnvironmentHDRI101_1000-1047_1",
+   "tif_DayEnvironmentHDRI102_0-47_1",
+   "tif_DayEnvironmentHDRI102_1000-1047_1",
+   "tif_DayEnvironmentHDRI109_0-47_1",
+   "tif_EveningEnvironmentHDRI002_0-47_1",
+   "tif_IndoorEnvironmentHDRI011_0-47_1",
+   "tif_IndoorEnvironmentHDRI011_1000-1047_1",
+   "tif_IndoorEnvironmentHDRI016_1000-1047_1",
+   "tif_IndoorEnvironmentHDRI018_1000-1047_1",
+   "tif_NightEnvironmentHDRI002_0-47_1",
+   "tif_NightEnvironmentHDRI002_1000-1047_1",
+   "tif_NightSkyHDRI003_1000-1047_1"
+  ],
+  "review_clips": []
+ },
+ "median_p95_master_vs_hdr10": {
+  "shadows": {
+   "master": 0.0185,
+   "hdr10": 0.139
+  },
+  "midtones": {
+   "master": 0.005,
+   "hdr10": 0.0515
+  },
+  "highlights": {
+   "master": 0.009,
+   "hdr10": 0.0335
+  },
+  "clipped": {
+   "master": 0.136,
+   "hdr10": 0.1695
+  }
+ },
+ "speed": {
+  "renders": 192,
+  "jobs": 6,
+  "s_per_frame_median": 2.05185,
+  "s_per_frame_p95": 3.6963699999999995,
+  "note": "wall time per CLI render with --jobs renders side by side on one PC; not single-render latency"
+ }
+}

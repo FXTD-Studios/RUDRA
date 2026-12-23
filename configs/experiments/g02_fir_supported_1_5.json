@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Separate coverage-targeted follow-up to the incomplete eight-look screen. All 11 remaining mix2 val clips with historical shipped measurable shadows and +3 EV PU and no scene overlap with either previous group, excluding Tears of Steel. These include two views of one scene. Descriptive only. No changes to FIR or scores.",
+ "pass":"Apply all integrity and per-clip requirements of g02_fir_picture_1_5.json unchanged. Require all 11 complete, no failures, and >=1000 changed pixel-frame locations in each clip for evidence of exposure to the filter. Report each missing endpoint, retain the first screen."
+}

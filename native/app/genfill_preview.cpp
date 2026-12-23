@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <iterator>
 #include <optional>
 
 #include "aces_engine.hpp"
@@ -294,27 +295,11 @@ QString ai_fill_frame_text(const AiFillRegion& r, int tau_high, bool v4) {
         .arg(r.seen_pct, 0, 'f', 1);
 }
 
-QString ai_fill_frame_tip(const AiFillRegion& r, int tau_high, bool v4) {
-    if (v4)
-        return QStringLiteral("AI fill region (experimental; v5, or v4.3 where only it is installed) draws the near-white pixels at code %1 or above again "
-                              "from the source: its detail from the model, its colour and level led by the source. Unlike v3 "
-                              "the SDR codes there are not kept. A saturated highlight (a sunset, a flame) stays the master, "
-                              "and so, with Keep detail, do thin and small bright parts. \"Where it fills\" shows what is "
-                              "redrawn in solid orange, what stays the master tinted.")
-            .arg(tau_high);
-    QString t = QStringLiteral(
-                    "AI fill v3 changes only fully clipped areas (code 255) of about 100 pixels or more at 1080p: "
-                    "solid orange under \"Where it fills\". Its model also sees everything at code %1 or above "
-                    "(tinted), as context, and leaves it as it is: the source still holds a picture there.")
-                    .arg(std::min(tau_high, 256));
-    if (r.specks_pct > 0.0)
-        t += QStringLiteral("\n\n%1 % of the frame is clipped in scattered specks too small to fill; "
-                            "they keep the master.")
-                 .arg(r.specks_pct, 0, 'f', 2);
-    if (r.empty() && r.seen_pct >= 0.05)
-        t += QStringLiteral("\n\nTo replace a near-white area (a hazy sky in a door), AI fill v3 is the wrong tool: "
-                            "it never changes what the source shows. Grade it, or replace it in compositing.");
-    return t;
+QString ai_fill_frame_tip(const AiFillRegion&, int tau_high, bool) {
+    return QStringLiteral("Experimental AI fill rebuilds near-white detail at code %1 and above. "
+                          "Saturated highlights keep their original colour. Keep detail protects thin highlights. "
+                          "Solid orange shows the fill area. Tinted areas keep the original picture.")
+        .arg(tau_high);
 }
 
 namespace {
@@ -497,14 +482,13 @@ void MainWindow::preview_genfill() {
     if (auto* btn = findChild<QPushButton*>("deliverAiPreview")) btn->setText(QStringLiteral("Stop preview"));
     const int frames = b - a + 1;
     // Which fill this is, in the log and the status (12 Nov 2026: v3 or v4 could not be told apart).
-    log(c.ai.rerender ? QStringLiteral("AI fill preview: %1, region re-render (LoRA %2, condition %3)")
-                            .arg(setup->v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"), from_path(setup->lora),
-                                 learned ? QStringLiteral("aces") : QStringLiteral("bt1886"))
-                      : QStringLiteral("AI fill preview: v3, clipped pixels only (LoRA %1)").arg(from_path(setup->lora)));
+    log(QStringLiteral("AI fill preview: %1 (LoRA %2, condition %3)")   // 1.5 row 60: no "region re-render", no v3
+            .arg(setup->v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"), from_path(setup->lora),
+                 learned ? QStringLiteral("aces") : QStringLiteral("bt1886")));
     // 12 Nov 2026: the prompt in the log too (an empty box looked filled: its grey example text)
     log(c.ai.prompt_highlight.trimmed().isEmpty()
             ? QStringLiteral("AI fill preview: no highlight prompt%1")
-                  .arg(c.ai.rerender ? QStringLiteral(" (v4 then draws texture with no subject: type what is in the bright region)") : QString())
+                  .arg(c.ai.rerender ? QStringLiteral(" (the fill then draws texture with no subject: type what is in the bright region)") : QString())
             : QStringLiteral("AI fill preview: highlight prompt \"%1\"").arg(c.ai.prompt_highlight.trimmed()));
     say(QStringLiteral("AI fill preview: rendering the master of frames %1–%2…").arg(a + 1).arg(b + 1));
     set_ai_progress(0.0, QStringLiteral("master"));
@@ -533,7 +517,7 @@ void MainWindow::preview_genfill() {
     const QString rr_source = from_path(movie ? shot_sources_.front() : frames_.front().parent_path());
     const QString rr_condition = learned ? QStringLiteral("aces") : QStringLiteral("bt1886");
     auto after_master = [self, setup = *setup, options = c.ai, mdir, fdir, a, b, at, frames, n, t0, rr_source,
-                         rr_condition](const QJsonObject& o) {
+                         rr_condition, revision = shot_revision_](const QJsonObject& o) {
             if (!self) return;
             self->genfill_preview_master_id_ = 0;
             auto* st2 = self->findChild<QLabel*>("deliverAiPreviewStatus");
@@ -546,6 +530,7 @@ void MainWindow::preview_genfill() {
                 self->refresh_enabled();
                 self->sync_ai_generation();
             };
+            if (revision != self->shot_revision_) return end(QStringLiteral("AI fill preview discarded because the source changed."));
             if (!o.value("ok").toBool() || o.value("cancelled").toBool())
                 return end(o.value("cancelled").toBool()
                                ? QStringLiteral("AI fill preview stopped.")
@@ -601,6 +586,7 @@ void MainWindow::preview_genfill() {
                 fill.insert("fallback", "none");
                 fill.insert("focus", "frame");
             }
+            fill.insert("keep_master_layer", options.keep_master_layer);   // 1.5: sent either way, so a warm server drops an earlier one
             const bool cold = !self->genfill_server_->loaded();
             if (st2)
                 st2->setText(cold ? QStringLiteral("AI fill preview: loading the fill model (once; a minute or two)…")
@@ -633,8 +619,9 @@ void MainWindow::preview_genfill() {
                                               QStringLiteral("step %1 / %2").arg(step).arg(steps));
                     }
                 },
-                [self, end, options, fdir, mdir, a, b, at, frames, n, master_s, t1, cold](bool ok, const QJsonObject& last) {
+                [self, end, options, fdir, mdir, a, b, at, frames, n, master_s, t1, cold, revision](bool ok, const QJsonObject& last) {
                     if (!self) return;
+                    if (revision != self->shot_revision_) return end(QStringLiteral("AI fill preview discarded because the source changed."));
                     if (!ok || last.value("cancelled").toBool())
                         return end(last.value("cancelled").toBool()
                                        ? QStringLiteral("AI fill preview stopped.")
@@ -672,7 +659,8 @@ void MainWindow::preview_genfill() {
                     const int pw = m->width(), ph = m->height();
                     const QString mexr = QDir(mdir).filePath(preview_name(at)), fexr = QDir(fdir).filePath(preview_name(at));
                     // The master and the fill as the viewer shows the live frame: through the monitor.
-                    auto finish = [self, end, options, p, a, b, n, frames, master_s, fill_s, cold] {
+                    auto finish = [self, end, options, p, a, b, n, frames, master_s, fill_s, cold, revision] {
+                        if (revision != self->shot_revision_) return end(QStringLiteral("AI fill preview discarded because the source changed."));
                         self->genfill_preview_ = std::move(*p);
                         self->fill_view_cache_.clear();   // a new preview: the viewer's AI fill reads it afresh
                         // The whole shot at this rate: its master and its fill, per frame (the model's load is once).
@@ -749,6 +737,7 @@ void MainWindow::start_analytic_preview_master(const QString& mdir, int a, int b
     }
     MasterRequest q = master_request();
     q.container = "acescg";
+    q.reflection.fill_mask = q.reflection.full_removal;
     q.exr_half = false;
     q.mattes = false;
     q.brackets = false;
@@ -760,6 +749,7 @@ void MainWindow::start_analytic_preview_master(const QString& mdir, int a, int b
     const QPointer<MainWindow> self(this);
     const int frames = b - a + 1;
     genfill_preview_job_ = std::make_unique<MasterJob>(frame_constants(), q, std::move(targets), std::move(prepare));
+    genfill_preview_job_->set_reflection_seed_from(std::uint32_t(a));   // review row 55: the shot's frame numbers
     genfill_preview_job_->start(
         [self, frames](std::size_t i) {
             QMetaObject::invokeMethod(qApp, [self, i, frames] {
@@ -856,22 +846,55 @@ NetworkLinearImage fit_side(const NetworkLinearImage& img, int side) {
 }
 }  // namespace
 
+void MainWindow::invalidate_shot_previews() {
+    ++shot_revision_;
+    ++refl_gen_;
+    genfill_preview_.reset();
+    genfill_preview_pinned_ = false;
+    fill_view_cache_.clear();
+    fill_view_files_.clear();
+    fill_view_key_.clear();
+    fill_view_out_.clear();
+    genfill_last_master_.clear();
+    if (!genfill_preview_busy_) {
+        if (auto* label = findChild<QLabel*>("deliverAiPreviewStatus")) label->clear();
+    }
+}
+
+void MainWindow::cache_fill_frame(int index, std::shared_ptr<const NetworkLinearImage> image) {
+    // One UHD RGB float frame is about 95 MiB. Keep a small neighbourhood
+    // when scrubbing, including backwards, and never retain an oversized frame.
+    constexpr std::size_t budget = 128u * 1024 * 1024;
+    const auto bytes = [](const auto& img) { return img->buffer().span().size_bytes(); };
+    std::size_t used = bytes(image);
+    if (used > budget) return;
+    fill_view_cache_.erase(index);
+    for (const auto& entry : fill_view_cache_) used += bytes(entry.second);
+    while (used > budget || fill_view_cache_.size() >= 16) {
+        auto first = fill_view_cache_.begin(), last = std::prev(fill_view_cache_.end());
+        auto victim = index - first->first > last->first - index ? first : last;
+        used -= bytes(victim->second);
+        fill_view_cache_.erase(victim);
+    }
+    fill_view_cache_.emplace(index, std::move(image));
+}
+
 std::shared_ptr<const NetworkLinearImage> MainWindow::fill_view_frame(int index) {
     // The source: the preview's frames, else the last finished fill when it covers the shot.
-    const QString key = (genfill_preview_ ? genfill_preview_->fill_dir : QString()) + "|" + genfill_last_out_ + "|" + genfill_last_master_ + "|" +
+    const QString key = (genfill_preview_ ? genfill_preview_->fill_dir : QString()) + "|" + fill_view_out_ + "|" + genfill_last_master_ + "|" +
                         QString::number(play_state_->side.load()) + "|" + QString::number(aces_shown_ >= 0 && aces_model_img_ ? aces_model_img_->width() : 0);
     if (key != fill_view_key_) {
         fill_view_cache_.clear();
         fill_view_files_.clear();
         fill_view_key_ = key;
         // The fill folder's frames, or, once moved into the master in place, the master's.
-        fill_view_files_ = genfill_filled_frames(genfill_last_out_, genfill_last_master_);
+        fill_view_files_ = genfill_filled_frames(fill_view_out_, genfill_last_master_);
     }
     if (auto it = fill_view_cache_.find(index); it != fill_view_cache_.end()) return it->second;
     // The previewed frame's fill went through the monitor when the preview came back (9 Nov 2026):
     // show that one. The frames beside it, and a finished render's, are read here as scene light.
     if (genfill_preview_ && index == genfill_preview_->index && genfill_preview_->fill && !aces_rt_playing_) {
-        fill_view_cache_[index] = genfill_preview_->fill;
+        cache_fill_frame(index, genfill_preview_->fill);
         return genfill_preview_->fill;
     }
     QString path;
@@ -886,7 +909,7 @@ std::shared_ptr<const NetworkLinearImage> MainWindow::fill_view_frame(int index)
     // The size of what the viewer shows for this frame: the playback size while playing, else full.
     const int side = aces_rt_playing_ ? play_state_->side.load() : 0;
     auto img = std::make_shared<const NetworkLinearImage>(fit_side(preview_view_image(*rgb), side));
-    fill_view_cache_[index] = img;
+    cache_fill_frame(index, img);
     return img;
 }
 

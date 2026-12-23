@@ -39,7 +39,7 @@ int fail_v2(const Error& e) {
 
 int cmd_aces_v2(const std::vector<std::string>& args) {
     if (args.size() < 2) {
-        std::fprintf(stderr, "usage: rudra-native aces-v2 <package> <image|folder|video> --out <dir> [--runtime libtorch|onnxruntime] [--device cpu|cuda|directml|coreml] [--ocio-threads N] [--no-smoothing] [--luminance-guard|--no-luminance-guard] [--tau-high N] [--tau-low N] [--clean-shadows] [--no-lock] [--exr float|half|none] [--exr-gamut acescg|ap0] [--exr-zip] [--exr-compression none|zip|zips|rle|piz|pxr24|b44|b44a|dwaa|dwab] [--frame N]... [--fps F] [--name NAME [--start N]] [--padding N] [--into-existing [--no-create-dirs]] [--range FIRST:LAST] [--timecode HH:MM:SS:FF] [--reel NAME] [--source-display bt1886|srgb|gamma22] [--exr-input linear_rec709|acescg|aces2065_1|srgb] [--strength S] [--saturation S] [--peak-nits N] [--exposure EV] [--contrast C] [--log logc4|acescct|pq1000|pq2000|pq4000|hlg1000|sdr709] [--log-format tiff16,dpx10,prores4444xq|prores4444|prores422hq|mov16|hevc10]\n");
+        std::fprintf(stderr, "usage: rudra-native aces-v2 <package> <image|folder|video> --out <dir> [--runtime libtorch|onnxruntime] [--device cpu|cuda|directml|coreml] [--ocio-threads N] [--no-smoothing] [--luminance-guard|--no-luminance-guard] [--tau-high N] [--tau-low N] [--clean-shadows] [--no-lock] [--exr float|half|none] [--exr-gamut acescg|ap0] [--exr-zip] [--exr-compression none|zip|zips|rle|piz|pxr24|b44|b44a|dwaa|dwab] [--frame N]... [--fps F] [--name NAME [--start N]] [--padding N] [--into-existing [--no-create-dirs]] [--range FIRST:LAST] [--timecode HH:MM:SS:FF] [--reel NAME] [--source-display bt1886|srgb|gamma22] [--exr-input linear_rec709|acescg|aces2065_1|srgb] [--strength S] [--saturation S] [--peak-nits N] [--exposure EV] [--contrast C] [--log logc4|acescct|pq1000|pq2000|pq4000|hlg1000|sdr709] [--log-format tiff16,dpx10|dpx12|dpx16,dnxhr_hqx|dnxhr_444|dnxhr_hqx_12|dnxhr_444_12|prores4444xq_12|prores4444xq|prores4444|prores422hq|mov16|hevc10]\n");
         return 64;
     }
     const fs::path pkg = args[0], input = args[1];
@@ -194,6 +194,11 @@ int cmd_aces_v2(const std::vector<std::string>& args) {
     std::unique_ptr<AcesLogWriter> logw;
     if (!opts->name.empty()) run["name"] = opts->name, run["start"] = opts->start;
     if (opts->copies.any()) {
+        if (opts->copies.hevc10 && sources.size() == 1 && aces_is_video(sources.front()) &&
+            opts->frames.empty() && opts->fps <= 0 && (*frames)->fps() > 0) {
+            opts->copies.audio_source = sources.front();
+            opts->copies.audio_first = std::max(0, opts->range_first);
+        }
         auto w = AcesLogWriter::open(opts->copies, out, out / aces_movie_file(*opts, movie_stem),
                                      opts->fps > 0 ? opts->fps : (*frames)->fps(), copy_view);
         if (!w) return fail_v2(w.error());
@@ -262,6 +267,7 @@ int cmd_aces_v2(const std::vector<std::string>& args) {
     }
     if (logw) {
         if (auto fin = logw->finish(run_maxcll, run_maxfall); !fin) return fail_v2(fin.error());
+        if (!logw->audio_warning().empty()) std::fprintf(stderr, "warning: %s\n", logw->audio_warning().c_str());
         run["log_delivery"] = logw->provenance();
     }
     if (opts->copies.any() && opts->copies.hdr10()) {   // the HDR10 numbers beside the PQ files

@@ -56,7 +56,7 @@ class LogEncoder:
 
 
 class ProResLogWriter:
-    """16-bit RGB pipe -> ProRes 4444 XQ (12-bit 4:4:4, qscale 1) .mov via ffmpeg. Untagged
+    """16-bit RGB pipe -> ProRes 4444 XQ (10-bit 4:4:4 input, qscale 1) .mov via ffmpeg. Untagged
     transfer: set the clip to ARRI LogC3/AWG3 or LogC4/AWG4 in the grading app. ProRes is lossy
     (measured on a hard-edged frame: mean 0.76, max 11.6 ten-bit codes vs the TIFF; the
     RGB<->YUV conversion alone is under 0.5 code). The 16-bit TIFFs are the lossless log master."""
@@ -64,7 +64,7 @@ class ProResLogWriter:
         self.path = Path(path)
         cmd = ['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb48le', '-s', f'{width}x{height}',
                '-r', str(fps), '-i', 'pipe:0', '-vf', 'scale=out_color_matrix=bt709:out_range=tv',
-               '-c:v', 'prores_ks', '-profile:v', '5', '-qscale:v', '1', '-pix_fmt', 'yuv444p12le', '-vendor', 'apl0',
+               '-c:v', 'prores_ks', '-profile:v', '5', '-qscale:v', '1', '-pix_fmt', 'yuv444p10le', '-vendor', 'apl0',
                '-colorspace', 'bt709', str(self.path)]
         self._p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 

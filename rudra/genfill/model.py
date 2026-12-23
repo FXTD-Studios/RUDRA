@@ -35,7 +35,43 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+# 1.5 Step 21 (6 Dec 2026): where the model's own time goes (row 32). Off unless RUDRA_GENFILL_PROFILE is set: then
+# the GPU is synchronised around each part so the seconds are the part's own (it slows the run a little, which is why
+# it is off for users). run.py reports PROFILE beside its own timings.
+PROFILE: dict[str, float] = {'vae_encode': 0.0, 'vae_decode': 0.0, 'transformer': 0.0}
+def env_on(value: str | None) -> bool:
+    """1.5 row 60: a switch in the environment; "", "0", "false", "off" and "no" are off (any value was on before)."""
+    return (value or '').strip().lower() not in ('', '0', 'false', 'off', 'no')
+
+
+_PROFILING = env_on(os.environ.get('RUDRA_GENFILL_PROFILE'))
+# 1.5 row 57 (8 Dec 2026): VAE variants for the benchmark (tools/row57_vae_bench.py). All off unless set in the
+# environment, and the app sets none of them: the shipped fill is unchanged. One that is set is recorded in the model's
+# identity, so the fill's genfill.json says how it ran. RUDRA_GENFILL_VAE_DTYPE: '' (float32), 'fp16' or 'bf16'.
+_VAE_DTYPE = os.environ.get('RUDRA_GENFILL_VAE_DTYPE', '').strip().lower()
+_VAE_CHANNELS_LAST = env_on(os.environ.get('RUDRA_GENFILL_VAE_CHANNELS_LAST'))
+_CUDNN_BENCHMARK = env_on(os.environ.get('RUDRA_GENFILL_CUDNN_BENCHMARK'))
+
+
+class _part:
+    def __init__(self, key: str, device):
+        self.key, self.device = key, device
+
+    def __enter__(self):
+        if _PROFILING:
+            if str(self.device).startswith('cuda'):
+                torch.cuda.synchronize()
+            self.t = time.perf_counter()
+
+    def __exit__(self, *exc):
+        if _PROFILING:
+            if str(self.device).startswith('cuda'):
+                torch.cuda.synchronize()
+            PROFILE[self.key] += time.perf_counter() - self.t
+        return False
+
 PROMPT_PASSES = ('blend', 'single')
+SOLVERS = ('unipc', 'euler')   # 1.5 (v6): FillSettings.solver
 BASE_PROMPT = ('scene-referred high dynamic range footage, natural light, physically plausible '
                'highlights and shadow detail')
 MAX_SEQUENCE_LENGTH = 512
@@ -190,9 +226,13 @@ class PromptBank:
             return self._mem[k]
         f = self.cache / f'{k}.pt' if self.cache else None
         if f and f.exists():
-            e = torch.load(f, map_location='cpu', weights_only=True)
-            self._mem[k] = e
-            return e
+            try:
+                e = torch.load(f, map_location='cpu', weights_only=True)
+            except Exception:  # noqa: BLE001 - 1.5 row 60: a cache file cut short (a run killed mid-save) is made again
+                e = None
+            if e is not None:
+                self._mem[k] = e
+                return e
         if self.base is None:
             raise KeyError(f'no embeddings for prompt {text!r} and no text encoder to make them')
         t0 = time.time()
@@ -204,10 +244,15 @@ class PromptBank:
         n = int(t.attention_mask.gt(0).sum())
         e = encode_tokens(enc, t.input_ids, t.attention_mask, device)
         self.seconds += time.time() - t0
-        if f:
+        if f:   # 1.5 row 60: written whole or not at all (.part, then renamed), so a killed run leaves no half file
             f.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(e, f)
-            (f.with_suffix('.json')).write_text(json.dumps({'text': text, 'tokens': n}))
+            part = f.with_name(f.name + '.part')
+            torch.save(e, part)
+            os.replace(part, f)
+            j = f.with_suffix('.json')
+            jpart = j.with_name(j.name + '.part')
+            jpart.write_text(json.dumps({'text': text, 'tokens': n}))
+            os.replace(jpart, j)
         self._mem[k] = e
         return e
 
@@ -236,6 +281,9 @@ class FillSettings:
     # prompts, or a strength other than 1, always blend. The default here stays 'blend'; run.py runs 'single'.
     prompt_pass: str = 'blend'
     extra: dict = field(default_factory=dict)
+    # 1.5 (v6, 1 Dec 2026): 'unipc' (the scheduler's own multistep solver, every LoRA before v6) or 'euler' (one
+    # velocity a step on the same shifted sigmas: what a distilled LoRA is trained for, training/genfill_distill.py)
+    solver: str = 'unipc'
 
 
 class WanFill:
@@ -297,6 +345,15 @@ class WanFill:
         from diffusers import AutoencoderKLWan, WanVACETransformer3DModel
         from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
         vae = AutoencoderKLWan.from_pretrained(base, subfolder='vae', torch_dtype=torch.float32).to(device).eval()
+        variants = {}   # row 57: the benchmark's VAE variants, none by default
+        if _VAE_DTYPE in ('fp16', 'bf16'):
+            vae = vae.to({'fp16': torch.float16, 'bf16': torch.bfloat16}[_VAE_DTYPE])
+        if _VAE_CHANNELS_LAST:
+            vae = vae.to(memory_format=torch.channels_last_3d)
+            variants['vae_channels_last'] = True
+        if _CUDNN_BENCHMARK and torch.cuda.is_available():
+            torch.backends.cudnn.benchmark = True
+            variants['cudnn_benchmark'] = True
         tr = WanVACETransformer3DModel.from_pretrained(base, subfolder='transformer', torch_dtype=dtype)
         if lora:
             load_lora(tr, lora)
@@ -309,7 +366,8 @@ class WanFill:
             pb.make_room = lambda: self._transformer_to_device(False)   # denoise() brings it back
         self.identity = {'base': str(base), 'lora': str(lora) if lora else None,
                          'lora_sha256': sha256_file(lora) if lora else None, 'flow_shift': flow_shift,
-                         'dtype': str(dtype).replace('torch.', ''), 'vae_dtype': 'float32'}
+                         'dtype': str(dtype).replace('torch.', ''),
+                         'vae_dtype': str(next(vae.parameters()).dtype).replace('torch.', ''), **variants}
         return self
 
     # ------------------------------------------------------------------------------ VAE
@@ -318,7 +376,11 @@ class WanFill:
         """(1, 3, F, H, W) in [-1, 1] -> normalised latents (1, 16, 1 + (F-1)/4, H/8, W/8), float32."""
         if self._swap:
             self._transformer_to_device(False)
-        z = self.vae.encode(video.to(self.device, torch.float32)).latent_dist.mode()
+        with _part('vae_encode', self.device):
+            x = video.to(self.device, next(self.vae.parameters()).dtype)
+            if _VAE_CHANNELS_LAST:
+                x = x.contiguous(memory_format=torch.channels_last_3d)
+            z = self.vae.encode(x).latent_dist.mode()
         return (z.float() - self._mean.to(z.device)) * self._inv_std.to(z.device)
 
     @torch.no_grad()
@@ -326,7 +388,11 @@ class WanFill:
         if self._swap:
             self._transformer_to_device(False)
         z = z.to(self.device, torch.float32) / self._inv_std.to(self.device) + self._mean.to(self.device)
-        return self.vae.decode(z, return_dict=False)[0].float().clamp(-1, 1)
+        z = z.to(next(self.vae.parameters()).dtype)   # float32 as shipped; row 57's fp16 / bf16 variants
+        if _VAE_CHANNELS_LAST:
+            z = z.contiguous(memory_format=torch.channels_last_3d)
+        with _part('vae_decode', self.device):
+            return self.vae.decode(z, return_dict=False)[0].float().clamp(-1, 1)
 
     def mask_latent(self, mask: torch.Tensor) -> torch.Tensor:
         """(1, 1, F, H, W) in {0, 1} -> (1, 64, f, H/8, W/8): the pipeline's prepare_masks."""
@@ -366,6 +432,10 @@ class WanFill:
         return out
 
     def _predict(self, x, t, embeds, ctx, scale):
+        with _part('transformer', self.device):
+            return self._predict_raw(x, t, embeds, ctx, scale)
+
+    def _predict_raw(self, x, t, embeds, ctx, scale):
         return self.transformer(hidden_states=x.to(self.dtype), timestep=t.expand(x.shape[0]),
                                 encoder_hidden_states=embeds.to(self.device, self.dtype),
                                 control_hidden_states=ctx.to(self.dtype), control_hidden_states_scale=scale,
@@ -402,6 +472,8 @@ class WanFill:
         drive = base
         if s.prompt_pass == 'single' and len(regions) == 1 and s.prompt_strength == 1.0:
             drive, regions = regions[0][1], []     # one pass a step: the region prompt drives the window
+        if s.solver not in SOLVERS:
+            raise ValueError(f"solver must be one of {', '.join(SOLVERS)} (got {s.solver!r})")
         self.scheduler.set_timesteps(s.steps, device=self.device)
         steps = len(self.scheduler.timesteps)
         held = 0 if known is None or pin <= 0 else max(1, min(steps, int(round(float(pin) * steps))))
@@ -426,7 +498,11 @@ class WanFill:
             if neg is not None:
                 un = self._predict(x, t, neg, ctx, scale)
                 eps = un + s.guidance * (eps - un)
-            x = self.scheduler.step(eps, t, x, return_dict=False)[0]
+            if s.solver == 'euler':                  # 1.5 (v6): x(sigma_next) = x + (sigma_next - sigma) v
+                sg = self.scheduler.sigmas
+                x = x + (float(sg[i + 1]) - float(sg[i])) * eps
+            else:
+                x = self.scheduler.step(eps, t, x, return_dict=False)[0]
             if i < held:
                 hold(sig[i + 1])
             if progress:

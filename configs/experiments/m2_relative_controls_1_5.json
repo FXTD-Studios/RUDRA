@@ -1,0 +1,5 @@
+{
+  "registered": "2026-12-15",
+  "scope": "Supplemental controls for the source-relative accumulator on synthetic arrays only. Reject nonfinite luminance before mutating the meter, as the caller must first clean and flag invalid RGB.",
+  "pass": "A constant source with a 203 to 217.58424377441406 nit transition must give serialized p95 0.1 and REVIEW on the raw value. The adjacent smaller float must pass. Matched black-white-black source and render steps must cancel and keep first max index 1. An invalid frame must throw and leave subsequent pair indices intact."
+}

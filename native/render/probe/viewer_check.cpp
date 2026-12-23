@@ -28,6 +28,7 @@
 #include <QJsonObject>
 #include <QTextStream>
 #include <QTimer>
+#include <QScreen>
 
 #include <algorithm>
 #include <cctype>
@@ -41,6 +42,7 @@
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/composite.hpp"
 #include "rudra/core/guides.hpp"
+#include "rudra/core/gamut.hpp"
 #include "rudra/core/hdr_card.hpp"
 #include "rudra/core/half.hpp"
 #include "rudra/core/hdr10.hpp"
@@ -122,7 +124,12 @@ int main(int argc, char** argv) {
     QCommandLineOption report_opt("report", "write a JSON report", "file");
     QCommandLineOption card_opt("card", "Gate B through the viewer's display pass (HDR swapchain)");
     QCommandLineOption dump_opt("dump", "write the grab and the expected picture of every failing case (PPM)", "dir");
-    cli.addOptions({api_opt, golden_opt, report_opt, card_opt, dump_opt});
+    QCommandLineOption screen_opt("screen", "display index from rudra-hdr-probe --list-screens", "index");
+    QCommandLineOption from_opt("from-screen", "start on this display before moving to --screen", "index");
+    cli.addOptions({api_opt, golden_opt, report_opt, card_opt, dump_opt, screen_opt, from_opt});
+    cli.addOption(QCommandLineOption("scopes", "Compare GPU waveform, histogram and vectorscope with CPU references"));
+    cli.addOption(QCommandLineOption("no-parade", "Test the analytic scope path without ACES parade"));
+    cli.addOption(QCommandLineOption("defer-baseline", "Exercise playback comparison on demand"));
     cli.process(app);
     QTextStream out(stdout);
     const bool card = cli.isSet(card_opt);
@@ -131,6 +138,106 @@ int main(int argc, char** argv) {
     // A wheel turn or a click on the window while it runs must not move the
     // picture: the first Windows runs were scrolled mid-check.
     win.set_input_enabled(false);
+    if (cli.isSet("scopes")) {
+        // Exercise actual presentation and asynchronous readback, including
+        // changing texture sizes and replacing a frame before it renders.
+        const bool parade = !cli.isSet("no-parade");
+        int step = 0;
+        std::function<void()> next;
+        next = [&] {
+            const QSize sizes[] = {{64, 33}, {509, 275}, {1920, 1080}, {3840, 2160}, {768, 432}, {768, 432}, {768, 432}, {512, 288}};
+            if (step == 8) { app.exit(0); return; }
+            const int w = sizes[step].width(), h = sizes[step].height();
+            PlanarBuffer rgb(3, h, w);
+            for (int i = 0; i < w * h; ++i) {
+                const float nits[] = {0.f, 0.05f, 0.29f, 1.f, 11.f, 100.f, 203.f, 995.f, 4000.f, 9900.f};
+                if (step == 7) {
+                    rgb.plane(0)[i] = 0.015f;
+                    rgb.plane(1)[i] = i % 2 ? -0.006f : 0.003f;
+                    rgb.plane(2)[i] = 0.009f;
+                } else if (step == 5) {
+                    for (int c = 0; c < 3; ++c) rgb.plane(c)[i] = 0.0203f;
+                } else if (step != 0 && step != 6) {
+                    rgb.plane(i % 3)[i] = nits[step == 4 ? 9 : ((i % w) / 7 + (i / w) / 17) % 10] / 10000.f;
+                }
+            }
+            const auto grid = sample_grid(w, h);
+            std::vector<float> luma;
+            for (int i : grid.index)
+                luma.push_back(10000.f * std::max({rgb.plane(0)[i], rgb.plane(1)[i], rgb.plane(2)[i]}));
+            const auto expected = build_scopes(luma, grid.width, grid.height);
+            const auto vector = vectorscope(take_sample(rgb, grid));
+            ViewerParade reference;
+            reference.bins.resize(36000);
+            const int stride = std::max(1, int(std::sqrt(double(w) * h / 300000.0)));
+            auto rec = convert_primaries(rgb, Primaries::Rec709, Primaries::Rec2020);
+            auto p3 = convert_primaries(rgb, Primaries::Rec709, Primaries::P3D65);
+            int samples = 0;
+            for (int y = 0; y < h; y += stride) {
+                for (int x = 0; x < w; x += stride) {
+                    const int i = y * w + x;
+                    const int col = int(std::lround(double(x) / std::max(1, w - 1) * 99));
+                    const double nits = std::max(0., 0.2126 * rgb.plane(0)[i] + 0.7152 * rgb.plane(1)[i] +
+                                                      0.0722 * rgb.plane(2)[i]) * 10000.;
+                    const auto peak = std::max({rec.plane(0)[i], rec.plane(1)[i], rec.plane(2)[i]});
+                    const auto tol = 1e-4 * std::max(peak, 1e-6f);
+                    reference.out_p3 += std::min({p3.plane(0)[i], p3.plane(1)[i], p3.plane(2)[i]}) < -tol;
+                    reference.out_2020 += std::min({rec.plane(0)[i], rec.plane(1)[i], rec.plane(2)[i]}) < -tol;
+                    reference.peak_nits = std::max(reference.peak_nits, peak * 10000.);
+                    reference.avg_nits += nits;
+                    reference.above_white += nits > 203.;
+                    ++samples;
+                    for (int c = 0; c < 3; ++c) {
+                        const int row = int(std::lround((1.0 - pq_oetf(rec.plane(c)[i] * 10000.f)) * 119));
+                        ++reference.bins[row * 300 + c * 100 + col];
+                    }
+                }
+            }
+            reference.avg_nits /= samples;
+            reference.above_white /= samples;
+            reference.out_p3 /= samples;
+            reference.out_2020 /= samples;
+            NetworkLinearImage frame(std::move(rgb));
+            if (step == 0) {
+                win.set_composited(frame, frame);
+                win.request_scopes([&](ScopeData, auto, ViewerParade) { app.exit(3); });
+            }
+            win.set_composited(frame, frame);
+            win.request_scopes([&, expected, vector, reference](ScopeData got, auto image, ViewerParade actual) {
+                bool ok = image == vector;
+                if (!ok) {
+                    int diff = 0;
+                    for (std::size_t i = 0; i < vector.size(); ++i)
+                        if (image[i] != vector[i] && diff++ < 6)
+                            out << i << " got " << int(image[i]) << " expected " << int(vector[i]) << Qt::endl;
+                    out << diff << " vectorscope bytes differ" << Qt::endl;
+                }
+                for (auto member : {&ScopeData::lo, &ScopeData::q1, &ScopeData::mid, &ScopeData::q3,
+                                    &ScopeData::hi, &ScopeData::histogram}) {
+                    if (got.*member != expected.*member) { out << "Bins differ" << Qt::endl; ok = false; }
+                }
+                if (parade && (actual.bins != reference.bins || actual.out_2020 != reference.out_2020 ||
+                    actual.out_p3 != reference.out_p3 || actual.above_white != reference.above_white ||
+                    std::abs(actual.avg_nits - reference.avg_nits) > 0.002 ||
+                    std::abs(actual.peak_nits - reference.peak_nits) > 0.002)) {
+                    out << "Parade match " << (actual.bins == reference.bins)
+                        << " above white " << actual.above_white << "/" << reference.above_white
+                        << " mean " << actual.avg_nits << "/" << reference.avg_nits << Qt::endl;
+                    ok = false;
+                }
+                out << "Scope fixture " << step << (ok ? " PASS" : " FAIL") << Qt::endl;
+                if (!ok) { app.exit(1); return; }
+                ++step;
+                QTimer::singleShot(0, &win, next);
+            }, false, parade);
+        };
+        win.resize(640, 360);
+        win.show();
+        QTimer::singleShot(100, &win, next);
+        QTimer::singleShot(30000, &win, [&] { out << "Scope timeout" << Qt::endl; app.exit(2); });
+        return app.exec();
+    }
+
     QJsonObject report;
     bool pass = true;
     int step = 0;
@@ -159,7 +266,15 @@ int main(int argc, char** argv) {
         }
         cpu_model = composite(frame.sdr, frame.fields, frame.scalars, frame.model, CompositeParams{});
         cpu_base = corrected_baseline(frame.sdr, frame.model.corpus_ev, frame.scalars.curve_params);
-        win.set_frame(frame);
+        frame.defer_baseline = cli.isSet("defer-baseline");
+        if (frame.defer_baseline) {
+            ViewerFrame proxy{{}, {}, frame.scalars, frame.model, frame.hold, true, true};
+            proxy.shared_sdr = std::make_shared<const SdrImage>(frame.sdr);
+            proxy.shared_fields = std::make_shared<const Fields>(frame.fields);
+            win.set_frame(std::move(proxy));
+        } else {
+            win.set_frame(frame);
+        }
         win.set_composite(CompositeParams{});
         views = {{"image 203", view_params(ViewMode::Image, 203.0)},
                  {"image 1000", view_params(ViewMode::Image, 1000.0)},
@@ -175,6 +290,10 @@ int main(int argc, char** argv) {
 
     const auto info = [&] {
         const ViewerStatus s = win.status();
+        if (const auto* screen = win.screen()) {
+            report["screen"] = screen->name();
+            report["screen_model"] = screen->model();
+        }
         report["backend"] = QString::fromStdString(s.backend);
         report["swapchain"] = QString::fromStdString(s.swapchain);
         report["peak_nits"] = s.target.peak_nits;
@@ -200,9 +319,19 @@ int main(int argc, char** argv) {
 
     auto check_card = [&](const ViewerWindow::Grab& g) {
         const ViewerStatus s = info();
+        // SDR simulation codes cannot be interpreted as physical HDR luminance.
+        if (s.target.path == OutputPath::SdrPqSimulation) {
+            no_hdr = true;
+            report.remove("peak_nits");
+            report["patches"] = QJsonArray{};
+            report["verdict_note"] = "SDR swapchain: no HDR output on this screen and API";
+            finish();
+            return;
+        }
         out << "Gate B through the viewer: " << QString::fromStdString(s.backend) << ", swapchain "
             << QString::fromStdString(s.swapchain) << " (" << QString::fromStdString(g.format) << "), display peak "
             << s.target.peak_nits << " nits (from " << QString::fromStdString(s.peak_from) << ")\n";
+        report["peak_from"] = QString::fromStdString(s.peak_from);
         const PlacedRect r = place(win.viewport(), {double(win.width()), double(win.height())}, {kCardW, kCardH});
         const double dpr = win.devicePixelRatio();
         // Each patch must read as its own luminance up to the display's peak and
@@ -222,14 +351,6 @@ int main(int argc, char** argv) {
                                        {"swapchain_nits", std::round(n * 10) / 10}, {"ok", ok}});
         }
         report["patches"] = patches;
-        const bool hdr = s.target.path != OutputPath::SdrPqSimulation;
-        report["peak_from"] = QString::fromStdString(s.peak_from);
-        if (!hdr) {
-            no_hdr = true;
-            report["verdict_note"] = "SDR swapchain: this API offers no HDR format here";
-            finish();
-            return;
-        }
         pass = all_exact && s.target.peak_nits > 2.0 * 203.0 && s.peak_from != "placeholder";
         report["verdict_note"] = s.peak_from == "placeholder" ? "the swapchain reports Qt's placeholder peak, not the display's"
                                  : pass ? "every patch at its luminance up to the display peak and clipped above it, "
@@ -387,9 +508,42 @@ int main(int argc, char** argv) {
     });
     nudge.start();
 
+    auto select_screen = [&](const QCommandLineOption& option) {
+        bool valid = false;
+        const int index = cli.value(option).toInt(&valid);
+        const auto screens = QGuiApplication::screens();
+        if (!valid || index < 0 || index >= screens.size()) {
+            out << "Invalid display index. Use rudra-hdr-probe --list-screens.\n";
+            return false;
+        }
+        QScreen* screen = screens[index];
+        win.setScreen(screen);
+        QRect area = screen->availableGeometry();
+#ifdef Q_OS_WIN
+        // Qt 6.8 D3D uses geometry().center() * DPR to find the output,
+        // including the unscaled desktop origin. Keep the probe center on
+        // this screen in both coordinate systems on mixed-DPI desktops.
+        const QRect screen_rect = screen->geometry();
+        const QRect lookup(screen_rect.topLeft() / screen->devicePixelRatio(), screen_rect.size());
+        const QRect common = area.intersected(lookup);
+        if (!common.isEmpty()) area = common;
+#endif
+        win.setPosition(area.center() - QPoint(win.width() / 2, win.height() / 2));
+        return true;
+    };
+    const bool moving = cli.isSet(from_opt);
+    if (moving && (!cli.isSet(screen_opt) || !select_screen(from_opt))) return 2;
+    if (!moving && cli.isSet(screen_opt) && !select_screen(screen_opt)) return 2;
     win.show();
     win.raise();
-    QTimer::singleShot(300, [&] { next(); });   // exposed and a few frames presented
+    QTimer::singleShot(300, [&] {
+        if (!moving) return next();
+        report["initial_swapchain"] = QString::fromStdString(win.status().swapchain);
+        report["initial_frames"] = double(win.status().frames);
+        if (win.screen()) report["initial_screen"] = win.screen()->name();
+        if (!select_screen(screen_opt)) return QCoreApplication::exit(2);
+        QTimer::singleShot(500, [&] { next(); });
+    });
     // A check that stops making progress says where, in the report too.
     QTimer::singleShot(90000, [&] {
         const ViewerStatus s = win.status();

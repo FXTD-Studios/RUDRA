@@ -68,7 +68,12 @@ def test_every_target_encodes_and_is_tagged(target, tmp_path):
     out = encode_sequence(frames(), tmp_path / "shot", target=target, fps=24.0,
                           peak_nits=1000.0, maxcll=3600, maxfall=400)
     assert out.is_file() and out.stat().st_size > 0
-    assert probe(out, "stream=pix_fmt")["streams"][0]["pix_fmt"] == TARGETS[target].pix_fmt
+    # FFmpeg's ProRes 4444 decoder returns a 12-bit surface even though
+    # prores_ks takes a 10-bit input. Check the two contracts separately.
+    if target == "prores4444":
+        assert TARGETS[target].pix_fmt == "yuv444p10le"
+    decoded = "yuv444p12le" if target == "prores4444" else TARGETS[target].pix_fmt
+    assert probe(out, "stream=pix_fmt")["streams"][0]["pix_fmt"] == decoded
 
     want_trc = "smpte2084" if TARGETS[target].transfer == "pq" else "arib-std-b67"
     if "prores_ks" in TARGETS[target].codec:
@@ -111,22 +116,17 @@ def test_prores_states_its_colour_in_both_places_when_the_build_allows(target, t
 @needs_ffmpeg
 @pytest.mark.parametrize("target", ["prores422hq", "prores4444"])
 def test_prores_with_unwritten_frame_headers_is_refused(target, tmp_path):
-    """prores_ks leaves the frame headers unspecified unless they are written.
-
-    This is the failure the frame-header check exists for: the file encodes,
-    plays, and claims nothing about its colour.
-    """
+    """An unspecified frame header fails even when the MOV atom is correct."""
     from rudra.delivery import video as video_mod
-    monkey = video_mod._ffmpeg_supports
-    try:
-        # Pretend this build has no prores_metadata filter, which is exactly
-        # what an older ffmpeg looks like.
-        video_mod._ffmpeg_supports = (
-            lambda kind, name, flag: False if name == "prores_metadata" else monkey(kind, name, flag))
-        with pytest.raises(EncodeError, match="frame header"):
-            encode_sequence(frames(2), tmp_path / "bare", target=target)
-    finally:
-        video_mod._ffmpeg_supports = monkey
+    # Newer encoders copy the filter's colour tags even without prores_metadata.
+    # Set the first frame's three colour fields to "unspecified" explicitly.
+    out = encode_sequence(frames(2), tmp_path / "bare", target=target)
+    data = bytearray(out.read_bytes())
+    start = data.index(b"icpf") + 4 + 14
+    data[start:start + 3] = b"\x02\x02\x02"
+    out.write_bytes(data)
+    with pytest.raises(EncodeError, match="frame header"):
+        video_mod._verify_tags(out, target)
 
 
 @needs_ffmpeg

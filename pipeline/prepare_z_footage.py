@@ -31,8 +31,9 @@ from pipeline.hdr_io import encode_hdr_u16, decode_hdr_u16, pq_eotf
 INTAKE = REPO / 'reports/z_footage_intake_20261018'
 DEFAULT_OUT = Path('G:/datasets/corpora/rudra_z_pipeline_20261018_v1')
 FFMPEG = r'C:\Program Files\ffmpeg-2025\bin\ffmpeg.exe'
-SPLITS = {'setk': 'val', 'seti': 'train', 'setd': 'test',
-          'seth': 'train', 'setj': 'val', 'setg': 'train'}
+from rudra.fxtd_names import aliases as _aliases, with_aliases as _with_aliases  # FXTD datasets: labels -> real names
+SPLITS = _with_aliases({'setk': 'val', 'seti': 'train', 'setd': 'test',
+                        'seth': 'train', 'setj': 'val', 'setg': 'train'})
 
 
 def dump(path, obj):
@@ -108,7 +109,7 @@ def decode(row, frame):
     # Seek to the exact frame boundary of the intra-frame ProRes source.
     matrix = {'bt709': 'bt709', 'bt2020nc': 'bt2020'}.get(row['tagged_matrix'])
     if matrix is None:
-        if row['production_group'] != 'setj':
+        if row['production_group'] not in _aliases('setj'):
             raise ValueError('Unreviewed YCbCr matrix')
         matrix = 'bt709'  # Explicit HD ProRes/MXF interpretation, retained in receipt.
     in_range = 'pc' if row['tagged_range'] == 'pc' else 'tv'

@@ -1,0 +1,5 @@
+{
+ "registered": "2026-12-15",
+ "change": "Move QA raw 8-bit RGB(A) source decoding from CLI to media. Preserve original order, errors and alpha discard. Remove CLI direct OpenCV dependency.",
+ "pass": "Require tools/check_layers.py, Windows Release rebuild and existing native CLI QA source and golden checks. No new scoring."
+}

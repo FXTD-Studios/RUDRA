@@ -2,10 +2,13 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <system_error>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -145,6 +148,30 @@ fs::path with_suffix_json(const fs::path& p) { return fs::path(p.string() + ".js
 fs::path state_path_of(const fs::path& q) { return fs::path(q.string() + ".state.json"); }
 fs::path lock_path_of(const fs::path& q) { return fs::path(q.string() + ".lock"); }
 
+// The replace, tried again for up to about 3 s while something has the target open. On Windows a reader that holds
+// the state file (the Queue window reads it while the queue runs; a virus scanner) makes the replace fail with
+// access denied or a sharing violation until it lets go, and the queue then stopped with its state left at
+// "running" (12 Dec 2026, the Windows test run of 11 Dec). Elsewhere a rename over an open file just works.
+std::error_code replace_retrying(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    int wait_ms = 5;
+    for (int attempt = 0;; ++attempt) {
+        ec.clear();
+        fs::rename(from, to, ec);
+        if (!ec) return ec;
+        bool held = ec == std::errc::permission_denied || ec == std::errc::device_or_resource_busy ||
+                    ec == std::errc::resource_unavailable_try_again;
+#if defined(_WIN32)
+        held = held || (ec.category() == std::system_category() && (ec.value() == ERROR_SHARING_VIOLATION ||
+                                                                     ec.value() == ERROR_LOCK_VIOLATION ||
+                                                                     ec.value() == ERROR_ACCESS_DENIED));
+#endif
+        if (!held || attempt >= 20) return ec;
+        std::this_thread::sleep_for(std::chrono::milliseconds(wait_ms));
+        wait_ms = (std::min)(wait_ms * 2, 200);   // (std::min): windows.h is included without NOMINMAX
+    }
+}
+
 // save(): write a temporary file beside the target, flush it to disk, replace.
 Result<void> save(const fs::path& path, const Value& data) {
     const std::string text = pyjson::dumps(data, 2);
@@ -170,10 +197,10 @@ Result<void> save(const fs::path& path, const Value& data) {
 #if !defined(_WIN32)
     if (int fd = ::open(tmp.c_str(), O_RDONLY); fd >= 0) { ::fsync(fd); ::close(fd); }
 #endif
-    std::error_code ec;
-    fs::rename(tmp, path, ec);   // os.replace
+    std::error_code ec = replace_retrying(tmp, path);   // os.replace
     if (ec) {
-        fs::remove(tmp, ec);
+        std::error_code gone;
+        fs::remove(tmp, gone);   // its own error code: the message below is the replace's
         return make_error(ErrorCode::IoError, "The queue state could not be replaced (" + ec.message() + ").", path.string());
     }
     return {};

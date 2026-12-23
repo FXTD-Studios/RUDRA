@@ -13,12 +13,29 @@ name: native
 
 on:
   push:
+    # Include contract-only edits even if the native producer did not move.
     paths: ["native/**", "tools/export_model.py", "tools/emit_core_golden.py", "tools/emit_composite_golden.py", "tools/emit_decode_golden.py", "tools/emit_delivery_golden.py", "tools/emit_master_golden.py", "tools/emit_qc_golden.py", "tools/emit_queue_golden.py", "tools/emit_sequence_golden.py", "tools/emit_viewer_golden.py", "tools/emit_viewport_golden.py", "tools/emit_golden.py", "rudra/decode.py", "rudra/hdr10.py",
+            "rudra/qa/**", "configs/qa_hdr_report.json", "docs/schemas/rudra.hdr_qa.v2.schema.json",
+            "tools/emit_qa_golden.py", "tests/test_native_qa_cli.py", "tests/test_qa_schema.py",
+            "docs/schemas/**", "tests/test_machine_contracts.py", "tests/test_native_cut_parity.py",
+            "tests/test_native_delivery_decode.py", "tests/test_native_render_qa.py",
+            "tests/test_paired_delivery.py", "tools/g13/paired_delivery.py", "tools/g13/natural_pq.py",
+            "tests/test_g03_isolate.py", "tools/g13/isolate.py", "tools/g13/verify_sequence_quality.py",
+            "tests/test_video_quality.py", "tools/g13/video_capture.py", "tools/g13/video_isolate.py", "tools/g13/verify_video_quality.py",
+            "tests/test_video_cost.py", "tools/g13/video_cost.py", "tools/g13/video_cost_check.py", "configs/experiments/g03_video*.json",
             "tools/check_layers.py", "tools/ci_run.sh", "tools/ci_retry.sh", "rudra/sdr2hdr.py", "rudra/anchor.py", "rudra/chroma.py",
             "rudra/delivery/**", "rudra/qc.py", "rudra/batch.py", "ui/sequence.py", "training/infer_sdr2hdr.py", "ui/server.py",
             "ui/compositor.js", "ui/app.js", "ui/style.css", "ui/theme.css", ".github/workflows/native.yml"]
   pull_request:
     paths: ["native/**", "tools/**", "rudra/sdr2hdr.py", "rudra/decode.py", "rudra/anchor.py", "rudra/chroma.py", "rudra/delivery/**",
+            "rudra/qa/**", "configs/qa_hdr_report.json", "docs/schemas/rudra.hdr_qa.v2.schema.json",
+            "tests/test_native_qa_cli.py", "tests/test_qa_schema.py",
+            "docs/schemas/**", "tests/test_machine_contracts.py", "tests/test_native_cut_parity.py",
+            "tests/test_native_delivery_decode.py", "tests/test_native_render_qa.py",
+            "tests/test_paired_delivery.py", "tools/g13/paired_delivery.py", "tools/g13/natural_pq.py",
+            "tests/test_g03_isolate.py", "tools/g13/isolate.py", "tools/g13/verify_sequence_quality.py",
+            "tests/test_video_quality.py", "tools/g13/video_capture.py", "tools/g13/video_isolate.py", "tools/g13/verify_video_quality.py",
+            "tests/test_video_cost.py", "tools/g13/video_cost.py", "tools/g13/video_cost_check.py", "configs/experiments/g03_video*.json",
             "rudra/qc.py", "rudra/batch.py", "ui/sequence.py", "training/infer_sdr2hdr.py", "ui/server.py",
             "ui/compositor.js", "ui/app.js", "ui/style.css", "ui/theme.css", ".github/workflows/native.yml"]
   workflow_dispatch:
@@ -58,7 +75,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          if [ "$RUNNER_OS" = "macOS" ]; then pip install torch; else pip install torch --index-url https://download.pytorch.org/whl/cpu; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then pip install "torch<2.16"; else pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu; fi
           pip install -e ".[test]"
       - name: Headless Chromium for the viewer oracle (Linux)
         if: runner.os == 'Linux'
@@ -109,6 +126,19 @@ jobs:
       - name: Build
         shell: bash
         run: tools/ci_run.sh "Build" cmake --build build --config Release --parallel 4
+      - name: HDR QA golden reports and CLI contract
+        shell: bash
+        run: |
+          export RUDRA_NATIVE_QA=build/cli/rudra-native
+          if [ "$RUNNER_OS" = "Windows" ]; then export RUDRA_NATIVE_QA=build/cli/Release/rudra-native.exe; fi
+          test -f "$RUDRA_NATIVE_QA"
+          ctest --test-dir build/tests -C Release --no-tests=error -R '^QaReport\.CanonicalBytesAndReadableReport$' --output-on-failure
+          python -m pytest -q tests/test_native_qa_cli.py tests/test_qa_schema.py
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            python -m pytest -q tests/test_native_render_qa.py tests/test_native_delivery_decode.py tests/test_paired_delivery.py tests/test_g03_isolate.py
+            python -m pytest -q tests/test_video_quality.py tests/test_video_cost.py
+            python -m pytest -q tests/test_native_cut_parity.py tests/test_machine_contracts.py
+          fi
       - name: Test
         shell: bash
         run: tools/ci_run.sh "Test" ctest --test-dir build -C Release --output-on-failure
@@ -125,7 +155,7 @@ jobs:
       - name: Python side
         run: |
           python -m pip install --upgrade pip
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[test]" onnx onnxruntime
           sudo apt-get update && sudo apt-get install -y libgtest-dev nlohmann-json3-dev ninja-build libopencv-dev ffmpeg
       - name: Every golden, from this Python
@@ -179,10 +209,11 @@ jobs:
   app:
     name: Qt shell
     runs-on: ubuntu-24.04
+    timeout-minutes: 60   # RC1: a modal no test answered held this job for 6 hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7
-      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libgl-dev nlohmann-json3-dev ninja-build
-      - run: cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRUDRA_BUILD_APP=ON -DRUDRA_BUILD_TESTS=ON -DRUDRA_BUILD_CLI=OFF
+      - run: sudo apt-get update && sudo apt-get install -y qt6-base-dev libopencv-dev libgl-dev nlohmann-json3-dev ninja-build
+      - run: cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRUDRA_BUILD_APP=ON -DRUDRA_BUILD_TESTS=ON -DRUDRA_BUILD_CLI=OFF -DRUDRA_WITH_OPENCV=ON
       - run: tools/ci_run.sh "Build" cmake --build build --parallel --target RUDRA rudra_app_tests
       - name: The window against the Studio page (menus, keys, actions), offscreen
         run: tools/ci_run.sh "App tests" ctest --test-dir build -R '^app\.' --output-on-failure

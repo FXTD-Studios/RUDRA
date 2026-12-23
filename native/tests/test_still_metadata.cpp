@@ -212,6 +212,8 @@ TEST(StillMetadata, PngIccCicpSrgbChrmAndExif) {
     EXPECT_NE(c.note().find("not one RUDRA knows"), std::string::npos);
 
     c = read_still_colour(png_with({{"cICP", B{9, 13, 0, 1}}}));
+    EXPECT_EQ(c.cicp_transfer, 13);
+    EXPECT_EQ(read_still_colour(png_with({{"cICP", B{9, 16, 0, 1}}})).cicp_transfer, 16);
     EXPECT_EQ(c.primaries, Primaries::Rec2020);
     c = read_still_colour(png_with({{"cICP", B{12, 13, 0, 1}}}));
     EXPECT_EQ(c.primaries, Primaries::P3D65);

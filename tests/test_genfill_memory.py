@@ -7,17 +7,20 @@ import pytest
 torch = pytest.importorskip('torch')
 
 from rudra.genfill.model import WanFill  # noqa: E402
-from rudra.genfill.run import LOW_MEMORY_BELOW_GB, memory_mode  # noqa: E402
+from rudra.genfill.run import LOW_MEMORY_BELOW_GB, SWAP_BELOW_GB, memory_mode  # noqa: E402
 
 
-def test_auto_keeps_the_gated_fill_on_16_gb_and_saves_memory_below():
-    assert memory_mode('auto', 23.6) == 'off'
-    assert memory_mode('auto', 15.6) == 'off'          # a 16 GB card reports a little under 16
+def test_auto_swaps_on_16_gb_keeps_the_gated_fill_above_and_saves_memory_below():
+    assert memory_mode('auto', 23.6) == 'off'          # 24 GB: the room to run as gated
+    assert memory_mode('auto', 20.0) == 'off'
+    assert memory_mode('auto', 15.6) == 'swap'         # a 16 GB card reports a little under 16 (row 57: same picture, faster)
+    assert memory_mode('auto', 19.9) == 'swap'
     assert memory_mode('auto', 11.7) == 'on'           # the 12 GB RTX 4080 Laptop GPU
     assert memory_mode('auto', 9.8) == 'on'
     assert memory_mode('auto', None) == 'off'          # no CUDA: the system's memory, nothing to swap
     assert memory_mode('swap', 24.0) == 'swap'         # asked for: as asked
     assert LOW_MEMORY_BELOW_GB == 15.5
+    assert SWAP_BELOW_GB == 20.0
 
 
 class _Vae(torch.nn.Module):

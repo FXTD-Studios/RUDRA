@@ -71,6 +71,7 @@ Result<VideoConvertArgs> convert_args_for(const QueueJob& job) {
         else if (k == "cut-threshold") a.cut_threshold = std::strtod(v.c_str(), &end);
         else if (k == "temporal-smoothing") a.temporal_smoothing = std::strtod(v.c_str(), &end);
         else if (k == "static-hold") a.static_hold = v;
+        else if (k == "shadow-filter") a.shadow_filter = v;
         else if (k == "dynamic-metadata") a.dynamic_metadata = v;
         else if (k == "grade") a.grade_file = fs::path(v);
         else if (k == "shots") a.shots_file = fs::path(v);   // shot keyframes (roadmap 4.3)
@@ -115,7 +116,7 @@ QueueRunner make_video_queue_runner(const VideoQueueOptions& o) {
                 return {};
             }
         } else if (args->grade_file) {
-            auto g = read_grade_file(*args->grade_file);
+            auto g = read_grade_file(*args->grade_file, args->input);
             if (!g) return g.error();
             args->grade = std::move(*g);
             if (args->grade->analytic) {   // no model, no package to find

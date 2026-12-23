@@ -58,6 +58,7 @@ class StripeMeter:
                     'fill_stripes_limit_stops': STRIPE_LIMIT_STOPS, 'fill_stripes_pass': None, 'fill_stripes_worst_frame': None}
         v = np.array([l for _, l in self.levels])
         worst = self.levels[int(np.argmax(v))][0]
-        return {'fill_stripes_max_stops': round(float(v.max()), 4), 'fill_stripes_median_stops': round(float(np.median(v)), 4),
+        top = round(float(v.max()), 4)   # PR #109 review: the pass decision on the value written, as the QC report reads it
+        return {'fill_stripes_max_stops': top, 'fill_stripes_median_stops': round(float(np.median(v)), 4),
                 'fill_stripes_frames': len(self.levels), 'fill_stripes_limit_stops': STRIPE_LIMIT_STOPS,
-                'fill_stripes_pass': bool(v.max() <= STRIPE_LIMIT_STOPS), 'fill_stripes_worst_frame': worst}
+                'fill_stripes_pass': bool(top <= STRIPE_LIMIT_STOPS), 'fill_stripes_worst_frame': worst}

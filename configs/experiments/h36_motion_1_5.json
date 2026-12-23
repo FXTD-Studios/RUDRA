@@ -1,0 +1,5 @@
+{
+ "scope":"H36 offline. Replay H35 on the H18 panel. No original RGB, scoring masks, HDR, scene or look identifiers in selection. No frozen scoring or production edits.",
+ "method":"Use H35 strict rounded links and centering. For pairs with at least one decoded peak reaching 252, increase small signed shipped steps by up to 3x where decoded luma change agrees and spans at least half a code. Compare a spatial variant using a 3x3 mean decoded luma change as the witness. Preserve sign and cap all linked changes at 0.095 stop. Include a cap-only control.",
+ "decision":"Keep 23/23 clipped and 36/36 primary motion passes with unchanged coverage, other measured bands and protected lows. Compare moving and stable large signed errors and mean absolute error separately against both H35 and shipped. Do not promote if either population regresses versus shipped. Report direction reversals, look breakdown, picture gates and limitations."
+}

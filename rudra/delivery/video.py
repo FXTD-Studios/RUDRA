@@ -9,7 +9,7 @@ This joins them up.
 
 Four targets, because they answer four different questions:
 
-  prores4444   12-bit, Rec.2020 linear-light or PQ. The finishing format. Big.
+  prores4444   10-bit encoder input, Rec.2020 PQ, full chroma.
   prores422hq  10-bit. The review format: same picture, a third of the size.
   hdr10        HEVC Main10 PQ with static metadata, the mastering display and
                MaxCLL/MaxFALL written into the stream. The delivery format.
@@ -65,8 +65,8 @@ TARGETS: dict[str, Target] = {
     "prores4444": Target(
         "prores4444",
         ["-c:v", "prores_ks", "-profile:v", "4444", "-qscale:v", "5"],
-        "yuv444p12le", ".mov", "pq",
-        "12-bit ProRes 4444, Rec.2020 PQ. The finishing format."),
+        "yuv444p10le", ".mov", "pq",
+        "ProRes 4444, 10-bit input, Rec.2020 PQ."),
     "prores422hq": Target(
         "prores422hq",
         ["-c:v", "prores_ks", "-profile:v", "3", "-qscale:v", "9"],
@@ -500,7 +500,9 @@ def encode_sequence(frames, output: Path, target: str = "hdr10", fps: float = 24
             # rejects it ("[Eval] Undefined constant", 23 Sep 2026, Windows).
             # The container/VUI tag below stays bt2020nc, which is its name there.
             "-vf", ("setparams=range=full:color_primaries=bt2020:color_trc=smpte2084:colorspace=0"
-                    if target == "ffv1rgb16" else f"scale=out_color_matrix={SWS_MATRIX}:out_range=tv"),
+                    if target == "ffv1rgb16" else
+                    f"scale=out_color_matrix={SWS_MATRIX}:out_range=tv,"
+                    f"setparams=range=tv:color_primaries={PRIMARIES}:color_trc={TRANSFER_NAME[spec.transfer]}:colorspace={MATRIX}"),
             *spec.codec, "-pix_fmt", spec.pix_fmt,
             "-color_primaries", PRIMARIES, "-colorspace", "rgb" if target == "ffv1rgb16" else MATRIX,
             "-color_trc", TRANSFER_NAME[spec.transfer],

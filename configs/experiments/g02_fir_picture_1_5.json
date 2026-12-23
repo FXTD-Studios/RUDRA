@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Development only. White Studio pilot reported separately and one lexicographically first remaining shipped mix2 validation clip per look in sorted look order, excluding every previously selected scene and avoiding duplicate scenes. No Tears of Steel. No candidate tuning.",
+ "integrity":"Confirm 9 aligned frames, HDR diffuse white 203 and 0.005 floor, compare unclipped reference peak channel nits against original frame metadata within 0.001 relative, require historical fitted PU21 and moving trail p95 within 0.00001. Report log2(shipped/truth) signed median and MAE on original shadow mask, floor fraction, midtone fit, error after fit and split at 2.03 nit reference. Diagnostics only, no fit in candidate or gate.",
+ "pass":"Same FIR and original step9/10 per-frame fit and smoothing_check trail mask. Each clip requires all 9 frames with paired fit, neither +/-3EV PU21 worse by >0.10 dB, trail p95 increase <=0.02 stop, no delayed release, no new band failures, unchanged counts and cuts, shadow p95 <=0.10 where measured. Missing picture, trail or shadow coverage incomplete. Keep failures and report individual clips. Require all eight complete and passing for qualification. No product changes."
+}

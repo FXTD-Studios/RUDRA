@@ -59,6 +59,8 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <future>
+#include <limits>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -259,10 +261,23 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
           {"lock_default", m->lock.on ? m->lock_name : std::string()},
           {"release_authorized", m->release_authorized}, {"load_ms", ms_since(t0)}});
 
+#ifdef RUDRA_HAVE_ORT_ACES
+    // Keep one bounded playback graph separate from full-resolution and export inference.
+    std::future<aces_v2::G1Fn> warming;
+    aces_v2::G1Fn proxy;
+    int proxy_w = 0, proxy_h = 0;
+#endif
     Inbox in;
     // The viewer's frames (8 Nov 2026): one open decoder per session, so the playback cache's
     // frames in order are read on instead of decoded from the start every time.
     AcesFrameReader preview_reader(fs::temp_directory_path() / "rudra_aces_preview_decode.log");
+    // At most one speculative decode. Only this worker or the request thread
+    // owns the decoder at a time. Its future joins before the reader dies.
+    AcesFrameReader live_reader(fs::temp_directory_path() / "rudra_aces_live_decode.log", 256);
+    std::future<Result<AcesFrameIn>> ahead;
+    fs::path ahead_source;
+    int ahead_frame = -1, ahead_side = 0;
+    std::string ahead_display;
     std::thread reader([&in] {
         std::string line;
         while (std::getline(std::cin, line)) {
@@ -329,19 +344,52 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                     send(err(id, make_error(ErrorCode::InvalidArgument, "exr_input is linear_rec709, acescg, aces2065_1 or srgb.")));
                     continue;
                 }
-                auto still = preview_reader.read(src, frame_index, *exr);   // 8 Nov 2026: reads on, no re-decode
-                if (!still) {
-                    send(err(id, still.error()));
-                    continue;
-                }
                 const std::string source_display = req.value("source_display", std::string("bt1886"));
                 if (!aces_valid_source_display(source_display)) {
                     send(err(id, "source_display is bt1886, srgb or gamma22.", source_display));
                     continue;
                 }
-                aces_adapt_source(still->codes, source_display);   // the same display light, as BT.1886 codes
-                // A playback proxy: the codes area-averaged down before the model (the app asks while playing).
-                const PlanarBuffer codes = aces_area_downscale(still->codes, req.value("max_side", 0));
+                const int preview_side = req.value("max_side", 0);
+                bool prepared = false;
+                auto still = [&]() -> Result<AcesFrameIn> {
+                    if (ahead.valid()) {
+                        try {
+                            auto decoded = ahead.get();
+                            if (decoded && ahead_source == src && ahead_frame == frame_index &&
+                                ahead_side == preview_side && ahead_display == source_display) {
+                                prepared = true;
+                                return decoded;
+                            }
+                        } catch (const std::exception&) { /* retry synchronously */ }
+                    }
+                    return (preview_side == 256 ? live_reader : preview_reader).read(src, frame_index, *exr);
+                }();
+                if (!still) {
+                    send(err(id, still.error()));
+                    continue;
+                }
+                // Prime the live decoder while the first full frame is rendering.
+                const int next_side = preview_side == 0 && req.value("playback_side", 0) == 256 ? 256 : preview_side;
+                if (next_side > 0 && req.value("read_ahead", false) && aces_is_video(src) &&
+                    frame_index < std::numeric_limits<int>::max()) {
+                    ahead_source = src;
+                    ahead_frame = frame_index + 1;
+                    ahead_side = next_side;
+                    ahead_display = source_display;
+                    try {
+                        ahead = std::async(std::launch::async,
+                            [&preview_reader, &live_reader, src, next = ahead_frame, input = *exr, next_side, source_display] {
+                                auto decoded = (next_side == 256 ? live_reader : preview_reader).read(src, next, input);
+                                if (decoded) {
+                                    aces_adapt_source(decoded->codes, source_display);
+                                    if (next_side != 256) decoded->codes = aces_area_downscale(decoded->codes, next_side);
+                                }
+                                return decoded;
+                            });
+                    } catch (const std::system_error&) { /* synchronous decoding still works */ }
+                }
+                if (!prepared) aces_adapt_source(still->codes, source_display);
+                const PlanarBuffer codes = prepared ? std::move(still->codes) : aces_area_downscale(still->codes, preview_side);
                 bool monitor_ok = true;
                 const AcesMonitor monitor = aces_monitor_from(req.value("display", std::string()), &monitor_ok);
                 if (!monitor_ok) {
@@ -356,12 +404,48 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                     }
                     hdr_view = std::move(*hv);
                 }
-                auto r = aces_v2::run_frame(codes, **view, *g1, smoothing, true, guard, band, clean, lock);
+                const aces_v2::G1Fn* network = &*g1;
+#ifdef RUDRA_HAVE_ORT_ACES
+                const int side = req.value("max_side", 0);
+                const int target = side > 0 ? side : req.value("playback_side", 0);
+                if (device == "directml" && runtime == "onnxruntime" && target > 0 && target <= 960) {
+                    const int w = codes.width(), h = codes.height();
+                    const double scale = std::min(1., double(target) / std::max(w, h));
+                    const int pw = std::max(1, int(std::lround(w * scale)));
+                    const int ph = std::max(1, int(std::lround(h * scale)));
+                    if (warming.valid() && warming.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                        try { proxy = warming.get(); } catch (const std::exception&) { proxy = {}; }
+                    }
+                    if (!warming.valid() && (pw != proxy_w || ph != proxy_h)) {
+                        proxy = {};
+                        proxy_w = pw;
+                        proxy_h = ph;
+                        try {
+                            warming = std::async(std::launch::async, [path = m->g1_onnx, pw, ph]() -> aces_v2::G1Fn {
+                                auto fn = aces_v2::load_g1_onnxruntime(path, "directml", true);
+                                if (!fn) return {};
+                                PlanarBuffer grey(3, ph, pw, 0.5f);
+                                if (!(*fn)(grey, grey)) return {};
+                                return std::move(*fn);
+                            });
+                        } catch (const std::exception&) { /* Continue with the dynamic graph. */ }
+                    }
+                    if (side > 0 && proxy && proxy_w == w && proxy_h == h) network = &proxy;
+                }
+#endif
+                PlanarBuffer inverse;
+                auto r = aces_v2::run_frame(codes, **view, *network, smoothing, true, guard, band, clean, lock, &inverse);
+#ifdef RUDRA_HAVE_ORT_ACES
+                if (!r && network == &proxy) {
+                    proxy = {};
+                    r = aces_v2::run_frame(codes, **view, *g1, smoothing, true, guard, band, clean, lock, &inverse);
+                }
+#endif
                 if (!r) {
                     send(err(id, r.error()));
                     continue;
                 }
-                Kept k{src, codes, aces_v2::view_inverse(**view, codes), std::move(r->acescg), std::move(r->mask)};
+                Kept k{src, codes, std::move(inverse), std::move(r->acescg), std::move(r->mask)};
                 // The colorist's trims (28 Oct 2026): the viewer shows what a render writes.
                 auto trims = aces_trims_from_json(req.value("trims", json()));
                 if (!trims) {
@@ -381,10 +465,19 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                 bool wrote = true;
                 // The monitoring transform (scene, or an ACES 2.0 output decoded to display light).
                 const aces_v2::AcesView& mview = monitor == AcesMonitor::Hdr1000 ? *hdr_view : **view;
+                // Independent monitor transforms use immutable OCIO processors and separate buffers.
+                std::future<PlanarBuffer> plain;
+                if (req.contains("model_out") && req.contains("baseline_out") &&
+                    codes.plane_size() >= 16384 && monitor != AcesMonitor::Scene && threads > 1)
+                    plain = std::async(std::launch::async | std::launch::deferred, [&] {
+                        return aces_monitor_planes(k.baseline, mview, monitor);
+                    });
                 if (req.contains("model_out"))
                     wrote = wrote && write_planes(req["model_out"].get<std::string>(), aces_monitor_planes(k.master, mview, monitor));
-                if (req.contains("baseline_out"))
-                    wrote = wrote && write_planes(req["baseline_out"].get<std::string>(), aces_monitor_planes(k.baseline, mview, monitor));
+                if (req.contains("baseline_out")) {
+                    auto planes = plain.valid() ? plain.get() : aces_monitor_planes(k.baseline, mview, monitor);
+                    wrote = wrote && write_planes(req["baseline_out"].get<std::string>(), planes);
+                }
                 if (req.contains("sdr_out"))   // the SDR's codes, 3 planes (view revision 6: Sdr source, zebras, Range)
                     wrote = wrote && write_planes(req["sdr_out"].get<std::string>(), k.codes);
                 if (req.contains("codes_out")) {   // the SDR's largest code per pixel: the Invented layer
@@ -536,6 +629,11 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                 std::optional<Error> failure;
                 std::unique_ptr<AcesLogWriter> logw;
                 if (opts->copies.any()) {
+                    if (opts->copies.hevc10 && sources.size() == 1 && aces_is_video(sources.front()) &&
+                        opts->frames.empty() && opts->fps <= 0 && (*frames)->fps() > 0) {
+                        opts->copies.audio_source = sources.front();
+                        opts->copies.audio_first = std::max(0, opts->range_first);
+                    }
                     // A display target other than PQ 1000 (2000, 4000, HLG, the SDR pass): its own view, made once.
                     const aces_v2::AcesView* copy_view = hdr_view.get();
                     if (opts->copies.pq && opts->copies.target != "pq1000") {
@@ -668,6 +766,7 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                     json done = {{"id", id}, {"ok", true}, {"done", true}, {"cancelled", stopped}, {"frames", run["frames"].size()},
                                  {"appearance_pass", all_ok}, {"provenance", aces_provenance_file(*opts, out).string()},
                                  {"maxcll", run_maxcll}, {"maxfall", run_maxfall}, {"scene_peak_nits", run_scene_peak}};
+                    if (logw && !logw->audio_warning().empty()) done["audio_warning"] = logw->audio_warning();
                     if (run.contains("hdr10_file")) done["hdr10"] = aces_hdr10_file(*opts, out).string();
                     if (run.contains("dolby_vision")) done["dolby_vision"] = aces_dovi_xml_file(*opts, out).string();
                     send(done);

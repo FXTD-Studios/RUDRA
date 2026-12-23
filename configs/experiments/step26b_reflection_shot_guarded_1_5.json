@@ -1,0 +1,483 @@
+{
+ "name": "step26b_reflection_shot_guarded_1_5",
+ "purpose": "RUDRA 1.5 Step 26b: bring Reflection to at least GOOD (Ahmed, 11 Dec 2026: 'find a solution on reflection, at least reach a GOOD'). Step 26 (configs/experiments/step26_reflection_shot_1_5.json, run 10 Dec) passed V1 at the very-good level (Base 0.369 against the master's 0.540 stop, closer on 94 %) and V2 (0.044 stop) on its fresh test composites but missed V3: at 0.5 it added flicker on 3 of the 10 check shots (02V 0.122 -> 0.137, 03V 0.147 -> 0.300, water 0.105 -> 0.521), so its grade was FAIL.",
+ "registered": "2026-12-11, before the fresh test set below is planned or rendered and before the method is run on any check shot or any Step 26 test composite",
+ "registered_before_scoring": true,
+ "status": "closed 11 Dec 2026: GOOD (the prototype, as registered); the port and the real-glass check are next, and an after-scoring measurement (below) says real shots are not yet left alone",
+ "diagnosis_dev_only": {
+  "what": "Step 10's meter counts still bright pixels (codes 250+, changed by 2 codes or less since the previous frame). There, Step 26 subtracts 'the darkest of the lined-up neighbours', which changes as frames enter and leave the window wherever frames do not line up (parallax, water, a waving flag), so the output pulses where the source is steady. Dropping some badly aligned neighbours made it worse (fewer samples, a less stable darkest). Holding the reflection where the source is still was not enough: a held reflection that is a large share of the pixel magnifies the source's own 1-2 code jitter.",
+  "data_used": "only (a) Step 24's 60 val composites (G:/datasets/corpora/rudra_reflection_composites_1_5, split val; already used to tune Step 24's detector and to pick Step 26's setting, never to score a split) and (b) six Netflix Open Content clips that are not check shots (El Fuente: TunnelFlag, FoodMarket, SquareAndTimelapse; Chimera: DinnerScene, BarScene, ToddlerFountain; 1080p 10-bit, 96 frames each; CC BY 4.0, internal measurement only, nothing from them is trained on or shipped). Never a check shot (D:/video) and never a test composite of Step 24 or Step 26.",
+  "harness": "a development copy in the cowork VM (/tmp/r26/r26dev.py): Step 26's method frame by frame with a sliding window, variants switched by settings",
+  "val_tables": {
+   "s26": {
+    "err_master": 0.54,
+    "err_base": 0.351,
+    "better_share": 0.94,
+    "no_pane_change": 0.046
+   },
+   "gate8": {
+    "err_master": 0.54,
+    "err_base": 0.361,
+    "better_share": 0.96,
+    "no_pane_change": 0.048
+   },
+   "gate8dz1": {
+    "err_master": 0.54,
+    "err_base": 0.382,
+    "better_share": 0.96,
+    "no_pane_change": 0.032
+   },
+   "gate8dz2": {
+    "err_master": 0.54,
+    "err_base": 0.401,
+    "better_share": 0.96,
+    "no_pane_change": 0.026
+   },
+   "gate8q1": {
+    "err_master": 0.54,
+    "err_base": 0.393,
+    "better_share": 0.98,
+    "no_pane_change": 0.024
+   },
+   "forcedB3": {
+    "err_master": 0.54,
+    "err_base": 0.378,
+    "better_share": 1.0,
+    "no_pane_change": 0.042
+   },
+   "fB3dz15": {
+    "err_master": 0.54,
+    "err_base": 0.387,
+    "better_share": 1.0,
+    "no_pane_change": 0.037
+   },
+   "fB3q1": {
+    "err_master": 0.54,
+    "err_base": 0.408,
+    "better_share": 1.0,
+    "no_pane_change": 0.024
+   },
+   "c26b": {
+    "err_master": 0.54,
+    "err_base": 0.413,
+    "better_share": 0.98,
+    "no_pane_change": 0.024
+   }
+  },
+  "dev_flicker_T_p95_master_half_on": {
+   "forced_dz1_nohold": {
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.154,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.324,
+     true
+    ]
+   },
+   "rho8": {
+    "ToddlerFountain": [
+     0.146,
+     0.511,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.088,
+     true
+    ],
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ]
+   },
+   "forced_dz1": {
+    "ToddlerFountain": [
+     0.146,
+     0.198,
+     true
+    ],
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.10200000000000001,
+     true
+    ]
+   },
+   "fB3q1": {
+    "TunnelFlag": [
+     0.088,
+     0.083,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.14300000000000002,
+     true
+    ],
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ]
+   },
+   "rho9": {
+    "TunnelFlag": [
+     0.088,
+     0.088,
+     true
+    ]
+   },
+   "forcedB3": {
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.14300000000000002,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.08600000000000001,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ]
+   },
+   "forced_dz1_holdB": {
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.085,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.14,
+     true
+    ]
+   },
+   "s26": {
+    "TunnelFlag": [
+     0.088,
+     0.167,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.154,
+     true
+    ],
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ]
+   },
+   "hold_rho8": {
+    "TunnelFlag": [
+     0.088,
+     0.088,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.157,
+     true
+    ],
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ]
+   },
+   "hold_rho7": {
+    "FoodMarket": [
+     0.077,
+     0.077,
+     true
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.089,
+     true
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.20600000000000002,
+     true
+    ]
+   },
+   "hold_rho9": {
+    "TunnelFlag": [
+     0.088,
+     0.088,
+     true
+    ]
+   },
+   "gate8dz1": {
+    "FoodMarket": [
+     0.077,
+     0.077,
+     false
+    ],
+    "ToddlerFountain": [
+     0.146,
+     0.146,
+     false
+    ],
+    "BarScene": [
+     0.11900000000000001,
+     0.11900000000000001,
+     true
+    ],
+    "TunnelFlag": [
+     0.088,
+     0.088,
+     false
+    ]
+   },
+   "hold": {
+    "TunnelFlag": [
+     0.088,
+     0.112,
+     true
+    ]
+   }
+  },
+  "measurable_dev_clips": "TunnelFlag, FoodMarket, ToddlerFountain, BarScene (DinnerScene and SquareAndTimelapse have no still pixels at codes 250+ and are not measurable)"
+ },
+ "method": {
+  "code": "tools/step26b_reflection_shot.py (a research prototype in Python; nothing in the app changes until a port passes)",
+  "from_step26": "frames around t lined up on frame t (phase correlation, then an ECC homography on band-passed log luminance at half size); inside the window only; out = master - (1 - amount) x S",
+  "changes": {
+   "sliding_window": "every frame t uses its own neighbours t-8..t+8 (radius 8) in the clip, not Step 26's overlapping chunks",
+   "pair_check": "a neighbour whose ECC score against frame t is below 0.5 (or whose alignment fails) is left out",
+   "shot_check": "Shot mode runs only if the median ECC score over the shot's frame pairs (within the radius) is 0.8 or more; otherwise S = 0 for the whole shot (the app would say it cannot line the shot up)",
+   "rank": "the second darkest (q = 1, by Rec.709 luminance) of the lined-up frames, frame t included, is taken for what is behind the glass, never above frame t",
+   "hold_base": "where a pixel's 8-bit codes changed by 2 or less (every channel) since the previous frame, what is behind the glass is held from when the pixel went still (the held value is stored as it was, so noise dips do not ratchet it down) and only clipped to frame t for this frame: S = I_t - min(held Base, I_t). The output can then change no faster than the source there",
+   "code_step": "S is reduced by one 8-bit code step of the source at that pixel (the linear size of one code at its code value, per channel, through the app's default read): a difference within one code is no evidence of a reflection",
+   "sigma": 0.0
+  },
+  "picked_on": "the val composites and the dev clips only, by this rule (the rule was applied to the tables above): among the variants tried, the one with the most removal (lowest mean Base - master on val) whose val no-pane change is 0.035 stop or less (70 % of V2's limit, room for a fresh set) and that keeps flicker within the limit on every measurable dev clip with the shot check switched off (the guards alone must hold it). That is r8, q1, hold Base, one code step, pair 0.5; the shot check 0.8 was then added (it switched off 1 of 60 val clips, median 0.748) as a do-no-harm safety for shots whose background does not line up",
+  "settings": {
+   "radius": 8,
+   "q": 1,
+   "still_codes": 2,
+   "code_step": 1.0,
+   "pair_ecc_min": 0.5,
+   "shot_ecc_median_min": 0.8,
+   "sigma": 0.0
+  }
+ },
+ "data": {
+  "test": "a fresh set: 60 recipes planned with seed 20261211 by tools/step24_glass_composites.make_recipe from the moves' test split (test-split scenes; new pairings, panes, tints, drifts and exposures; about 20 % without a pane; ids t26b_NNNN), frozen in configs/step26b_reflection_test_recipes.jsonl with its SHA-256 written here before any is scored. Step 24's gate scored the old split on these scenes once and Step 26's gate scored Step 26's method on other recipes from them once; this method has never been run on them",
+  "master": "every composite frame through the app's default read and back (BT.1886 shoulder, 8-bit), as Step 24 makes its SDR",
+  "check_shots": "the ten check shots in D:/video, every frame at 960 wide (ffmpeg, area), a centred window (40 % x 40 %, linear feather 3 %) at amount 0.5, against the master: tools/step10_flicker.Meter's T p95, as Step 24's part (4) and Step 26's V3. Each frame sees its own neighbours (sliding window)"
+ },
+ "gate": {
+  "V1": "fresh test composites with a visible reflection: Base - master error (mean |log2 Y| inside the visible reflection, per clip), 95 % bootstrap interval over clips (10,000 draws, seed 20261211) with its upper end below 0, and Base closer than the master on at least 60 % of clips",
+  "V2": "fresh test composites without a pane: Base vs master inside the window, mean change 0.05 stop or less",
+  "V3": "the ten check shots: T p95 at amount 0.5 no more than the master's + 0.01 stop on every measurable shot (and 0.10 or less unless the master is over it)",
+  "grades": "VERY GOOD: V1, V2 and V3, with Base closer on at least 70 % of clips and mean Base error at most 0.70 x the master's. GOOD: V1, V2 and V3. Otherwise FAIL (as Step 26)",
+  "scored_by": "tools/step26b_reflection_shot.py plan / test / flicker / report, once. Run in the cowork VM (OpenCV 5.1.0, NumPy 2.2.6) by Claude from the repo's tool, reading the plates from G: (read-only) and the check shots from D:/video; per-item results kept so a run cut off by the VM's 3-minute calls resumes without rescoring anything already scored"
+ },
+ "after_pass": "GOOD or VERY GOOD: port it to the engine as the split's shot mode (core/reflection, PORT_PLAN.md stage 2), score the port through rudra-native on this test set again and look at the frozen real-glass set (configs/compare_set_reflection_1_5.json: what it removes inside each hand matte, nothing outside). Experimental comes off, and the scorecard's Reflection moves, only when the port passes the same gate",
+ "after_fail": "nothing changes in the app; Reflection stays Experimental as a dimmer; the result is recorded here",
+ "frozen_test_recipes": {
+  "file": "configs/step26b_reflection_test_recipes.jsonl",
+  "sha256": "7119f86a4ff8885d8a7708c88d11d0a02f8c28f053b3684303aee6af25cd5dae",
+  "clips": 60,
+  "without_pane": 16,
+  "frozen": "2026-12-11 00:40",
+  "before_any_score": true
+ },
+ "result_2026_12_11": {
+  "run": "tools/step26b_reflection_shot.py plan / test / flicker / report, once each, in the cowork VM (11 Dec 2026, about 00:40-01:00 UTC); reports/step26b/reflection_shot.md, test.json, flicker.json, verdict.json, items/",
+  "V1": {
+   "err_master": 0.6,
+   "err_base": 0.53,
+   "mean_diff": -0.069,
+   "ci95": [
+    -0.097,
+    -0.044
+   ],
+   "better_share": 0.744,
+   "clips": 43,
+   "ratio": 0.885,
+   "pass_good": true,
+   "pass_very_good": false
+  },
+  "V2": {
+   "no_pane_change": 0.012,
+   "clips": 16,
+   "pass": true
+  },
+  "V3": {
+   "pass": true,
+   "shots": {
+    "01V": [
+     0.11800000000000001,
+     0.11800000000000001,
+     "on"
+    ],
+    "02V": [
+     0.122,
+     0.117,
+     "on"
+    ],
+    "03V": [
+     0.147,
+     0.147,
+     "off"
+    ],
+    "04V": [
+     0.08,
+     0.07,
+     "on"
+    ],
+    "07V": [
+     0.075,
+     0.07100000000000001,
+     "on"
+    ],
+    "09V": [
+     0.092,
+     0.09,
+     "on"
+    ],
+    "Porch": [
+     0.137,
+     0.137,
+     "on"
+    ],
+    "fire": [
+     0.122,
+     0.073,
+     "on"
+    ],
+    "testwindow": [
+     0.11900000000000001,
+     0.11900000000000001,
+     "on"
+    ],
+    "water": [
+     0.105,
+     0.105,
+     "off"
+    ]
+   }
+  },
+  "shot_check_off": {
+   "test_clips": 9,
+   "check_shots": [
+    "03V",
+    "water"
+   ]
+  },
+  "grade": "GOOD",
+  "why_not_very_good": "Base error is 0.88 x the master's (0.70 needed): the shot check left 9 of the 60 test clips alone (1 of 60 on val), and those count as no gain"
+ },
+ "informational_after_scoring_2026_12_11": {
+  "what": "measured after the gate, not part of it, nothing tuned on it: on the 8 check shots where the shot check runs (no glass in any of them), with the centred window at amount 0 (Base), the mean |log2 Y_Base - log2 Y_master| inside the window and the share of window pixels changed by more than 0.1 stop",
+  "tool": "a development script in the cowork VM (/tmp/r26/winchange.py) using tools/step26b_reflection_shot.py's own functions",
+  "shots": {
+   "01V": [
+    0.08,
+    0.263
+   ],
+   "07V": [
+    0.096,
+    0.204
+   ],
+   "04V": [
+    0.125,
+    0.275
+   ],
+   "09V": [
+    0.136,
+    0.249
+   ],
+   "testwindow": [
+    0.228,
+    0.596
+   ],
+   "Porch": [
+    0.33,
+    0.405
+   ],
+   "02V": [
+    0.345,
+    0.524
+   ],
+   "fire": [
+    0.583,
+    0.497
+   ]
+  },
+  "reading": "V2 (0.012 on the composites) does not carry over to real footage: the composites' plates are camera moves inside a panorama, which one homography lines up exactly, with nothing else moving. On real shots the method still takes out what moves unlike the background (flames, parallax, people) inside the window, 0.08-0.58 stop on average. It no longer flickers (V3), but it does not leave glass-less real windows alone",
+  "consequence": "the port alone would ship that. Before porting, a registered step should add a real-footage 'leave it alone' check (dev: real shots that are not check shots; gate: the check shots, mean change 0.05 stop or less) and a fix aimed at it, for example keeping only what moves together as one layer (the reflection's own motion) and no more than the composites need"
+ }
+}

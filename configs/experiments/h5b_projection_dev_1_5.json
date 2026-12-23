@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "family_sha256":"7ae6a478ef3b95a2c636aba01862151837e915337310d1c3be31d713a6305a5b",
+ "parent":"h5_luma_dev_1_5.json",
+ "change":"H5 failed its neutral-ramp control before development scoring. H5b changes only the projection bisections from 12 to 24. Preserve old projection for previous experiments.",
+ "pass":"All H5 controls and gates unchanged. Reproduce the earlier reversal explicitly with the old projection. Score dev only after the new projection passes."
+}

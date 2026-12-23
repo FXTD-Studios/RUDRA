@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Native QA CLI only. Development fixtures and synthetic sequences. No app, render, benchmark, config or threshold changes.",
+ "change": "Read linear EXR directly with explicit encoding, matching optional PNG sources and cuts. Preserve negative values, frame numbers and reconstruction masks. Produce v2 JSON and Markdown without overwrites.",
+ "pass": "Compare native JSON to Python CLI output after normalizing tool name and version only for a paired sequence, a subset and invalid samples or gaps. Validate schema, check Markdown verdict, input identity, no overwrites, rejected bad inputs and source alignment. Exit 0 PASS/REVIEW, 1 FAIL, 2 input/output error, 64 usage. Retain all seven core goldens."
+}

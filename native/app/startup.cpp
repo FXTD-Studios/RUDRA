@@ -2,6 +2,8 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QCoreApplication>
+#include <QSettings>
 #include <QFile>
 #include <QFileInfo>
 #include <QMutex>
@@ -10,6 +12,7 @@
 #include <QtGlobal>
 
 #include <cctype>
+#include <clocale>
 #include <cstdio>
 #include <memory>
 
@@ -78,6 +81,7 @@ struct LogState {
     std::unique_ptr<QFile> file;
     QtMessageHandler previous = nullptr;
     bool installed = false;
+    std::function<void(bool, const QString&)> sink;   // 1.5: the Log panel
 };
 
 LogState& state() {
@@ -101,6 +105,14 @@ void message_handler(QtMsgType type, const QMessageLogContext& context, const QS
                         : type == QtCriticalMsg ? "error"
                                                 : "fatal";
     write_line(QString::fromLatin1(level), message);
+    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
+        std::function<void(bool, const QString&)> sink;
+        {
+            QMutexLocker lock(&state().mutex);
+            sink = state().sink;
+        }
+        if (sink) sink(type != QtWarningMsg, message);
+    }
     if (QtMessageHandler prev = state().previous) prev(type, context, message);
     else std::fprintf(stderr, "%s\n", qPrintable(qFormatLogMessage(type, context, message)));
 }
@@ -131,12 +143,50 @@ QString install_app_log(const QString& dir, qint64 max_bytes, int keep) {
     return path;
 }
 
+void set_app_log_sink(std::function<void(bool error, const QString& message)> sink) {
+    LogState& s = state();
+    {
+        QMutexLocker lock(&s.mutex);
+        s.sink = std::move(sink);
+    }
+    if (!s.installed) {
+        s.previous = qInstallMessageHandler(message_handler);
+        s.installed = true;
+    }
+}
+
 void app_log_line(const QString& line) { write_line(QStringLiteral("app  "), line); }
 
 QString app_log_path() {
     LogState& s = state();
     QMutexLocker lock(&s.mutex);
     return s.file ? s.file->fileName() : QString();
+}
+
+void apply_app_identity() {
+#ifdef RUDRA_STUDIO_PREVIEW
+    QCoreApplication::setApplicationName("RUDRA Studio Preview");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope,
+                       QCoreApplication::applicationDirPath() + "/PreviewSettings");
+    QCoreApplication::setOrganizationName("FXTD Studios Preview");
+    QSettings preview;
+    if (!preview.contains("preview/initialized")) {
+        preview.setValue("preview/initialized", true);
+        preview.setValue("firstRun/done", true);
+        preview.setValue("window/workspace", "full");
+        preview.setValue("window/scopes", true);
+        preview.setValue("ui/splash", false);
+        preview.setValue("updates/auto", false);
+    }
+#else
+    QCoreApplication::setApplicationName("RUDRA");
+    QCoreApplication::setOrganizationName("FXTD Studios");
+#endif
+}
+
+void keep_c_numbers() {
+    std::setlocale(LC_NUMERIC, "C");
 }
 
 }  // namespace rudra::app

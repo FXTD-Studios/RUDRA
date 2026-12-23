@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-16",
+ "scope":"Post-observation diagnostic only. First H9 clips exposed original PNG changes under decoded-code protection. Use same 20 eligible dev clips. No output or tuning. One center frame each.",
+ "method":"Partition original primary pixels by actual decoded SDR peak <=165, (165,250), >=250. Also count original peak <=165 entering the middle interval over all source pixels, regardless of truth. Report affected clips, count, strongest original-to-decoded code shift and support by ACES version. Thresholds fixed from H9.",
+ "pass":"Reconcile partitions exactly, reproduce original primary counts, require zero protected source entries to consider the gate alone safe and >=50% pooled primary inside the interval for potential coverage. Entry is exposure to possible change only. Neither this diagnostic nor any support count overrides H9 results."
+}

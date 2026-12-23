@@ -82,6 +82,31 @@ TEST(Timecode, TheExrHeaderCarriesTimecodeRateAndReel) {
     EXPECT_EQ(*plain, *same);
 }
 
+// 11 Dec 2026 (audit M4): above 30 fps a 12M timeCode cannot hold labels 30-59 (01:02:03:45 was written as frame 05).
+// There the label is kept whole in a string attribute and no timeCode is written; at 30 fps and below, as before.
+TEST(Timecode, HighFrameRateLabelsAreNeverWrittenAsAnotherFrame) {
+    auto find = [](const ExrTypedAttributes& a, const std::string& name) -> const ExrTyped* {
+        for (const auto& x : a)
+            if (x.name == name) return &x;
+        return nullptr;
+    };
+    for (const double fps : {50.0, 60000.0 / 1001.0, 60.0}) {
+        SCOPED_TRACE(fps);
+        for (const char* label : {"01:02:03:29", "01:02:03:45", "01:02:03:59"}) {
+            const auto a = exr_timecode_attributes(label, fps, "");
+            EXPECT_EQ(find(a, "timeCode"), nullptr);
+            const auto* s = find(a, "rudra:timecode");
+            ASSERT_NE(s, nullptr);
+            EXPECT_EQ(std::string(s->payload.begin(), s->payload.end()), label);
+        }
+    }
+    for (const double fps : {24.0, 25.0, 30000.0 / 1001.0, 30.0}) {
+        const auto a = exr_timecode_attributes("01:02:03:12", fps, "");
+        EXPECT_NE(find(a, "timeCode"), nullptr);
+        EXPECT_EQ(find(a, "rudra:timecode"), nullptr);
+    }
+}
+
 namespace {
 PlanarBuffer rgb(float r, float g, float b, int n = 4) {
     PlanarBuffer p(3, 1, n);

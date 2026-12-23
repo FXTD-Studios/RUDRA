@@ -1,0 +1,201 @@
+[
+ {
+  "model": "pixel",
+  "delivery": "lossless",
+  "faults": 60,
+  "visible": 60,
+  "found_visible": 31,
+  "obvious": 55,
+  "found_obvious": 31,
+  "found_any": 31,
+  "reported": 30,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "14/15",
+   "hot_mid": "13/15",
+   "hot_weak": "1/10",
+   "dead": "3/10",
+   "couplet": "0/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "prores422",
+  "faults": 60,
+  "visible": 58,
+  "found_visible": 27,
+  "obvious": 51,
+  "found_obvious": 27,
+  "found_any": 27,
+  "reported": 26,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "13/15",
+   "hot_mid": "13/15",
+   "hot_weak": "0/10",
+   "dead": "1/8",
+   "couplet": "0/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "h264_cam",
+  "faults": 60,
+  "visible": 59,
+  "found_visible": 28,
+  "obvious": 50,
+  "found_obvious": 28,
+  "found_any": 28,
+  "reported": 27,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "13/15",
+   "hot_mid": "13/15",
+   "hot_weak": "1/10",
+   "dead": "1/9",
+   "couplet": "0/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "h264_web",
+  "faults": 60,
+  "visible": 57,
+  "found_visible": 28,
+  "obvious": 47,
+  "found_obvious": 28,
+  "found_any": 28,
+  "reported": 27,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "13/15",
+   "hot_mid": "14/15",
+   "hot_weak": "0/10",
+   "dead": "1/7",
+   "couplet": "0/10"
+  }
+ },
+ {
+  "model": "pixel",
+  "delivery": "hevc_web",
+  "faults": 60,
+  "visible": 40,
+  "found_visible": 11,
+  "obvious": 32,
+  "found_obvious": 11,
+  "found_any": 11,
+  "reported": 11,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "8/15",
+   "hot_mid": "3/15",
+   "couplet": "0/6",
+   "dead": "0/2",
+   "hot_weak": "0/2"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "lossless",
+  "faults": 60,
+  "visible": 56,
+  "found_visible": 27,
+  "obvious": 52,
+  "found_obvious": 27,
+  "found_any": 27,
+  "reported": 26,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "8/15",
+   "hot_mid": "8/15",
+   "hot_weak": "0/10",
+   "dead": "1/6",
+   "couplet": "10/10"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "prores422",
+  "faults": 60,
+  "visible": 54,
+  "found_visible": 20,
+  "obvious": 45,
+  "found_obvious": 20,
+  "found_any": 20,
+  "reported": 19,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "9/15",
+   "hot_mid": "2/15",
+   "hot_weak": "0/10",
+   "dead": "1/4",
+   "couplet": "8/10"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "h264_cam",
+  "faults": 60,
+  "visible": 53,
+  "found_visible": 26,
+  "obvious": 47,
+  "found_obvious": 26,
+  "found_any": 26,
+  "reported": 25,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "9/15",
+   "hot_mid": "6/15",
+   "hot_weak": "0/10",
+   "couplet": "10/10",
+   "dead": "1/3"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "h264_web",
+  "faults": 60,
+  "visible": 51,
+  "found_visible": 21,
+  "obvious": 41,
+  "found_obvious": 21,
+  "found_any": 21,
+  "reported": 20,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "8/15",
+   "hot_mid": "3/15",
+   "hot_weak": "0/9",
+   "couplet": "9/10",
+   "dead": "1/2"
+  }
+ },
+ {
+  "model": "bayer",
+  "delivery": "hevc_web",
+  "faults": 60,
+  "visible": 36,
+  "found_visible": 8,
+  "obvious": 25,
+  "found_obvious": 8,
+  "found_any": 8,
+  "reported": 8,
+  "false_with_faults": 0,
+  "false_on_clean": 0,
+  "by_kind": {
+   "hot_full": "2/14",
+   "hot_mid": "0/11",
+   "couplet": "6/10",
+   "dead": "0/1"
+  }
+ }
+]

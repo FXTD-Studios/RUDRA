@@ -119,7 +119,7 @@ QueueWindow::Row& QueueWindow::row_for(const fs::path& queue, const QString& tit
     r.status->setWordWrap(true);
     v->addWidget(r.status);
     rows_->insertWidget(rows_->count() - 1, r.box);
-    connect(r.stop, &QPushButton::clicked, this, [this] { w_->video_queues().stop(); });
+    connect(r.stop, &QPushButton::clicked, this, [this, queue] { w_->video_queues().cancel(queue); });
     connect(r.resume, &QPushButton::clicked, this, [this, queue] { w_->resume_queue(queue); });
     connect(r.remove, &QPushButton::clicked, this, [this, queue] {
         w_->forget_queue(queue);

@@ -14,6 +14,7 @@
 #include <string>
 
 #include "rudra/core/model_manifest.hpp"
+#include "rudra/core/video_predict.hpp"   // kBrightStillHoldDefault (1.5 row 20)
 #include "rudra/deliver/master.hpp"
 #include "rudra/deliver/shot_grades.hpp"
 #include "rudra/infer/backend.hpp"
@@ -44,6 +45,15 @@ struct VideoConvertArgs {
     // "on": where the source pixel is still, the HDR's gain over it held the
     // same way (ShadowSmoother::hold_pixels); "off": per frame.
     std::string static_hold = "on";
+    // 1.5 row 20 (configs/experiments/row20_bright_still_hold_1_5.json): "on": the static hold also holds bright
+    // pixels that hold still (ShadowSmoother bright_still_hold); "off": as before. Its default follows
+    // kBrightStillHoldDefault (off until the row's gate passes).
+    // "adaptive": export-only RGB motion detection and gain rate limit on still highlights.
+    std::string bright_hold = kBrightStillHoldDefault ? "on" : "off";
+    // G02 (RC1, 19 Dec 2026): "on": the short shadow filter (ShadowCodeFilter) after the holds; "off": as before.
+    // "patch" is the experimental two-frame lookahead on the PQ master.
+    // Off by default until configs/experiments/g02_shadow_filter_native_1_5.json passes.
+    std::string shadow_filter = "off";
     // "on": a PQ master gets its dynamic HDR metadata per shot beside it
     // (<name>_hdr10plus.json, _dovi_generate.json, _hdr_analysis.json,
     // _hdr10plus_scenes.json), and HDR10 carries HDR10+ when this ffmpeg's x265
@@ -64,6 +74,11 @@ struct VideoConvertArgs {
     // with its own flicker.
     std::optional<std::filesystem::path> shots_file;
     std::optional<ShotGrades> shots;
+#ifdef RUDRA_EXPERIMENTAL_G03
+    std::string guarded_hevc;
+#endif
+    bool manual_hevc = false;  // Preserve explicit CRF and preset, even at their default values.
+    bool hevc_qp1 = false;  // Opt-in, independent of the sequence delivery setting.
 };
 
 // progress(dict(phase=..., frames_done=..., frames_total=...)).
@@ -114,7 +129,13 @@ Result<VideoConvertResult> convert_video(const VideoConvertArgs& args, const Mod
                                          InferenceBackend* backend, const VideoConvertHooks& hooks = {});
 #endif
 
-// A master-params JSON file as a grade (its masks_file read too).
-Result<MasterRequest> read_grade_file(const std::filesystem::path& path);
+// With a movie, resolve omitted settings identically for direct and queued exports.
+// Conform and other raw readers keep the master-params defaults.
+Result<MasterRequest> read_grade_file(const std::filesystem::path& path, const std::filesystem::path& movie = {},
+                                      std::vector<std::string>* notes = nullptr);
+Result<MasterRequest> video_grade_from_json(const std::string& text, const std::filesystem::path& movie,
+                                            std::vector<std::string>* notes = nullptr);
+// Unlike the compact master format, a saved movie job must carry explicit false and unknown.
+std::string video_grade_json(const MasterRequest& grade);
 
 }  // namespace rudra

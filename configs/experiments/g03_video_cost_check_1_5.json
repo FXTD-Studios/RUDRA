@@ -1,0 +1,7 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Additional video dev scenes disjoint from the four cost selection scenes. No frozen material or default changes. Evaluate the single cost winner only after the original cost check succeeds. No substitution or retuning.",
+ "data": ["metro_vijzelgracht","small_cathedral_02","story_studio_03"],
+ "method": "Same 9 frame SDR, FFV1 synthesis and PNG capture protocol as g03_video_route on 0-8_1 for these three scenes. Reconfirm historical FFV1 decoded RGB matches. Replay shipped, lossless, QP1 and the cost winner. Preserve shipped and QP1 failures. Confirm exact YUV identity after lossless round trip and identical default decoded YUV.",
+ "pass": "Require at least two measurable scenes per format and pass all measurable primary and secondary cases with the unchanged g03_video_route checks vs shipped (p95 <=0.10, support >=1000, suppression, residual and Y Cb Cr RMSE). Require combined bytes <=90% of QP1, no case larger. Record unknowns, differences vs QP1, and costs. Any failure blocks recommendation. No CLI changes."
+}

@@ -13,6 +13,7 @@
 #include "rudra/core/baseline.hpp"
 #include "rudra/core/composite.hpp"
 #include "rudra/core/fields.hpp"
+#include "rudra/core/gamut.hpp"
 #include "rudra/core/master.hpp"
 #include "rudra/core/source_curve.hpp"
 #include "rudra/deliver/master.hpp"
@@ -110,5 +111,52 @@ TEST(ChromaSource, UnknownStillCarriesTheSrgbReading) {
         for (int c = 0; c < 3; ++c) sum_s += srgb_to_linear(s.plane(c)[i]), sum_m += m->nits.plane(c)[i];
         for (int c = 0; c < 3; ++c)
             EXPECT_NEAR(m->nits.plane(c)[i] / sum_m, double(srgb_to_linear(s.plane(c)[i])) / sum_s, 1e-3) << i;
+    }
+}
+
+TEST(ChromaSource, ShoulderSdrChromaIsExplicitAndRequiresCompatibleSettings) {
+    auto q = analytic("bt1886_shoulder", true);
+    EXPECT_EQ(master_request_json(q).find("shoulder_sdr_chroma"), std::string::npos);
+    q.shoulder_sdr_chroma = true;
+    auto back = master_request_from_json(master_request_json(q));
+    ASSERT_TRUE(back);
+    EXPECT_TRUE(back->shoulder_sdr_chroma);
+    const auto sdr = colour_patches();
+    const auto f = analytic_fields(sdr.height(), sdr.width());
+    q.carry_chroma = false;
+    EXPECT_FALSE(grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q));
+    q.carry_chroma = true;
+    q.source_curve = "bt1886";
+    EXPECT_FALSE(grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q));
+}
+
+TEST(ChromaSource, ShoulderSdrChromaKeepsNeutralAndColouredPatches) {
+    const float patches[][3] = {{0.25f, 0.25f, 0.25f}, {0.85f, 0.85f, 0.85f}, {0.89f, 0.73f, 0.68f},
+                                {0.88f, 0.25f, 0.15f}, {0.2f, 0.82f, 0.4f}, {0.1f, 0.45f, 0.88f}};
+    PlanarBuffer p(3, 16, 96);
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 96; ++x)
+            for (int c = 0; c < 3; ++c) p.at(c, y, x) = patches[x / 16][c];
+    const SdrImage sdr(std::move(p));
+    const auto f = analytic_fields(16, 96);
+    auto q = analytic("bt1886_shoulder", true);
+    q.own_codes = true;
+    const auto original = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q);
+    q.shoulder_sdr_chroma = true;
+    const auto result = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q);
+    ASSERT_TRUE(result && original);
+    for (int x = 8; x < 96; x += 16) {
+        const int i = 8 * 96 + x;
+        double before = 0, after = 0, sum = 0, ref = 0;
+        for (int c = 0; c < 3; ++c) {
+            const double weight = normalized_primary_matrix(Primaries::Rec709)[1][c];
+            before += weight * original->nits.plane(c)[i];
+            after += weight * result->nits.plane(c)[i];
+            sum += result->nits.plane(c)[i];
+            ref += std::pow(patches[x / 16][c], 2.4);
+        }
+        EXPECT_NEAR(before, after, 0.001);
+        for (int c = 0; c < 3; ++c)
+            EXPECT_NEAR(result->nits.plane(c)[i] / sum, std::pow(patches[x / 16][c], 2.4) / ref, 0.001);
     }
 }

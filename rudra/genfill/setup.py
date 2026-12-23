@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib
+from importlib import metadata
 import json
 import os
 import re
@@ -59,10 +60,10 @@ MIN_MEMORY_GB = 15.5     # a 16 GB GPU (or a Mac with 16 GB) reports a little un
 # pyproject.toml [project.optional-dependencies] genfill, plus OpenColorIO for the AP0 masters, as (what the
 # fill imports, the package that brings it). 1.3.2: NumPy and OpenCV too (decode.py, masks.py and composite.py
 # import cv2): the bootstrap installed them and this list did not, so a Python set up here lacked them.
-REQUIREMENTS = [('numpy', 'numpy>=1.26,<3'), ('cv2', 'opencv-python-headless>=4.9'), ('diffusers', 'diffusers>=0.35'),
-                ('transformers', 'transformers>=4.48'), ('peft', 'peft>=0.13'), ('accelerate', 'accelerate>=1.0'),
+REQUIREMENTS = [('numpy', 'numpy>=1.26,<3'), ('cv2', 'opencv-python-headless>=4.9'), ('diffusers', 'diffusers>=0.43.0'),
+                ('transformers', 'transformers>=5.25.0'), ('peft', 'peft>=0.13'), ('accelerate', 'accelerate>=1.0'),
                 ('OpenEXR', 'OpenEXR>=3.2'), ('safetensors', 'safetensors>=0.4'), ('sentencepiece', 'sentencepiece'),
-                ('ftfy', 'ftfy'), ('huggingface_hub', 'huggingface-hub>=0.25'), ('PyOpenColorIO', 'opencolorio>=2.4')]
+                ('ftfy', 'ftfy'), ('huggingface_hub', 'huggingface-hub>=2.4.0'), ('PyOpenColorIO', 'opencolorio>=2.4')]
 PACKAGES = [req for _, req in REQUIREMENTS]
 IMPORTS = [name for name, _ in REQUIREMENTS]
 # The driver PyTorch's CUDA 12.8 build (the bootstrap's) asks for on Windows and Linux.
@@ -188,8 +189,25 @@ def have_model(base: Path) -> bool:
 
 
 def missing_packages() -> list[str]:
+    # Check versions before importing the AI stack. Importing an old
+    # Transformers via Diffusers would keep it loaded after pip upgrades it.
+    stack = {'diffusers', 'transformers', 'huggingface_hub', 'peft', 'accelerate'}
+    upgrade = False
+    try:
+        from packaging.requirements import Requirement
+        for name, spec in REQUIREMENTS:
+            if name in {'diffusers', 'transformers', 'huggingface_hub'}:
+                req = Requirement(spec)
+                if metadata.version(req.name) not in req.specifier:
+                    upgrade = True
+                    break
+    except (ImportError, metadata.PackageNotFoundError, ValueError):
+        upgrade = True
     missing = []
     for name in IMPORTS:
+        if upgrade and name in stack:
+            missing.append(name)
+            continue
         try:
             importlib.import_module(name)
         except Exception:   # noqa: BLE001 (a broken install counts as missing)
@@ -536,6 +554,9 @@ def _main(argv=None) -> int:
              base=str(base), device=m['device'])
         return 2
 
+    if missing and not a.skip_packages and sys.version_info < (3, 11):
+        emit('done', ok=False, error='AI fill requires Python 3.11 or newer. Use automatic setup for Python 3.12.', base=str(base))
+        return 1
     if missing and not a.skip_packages:
         emit('step', step='packages', text='Installing ' + ', '.join(missing))
         if not install_packages(missing):
@@ -618,4 +639,7 @@ def _main(argv=None) -> int:
 
 
 if __name__ == '__main__':
+    from ._pillow_guard import block_imagemath
+
+    block_imagemath()
     sys.exit(main())

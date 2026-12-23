@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"G02 FIR offline prototype only, no changes to product. Reuse only the 18 registered 96-frame synthetic shipped exports with their SDR pairs in lag96.json. No other variants, new source material, benchmark scoring or training.",
+ "method":"Apply unchanged shadow_fir to RGB48 native SDR decode and PQ16 lossless master. Reset at native cuts, requantize only changed pixels. Check historical shipped hashes and rounded frame means, frame count, timing and lag. Same log luminance series, .01 stop sustained settling to last eight, same step/ramp boundaries, plus fixed shadow ROI per clip (last frame SDR peak >.02 and <64/255, at least 1000 pixels). Record last eight stability and changes over original at 4,8,12 frames after transition. No candidate-only pixel selection.",
+ "pass":"Require extra settling <=2 frames at 24fps on every clip globally and every measurable shadow ROI. Require all last-eight samples within .01 stop of each respective settled level. Missing shadow support stays unmeasured. Require one measured ROI per stimulus type at minimum. Preserve any failure. Full wider trail and real static checks still required."
+}

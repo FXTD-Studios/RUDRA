@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Supplementary synthetic checks for M2 2c. No native processing or Python reference changes.",
+ "method":"Interrupt both native histories on a rejected size while preserving the zero-based index for later maxima. Compare output exposure for deterministic 1920x32, 3840x64, 1440x24, 4096x72 strips reduced to width 960 with Python OpenCV INTER_AREA. For each of four frames f use C-order pixel i and luminance float32(((i*97 + (i//width)*191 + f*317)%8191 + 1)/31). Use constant RGB source code 128. Check with and without source. Verify no comparison across a size rejection or a missing source, and no false NOT_MEASURED from a rejected size alone.",
+ "pass":"Match each of 12 Python six-significant-digit deltas exactly on each source path, check analysis dimensions, midtone counts and no-source unavailability. Relative exposure after rejected frame at index 1 compares frame 3 against 2, records maximum index 3. Require all existing golden tests unchanged. Record failures. No claim of arbitrary pixel equivalence."
+}

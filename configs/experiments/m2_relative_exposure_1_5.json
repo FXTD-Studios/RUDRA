@@ -1,0 +1,6 @@
+{
+  "registered": "2026-12-15",
+  "scope": "M2 slice 2b native source-relative exposure only. Use full-resolution 8-bit source codes, declared primaries and transfer and 203 nit diffuse white. Same 36 by 64 exposure cells as movie export. Independent of still-pixel gates.",
+  "data": "Existing still_bands, cuts_given, cuts_detected and wide_resize Python cases plus synthetic controls. No frozen scores or golden edits.",
+  "pass": "Exact serialized comparisons, global mean, p95, maximum and first maximum index, local p95 and maximum, and verdict on each source-bearing case. Unrounded global p95 above 0.10 is REVIEW only. Missing colour, missing frames or no within-shot pairs are NOT_MEASURED. Controls must detect a global one-stop change, local-only swap, suppress cross-cut comparisons, and reject invalid metadata and sizes. MSVC now, cross-platform CI remains required."
+}

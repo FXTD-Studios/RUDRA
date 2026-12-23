@@ -9,6 +9,8 @@
 
   Uploads dist\hf\rudra-models\ (README model card, LICENSE, NOTICE,
   models\RUDRA_ACES_2\, models\rudra_genfill_v3\, models\rudra_genfill_v4\) to https://huggingface.co/<Repo>.
+  1.5 (7 Dec 2026, row 54): v3 and v4 stay on the list for the older RUDRAs that run them (1.2 to 1.3.3); RUDRA 1.5
+  leaves them out of its own lists by itself (genfill_model_runs_here), where v5 is the one AI fill.
   Before the upload it checks every file against the expected SHA-256 values.
   Writes dist\hf\models.json, pinned to the uploaded commit; put that file at
   https://www.fxtdstudios.com/rudra-docs/models.json (the app's default index).
@@ -122,8 +124,8 @@ Say "models.json for the app"
     --model "$Stage\models\rudra_genfill_v4" --id rudra_genfill_v4 --title "RUDRA AI fill v4, region re-render (experimental)" --version 4.3 --channel preview --kind genfill --min-app 1.2.4 `
         --summary "LoRA for Wan2.1-VACE-1.3B: draws a whole bright region again (a window, a door, a sky); tested on the analytic route; needs the base model, Python and a 16 GB GPU" `
         --licence "Apache-2.0" --licence-url "https://huggingface.co/$Repo/blob/main/LICENSE" `
-    --model "$Stage\models\rudra_genfill_v5" --id rudra_genfill_v5 --title "RUDRA AI fill v5, region re-render (experimental)" --version 5.0 --channel preview --kind genfill --min-app 1.3.0 `
-        --summary "LoRA for Wan2.1-VACE-1.3B: redraws a bright region (lamps, thin edges, doors, glare), steadier than v4.3; RUDRA 1.3 runs it with its thin hold (steady thin lights); needs the base model, Python and a 16 GB GPU" `
+    --model "$Stage\models\rudra_genfill_v5" --id rudra_genfill_v5 --title "RUDRA AI fill v5" --version 5.0 --channel preview --kind genfill --min-app 1.3.0 `
+        --summary "LoRA for Wan2.1-VACE-1.3B: redraws a bright region (lamps, thin edges, doors, glare); RUDRA 1.3 and later run it, and from 1.5 it is the one AI fill; needs the base model, Python and a 16 GB GPU" `
         --licence "Apache-2.0" --licence-url "https://huggingface.co/$Repo/blob/main/LICENSE"
 if ($LASTEXITCODE -ne 0) { Fail "make_models_json.py" }
 Write-Host "`nDone. Publish dist\hf\models.json at https://www.fxtdstudios.com/rudra-docs/models.json" -ForegroundColor Green

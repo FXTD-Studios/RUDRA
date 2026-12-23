@@ -1,0 +1,120 @@
+{
+  "_comment": "Thresholds for rudra/qa/hdr_qa.py, the HDR QA reference meter (docs/roadmap/RUDRA_HDR_QA_SPEC.md). Every limit names where it comes from. Change one deliberately and say why in the commit message; never widen a limit to make a render pass.",
+  "_provenance": "Set 12 Dec 2026 for milestone M1. Where RUDRA already had a gate or a QC constant, the value is copied from it (see 'source'). The rest are marked provisional: starting points that fail loudly, not validated on a corpus.",
+  "flicker_still_p95_max_stops": {
+    "value": 0.10,
+    "source": "tools/step10_flicker.py LIMIT, the 1.5 flicker gate",
+    "reason": "The p95 frame-to-frame change of log2 luminance on pixels whose source holds still. Every 1.5 flicker gate used 0.10 stop on clipped still pixels; the same limit applies to every band, because a still pixel that pulses is as visible in the mid-tones as in a highlight."
+  },
+  "temporal_min_pixels": {
+    "value": 1000,
+    "source": "provisional",
+    "reason": "A p95 over fewer pixel comparisons is set by a handful of pixels. Below this a band is NOT_MEASURED, which never counts as a pass, so a meter cannot pass a shot by measuring nothing."
+  },
+  "clip_code": {
+    "value": 250,
+    "source": "tools/step10_flicker.py CLIP_CODE",
+    "reason": "Source max(R, G, B) code from which a pixel counts as clipped. The clipped band is the Step 10 meter exactly."
+  },
+  "still_codes_clipped": {
+    "value": 2,
+    "source": "tools/step10_flicker.py STILL_CODES",
+    "reason": "A clipped pixel is still when no channel moved more than 2 codes. Kept identical to the gate so the clipped band reproduces it."
+  },
+  "still_codes_other": {
+    "value": 0,
+    "source": "provisional",
+    "reason": "Below the clip a still pixel must be bit-identical in the source, so any change in the output was made by processing. This needs no assumption about the source curve. The cost is coverage on noisy sources, which the pixel count reports."
+  },
+  "band_lower_codes": {
+    "value": {"shadows": 1, "midtones": 64, "highlights": 192, "clipped": 250},
+    "source": "provisional",
+    "reason": "Bands by the source's max(R, G, B) code. Code 0 is left out: the log of a crushed black is noise."
+  },
+  "nan_max": {"value": 0, "source": "configs/qc_reconstruction.json nan_max", "reason": "A NaN reaches a compositor as black or as a hole."},
+  "inf_max": {"value": 0, "source": "configs/qc_reconstruction.json inf_max", "reason": "It poisons every downstream average."},
+  "negative_max": {"value": 0, "source": "configs/qc_reconstruction.json negative_max; the learned route's appearance check (provenance new_negative_luminance)", "reason": "Light cannot be negative: a pixel whose luminance is negative is a sign error, not a dark pixel. A negative component in the stored primaries is a colour outside that gamut (ACEScg masters are signed by contract), and a negative AP0 component is a colour outside AP0's triangle (ACEScg's own red and green primaries sit just outside it); both are counted in the report, not failed. The definition was settled on 12 Dec 2026 over the first two real-data runs (see docs/roadmap/RUDRA_HDR_QA_SPEC.md, 4.2); the limit stays 0."},
+  "temporal_analysis_width": {
+    "value": 960,
+    "source": "tools/step10_flicker.py --width default",
+    "reason": "The 0.10-stop flicker limit was set on frames 960 wide. A wider render's light (and the source codes) are area-averaged to this width before the temporal measures, so the limit means what it meant. At full size the same render reads far worse; that is a different, stricter measure with no limit of its own yet."
+  },
+  "outside_p3d65_review_pct": {
+    "value": 1.0,
+    "source": "native/app/qc_report.hpp kQcOutOfP3ReviewPct",
+    "reason": "A P3-D65 HDR10 or Dolby Vision master clips these pixels. Review, not fail: a scene-referred master may hold them on purpose."
+  },
+  "gamut_tolerance": {
+    "value": 0.001,
+    "source": "provisional",
+    "reason": "A pixel is outside a gamut when its smallest component there is below -tolerance x its largest absolute component, so rounding in the conversion does not count."
+  },
+  "gamut_floor_white": {
+    "value": 0.01,
+    "source": "provisional",
+    "reason": "Only pixels brighter than this fraction of diffuse white are judged, so near-black noise does not count as a gamut excursion."
+  },
+  "plateau_rel": {
+    "value": 0.0001,
+    "source": "provisional",
+    "reason": "A pixel is on the frame's plateau when its max(R, G, B) is within this fraction of the frame's maximum."
+  },
+  "plateau_review_pct": {
+    "value": 0.5,
+    "source": "provisional",
+    "reason": "A plateau over half a percent of a frame, above diffuse white, is a ceiling: the highlight was clipped a second time."
+  },
+  "speck_ratio": {"value": 4.0, "source": "native/app/qc_report.hpp kQcSpeckRatio", "reason": "MaxCLL more than 4x the p99.98 means a few pixels set it."},
+  "speck_min_nits": {"value": 1000, "source": "native/app/qc_report.hpp kQcSpeckMinNits", "reason": "Below 1,000 nits a speck does not change how a display maps the shot."},
+  "metadata_tol_nits": {"value": 1.0, "source": "provisional", "reason": "CTA-861.3 values are whole nits (ceiling)."},
+  "metadata_tol_rel": {
+    "value": 0.005,
+    "source": "provisional",
+    "reason": "A half-float EXR quantises the float32 values the master measured; half has about 0.1 % relative precision, and 0.5 % leaves room for it without hiding a wrong figure."
+  },
+  "relative_exposure_p95_review_stops": {
+    "value": 0.10,
+    "source": "provisional (M4, 12 Dec 2026); the number is the 1.5 flicker gate's 0.10 stop",
+    "reason": "The p95 over frame pairs of how far the render's exposure moved beyond the source's own change (rudra/video.py's flicker_ev, which movie exports already log but never gate). REVIEW only, never FAIL, until a limit is registered on B0's baseline. Set before any real footage was measured with it."
+  },
+  "structure_sigma_px": {
+    "value": 2.0,
+    "source": "provisional (M4)",
+    "reason": "Detail is the render's log2 luminance minus a Gaussian blur of this radius, at full size: the finest detail a viewer sees on the master."
+  },
+  "structure_code_range": {
+    "value": [16, 249],
+    "source": "provisional (M4); 250 is clip_code",
+    "reason": "Only pixels whose source max(R, G, B) code is in this range, and three blur radii away from any that is not: the source neither clips nor crushes them, so the render should carry their detail."
+  },
+  "structure_texture_min_codes": {
+    "value": 2.0,
+    "source": "provisional (M4)",
+    "reason": "Only pixels where the source's luma varies by at least this many codes (local standard deviation over the blur radius): texture, not 8-bit steps, which Clean skies removes on purpose."
+  },
+  "structure_min_pixels": {
+    "value": 1000,
+    "source": "provisional (M4), as temporal_min_pixels",
+    "reason": "A frame with fewer such pixels is not measured."
+  },
+  "detail_ratio_review_min": {
+    "value": 0.85,
+    "source": "provisional (M4)",
+    "reason": "The render's fine detail against the source's, after the render's own tone curve is fitted from the source. Under 0.85 (about 1.4 dB) detail was lost, or codec noise was cleaned: a person decides which. REVIEW only, never FAIL, until registered on B0's baseline. Set before any real footage was measured with it."
+  },
+  "detail_ratio_review_max": {
+    "value": 1.25,
+    "source": "provisional (M4)",
+    "reason": "Over 1.25 the render holds more fine detail than the source: noise, sharpening or texture that was added. REVIEW only."
+  },
+  "correlation_review_min": {
+    "value": 0.90,
+    "source": "provisional (M4)",
+    "reason": "The correlation of the render's fine detail with the source's. Under 0.90 the detail is not the source's: misalignment, ghosting, replaced texture or noise. REVIEW only."
+  },
+  "cut_threshold": {
+    "value": 0.35,
+    "source": "rudra/delivery/metadata.py detect_shots default",
+    "reason": "The product's own shot detector for dynamic metadata, used when no cuts are given."
+  }
+}

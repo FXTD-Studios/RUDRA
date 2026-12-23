@@ -145,13 +145,13 @@ if ($LASTEXITCODE -ne 0) {
         Fail "$free GB free on $([System.IO.Path]::GetPathRoot($Root)), where RUDRA's Python for the AI fill goes: PyTorch and the fill's packages need about 10 GB. Free some space, then press Set up automatically again"
     }
     Step 'Installing PyTorch with CUDA (about 2.5 GB)'
-    & $uv pip install --python $py torch --index-url $index 2>&1 | ForEach-Object { [Console]::Error.WriteLine("$_") }
+    & $uv pip install --python $py "torch<2.16" --index-url $index 2>&1 | ForEach-Object { [Console]::Error.WriteLine("$_") }
     if ($LASTEXITCODE -ne 0) { Fail 'PyTorch did not install (see the log)' }
 }
 Step "Installing the AI fill's Python packages"
 $pkgs = @('numpy>=1.26,<3', 'opencv-python-headless>=4.9', 'OpenEXR>=3.2', 'opencolorio>=2.5', 'safetensors>=0.4',
-          'diffusers>=0.35', 'transformers>=4.45', 'peft>=0.13', 'accelerate>=1.0', 'sentencepiece', 'ftfy',
-          'huggingface-hub>=0.25', 'PyYAML>=6', 'tqdm>=4.66')
+          'diffusers>=0.43.0', 'transformers>=5.25.0', 'peft>=0.13', 'accelerate>=1.0', 'sentencepiece', 'ftfy',
+          'huggingface-hub>=2.4.0', 'PyYAML>=6', 'tqdm>=4.66')
 # Fixed versions for every package (genfill_constraints.txt beside this script): the tested set, not the newest.
 $cons = Join-Path $PSScriptRoot 'genfill_constraints.txt'
 if (Test-Path $cons) { $pkgs += @('-c', $cons) } else { [Console]::Error.WriteLine("no genfill_constraints.txt beside the bootstrap: installing unpinned versions") }

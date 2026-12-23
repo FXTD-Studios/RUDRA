@@ -1,0 +1,8 @@
+{
+  "registered": "2026-12-15",
+  "scope": "Offline development frames only. H2 frozen known-family knots from other titles, no new fitting. No automatic identification, new native renders or production changes.",
+  "family_sha256": "7ae6a478ef3b95a2c636aba01862151837e915337310d1c3be31d713a6305a5b",
+  "change": "Use H2 knots, +/-2 stops and smoothstep 165 to 205 without the spread guard. Add the intensity change of the scaled RGB to all three PQ LMS channels to keep Ct and Cp fixed. For invalid or out-of-gamut results reduce the intensity change by 12 bisections toward zero. No negative RGB or new MaxRGB over 1000. Simulate nearest 16-bit RGB PQ output, limiting to largest representable code below the peak. Preserve original below knee, fallback and already over-peak pixels. Measure after rounding.",
+  "pass": "All H2 checks unchanged, including capture >=0.60, all-input loss rule and nonincreasing paired real colour error. Require at least 85 eligible and 22 paired real hue frames, mean paired median hue error change <=0 degrees on original trims and nonincreasing mean per-frame p95 adjacent contrast error on eligible original trims and on all eligible frames. Missing paired contrast on any eligible frame fails. Before output rounding, require absolute Ct and Cp drift <=1e-9. Report coverage of previously skipped saturated highlights, per-family changes, and encoded hue and colour. Never promote from single frames.",
+  "controls": "Synthetic identity, bounded and saturated RGB, zero and negative gain, fixed chroma before quantization, and 16-bit representability. Keep failures."
+}

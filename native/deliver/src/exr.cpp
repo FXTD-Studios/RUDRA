@@ -531,11 +531,19 @@ ExrTypedAttributes exr_timecode_attributes(const std::string& timecode, double f
         out.push_back({"framesPerSecond", "rational", std::move(r)});
     }
     if (auto tc = parse_timecode(timecode)) {
-        const auto packed = exr_timecode(*tc);
-        std::vector<std::uint8_t> b;
-        u32(b, packed[0]);
-        u32(b, packed[1]);
-        out.push_back({"timeCode", "timecode", std::move(b)});
+        // 11 Dec 2026 (audit M4): SMPTE 12M's frame field holds 0-39 and OpenEXR's TimeCode 0-29, so above 30 fps
+        // (50, 59.94, 60) a label such as 01:02:03:45 was written as frame 05. There the label goes in a string
+        // attribute, exactly as it reads, and no timeCode is written rather than a wrong one.
+        if (timecode_base(fps) > 30) {
+            const std::string label = format_timecode(*tc);
+            out.push_back({"rudra:timecode", "string", std::vector<std::uint8_t>(label.begin(), label.end())});
+        } else {
+            const auto packed = exr_timecode(*tc);
+            std::vector<std::uint8_t> b;
+            u32(b, packed[0]);
+            u32(b, packed[1]);
+            out.push_back({"timeCode", "timecode", std::move(b)});
+        }
     }
     if (!reel.empty()) out.push_back({"reelName", "string", std::vector<std::uint8_t>(reel.begin(), reel.end())});
     return out;

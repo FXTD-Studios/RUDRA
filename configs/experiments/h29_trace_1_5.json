@@ -1,0 +1,1 @@
+{"scope":"H29 development only, both looks on 00,19,06,23. Verify H28 motion p95 and middle-frame contrast. Count new motion errors over shipped + 0.02 versus H25, split by enabled adjacency, blend change and gain change. Count spatial edges crossing down through H25 p95, including those touching any new motion failure at either endpoint across time. No threshold fitting."}

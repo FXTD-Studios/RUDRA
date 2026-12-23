@@ -20,6 +20,7 @@ struct Options {
     Api api = Api::OpenGL;
     Want want = Want::ScRgb;
     QString report_path;         // empty: stdout only
+    bool squares = false;
     int exit_after_frames = 0;   // 0: stay open (Esc quits, R re-reads)
     int screen = -1;             // QGuiApplication::screens() index, -1: primary
 };

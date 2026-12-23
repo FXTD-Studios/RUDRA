@@ -49,6 +49,17 @@ MasterRequest analytic(double ev) {
 
 }  // namespace
 
+TEST(VideoGraded, AStoredGradePreservesExplicitFalseAndUnknown) {
+    auto saved = video_grade_json(analytic(0.0));
+    auto grade = video_grade_from_json(saved, "no-probe-needed.mp4");
+    ASSERT_TRUE(grade);
+    EXPECT_FALSE(grade->lossy_source);
+    EXPECT_EQ(grade->source_curve, "unknown");
+    EXPECT_FALSE(video_grade_from_json("{", kClip));
+    EXPECT_FALSE(video_grade_from_json(R"({"lossy_source":"false"})", kClip));
+    EXPECT_FALSE(video_grade_from_json(R"({"rudra_project":1})", kClip));
+}
+
 TEST(VideoGraded, AnAnalyticExportRunsNoModelAndCarriesTheGrade) {
     if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
     const fs::path dir = fresh("analytic");
@@ -66,6 +77,7 @@ TEST(VideoGraded, AnAnalyticExportRunsNoModelAndCarriesTheGrade) {
         ASSERT_TRUE(fs::exists(r->output));
         const auto rep = read_json(r->sidecar);
         EXPECT_EQ(rep["reconstruction"], "analytic (no model)");
+        EXPECT_EQ(rep["encoder_input_precision_bits"], 10);
         EXPECT_TRUE(rep["checkpoint"].is_null());
         EXPECT_EQ(rep["recovery_mode"], "all");
         EXPECT_TRUE(rep.contains("qc"));
@@ -74,6 +86,81 @@ TEST(VideoGraded, AnAnalyticExportRunsNoModelAndCarriesTheGrade) {
     // +1 EV on 1 to 400 nits: the frame average rises.
     ASSERT_TRUE(fall_flat && fall_push);
     EXPECT_GT(*fall_push, *fall_flat * 1.3) << *fall_flat << " -> " << *fall_push;
+}
+
+TEST(VideoGraded, RgbMasterReportsActualEncoderInputPrecision) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fresh("precision");
+    for (const std::string format : {"ffv1rgb16", "rgb16mov"}) {
+        VideoConvertArgs a;
+        a.input = kClip;
+        a.output = dir / (format == "ffv1rgb16" ? "master.mkv" : "master.mov");
+        a.format = format;
+        a.audio = "none";
+        a.grade = analytic(0.0);
+        auto r = convert_video(a, nullptr, nullptr);
+        ASSERT_TRUE(r) << r.error().message << " " << r.error().detail;
+        const auto rep = read_json(r->sidecar);
+        EXPECT_EQ(rep["encoder_input_precision_bits"], 16);
+        auto probe = run_tool({"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                               "stream=pix_fmt", "-of", "json", r->output.string()});
+        ASSERT_TRUE(probe) << probe.error().message;
+        EXPECT_EQ(nlohmann::json::parse(*probe)["streams"][0]["pix_fmt"],
+                  format == "ffv1rgb16" ? "gbrp16le" : "rgb48be");
+    }
+}
+
+// 5 Dec 2026: the shot's dead pixel fix reached the viewer and the EXR masters only; the movie export decodes the
+// source itself and brought the pixel back. It travels in the grade now.
+TEST(VideoGraded, AMovieExportTakesTheShotsDeadPixelsOut) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const fs::path dir = fresh("dead-pixels");
+    const fs::path src = dir / "hot.mkv";   // grey, a hot pixel at (40, 30), lossless 4:4:4
+    auto made = run_process({find_executable("ffmpeg")->string(), "-v", "error", "-y", "-f", "lavfi", "-i",
+                             "color=c=0x606060:s=128x96:d=0.25:r=24,format=rgb24,"
+                             "geq=r='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)':g='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)':"
+                             "b='if(eq(X\\,40)*eq(Y\\,30)\\,255\\,96)',format=yuv444p,"
+                             // 6 Dec 2026: newer ffmpeg (Windows' 7.x/8.x) takes the colour tags from the frames, which the
+                             // filters leave unset, so -color_trc alone wrote none and the export refused the movie
+                             "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
+                             "-c:v", "ffv1", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                             "-color_range", "tv", src.string()});
+    ASSERT_TRUE(made && made->exit_code == 0) << (made ? made->err : made.error().message);
+    auto centre_over_side = [&](bool fix) -> double {
+        VideoConvertArgs a;
+        a.input = src;
+        // the source's colour said outright too (what this test checks is the dead pixel, not how tags are read)
+        a.input_transfer = "rec709", a.input_primaries = "rec709", a.input_matrix = "bt709", a.input_range = "limited";
+        a.output = dir / (fix ? "fixed.mov" : "plain.mov");
+        a.format = "prores4444";
+        a.audio = "none";
+        a.grade = analytic(0.0);
+        if (fix) {
+            DeadPixel d;
+            d.x = 40, d.y = 30;
+            a.grade->dead_pixels = {d};
+            a.grade->dead_pixels_width = 128, a.grade->dead_pixels_height = 96;
+        }
+        auto r = convert_video(a, nullptr, nullptr);
+        if (!r) {
+            ADD_FAILURE() << r.error().message << " " << r.error().detail;
+            return 0.0;
+        }
+        auto px = run_process({find_executable("ffmpeg")->string(), "-v", "error", "-i", r->output.string(), "-frames:v", "1",
+                               "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"});
+        if (!px || px->out.size() < std::size_t(128 * 96 * 6)) {
+            ADD_FAILURE() << "the export could not be read";
+            return 0.0;
+        }
+        auto at = [&](int x, int y) {
+            const auto* p = reinterpret_cast<const std::uint16_t*>(px->out.data()) + (std::size_t(y) * 128 + x) * 3;
+            return double(p[0]) + p[1] + p[2];
+        };
+        return at(40, 30) / std::max(1.0, at(46, 30));
+    };
+    const double plain = centre_over_side(false), fixed = centre_over_side(true);
+    EXPECT_GT(plain, 1.5) << "the hot pixel shows in the export without the fix";
+    EXPECT_NEAR(fixed, 1.0, 0.05) << "and is gone with it";
 }
 
 TEST(VideoGraded, TheModelPathRefusesWithoutAModel) {
@@ -107,6 +194,8 @@ TEST(VideoGraded, AnAnalyticQueueNeedsNoPackage) {
     const auto rep = read_json(dir / "out.mp4.json");
     EXPECT_EQ(rep["reconstruction"], "analytic (no model)");
     EXPECT_EQ(rep["grade_file"], fs::weakly_canonical(settings).string());
+    EXPECT_EQ(rep["source_curve"], "bt1886");
+    EXPECT_EQ(rep["lossy_source"], true);
 }
 
 // Temporal consistency (10 Oct 2026): the anchor's hold is a median and moves

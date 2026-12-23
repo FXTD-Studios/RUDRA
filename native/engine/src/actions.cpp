@@ -89,6 +89,8 @@ const std::vector<ActionSpec> kActions = {
     {"exposure-reset", "Exposure: reset to 0", "", "", O::Native, E::Always, "Ctrl+Shift+0"},
     {"source-aces", "Source: ACES", "", "source:aces", O::Native, E::Always, ""},
     {"source-hable", "Source: filmic (Hable)", "", "source:hable", O::Native, E::Always, ""},
+    {"source-reinhard", "Source: Reinhard", "", "source:reinhard", O::Native, E::Always, ""},   // 1.5
+    {"source-aces2_sdr", "Source: ACES 2 (SDR 100 nits, Experimental)", "", "source:aces2_sdr", O::Native, E::Always, ""},   // 1.5, 5 Dec
     {"source-agx", "Source: AgX", "", "source:agx", O::Native, E::Always, ""},
     {"source-camera_log", "Source: camera log", "", "source:camera_log", O::Native, E::Always, ""},
     {"source-clip", "Source: sRGB, plain clip", "", "source:clip", O::Native, E::Always, ""},
@@ -105,16 +107,19 @@ const std::vector<ActionSpec> kActions = {
     {"clip-peaks-clear", "Clear clipped peaks", "", "", O::Native, E::AnyFrames, ""},
     // Super-whites (21 Oct 2026, archive/docs/SUPER_WHITES_REVIEW_2026-10-16.md): a
     // limited-range BT.709 movie read with its detail above white kept
-    // (bt1886-headroom-v1) instead of clipped and filled. Experimental.
-    {"keep-super-whites", "Keep super-whites (experimental)", "", "superWhites", O::Native, E::Always, ""},
+    // (bt1886-headroom-v1) instead of clipped and filled. 1.5: no longer experimental (checked on Windows).
+    {"keep-super-whites", "Keep super-whites", "", "superWhites", O::Native, E::Always, ""},
     // 1.3 (24 Nov 2026): a cleaned copy of a JPEG or MP4 shot, its codec's block grid taken down (clean_compression).
     {"clean-compression", "Clean compression (JPEG/MP4)", "", "cleanCompression", O::Native, E::AnyFrames, ""},
+    // 1.5 (3 Dec 2026), Step 15 (core/clean_skies.hpp): an 8-bit source's bands, cleaned in the analytic route.
+    {"clean-skies", "Clean skies (8-bit sources)", "", "cleanSkies", O::Native, E::Always, ""},
     // Playback with the model (10 Oct 2026): the size the model runs at
     // while playing (full where the playhead stops), and whether playback
     // keeps time by skipping frames the model has not reached.
     {"playback-side-0", "Model at full size", "", "playback:0", O::Native, E::Always, ""},
     {"playback-side-960", "Model at 960 px (faster)", "", "playback:960", O::Native, E::Always, ""},
-    {"playback-side-640", "Model at 640 px (fastest)", "", "playback:640", O::Native, E::Always, ""},
+    {"playback-side-640", "Model at 640 px", "", "playback:640", O::Native, E::Always, ""},
+    {"playback-side-256", "Live proxy (256 px)", "", "playback:256", O::Native, E::Always, ""},
     {"playback-realtime", "Keep time (skip frames when behind)", "", "playbackRealtime", O::Native, E::Always, ""},
     // Temporal consistency (10 Oct 2026): the per-frame values held within a
     // shot while playing and in movie exports.
@@ -134,11 +139,13 @@ const std::vector<ActionSpec> kActions = {
     {"open-log-folder", "Open log folder", "", "", O::Native, E::Always, ""},
     // 26 Nov 2026: the OFX plug-in the package carries, into Resolve and Nuke (app/ofx_install.hpp).
     {"install-ofx", "Install the OFX plug-in for Resolve and Nuke…", "", "", O::Native, E::Always, ""},
+    // 20 Dec 2026: the After Effects and Premiere Pro plug-in a Windows package built with Adobe's SDK carries.
+    {"install-adobe", "Install the After Effects and Premiere Pro plug-in…", "", "", O::Native, E::Always, ""},
     // 26 Oct 2026: the learned ACES 2.0 model's masters (app/aces_master.hpp).
     {"aces-master", "Learned ACES 2.0 master…", "", "", O::Native, E::Always, "Ctrl+Shift+E"},
     // 28 Oct 2026: the batch queue (app/batch_queue.hpp).
-    {"batch-queue", "Batch queue…", "", "", O::Native, E::Always, "Ctrl+Shift+B"},
-    {"batch-add", "Add shot to batch", "", "", O::Native, E::AnyFrames, "Ctrl+B"},
+    {"batch-queue", "Queue…", "", "", O::Native, E::Always, "Ctrl+Shift+B"},
+    {"batch-add", "Add to Queue", "", "", O::Native, E::AnyFrames, "Ctrl+B"},
     // 28 Oct 2026: monitoring and reference stills on the learned ACES 2.0 route. 18 Nov 2026 (1.2.6):
     // Scene and HDR 1000 only; SDR 100 showed the source again (the model reproduces it) and the
     // wipe's SDR (original) side already is that picture.
@@ -152,14 +159,14 @@ const std::vector<ActionSpec> kActions = {
 
 const std::vector<MenuSpec> kMenus = {
     {"File",
-     {"open", "open-folder", "import-sequence", ">Open recent", "recent-clear", "<", "open-package", "models", "close", "-", "open-project",
+     {"open", "import-sequence", ">Open recent", "recent-clear", "<", "open-package", "models", "close", "-", "open-project",
       "save-project", "save-project-as", "reopen-session", "-", "master", "-", "quit"}},
     {"Edit", {"undo", "redo", "-", "reset-recon", "reset-regions"}},
     {"Clip",
      {"first", "prev", "next", "last", "-", "play", "-", ">While playing", "playback-side-0", "playback-side-960",
-      "playback-side-640", "-", "playback-realtime", "<", "steady-shots"}},
+      "playback-side-640", "playback-side-256", "-", "playback-realtime", "<", "steady-shots"}},
     {"Reconstruct",
-     {"use-model", "-", "clip-fill", "clip-peak", "clip-peaks-clear", "keep-super-whites", "clean-compression", "-", ">Source", "source-bt1886", "source-bt1886_shadows", "source-bt1886_shoulder", "source-unknown", "source-aces", "source-hable", "source-agx", "source-camera_log", "source-clip", "<", "-",
+     {"use-model", "-", "clip-fill", "clip-peak", "clip-peaks-clear", "keep-super-whites", "clean-compression", "clean-skies", "-", ">Source", "source-bt1886", "source-bt1886_shadows", "source-bt1886_shoulder", "source-unknown", "source-aces", "source-hable", "source-agx", "source-camera_log", "source-clip", "<", "-",
       "exposure-down", "exposure-up", "exposure-reset", "-", "mode-all", "mode-highlights", "mode-shadows", "mode-off", "-", "preserve", "-", "strength-down", "strength-up"}},
     {"Measure", {"copy-metrics", "copy-scopes", "-", "remeasure"}},
     {"Deliver", {"master", "aces-master", "-", "batch-add", "batch-queue", "-", "container-aces", "container-linear", "-", "copy-delivery"}},
@@ -170,7 +177,7 @@ const std::vector<MenuSpec> kMenus = {
       "-", "still-grab", "still-compare", "-", "colour-management"}},
     {"Window", {"rail-left", "rail-right", "scopes", "-", "zoom-fit", "zoom-actual"}},
     {"Help",
-     {"getting-started", "user-guide", "-", "shortcuts", "about", "first-run", "system-check", "install-ofx", "-", "check-updates", "auto-updates", "open-log-folder"}},
+     {"getting-started", "user-guide", "-", "shortcuts", "about", "first-run", "system-check", "install-ofx", "install-adobe", "-", "check-updates", "auto-updates", "open-log-folder"}},
 };
 
 // The keydown handler: the map, then Space, 1 to 4 and W, which it tests on

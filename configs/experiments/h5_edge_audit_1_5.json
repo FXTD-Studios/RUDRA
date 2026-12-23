@@ -1,0 +1,8 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Audit H3 and H4 on the same 17 eligible H0 original development trims, without changing any curve, mask or score.",
+ "h3":"aef72c362b0127e111f4aaf7eded5609c25f2fa5d21ef8701d5732915f01f188",
+ "h4":"90ce7d06e25bdb6b32e6c463eadfba2c5ba6b60811602da77d94ae4e61fef938",
+ "method":"Adjacent horizontal and vertical pairs within H0 primary. Measure signed contrast error oriented in the reference direction and excess absolute edge magnitude. Tail = errors at or above each arm's frame p95. Split tail by orientation, max SDR code at darker-code endpoint (<=165,166..204,205+), and actual log gain difference (<=0.01, >0.01 stop). Record overlap with H3 tail for H4. Larger magnitude than reference is excessive contrast, reversals counted separately.",
+ "pass":"Exactly 17 frames. Reproduce all 51 p95 scores within 1e-12 stop for the independent diagnostic arithmetic, maintain complete partitions. Call excessive contrast dominant only if over half the tail in a majority of frames and pooled. No change to any candidate gate."
+}

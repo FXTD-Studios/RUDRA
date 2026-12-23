@@ -75,6 +75,7 @@ TEST(MasterJob, WritesEveryTargetInOrderWithItsSidecar) {
               [&](const MasterOutcome& o) { finished.set_value(o); });
     const MasterOutcome o = finished.get_future().get();
     EXPECT_EQ(o.completed, 3u);
+    EXPECT_FALSE(o.qa_report || o.qa_error);
     EXPECT_FALSE(o.cancelled);
     EXPECT_FALSE(o.error.has_value());
     EXPECT_EQ(begun, (std::vector<std::size_t>{0, 1, 2}));
@@ -106,6 +107,32 @@ TEST(MasterJob, WritesEveryTargetInOrderWithItsSidecar) {
     fs::remove_all(root);
 }
 
+TEST(MasterJob, OptionalQaOnlyMeasuresWrittenFrames) {
+    const auto root = fresh("qa");
+    const auto targets = plan(root, 3);
+    MasterJob job(kModel, MasterRequest{}, targets, [](std::size_t i) -> Result<MasterFrame> {
+        return frame(24, 16, i == 1 ? .8f : .2f);
+    });
+    job.enable_qa();
+    std::promise<MasterOutcome> finished;
+    std::vector<StaticMetadata> progress;
+    job.start({}, [&](const MasterProgress& p) {
+        if (p.running_light) progress.push_back(*p.running_light);
+    }, [&](const MasterOutcome& result) { finished.set_value(result); });
+    const auto result = finished.get_future().get();
+    ASSERT_FALSE(result.qa_error);
+    ASSERT_TRUE(result.qa_report);
+    ASSERT_EQ(progress.size(), 3u);
+    const auto report = nlohmann::json::parse(result.qa_report->json);
+    EXPECT_EQ(report["render"]["frames"], 3);
+    EXPECT_EQ(report["render"]["encoding"]["primaries"], "ap0");
+    EXPECT_GT(progress[1].maxcll, progress[0].maxcll);
+    EXPECT_EQ(progress[1].maxcll, progress[2].maxcll);
+    EXPECT_EQ(progress[2].maxcll, report["measured"]["luminance"]["maxcll"]);
+    EXPECT_EQ(progress[2].maxfall, report["measured"]["luminance"]["maxfall"]);
+    fs::remove_all(root);
+}
+
 TEST(MasterJob, CancelStopsAfterTheFrameInHand) {
     const fs::path root = fresh("cancel");
     const auto targets = plan(root, 5);
@@ -118,6 +145,7 @@ TEST(MasterJob, CancelStopsAfterTheFrameInHand) {
         }
         return frame();
     });
+    job.enable_qa();
     std::promise<MasterOutcome> finished;
     job.start({}, {}, [&](const MasterOutcome& o) { finished.set_value(o); });
     first_begun.get_future().wait();
@@ -125,6 +153,7 @@ TEST(MasterJob, CancelStopsAfterTheFrameInHand) {
     release = true;
     const MasterOutcome o = finished.get_future().get();
     EXPECT_TRUE(o.cancelled);
+    EXPECT_FALSE(o.qa_report);
     EXPECT_EQ(o.completed, 1u);   // the frame in hand is finished, no more
     EXPECT_TRUE(fs::exists(targets[0]));
     EXPECT_FALSE(fs::exists(targets[1]));
@@ -138,12 +167,14 @@ TEST(MasterJob, AFailureStopsItAndSaysWhatWasDone) {
         if (i == 1) return make_error(ErrorCode::IoError, "Cannot read frame 2.");
         return frame();
     });
+    job.enable_qa();
     std::promise<MasterOutcome> finished;
     job.start({}, {}, [&](const MasterOutcome& o) { finished.set_value(o); });
     const MasterOutcome o = finished.get_future().get();
     EXPECT_EQ(o.completed, 1u);
     ASSERT_TRUE(o.error.has_value());
     EXPECT_EQ(o.error->message, "Cannot read frame 2.");
+    EXPECT_FALSE(o.qa_report);
     EXPECT_TRUE(fs::exists(targets[0]));
     EXPECT_FALSE(fs::exists(targets[1]));
     // A bad request fails the first frame, before anything is written.

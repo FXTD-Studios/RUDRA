@@ -1,0 +1,254 @@
+{
+ "name": "trim_pass_styles_1_5",
+ "what": "Row 22: the trim-pass emulator's styles (pipeline/trim_pass.py). Each is one development shot's fit of the tone curve y = (c1 + c2 x^n) / (1 + c3 x^n) in PQ through (x1, y1), (x2, y2), (x3, y3) to Netflix's real Dolby Vision trim pass against its HDR master: x1 = PQ of the shot's 0.1 % luminance, x2 = its mean PQ luminance, x3 = PQ of its max luminance (every pixel of the shot's frames at 256 px wide), y1 = PQ(0.01 nits); fitted per shot: y2 (written as r, its residual from the law below), y3 and n. Development titles only (Cosmos Laundromat, Nocturne, Sparks; configs/compare_set_realsdr_dev_1_5.json), 9 Dec 2026, reports/row22/emu_e2_anchored.py (anchors from all pixels). Never Meridian or Sol Levante.",
+ "y1_nits": 0.01,
+ "law": {
+  "a": 0.59005,
+  "b": 0.03249,
+  "residual_sd": 0.0331,
+  "form": "y2 = a * x2 + b + r"
+ },
+ "mean_rms_stops": 0.2128,
+ "styles": [
+  {
+   "shot": "Cosmos Laundromat:11589-11752",
+   "x1": 0.01954,
+   "x2": 0.37648,
+   "x3": 0.99546,
+   "r": -0.07526,
+   "y3": 0.58641,
+   "n": 1.55453,
+   "rms_stops": 0.0857
+  },
+  {
+   "shot": "Cosmos Laundromat:12025-12075",
+   "x1": 0.01508,
+   "x2": 0.17513,
+   "x3": 0.64321,
+   "r": -0.04771,
+   "y3": 0.45974,
+   "n": 2.22328,
+   "rms_stops": 0.3377
+  },
+  {
+   "shot": "Cosmos Laundromat:12149-12330",
+   "x1": 0.03233,
+   "x2": 0.50672,
+   "x3": 0.92799,
+   "r": -0.00626,
+   "y3": 0.4586,
+   "n": 2.12972,
+   "rms_stops": 0.1478
+  },
+  {
+   "shot": "Cosmos Laundromat:12916-13078",
+   "x1": 0.04945,
+   "x2": 0.37587,
+   "x3": 0.96114,
+   "r": -0.01177,
+   "y3": 0.6,
+   "n": 1.91396,
+   "rms_stops": 0.1822
+  },
+  {
+   "shot": "Cosmos Laundromat:13446-13649",
+   "x1": 0.01518,
+   "x2": 0.37652,
+   "x3": 0.96302,
+   "r": 0.0192,
+   "y3": 0.6,
+   "n": 1.56885,
+   "rms_stops": 0.1651
+  },
+  {
+   "shot": "Cosmos Laundromat:1573-1749",
+   "x1": 0.017,
+   "x2": 0.32477,
+   "x3": 0.82655,
+   "r": 0.0505,
+   "y3": 0.51148,
+   "n": 2.2255,
+   "rms_stops": 0.2413
+  },
+  {
+   "shot": "Cosmos Laundromat:8686-8826",
+   "x1": 0.01508,
+   "x2": 0.18873,
+   "x3": 0.81003,
+   "r": -0.00128,
+   "y3": 0.49982,
+   "n": 1.96884,
+   "rms_stops": 0.111
+  },
+  {
+   "shot": "Cosmos Laundromat:9561-9789",
+   "x1": 0.01508,
+   "x2": 0.17962,
+   "x3": 0.76904,
+   "r": -0.00629,
+   "y3": 0.44985,
+   "n": 2.02656,
+   "rms_stops": 0.1294
+  },
+  {
+   "shot": "Nocturne:17140-17709",
+   "x1": 0.06539,
+   "x2": 0.28245,
+   "x3": 0.67468,
+   "r": 0.02636,
+   "y3": 0.48775,
+   "n": 1.54958,
+   "rms_stops": 0.0821
+  },
+  {
+   "shot": "Nocturne:18013-18315",
+   "x1": 0.01507,
+   "x2": 0.04863,
+   "x3": 0.81156,
+   "r": -0.01118,
+   "y3": 0.6,
+   "n": 1.00204,
+   "rms_stops": 0.4963
+  },
+  {
+   "shot": "Nocturne:2370-2539",
+   "x1": 0.13383,
+   "x2": 0.431,
+   "x3": 0.70252,
+   "r": 0.0124,
+   "y3": 0.46368,
+   "n": 0.3,
+   "rms_stops": 0.0677
+  },
+  {
+   "shot": "Nocturne:23820-24322",
+   "x1": 0.01795,
+   "x2": 0.25467,
+   "x3": 0.86885,
+   "r": -0.02434,
+   "y3": 0.40728,
+   "n": 1.86735,
+   "rms_stops": 0.1365
+  },
+  {
+   "shot": "Nocturne:27740-28109",
+   "x1": 0.28532,
+   "x2": 0.49141,
+   "x3": 0.8157,
+   "r": -0.0559,
+   "y3": 0.39945,
+   "n": 0.3,
+   "rms_stops": 0.1812
+  },
+  {
+   "shot": "Nocturne:32660-32799",
+   "x1": 0.19681,
+   "x2": 0.44037,
+   "x3": 0.86158,
+   "r": -0.04826,
+   "y3": 0.40986,
+   "n": 0.3,
+   "rms_stops": 0.1307
+  },
+  {
+   "shot": "Nocturne:8540-9009",
+   "x1": 0.01508,
+   "x2": 0.07714,
+   "x3": 0.68479,
+   "r": -0.01948,
+   "y3": 0.41017,
+   "n": 1.56783,
+   "rms_stops": 0.2446
+  },
+  {
+   "shot": "Nocturne:9010-9349",
+   "x1": 0.01508,
+   "x2": 0.20636,
+   "x3": 0.47892,
+   "r": -0.01569,
+   "y3": 0.40401,
+   "n": 1.6265,
+   "rms_stops": 0.1436
+  },
+  {
+   "shot": "Sparks:11198-11570",
+   "x1": 0.10361,
+   "x2": 0.40352,
+   "x3": 0.87221,
+   "r": 0.04529,
+   "y3": 0.5303,
+   "n": 1.05334,
+   "rms_stops": 0.1933
+  },
+  {
+   "shot": "Sparks:2024-2455",
+   "x1": 0.07975,
+   "x2": 0.37596,
+   "x3": 0.87427,
+   "r": 0.0191,
+   "y3": 0.49079,
+   "n": 1.56285,
+   "rms_stops": 0.2587
+  },
+  {
+   "shot": "Sparks:30-511",
+   "x1": 0.01856,
+   "x2": 0.2054,
+   "x3": 0.86937,
+   "r": 0.01224,
+   "y3": 0.5411,
+   "n": 1.76933,
+   "rms_stops": 0.1695
+  },
+  {
+   "shot": "Sparks:5363-5763",
+   "x1": 0.10758,
+   "x2": 0.24543,
+   "x3": 0.88015,
+   "r": 0.02594,
+   "y3": 0.50884,
+   "n": 0.3,
+   "rms_stops": 0.2621
+  },
+  {
+   "shot": "Sparks:5764-6024",
+   "x1": 0.06752,
+   "x2": 0.46545,
+   "x3": 0.89486,
+   "r": 0.00086,
+   "y3": 0.4833,
+   "n": 2.65387,
+   "rms_stops": 0.4195
+  },
+  {
+   "shot": "Sparks:6026-6502",
+   "x1": 0.06254,
+   "x2": 0.25357,
+   "x3": 0.8842,
+   "r": 0.02618,
+   "y3": 0.38183,
+   "n": 2.28653,
+   "rms_stops": 0.5784
+  },
+  {
+   "shot": "Sparks:8396-8941",
+   "x1": 0.07363,
+   "x2": 0.3653,
+   "x3": 0.74704,
+   "r": 0.04402,
+   "y3": 0.50311,
+   "n": 1.23762,
+   "rms_stops": 0.1605
+  },
+  {
+   "shot": "Sparks:9774-10071",
+   "x1": 0.0638,
+   "x2": 0.29002,
+   "x3": 0.8488,
+   "r": 0.04136,
+   "y3": 0.51468,
+   "n": 1.51711,
+   "rms_stops": 0.1815
+  }
+ ]
+}

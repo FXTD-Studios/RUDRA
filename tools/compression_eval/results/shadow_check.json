@@ -1,0 +1,130 @@
+{
+ "02V:x264_crf28": {
+  "input": {
+   "shadow_grid": 1.017,
+   "psnr0": 40.516,
+   "psnr3": 33.872
+  },
+  "master": {
+   "shadow_grid": 1.005,
+   "psnr0": 99,
+   "psnr3": 99
+  },
+  "current": {
+   "shadow_grid": 0.983,
+   "psnr0": 40.032,
+   "psnr3": 33.284
+  },
+  "motion": {
+   "shadow_grid": 0.979,
+   "psnr0": 40.733,
+   "psnr3": 34.108
+  },
+  "motion+shadow": {
+   "shadow_grid": 0.986,
+   "psnr0": 39.978,
+   "psnr3": 33.197
+  },
+  "motion+shadow-1": {
+   "shadow_grid": 0.98,
+   "psnr0": 40.557,
+   "psnr3": 33.891
+  }
+ },
+ "04V:x264_crf28": {
+  "input": {
+   "shadow_grid": 1.044,
+   "psnr0": 43.019,
+   "psnr3": 36.95
+  },
+  "master": {
+   "shadow_grid": 1.006,
+   "psnr0": 99,
+   "psnr3": 99
+  },
+  "current": {
+   "shadow_grid": 0.977,
+   "psnr0": 43.225,
+   "psnr3": 37.203
+  },
+  "motion": {
+   "shadow_grid": 0.987,
+   "psnr0": 43.119,
+   "psnr3": 37.042
+  },
+  "motion+shadow": {
+   "shadow_grid": 0.977,
+   "psnr0": 43.222,
+   "psnr3": 37.147
+  },
+  "motion+shadow-1": {
+   "shadow_grid": 0.976,
+   "psnr0": 43.299,
+   "psnr3": 37.256
+  }
+ },
+ "07V:x265_crf30": {
+  "input": {
+   "shadow_grid": 0.999,
+   "psnr0": 41.892,
+   "psnr3": 35.197
+  },
+  "master": {
+   "shadow_grid": 1.0,
+   "psnr0": 99,
+   "psnr3": 99
+  },
+  "current": {
+   "shadow_grid": 0.997,
+   "psnr0": 40.928,
+   "psnr3": 34.048
+  },
+  "motion": {
+   "shadow_grid": 0.993,
+   "psnr0": 41.991,
+   "psnr3": 35.282
+  },
+  "motion+shadow": {
+   "shadow_grid": 0.998,
+   "psnr0": 40.812,
+   "psnr3": 33.891
+  },
+  "motion+shadow-1": {
+   "shadow_grid": 0.995,
+   "psnr0": 41.476,
+   "psnr3": 34.664
+  }
+ },
+ "fire:x264_crf28": {
+  "input": {
+   "shadow_grid": 1.096,
+   "psnr0": 42.233,
+   "psnr3": 35.928
+  },
+  "master": {
+   "shadow_grid": 1.019,
+   "psnr0": 99,
+   "psnr3": 99
+  },
+  "current": {
+   "shadow_grid": 0.994,
+   "psnr0": 41.851,
+   "psnr3": 35.364
+  },
+  "motion": {
+   "shadow_grid": 1.052,
+   "psnr0": 42.291,
+   "psnr3": 35.969
+  },
+  "motion+shadow": {
+   "shadow_grid": 1.003,
+   "psnr0": 41.888,
+   "psnr3": 35.415
+  },
+  "motion+shadow-1": {
+   "shadow_grid": 1.021,
+   "psnr0": 42.262,
+   "psnr3": 35.901
+  }
+ }
+}

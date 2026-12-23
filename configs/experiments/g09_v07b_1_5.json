@@ -1,0 +1,8 @@
+{
+ "stage":"V07b",
+ "date":"2026-12-17",
+ "reason":"V07 local missed a low-contrast join. Do not reclassify that reel as unseen.",
+ "selection":"Next 10 eligible Lab and 10 Manchale development scenes from the training partition, excluding all prior scene IDs and validation directories. Use V07 lengths and render. One evaluation on fresh edit.",
+ "method":"Retain V07 local and independently admit weak scores from 1/255 up to 0.04 at least four times the median of the six adjacent transition scores. Reject if the two-step difference either side is less than half the score. Fixed before evaluating the new reel.",
+ "decision":"Require exact boundaries without false cuts. Compare against V07 and native. Keep experimental, validate the resulting shot file through native conform or video, require independent productions and additional controls before promotion."
+}

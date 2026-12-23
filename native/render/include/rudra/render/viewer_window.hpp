@@ -26,10 +26,16 @@
 #include "rudra/core/guides.hpp"
 #include "rudra/core/image.hpp"
 #include "rudra/core/view.hpp"
+#include "rudra/core/scopes.hpp"
 #include "rudra/core/viewport.hpp"
 #include "rudra/render/gpu_composite.hpp"
 
 namespace rudra {
+
+struct ViewerParade {
+    std::vector<std::uint32_t> bins;   // 300 x 120 RGB parade, three 100-column panels
+    double out_p3 = 0, out_2020 = 0, above_white = 0, avg_nits = 0, peak_nits = 0;
+};
 
 struct ViewerStatus {
     std::string backend;     // QRhi backend name
@@ -42,6 +48,7 @@ struct ViewerStatus {
     bool wiping = false;
     // Frame accounting, for the check tools: where a stalled run stopped.
     long long updates = 0;           // UpdateRequest and expose events seen
+    long long playback_submissions = 0;  // successful playback frames, excluding redraws
     long long frames = 0;            // frames presented
     long long begin_failures = 0;    // beginFrame results other than success
     int last_begin = 0;              // the last QRhi::FrameOpResult
@@ -73,6 +80,12 @@ struct ViewerFrame {
     FrameScalars scalars;
     ModelConstants model;
     ViewerHold hold{};
+    bool defer_baseline = false;   // playback: build RGB when comparison is requested
+    bool playback = false;
+    std::shared_ptr<const SdrImage> shared_sdr{};
+    std::shared_ptr<const Fields> shared_fields{};
+    const SdrImage& source() const { return shared_sdr ? *shared_sdr : sdr; }
+    const Fields& inputs() const { return shared_fields ? *shared_fields : fields; }
 };
 
 class ViewerWindow : public QWindow {
@@ -83,6 +96,9 @@ public:
     ~ViewerWindow() override;
 
     void set_frame(ViewerFrame frame);
+    // Submit a playback frame before another tick can replace it.
+    // Does not wait for readback or GPU completion.
+    void submit_playback_frame();
     // A picture that is already composited (a master, a test card): shown
     // through the display pass as it is, with no composite pass.
     void set_composited(NetworkLinearImage model, NetworkLinearImage baseline);
@@ -95,6 +111,11 @@ public:
     // set_composited, which forgets the previous one. set_frame needs none.
     void set_source_sdr(SdrImage sdr);
     void clear_frame();
+    // Optional one-shot live waveform, histogram and vectorscope. Superseded frames and
+    // unsupported devices leave the existing CPU measurements in place.
+    // A streaming caller must reject stale results across seeks, cuts and edits.
+    using ScopeCallback = std::function<void(ScopeData, std::vector<std::uint8_t>, ViewerParade)>;
+    void request_scopes(ScopeCallback done, bool stream = false, bool parade = false);
     void set_composite(const CompositeParams& params);
     // Mode, view peak, source, wipe and difference gain; the target is the
     // swapchain's own and is filled in by the window.

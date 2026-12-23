@@ -1,0 +1,14 @@
+{
+  "registered": "2026-12-19",
+  "scope": "Offline development only. No fitting, changes to shipped renders or defaults, frozen test or reserved comparison footage.",
+  "manifest_sha256": "61f0b53906273d326be381cc2813bb225bbc28dc0a9cd0c67b88ec638800bbe2",
+  "cli_sha256": "3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+  "prior": {
+    "h48_persistence": "0f50e5792a09ddc0740861de605aa9e1b40a670c889d791ee7a9c8dd460d9e2a",
+    "h49_edges": "40caf88ea773a867de32dfad87316ab8c1c9af5916551f7401bb0091f8a832b7"
+  },
+  "start": 32,
+  "selection": "Replay all H18 and H49 views including the two known ACES 1.3 regressions. Independently score the next 32 mix2 train scene IDs in H49 hash order, positions 33-64 inclusive. Same H14 nine-frame pans, both ACES looks and >=50 primary support. Repeat the 33-frame H42 extension.",
+  "method": "Compare shipped, H45 lift, H48 near, shot and bounded. Per shot, take the 90th percentile of absolute shipped log-luma steps at bright linked transitions (H43) where absolute local decoded luma movement is at most two codes. Add 0.005 stop margin, cap at 0.09375. Below 1000 samples allow no boost. Limit H48 increases to that ceiling without forcing any further reduction of shipped movement. Bounded also limits increases to 1/128 stop per pair. Reset at cuts. Neither renderer uses source codes, HDR, look, scene identity or QA masks.",
+  "decision": "Keep H9 checks by panel and look. Require measured clipped p95 <=0.10 and <= shipped +0.01, including both known regressions, and no new temporal failure. Report missing support. Require moving and stable mean absolute signed-step error no worse than shipped and H45 per look on measured clipped views. Count errors >0.10 stop. No averaging across panels to rescue a miss. Promotion also requires all picture and coverage checks."
+}

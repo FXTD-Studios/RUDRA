@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-15",
+ "scope":"M2 temporal slice 2c. Native output-only exposure changes for the pinned 960-wide QA meter. Keep source-relative REVIEW and still-pixel FAIL checks distinct. No product call sites, Python changes or new external dependencies.",
+ "data":"All seven existing QA meter goldens including signed AP1 with invalid samples, untagged and source-free frames, explicit and detected cuts, a size mismatch and wide_resize. Synthetic controls for black, source gaps, invalid inputs, threshold boundaries, large steps and downsampling. No benchmark scoring or regenerated references.",
+ "method":"Mean float32 log2 of positive analysis luminance, floor 1e-12. Absolute change in double on consecutive valid frames within a shot. Use double histogram inputs for these scalars. Null when no comparison. Handle size discontinuity by a caller reset. No gate on output-only change.",
+ "pass":"Exact match of every serialized frame value or absence, comparison counts, p95 and maximum in all seven cases without tolerances. All existing native still and relative tests pass. Check that missing sources interrupt still comparisons only, a cut or empty positive support omits the adjacent comparison, a size gap cannot bridge histories, and an above-range change preserves its maximum. Record any failed comparison and its cause. Require multi-platform checks separately."
+}

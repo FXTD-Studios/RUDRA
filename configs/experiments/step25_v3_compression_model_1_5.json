@@ -1,0 +1,57 @@
+{
+  "name": "step25_v3_compression_model_1_5",
+  "purpose": "RUDRA 1.5 Step 25, third run: the same goal and the same gate as step25_compression_model_1_5 (Clean compression at 'excellent' with a learned model), with the changes below aimed at the gates v2 missed once it was scored correctly.",
+  "status": "closed: FAIL 2026-12-10 19:12 (reports/step25_v3.md). Clean compression stays the motion clean; neither v2's nor v3's best.pt ships",
+  "registered": "2026-12-10 11:35 Cairo",
+  "registered_before_training": true,
+  "background": {
+    "scoring_bug": "evaluate.py piped the cleaned frames into ffmpeg untagged and asked for BT.709 tags on the FFV1 copy. The ffmpeg on FX-PC04 (gyan.dev git build of 5 Jan 2025) negotiates colour space between filters and converted the frames; ffmpeg 6.1 only writes the tag. A do-nothing model lost 1.95 dB this way (reports/step25_roundtrip_probe.json). FFV1 itself is lossless on that build (check_ffv1.py), so the masters and the training data are sound. Fixed 10 Dec 2026 with a setparams filter that tags the frames before the encoder (evaluate.py, SETPARAMS).",
+    "v1_and_smoke": "Every step 25 gate score before the fix is void: v1, the smoke runs, and v2's first report (-2.25 dB).",
+    "grade_amendment": "amendment_2026_12_10_grade was justified by the smoke run's -7.6 dB on 01V, which was this bug and not grey chroma. The drawn grade is kept (it does no harm and the dev clips are graded), but it is no longer evidence of anything.",
+    "v2_rescored": "reports/step25_v2_rescore.md, runs/step25_v2/best.pt with the fix: +0.47 dB at +0, +0.41 at +3, chroma +0.42; 59 of 60 test pairs better; crawl -8 %; detail 0.511 against the encode's 0.571 (smoothing); edges better (passes); 10 of 15 dev pairs beat the motion clean (it loses on 07V and 09V); 36 fps at 1080p. FAIL.",
+    "v2_diagnosis": "reports/step25_v2_diagnose.md: on 256 crops, train +1.04 dB, select +0.89, test +0.52. The model fits its own training crops by only about 1 dB (short of capacity) and overfits a little (short of data). The select set is a fair stand-in for the gate (it ranks the same way, about 0.4 dB optimistic).",
+    "test_set_seen": "The changes below were chosen after seeing v2's held-out and dev results in aggregate (which gates failed, and by how much). No change is tuned to a single clip and the test clips stay out of training and checkpoint choice. Read v3's gate with that in mind: the test set is no longer untouched by design decisions."
+  },
+  "changes_from_v2": {
+    "model_capacity": "model.py Net(c=96, blocks=3) instead of Net(c=64, blocks=2): about 3.4x the work per frame (v2 ran at 36 fps at 1080p, so about 10 fps expected; G8 needs 5). Same layout, same five frames in, same output.",
+    "more_data": "build_data.py --crops 24 instead of 6 (4 segments a shot, 16 frames, 256 x 256 as before): about 6,900 training crops instead of 1,560, about 30 GiB of arrays (fits the 51 GB held in memory). Select stays 8 shots with 1 segment each, now 24 crops a segment (192 crops instead of 48). Test unchanged.",
+    "detail_loss (for G5)": "an added term at weight 0.25: Charbonnier on the difference of local high-frequency energy, |y - GaussianBlur(y, sigma 1.5)| averaged over 8 x 8 blocks, between the output and the master's luma. It rewards keeping the master's texture energy without asking for its exact noise, which is what metrics.py's detail measure counts.",
+    "temporal_loss (for G4)": "each training sample is six frames; the model cleans two consecutive centre frames (t and t+1) from the same window, and an added term at weight 0.5 is Charbonnier on ((out(t+1) - out(t)) - (master(t+1) - master(t))) in luma. It penalises frame-to-frame change the master does not have, which is the crawl measure. The two outputs also both count in the main loss.",
+    "train_score_logged": "every select scoring also scores 192 fixed training crops and logs both, so overfitting shows during the run, not after.",
+    "scoring_self_check": "evaluate.py runs the do-nothing check (a zero model on the first test pair) before scoring and stops with an error unless all three gains are 0.000. No gate score is written from a path that changes the codes."
+  },
+  "unchanged": "the source footage and its licence, the display SDR rendering and the drawn grade, the encodes drawn for training, the roles and splits (seed 25), the test clips and their three encodes, the 15 dev pairs, the measures, every gate (G1 to G8 and the grades), the optimiser, learning-rate schedule, batch of 16 and 128 x 128 training crops, the time budget, best.pt chosen on the select score",
+  "model": {
+    "what": "tools/compression_model/model.py: the v2 U-Net at c=96, blocks=3 (about 13 M weights)",
+    "loss": "v2's loss (Charbonnier on luma, chroma at half weight, +3-stop luma at half weight) on both cleaned frames, plus 0.25 x the detail term and 0.5 x the temporal term above",
+    "training": "tools/compression_model/train.py as v2 (AdamW, 3e-4 on a cosine over the budget, 500 warm-up steps, batch 16 of 128 x 128 crops aligned to 16 px, flips and time reversal, bf16); six-frame samples; best.pt by the select score",
+    "budget": "one night on the RTX 4080 SUPER: 5 hours of training"
+  },
+  "data": {
+    "build": "build_data.py --crops 24 into G:/rudra_training/ccm_1_5c (v2's ccm_1_5b is kept and not reused)",
+    "check_first": "before the build, probe_roundtrip.py and check_ffv1.py pass on FX-PC04 (all EXACT, all lossless)"
+  },
+  "gate": "step25_compression_model_1_5's gate, unchanged (G1 to G8; EXCELLENT, VERY GOOD, FAIL), scored once by the fixed evaluate.py on runs/step25_v3/best.pt",
+  "stop_rules": "a smoke run first (as v2's script does); if the smoke run's do-nothing check fails, or its speed is under 5 fps at 1080p, nothing more runs that night",
+  "after_pass": "as step25_compression_model_1_5",
+  "after_fail": "as step25_compression_model_1_5; and v2's best.pt is not shipped either (it fails the same gate)",
+  "risks": [
+    "The detail term can add texture that is not the master's and cost PSNR; if G1 drops while G5 passes, the weight was too high.",
+    "The temporal term can over-smooth motion; it is limited to luma differences and weighted at half.",
+    "A bigger model on about 4x the data may not converge in 5 hours (v2 plateaued after about 20 minutes, so likely it will)."
+  ],
+  "result_2026_12_10": {
+    "report": "reports/step25_v3.md; run log reports/step25_v3_run_2026-12-10_1242.txt; runs/step25_v3/log.jsonl",
+    "held_out": "mean gain +0.459 dB at +0, +0.389 at +3 (G1 needs +1.0); chroma +0.424 (G3 needs +0.5); crawl -8 % (G4 needs -25 %); detail 0.557 against the encode's 0.571 (G5: still smoothing, less than v2's 0.511); edges better (G6 pass); 13.8 fps at 1080p (G8 pass); not every pair better (G2: 699e78894b x264_crf20 -0.06 / -0.23, 99f6cf2453 x264_crf20 -0.01 at +3)",
+    "dev_pairs": "12 of 15 beat the motion clean (v2: 10); it loses on 07V x264_crf20 at +0 (+0.40 vs +0.46), 09V x265_crf30 (-0.01 vs +0.02) and 09V x264_crf20 at +0 (+0.12 vs +0.16)",
+    "grade": "FAIL (not EXCELLENT: G1-G5, G7 fail; not VERY GOOD: mean gains under +0.5 dB and G2-G5, G7 fail)",
+    "what_it_shows": "v3 had 3.4x the capacity and 4x the crops. Its training score kept rising (train +1.05 / +0.88 at the end) and its select score rose to +0.86 / +0.71, but the held-out gain did not move from v2's (+0.46 / +0.39 against +0.47 / +0.41). The select-to-test gap (about 0.4 dB, as v2's diagnosis found) is the limit, not capacity: the model learns the training footage's codec damage better without carrying it to new footage. Detail and crawl moved the right way with their new losses but not far enough.",
+    "held_out_now_seen_twice": "the test pairs have shaped two rounds of decisions (v2 -> v3) in aggregate; a further run would need fresh held-out pairs to be read as a held-out result"
+  },
+  "gap_diagnosis_2026_12_10": {
+    "report": "reports/step25_gap_diagnose.md (tools/compression_model/gap_diagnose.py on best.pt)",
+    "same_settings": "at the gate's three web encodes and 0 EV: select shots +0.695 / +0.484 (chroma +0.625), training shots +0.458 / +0.355 (+0.459), held-out +0.521 / +0.423 (+0.469)",
+    "drawn_settings": "the select crops as drawn (EV -1.5 to +0.5, CRF 18-36, random presets): +0.870 / +0.717. Easiest: preset medium +1.15, CRF 25-30 +1.00; hardest: CRF <= 24 +0.53, preset slow +0.52; x265 at +3 +0.42",
+    "reading": "the select-to-test gap is mostly the drawn settings (select +0.87 drawn vs +0.70 at test settings), a little the select shots (+0.70 vs held-out +0.52). The model does no better on its own training shots at the gate's settings (+0.46) than on new ones: what it learned is tied to the drawn encodes, not the footage. Light encodes (CRF <= 24) gain least, which is where G2 failed (x264 CRF 20 pairs worse). Its true gain on the gate's encodes is about +0.5 / +0.4 dB"
+  }
+}

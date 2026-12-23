@@ -33,12 +33,14 @@
 #include <filesystem>
 
 #include "aces_engine.hpp"
+#include "rudra/core/auto_settings.hpp"
 #include "paths.hpp"
 #include "aces_master.hpp"
 #include "genfill_job.hpp"
 #include "genfill_preview.hpp"
 #include "genfill_swap.hpp"
 #include "genfill_review.hpp"
+#include "export_confirmation.hpp"
 #include "main_window.hpp"
 #include "system_check.hpp"   // genfill_missing_text (1.2.5)
 #include <rudra/core/resample.hpp>
@@ -46,6 +48,7 @@
 #include "rudra/deliver/exr.hpp"
 #include "rudra/platform/png8.hpp"
 #include "widgets.hpp"
+#include <QRegularExpression>
 
 namespace fs = std::filesystem;
 
@@ -144,8 +147,9 @@ void MainWindow::load_deliver_settings() {
     c.ai.focus_region = st.value("deliver/aiFocus", false).toBool();  // 7 Nov 2026: off (v3) unless turned on
     // 1.2.6 (18 Nov 2026, user request): v3 or v4.3 region is the user's choice, a switch in the AI
     // fill card; v4 runs where its LoRA is found (the setup line says when it is not).
-    c.ai.rerender = st.value("deliver/aiRerender", false).toBool();
+    c.ai.rerender = true;   // 1.5 final (7 Dec 2026): AI fill v3 retired; the region fill (v5) is the AI fill
     c.ai.rerender_keep_detail = st.value("deliver/aiKeepDetail", false).toBool();   // 1.2.7
+    c.ai.keep_master_layer = st.value("deliver/aiKeepMasterLayer", false).toBool();   // 1.5
     c.ai.prompt_highlight = st.value("deliver/aiPromptHighlight").toString();
     c.ai.prompt_shadow = st.value("deliver/aiPromptShadow").toString();
     // 21 Nov 2026: Reconstruct > AI generation, which the viewer's AI fill button is. 24 Nov 2026 (Ahmed): at launch
@@ -157,6 +161,87 @@ void MainWindow::load_deliver_settings() {
     ai_generation_ = here.runs;
     if (c.source != "aces" && c.source != "analytic") c.source = "aces";
     deliver_ = deliver_fit(c, true, true, true);   // only the values; the shot decides the rest
+}
+
+QString MainWindow::run_auto() {
+    AutoInput in;
+    in.movie = shot_video_.has_value();
+    in.sequence = !in.movie && frames_.size() > 1;
+    if (shot_video_ && shot_video_->stream) in.transfer = shot_video_->stream->color_transfer.value_or(std::string());
+    if (!shot_video_ && source_sizes_) {
+        std::lock_guard lock(source_sizes_->mu);
+        if (current_ >= 0 && std::size_t(current_) < source_sizes_->colour.size() && source_sizes_->colour[std::size_t(current_)]) {
+            in.still_tag = source_sizes_->colour[std::size_t(current_)]->tag;
+            in.still_profile = source_sizes_->colour[std::size_t(current_)]->profile;
+            in.cicp_transfer = source_sizes_->colour[std::size_t(current_)]->cicp_transfer;
+        }
+    }
+    in.current = session_.source_curve();
+    // The clipped areas of the SDR on screen, read now (PR #109 review: a measurement still running for the frame
+    // before could answer for this one), at the AI fill's own threshold (256 = highlights off).
+    if (const SdrImage* sdr = region_sdr(); sdr && sdr->width() > 0 && sdr->height() > 0) {
+        const int w = sdr->width(), h = sdr->height();
+        const std::size_t n = std::size_t(w) * std::size_t(h);
+        std::vector<std::uint8_t> rgb8(n * 3);
+        const auto& b = sdr->buffer();
+        for (int c = 0; c < 3; ++c) {
+            const float* p = b.plane(c);
+            for (std::size_t i = 0; i < n; ++i)
+                rgb8[i * 3 + std::size_t(c)] = std::uint8_t(std::clamp(std::lround(p[i] * 255.0f), 0L, 255L));
+        }
+        in.clip = clip_shape(rgb8.data(), w, h, std::clamp(deliver_.ai.tau_high, 1, 256));
+        in.clip_measured = true;
+    }
+    in.learned_ready = aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready;
+    in.ai_available = ai_generation() && genfill_ready_;
+    // 1.5 row 72: how this shot's highlights end, when they have been read (else Auto says so and keeps the shoulder)
+    in.picture_rule = !shot_has_exr();   // EXR frames are linear: no SDR curve to read from them
+    if (const QString key = shot_highlights_key(); !key.isEmpty() && key == shot_highlights_for_) in.highlights = shot_highlights_;
+    QString text;
+    if (frames_.empty() && !in.clip_measured) {
+        text = QStringLiteral("Auto: open a shot first.");
+    } else {
+        const AutoChoice c = auto_choose(in);
+        if (!c.hdr_source) {
+            if (c.curve != session_.source_curve()) run("source-" + std::string(source_curve_id(c.curve)));
+            set_deliver("source", QString::fromStdString(c.route));
+            set_deliver("output", QString::fromStdString(c.output));
+            set_deliver("image", QString::fromStdString(c.image));
+            set_deliver("gamut", QStringLiteral("ap0"));
+            set_deliver("ai_fill", c.ai_fill ? QStringLiteral("1") : QStringLiteral("0"));
+        }
+        text = QString::fromStdString(c.reason);
+    }
+    log(text);
+    if (auto* n = findChild<QLabel*>("deliverAutoNote")) {   // 1.5 final: short, the reasons in brackets on hover
+        QString shown = text;
+        shown.remove(QRegularExpression(QStringLiteral("\\s*\\([^)]*\\)")));
+        if (auto* nl = dynamic_cast<NoteLabel*>(n)) nl->setText(shown);
+        else n->setText(shown);
+        n->setToolTip(text);
+        n->show();
+    }
+    sync_deliver();
+    sync_ui();
+    return text;
+}
+
+// 1.5 Step 18 (2 Dec 2026): one click sets every Deliver choice for where the file is going; deliver_fit then
+// keeps what this route and shot can write, and the note says so when that is not the preset itself.
+void MainWindow::apply_deliver_for(const QString& id) {
+    const bool movie = shot_is_video(), folder = !movie && frames_.size() > 1;
+    const auto fields = deliver_preset_fields(id, movie, folder);
+    if (fields.empty()) return;
+    for (const auto& [k, v] : fields) set_deliver(k, v);
+    QString label = id;
+    for (const DeliverPreset& p : deliver_presets())
+        if (p.id == id) label = p.label;
+    QString note = QStringLiteral("Preset: %1.").arg(label);
+    if (deliver_preset_of(deliver_effective(), deliver_aces() || deliver_learned_wanted(), movie, folder) != id)
+        note += QStringLiteral(" This route and shot write the nearest they can (the choices below).");
+    log(note);
+    sync_deliver();
+    sync_ui();
 }
 
 void MainWindow::set_deliver(const QString& key, const QString& value) {
@@ -172,7 +257,7 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
             const QSignalBlocker b(mode);
             mode->setCurrentIndex(value == "still" ? 0 : 1);
         }
-    } else if (key == "image" && (value == "exr32" || value == "exr16" || value == "dpx10")) {
+    } else if (key == "image" && (value == "exr32" || value == "exr16" || value == "dpx10" || value == "dpx12" || value == "dpx16" || value == "tiff16")) {
         deliver_.image = value;
         st.setValue("deliver/image", value);
     } else if (key == "gamut" && (value == "ap0" || value == "acescg" || value == "linear" || value == "rec709")) {
@@ -189,11 +274,19 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
     } else if (key == "pq_peak" && (value == "1000" || value == "2000" || value == "4000")) {
         deliver_.pq_peak = value.toInt();
         st.setValue("deliver/pqPeak", deliver_.pq_peak);
-    } else if (key == "bits" && (value == "10" || value == "16")) {
+    } else if (key == "bits" && (value == "10" || value == "12" || value == "16")) {
         deliver_.bits = value.toInt();
+        if (deliver_.bits == 12 && !deliver_.supports_movie12()) {
+            deliver_.codec = "prores4444xq";
+            st.setValue("deliver/codec", deliver_.codec);
+        }
         st.setValue("deliver/bits", deliver_.bits);
-    } else if (key == "codec" && (value == "prores422hq" || value == "prores4444" || value == "prores4444xq" || value == "hevc10")) {
+    } else if (key == "codec" && (value == "prores422hq" || value == "prores4444" || value == "prores4444xq" || value == "hevc10" || value == "dnxhr_hqx" || value == "dnxhr_444")) {
         deliver_.codec = value;
+        if (deliver_.bits == 12 && !deliver_.supports_movie12()) {
+            deliver_.bits = 10;
+            st.setValue("deliver/bits", 10);
+        }
         st.setValue("deliver/codec", value);
     } else if (key == "brackets") {   // RUDRA 1.1 priority 4
         deliver_.brackets = value == "1" || value == "true";
@@ -226,7 +319,7 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
         // 24 Nov 2026 (Ahmed): one AI fill, on or off. On, the viewer shows the fill wherever there is one (the
         // preview's frames or the last finished fill); off, the master.
         if (ai_generation_ != was) {
-            if (ai_generation_ && !frames_.empty() && (genfill_preview_.has_value() || !genfill_last_out_.isEmpty()))
+            if (ai_generation_ && !frames_.empty() && (genfill_preview_.has_value() || !fill_view_out_.isEmpty()))
                 set_fill_view(true);
             else if (!ai_generation_ && fill_view_on_)
                 set_fill_view(false);
@@ -257,12 +350,18 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
         deliver_.ai.focus_region = value == "1" || value == "true";
         st.setValue("deliver/aiFocus", deliver_.ai.focus_region);
     } else if (key == "ai_rerender") {   // 12 Nov 2026: AI fill v4, region re-render (experimental)
-        deliver_.ai.rerender = value == "1" || value == "true" || value == "v4";   // 1.2.6: the switch
-        st.setValue("deliver/aiRerender", deliver_.ai.rerender);
+        // 1.2.6: the switch. 1.5 final (7 Dec 2026): v3 is retired, so every value means the region fill (v5); a
+        // project or preset saved with v3 opens on v5.
+        (void)value;
+        deliver_.ai.rerender = true;
+        st.setValue("deliver/aiRerender", true);
         refresh_prompt_chips();   // v4 shows the presets only
     } else if (key == "ai_keep_detail") {   // 1.2.7: v4.3 leaves thin and small bright parts to the master
         deliver_.ai.rerender_keep_detail = value == "1" || value == "true";
         st.setValue("deliver/aiKeepDetail", deliver_.ai.rerender_keep_detail);
+    } else if (key == "ai_keep_master") {   // 1.5: the picture before the fill as a layer (ACEScg)
+        deliver_.ai.keep_master_layer = value == "1" || value == "true";
+        st.setValue("deliver/aiKeepMasterLayer", deliver_.ai.keep_master_layer);
     } else if (key == "ai_fallback") {   // RUDRA 1.1 priority 5
         deliver_.ai.fallback = value == "1" || value == "true";
         st.setValue("deliver/aiFallback", deliver_.ai.fallback);
@@ -287,6 +386,25 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
         return;
     }
     sync_deliver();
+    batch_changed();   // 1.5: the Batch tab says when waiting shots were added with other settings
+}
+
+// 1.5: the frames a sequence or movie render takes: 0..n-1, or the timeline's in to out when Frames says so.
+std::pair<int, int> MainWindow::deliver_range() const {
+    const int n = int(frames_.size());
+    if (n == 0) return {0, -1};
+    const auto* r = findChild<QComboBox*>("renderRange");
+    if (r && r->currentData().toString() == "inout" && scrub_ && (scrub_->in_point() >= 0 || scrub_->out_point() >= 0)) {
+        const int a = std::clamp(std::max(0, scrub_->in_point()), 0, n - 1);
+        const int b = std::clamp(scrub_->out_point() >= 0 ? scrub_->out_point() : n - 1, a, n - 1);
+        return {a, b};
+    }
+    return {0, n - 1};
+}
+
+bool MainWindow::deliver_ranged() const {
+    const auto [a, b] = deliver_range();
+    return !frames_.empty() && (a > 0 || b < int(frames_.size()) - 1);
 }
 
 void MainWindow::sync_deliver() {
@@ -295,6 +413,10 @@ void MainWindow::sync_deliver() {
     const bool aces = deliver_aces();
     const DeliverChoice c = deliver_effective();
     const bool movie_shot = shot_is_video(), folder = !movie_shot && frames_.size() > 1;
+    if (auto* pr = findChild<QComboBox*>("deliverFor")) {   // 1.5 Step 18: the preset these choices are, or Custom
+        const QSignalBlocker b(pr);
+        pr->setCurrentIndex(std::max(0, pr->findData(deliver_preset_of(c, aces || deliver_learned_wanted(), movie_shot, folder))));
+    }
     auto show = [this](const char* id, bool on) {
         if (auto* w = findChild<QWidget*>(id)) w->setVisible(on);
     };
@@ -320,7 +442,7 @@ void MainWindow::sync_deliver() {
     out->set_on(c.output);
     out->button("movie")->setEnabled(movie_shot || folder);
     out->button("movie")->setVisible(movie_shot || folder);   // 1.2.6: a choice this shot cannot take is not offered
-    out->button("movie")->setToolTip(movie_shot || folder ? QStringLiteral("One QuickTime movie of every frame")
+    out->button("movie")->setToolTip(movie_shot || folder ? QStringLiteral("One movie file for the selected frames (MOV, MP4 or MXF)")
                                                           : QStringLiteral("For a movie or a folder of frames; a single still goes out as a still"));
     out->button("sequence")->setEnabled(!frames_.empty());
     out->button("sequence")->setVisible(!frames_.empty());
@@ -331,26 +453,42 @@ void MainWindow::sync_deliver() {
         const QSignalBlocker b(image);
         image->setCurrentIndex(image->findData(c.image));
     }
-    const bool exr = !movie && c.image != "dpx10";
+    const bool exr = !movie && !c.encoded_image();
     show("deliverGamutRow", exr);
     if (auto* gamut = dynamic_cast<Seg*>(findChild<QWidget*>("deliverGamut"))) {
         gamut->button("linear")->setVisible(!aces);
         gamut->button("rec709")->setVisible(!aces);   // RUDRA 1.1: the analytic master writes it too
         gamut->set_on(c.gamut);
     }
-    // A movie: 10-bit ProRes or 16-bit uncompressed RGB.
+    // Leave the default depth selector unchanged on systems without the helper.
     show("deliverBitsRow", movie);
-    if (auto* bits = dynamic_cast<Seg*>(findChild<QWidget*>("deliverBits"))) bits->set_on(QString::number(c.bits));
-    show("deliverCodecRow", movie && c.bits == 10);
+    if (auto* bits = dynamic_cast<Seg*>(findChild<QWidget*>("deliverBits"))) {
+        bits->button("12")->setVisible(aces && movie && (c.bits == 12 || movie12_available()));
+        bits->set_on(QString::number(c.bits));
+    }
+    const bool analytic_hlg = !aces && movie && c.encoding == "hlg";   // 1.5: the export queue's HLG, HEVC 10-bit
+    show("deliverCodecRow", movie && c.bits != 16 && !analytic_hlg);
     if (auto* codec = findChild<QComboBox*>("deliverCodec")) {
         const QSignalBlocker b(codec);
-        // ProRes 4444 XQ and HDR10 HEVC: the learned engine's only.
-        if (auto* v = qobject_cast<QListView*>(codec->view()))
-            for (const char* k : {"prores4444xq", "hevc10"})
-                if (const int i = codec->findData(QString::fromLatin1(k)); i >= 0) v->setRowHidden(i, !aces);
+        auto* view = qobject_cast<QListView*>(codec->view());
+        auto* model = qobject_cast<QStandardItemModel*>(codec->model());
+        for (int i = 0; i < codec->count(); ++i) {
+            DeliverChoice option = c;
+            option.codec = codec->itemData(i).toString();
+            const bool allowed = c.bits == 12 ? option.supports_movie12()
+                                : aces || (!option.supports_movie12() && option.codec != "hevc10");
+            if (view) view->setRowHidden(i, !allowed);
+            if (model && model->item(i)) model->item(i)->setEnabled(allowed);
+            if (option.supports_movie12()) {
+                const QString label = codec->itemText(i);
+                QString updated = label;
+                updated.replace(c.bits == 12 ? "10-bit" : "12-bit", c.bits == 12 ? "12-bit" : "10-bit");
+                if (updated != label) codec->setItemText(i, updated);
+            }
+        }
         codec->setCurrentIndex(codec->findData(c.codec));
     }
-    const bool encoded = movie || (aces && c.image == "dpx10");
+    const bool encoded = movie || (aces && c.encoded_image());
     show("deliverEncodingRow", encoded);
     if (auto* enc = dynamic_cast<Seg*>(findChild<QWidget*>("deliverEncoding"))) {
         enc->set_on(c.encoding);
@@ -359,8 +497,8 @@ void MainWindow::sync_deliver() {
         enc->button("acescct")->setEnabled(logs);
         enc->button("logc4")->setVisible(logs);   // 1.2.6: hidden, not greyed
         enc->button("acescct")->setVisible(logs);
-        for (const char* k : {"hlg", "sdr"})   // the learned engine's ACES 2.0 outputs
-            if (auto* b = enc->button(k)) b->setVisible(aces);
+        if (auto* b = enc->button("sdr")) b->setVisible(aces);   // the learned engine's ACES 2.0 SDR pass
+        if (auto* b = enc->button("hlg")) b->setVisible(aces || (movie && movie_shot));   // 1.5: analytic HLG of a movie
         enc->button("pq")->setToolTip(aces ? QStringLiteral("The ACES 2.0 output transform, HDR %1 nits (P3 D65) on Rec.2100 PQ: "
                                                             "display-referred, ready to view").arg(c.pq_peak)
                                            : QStringLiteral("Rec.2020 PQ, graded to the peak and knee on this tab"));
@@ -406,7 +544,7 @@ void MainWindow::sync_deliver() {
                                                   "nothing invented. The model runs at the source size."));
     }
     {   // 1.3 (24 Nov 2026): EXR compression, where an EXR is written; ACES 2065-1 is uncompressed by its standard
-        const bool exr = c.output == "movie" ? (aces && c.keep_exr) : c.image != "dpx10";
+        const bool exr = c.output == "movie" ? (aces && c.keep_exr) : !c.encoded_image();
         show("deliverExrCompressionRow", exr);
         if (auto* zc = findChild<QComboBox*>("deliverExrCompression")) {
             const QSignalBlocker b(zc);
@@ -476,9 +614,14 @@ void MainWindow::sync_deliver() {
         }
     if (auto* fb = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiFallback"))) fb->set_on(c.ai.fallback);
     if (auto* fo = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiFocus"))) fo->set_on(c.ai.focus_region);
-    if (auto* v = dynamic_cast<Seg*>(findChild<QWidget*>("deliverAiVersion"))) {
-        v->set_on(c.ai.rerender ? "v4" : "v3");
-        if (auto* b = v->button("v4")) b->setText(genfill_region_name() + QStringLiteral(" region"));   // 1.3: v5 where installed
+    if (auto* km = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiKeepMaster"))) {   // 1.5: ACEScg EXR only
+        km->set_on(c.ai.keep_master_layer);
+        km->setEnabled(c.gamut != "ap0");
+        km->setToolTip(c.gamut == "ap0"
+                           ? QStringLiteral("ACES 2065-1 files are RGB only (ST 2065-4): choose ACEScg to keep the picture before the fill")
+                           : QStringLiteral("Each filled frame also holds the picture before the fill, as the layer master (master.R/G/B), "
+                                            "beside rudra.reconstructed and rudra.generated: switch or undo the fill in Nuke or Resolve. "
+                                            "About 1.5 to 2 times the disk."));
     }
     if (auto* kd = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiKeepDetail"))) {   // 1.2.7: v4.3 only
         kd->set_on(c.ai.rerender_keep_detail);
@@ -486,14 +629,13 @@ void MainWindow::sync_deliver() {
     }
     if (auto* rn = findChild<QLabel*>("deliverAiRegion"))   // the grade's region reaches the fill
         rn->setVisible(ai_generation_ && !c.ai.region_json.isEmpty());
-    auto set_line = [this](const char* id, const QString& v) {
-        if (auto* le = findChild<QLineEdit*>(id); le && le->text() != v) {
-            const QSignalBlocker b(le);
-            le->setText(v);
+    for (const auto& [id, v] : {std::pair{"deliverAiPromptHighlight", c.ai.prompt_highlight}, std::pair{"deliverAiPromptShadow", c.ai.prompt_shadow}})
+        // PromptEdit has no Q_OBJECT (Qt 6.8 findChild<T> needs one): found as a QPlainTextEdit, then cast.
+        if (auto* pe = dynamic_cast<PromptEdit*>(findChild<QPlainTextEdit*>(QString::fromLatin1(id)));
+            pe && pe->text() != v.simplified() && !pe->hasFocus()) {
+            const QSignalBlocker b(pe);
+            pe->setText(v);
         }
-    };
-    set_line("deliverAiPromptHighlight", c.ai.prompt_highlight);
-    set_line("deliverAiPromptShadow", c.ai.prompt_shadow);
     // AI fill v4 runs with its own fixed settings: v3's controls rest while it is on (12 Nov 2026),
     // so the card does not show thresholds and strengths that are not in use.
     for (const char* id : {"deliverAiTauHigh", "deliverAiTauLow", "deliverAiBrightness", "deliverAiPromptStrength",
@@ -528,9 +670,7 @@ void MainWindow::sync_deliver() {
                                        : QStringLiteral("Ready · AI fill v5 region (experimental)"));
             st->setToolTip(QStringLiteral("Wan2.1-VACE-1.3B: %1\nLoRA: %2").arg(from_path(s->base), from_path(region)));
         } else if (s) {
-            st->setText(s->lora_is_v3 ? QStringLiteral("Ready · AI fill v3")
-                                      : QStringLiteral("Ready, but the LoRA is NOT AI fill v3: Setup… to switch"));
-            st->setToolTip(QStringLiteral("Wan2.1-VACE-1.3B: %1\nLoRA: %2").arg(from_path(s->base), from_path(s->lora)));
+            st->setText(tr("Select the current AI Fill model in Setup."));
         } else {
             // 1.2.5: what is missing in plain words, and where it is set up; the paths in the tooltip.
             // 1.2.6: one short line in the card; the whole sentence and the paths on hover.
@@ -570,19 +710,39 @@ void MainWindow::sync_deliver() {
     primaries_field_->setText(sig.primaries);
     if (const QString pipe = deliver_pipe_label(c, aces); !pipe.isEmpty())
         if (auto* p = findChild<QLabel*>("pipeMaster")) p->setText(pipe);
+    // 1.5: Frames, for a sequence or a movie when the timeline has an in or out. The analytic export of a movie shot
+    // (the video queue) renders the whole shot: said, and the choice disabled there.
+    {
+        const bool has_inout = scrub_ && (scrub_->in_point() >= 0 || scrub_->out_point() >= 0);
+        const bool show_range = has_inout && c.output != "still";
+        const bool queue_export = !aces && movie && movie_shot;
+        for (const char* id : {"renderRange", "renderRangeLabel"})
+            if (auto* w = findChild<QWidget*>(id)) w->setVisible(show_range);
+        if (auto* r = findChild<QComboBox*>("renderRange")) {
+            r->setEnabled(!queue_export);
+            r->setItemText(1, has_inout ? QStringLiteral("In to out: frames %1\u2013%2").arg(std::max(0, scrub_->in_point()) + 1)
+                                              .arg(scrub_->out_point() >= 0 ? scrub_->out_point() + 1 : int(frames_.size()))
+                                        : QStringLiteral("In to out (the timeline's)"));
+            if (queue_export) r->setToolTip(QStringLiteral("The analytic movie export of a movie renders the whole shot; "
+                                                           "Learned ACES 2.0, or an EXR sequence, renders in to out"));
+        }
+    }
     // Where it goes.
     QString note;
     const QString name = clean_name(findChild<QLineEdit*>("renderName")->text());
     const QString shown_name = name.isEmpty() ? QStringLiteral("<name>") : name;
     if (aces) {
         const int start = findChild<QSpinBox*>("renderStart")->value();
-        const QString ext = movie ? QStringLiteral(".mov") : c.image == "dpx10" ? QStringLiteral(".dpx") : QStringLiteral(".exr");
-        note = movie ? QStringLiteral("Writes %1.mov into the File's folder").arg(shown_name)
+        const QString ext = "." + render_ext(c);
+        note = movie ? QStringLiteral("Writes %1%2 into the File's folder").arg(shown_name, ext)
                      : QStringLiteral("Writes %1%2%3%4%5 into the File's folder")
                            .arg(shown_name, render_separator_)
                            .arg(start + (c.output == "still" ? std::max(current_, 0) : 0), render_padding_, 10, QChar('0'))
                            .arg(ext)
                            .arg(c.output == "sequence" ? QStringLiteral(" …") : QString());
+        if (movie && c.bits == 12)
+            note += c.dnx() ? QStringLiteral(". Experimental 12-bit colour, no alpha")
+                            : QStringLiteral(". Experimental 12-bit XQ with straight alpha when present");
         if (movie && c.bits == 16) note += QStringLiteral(". Uncompressed: large files, lossless");
         if (c.ai_fill)
             note += QSettings().value("genfill/replaceInMaster", true).toBool()
@@ -592,6 +752,11 @@ void MainWindow::sync_deliver() {
     } else if (movie) {
         note = movie_shot ? QStringLiteral("Queued as an export with the movie's audio; see Queue.")
                           : QStringLiteral("The frames are mastered as EXR, then encoded (no audio).");
+    }
+    if (deliver_ranged() && c.output != "still" && !note.isEmpty() && !(!aces && movie && movie_shot)) {   // 1.5
+        const auto [ra, rb] = deliver_range();
+        if (note.endsWith(QLatin1Char('.'))) note.chop(1);
+        note += QStringLiteral(", frames %1\u2013%2 (%3) only.").arg(ra + 1).arg(rb + 1).arg(rb - ra + 1);
     }
     if (auto* n = findChild<QLabel*>("deliverNote")) {
         // 12 Nov 2026: what is written, in one line; the rest (the AI fill's folders, nothing replaced) on hover
@@ -605,6 +770,9 @@ void MainWindow::sync_deliver() {
             brief += QStringLiteral(", at %1 \u00d7 %2.").arg(o.width).arg(o.height);
             if (note != brief && !note.contains(QStringLiteral(" into the File's folder"))) note = brief;
         }
+        if (movie && aces && c.bits == 12)
+            brief += c.dnx() ? QStringLiteral("\nExperimental 12-bit · No alpha")
+                             : QStringLiteral("\nExperimental 12-bit · Straight alpha if present");
         n->setText(brief);
         n->setToolTip(brief == note ? QString() : note);
         n->setVisible(!note.isEmpty());
@@ -647,6 +815,8 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
     if (name.isEmpty()) name = clean_name(QFileInfo(shot_title()).completeBaseName());
     if (name.isEmpty()) name = QStringLiteral("master");
     const DeliverChoice c = deliver_effective();
+    if (c.output == "movie" && c.bits == 12 && !movie12_available())
+        return refuse(QStringLiteral("12-bit export needs rudra-12. Install the helper or select another depth."));
     // Into the folder of the File path, as Nuke's Write writes (29 Oct 2026): made when
     // Create directories is on, and nothing in it replaced (the engine checks every file).
     const fs::path out = to_path(dir);
@@ -656,7 +826,10 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
         return refuse(QStringLiteral("%1 does not exist; turn on Create directories.").arg(QDir::toNativeSeparators(dir)));
     const bool movie = shot_is_video() && !shot_sources_.empty();
     const int at = std::max(current_, 0);
-    const int first = findChild<QSpinBox*>("renderStart")->value() + (c.output == "still" ? at : 0);
+    // 1.5: in to out, when Frames says so; the numbers stay the shot's own
+    const auto [ra, rb] = deliver_range();
+    const bool ranged = c.output != "still" && deliver_ranged();
+    const int first = findChild<QSpinBox*>("renderStart")->value() + (c.output == "still" ? at : ranged ? ra : 0);
     {
         const QString file = c.output == "movie" ? name + "." + render_ext(c)
                                                  : name + render_separator_ +
@@ -673,10 +846,11 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
     if (movie) {
         sources.append(qp(shot_sources_.front()));
         if (c.output == "still") req["frames"] = QJsonArray{at};
+        else if (ranged) req["range"] = QJsonArray{ra, rb};   // 1.5 (the engine's batch range)
     } else if (c.output == "still") {
         sources.append(qp(frames_[std::size_t(at)]));
     } else {
-        for (const auto& f : frames_) sources.append(qp(f));
+        for (int i = ranged ? ra : 0; i <= (ranged ? rb : int(frames_.size()) - 1); ++i) sources.append(qp(frames_[std::size_t(i)]));
     }
     // Frames have no clock of their own: their rate goes with them, for the movie and the
     // timecode on every frame (a typed :24 at 25 fps was refused or stamped at 24; 28 Oct 2026 review).
@@ -698,9 +872,11 @@ QJsonObject MainWindow::aces_deliver_request(QString* why) const {
         // A still of a sequence is frame `at` of it; a movie's own timecode wins unless this is set.
         // The shot's own rate: a movie's (29.97, 25, 59.94 ...), else the frames' chosen one.
         const double rate = movie && shot_video_ && shot_video_->fps && *shot_video_->fps > 0 ? *shot_video_->fps : c.fps;
-        const std::string at_tc = timecode_at(tc.toStdString(), c.output == "still" && !movie ? at : 0, rate);
+        // 1.5: a range starts at its in point's timecode
+        const int offset = c.output == "still" && !movie ? at : ranged ? ra : 0;
+        const std::string at_tc = timecode_at(tc.toStdString(), offset, rate);
         if (at_tc.empty()) return refuse(QStringLiteral("The start timecode is HH:MM:SS:FF (or ;FF for drop frame)."));
-        req["timecode"] = QString::fromStdString(c.output == "still" && !movie ? at_tc : tc.toStdString());
+        req["timecode"] = QString::fromStdString(offset ? at_tc : tc.toStdString());
     }
     if (const QString reel = render_reel(); !reel.isEmpty()) req["reel"] = reel;
     if (aces_source_display_ != "bt1886") req["source_display"] = aces_source_display_;
@@ -734,14 +910,20 @@ void MainWindow::deliver_render() {
         return;
     }
     if (deliver_aces() && batch_running()) {   // one master at a time through the engine
-        say(QStringLiteral("The batch queue is rendering through the model; stop it first (the Batch tab)."));
+        say(QStringLiteral("The queue is rendering through the model; stop it first (the Queue tab)."));
         return;
     }
+    // 1.5: a MOV chosen for a single still is refused on both routes (the learned one used to write an EXR still instead)
+    if (deliver_.output == "movie" && !shot_is_video() && frames_.size() <= 1) {
+        say(QStringLiteral("Choose Still for this image. Movie requires a video or a folder of frames."));
+        return;
+    }
+    const DeliverChoice c = deliver_effective();
+    if (!confirm_movie_transfer(this, deliver_, c)) return;
     if (deliver_aces()) {
         aces_deliver();
         return;
     }
-    const DeliverChoice c = deliver_effective();
     if (c.output == "movie") {
         const QString format = analytic_movie_format(c);
         if (shot_is_video()) {
@@ -749,7 +931,7 @@ void MainWindow::deliver_render() {
         } else if (shot_is_frame_folder()) {
             export_frames_to_movie(format, c.fps);
         } else {
-            say(QStringLiteral("A MOV is made from a movie or a folder of frames; a single still goes out as a still."));
+            say(QStringLiteral("Movie requires a video or a folder of frames. Choose Still for one image."));
         }
         return;
     }
@@ -878,6 +1060,7 @@ void MainWindow::aces_deliver() {
     // A movie with the AI fill (6 Nov 2026): the masters as EXR first (the fill reads EXR), the
     // movie made from the filled frames after it, with the same name, format, rate and timecode.
     aifill_movie_req_ = {};
+    fill_render_revision_ = shot_revision_;
     render_with_fill_ = deliver_effective().ai_fill;   // 1.2.8: the fill is decided at the start
     if (const DeliverChoice c = deliver_effective(); c.output == "movie" && c.ai_fill) {
         QJsonObject enc{{"op", "encode"}, {"out", req.value("out")}, {"name", req.value("name")}, {"log", req.value("log")},
@@ -886,6 +1069,8 @@ void MainWindow::aces_deliver() {
         enc["fps"] = req.contains("fps") ? req.value("fps").toDouble() : rate;
         for (const char* k : {"timecode", "reel"})
             if (req.contains(k)) enc[k] = req.value(k);
+        // 1.5: the EXR frames are the fill's working files; without Keep the EXR masters only the movie stays
+        enc["drop_working_exr"] = !c.keep_exr;
         aifill_movie_req_ = enc;
         req["exr"] = c.gamut == "ap0" ? "half" : "float";
         req["exr_gamut"] = c.gamut == "ap0" ? "ap0" : "acescg";
@@ -968,7 +1153,7 @@ void MainWindow::aces_deliver_finished(const QJsonObject& o, const QString& out)
             std::vector<std::filesystem::path> masters;
             std::error_code ec;
             for (const auto& e : std::filesystem::directory_iterator(to_path(out), ec))
-                if (e.path().extension() == ".exr" || e.path().extension() == ".dpx") masters.push_back(e.path());
+                if (e.path().extension() == ".exr" || e.path().extension() == ".dpx" || e.path().extension() == ".tif") masters.push_back(e.path());
             std::sort(masters.begin(), masters.end());
             if (const QString qc = write_render_qc(out, masters, QStringLiteral("Learned ACES 2.0"), learned); !qc.isEmpty())
                 text += QStringLiteral(" \u00b7 QC: ") + QFileInfo(qc).fileName();
@@ -990,7 +1175,12 @@ void MainWindow::aces_deliver_finished(const QJsonObject& o, const QString& out)
                     else self->aifill_movie_req_ = {};
                 };
             }
-            if (!start_genfill(out, &why, then)) {
+            if (fill_render_revision_ != shot_revision_) {
+                why = tr("The source changed during rendering. AI fill stopped before reading a different shot.");
+                if (then) then(false, why);
+                log(why);
+                status->setText(why);
+            } else if (!start_genfill(out, &why, then)) {
                 aifill_movie_req_ = {};
                 status->setText(text + QStringLiteral(" · AI fill not run: ") + why);
                 log("AI fill not run: " + why);
@@ -1041,11 +1231,20 @@ bool MainWindow::start_genfill(const QString& master_dir, QString* why, std::fun
     return start_genfill_with(master_dir, o, base, std::move(finished), why);
 }
 
+namespace {
+QStringList exrs_to_strings(const QJsonArray& a) {
+    QStringList out;
+    for (const auto& v : a) out << v.toString();
+    return out;
+}
+}  // namespace
+
 void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& fill_dir) {
     auto* status = findChild<QLabel*>("renderStatus");
     QJsonObject req = aifill_movie_req_;
     aifill_movie_req_ = {};
     if (req.isEmpty()) return;
+    const bool drop_exr = req.take("drop_working_exr").toBool();   // the app's, not the engine's
     // This render's filled frames, in order: the fill folder's, or the master's once fixed in place.
     const QString prefix = req.value("name").toString() + render_separator_;
     QJsonArray exrs;
@@ -1063,13 +1262,14 @@ void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& f
     const int total = int(exrs.size());
     status->setText(QStringLiteral("Making the movie from the AI-filled frames…"));
     status->show();
-    render_progress(QStringLiteral("AI-filled MOV"), 0, total);
+    render_progress(QStringLiteral("AI-filled movie"), 0, total);
     btn_master_->setToolTip("Click to stop the movie (the filled EXR frames stay)");
     const QPointer<MainWindow> self(this);
     aces_deliver_id_ = -1;
+    const QStringList working = exrs_to_strings(exrs);
     const int id = aces_engine_->request(
         req,
-        [self, master_dir](const QJsonObject& o) {
+        [self, master_dir, fill_dir, drop_exr, working](const QJsonObject& o) {
             if (!self) return;
             self->aces_deliver_id_ = 0;
             self->btn_master_->setToolTip({});
@@ -1081,9 +1281,12 @@ void MainWindow::encode_aifill_movie(const QString& master_dir, const QString& f
             else if (o.value("cancelled").toBool())
                 t = QStringLiteral("Movie stopped; the filled EXR frames are in %1").arg(QDir::toNativeSeparators(master_dir));
             else
-                t = QStringLiteral("AI-filled movie: %1 (%2 frames; the filled EXR frames are beside it)")
+                t = QStringLiteral("AI-filled movie: %1 (%2 frames%3)")
                         .arg(QDir::toNativeSeparators(o.value("movie").toString()))
-                        .arg(o.value("frames").toInt()) +
+                        .arg(o.value("frames").toInt())
+                        .arg(drop_exr ? QStringLiteral("; %1 working EXR files removed")
+                                            .arg(genfill_drop_working_exr(master_dir, fill_dir, working))
+                                      : QStringLiteral("; the filled EXR frames are beside it")) +
                     (o.value("hdr10").toString().isEmpty()
                          ? QString()
                          : QStringLiteral(" · HDR10 MaxCLL %1 / MaxFALL %2 nits")
@@ -1115,12 +1318,17 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
     };
     if (genfill_running()) return refuse(QStringLiteral("An AI fill is already running."));
     QString w;
-    // AI fill v4 (region re-render): the fill needs the shot the master was made from, the frame the
-    // master starts at (Current image renders one frame) and the route's inverse; and it runs with
-    // the v4 LoRA. The master is taken to be of the shot that is open.
+    // The region fill (v5): it needs the shot the master was made from, the frame the master starts at (Current image
+    // renders one frame) and the route's inverse. With no source named, the master is taken to be of the shot that is open.
     GenFillOptions fill_options = options;
-    if (fill_options.rerender) {
-        if (frames_.empty()) return refuse(QStringLiteral("AI fill region re-render: open the shot the master was made from."));
+    fill_options.rerender = true;   // 1.5 final (7 Dec 2026): v3 retired; a queued shot saved with v3 runs v5 too
+    // 7 Dec 2026 (the review of 1.5): a caller that names the source (the Queue: batch_fill_source, the job's own shot,
+    // route and first frame) is taken at its word. Only the window's own render reads the shot that is open: the Queue's
+    // fills did too, so a queued shot was filled from whichever shot was on screen when its master finished.
+    const auto revision = shot_revision_;
+    const bool own_source = !fill_options.source.isEmpty();
+    if (!own_source) {
+        if (frames_.empty()) return refuse(QStringLiteral("AI fill: open the shot the master was made from."));
         const bool movie = shot_is_video() && !shot_sources_.empty();
         fill_options.source = qp(movie ? shot_sources_.front() : frames_.front().parent_path());
         fill_options.condition = deliver_aces() ? QStringLiteral("aces") : QStringLiteral("bt1886");
@@ -1132,9 +1340,9 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
         return refuse(fill_options.rerender ? w : genfill_missing_text(w));
     }
     if (!genfill_) genfill_ = std::make_shared<GenFillJob>(this);
-    log(fill_options.rerender ? QStringLiteral("AI fill: v4, region re-render (LoRA %1, condition %2, source %3)")
-                                    .arg(qp(setup->lora), fill_options.condition, fill_options.source)
-                              : QStringLiteral("AI fill: v3, clipped pixels only (LoRA %1)").arg(qp(setup->lora)));
+    // 1.5 row 60: the log names the fill that runs (it said "v4, region re-render" whichever ran)
+    log(QStringLiteral("AI fill %1 (LoRA %2, condition %3, source %4)")
+            .arg(setup->v5 ? QStringLiteral("v5") : QStringLiteral("v4.3"), qp(setup->lora), fill_options.condition, fill_options.source));
     const QString out = genfill_out_dir(out_base.isEmpty() ? master_dir : out_base);
     auto* status = findChild<QLabel*>("renderStatus");
     // 1.3 (23 Nov 2026): disk space, time and a busy GPU, before anything starts (genfill_preflight).
@@ -1170,6 +1378,13 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
         }
         statusBar()->showMessage(pf.text, 15000);
     }
+    // 1.5 row 57 (8 Dec 2026): the warm preview model is freed before a fill starts, so the fill has the GPU's memory
+    // (on the 16 GB card the two together leave the fill crawling or out of memory). It loads again at the next preview.
+    if (genfill_server_ && genfill_server_->loaded()) {
+        if (genfill_server_->busy()) return refuse(QStringLiteral("AI fill: the preview is still drawing; wait for it, then render."));
+        genfill_server_.reset();
+        log(QStringLiteral("AI fill: the preview's model was freed for the render (it loads again at the next preview)."));
+    }
     const QPointer<MainWindow> self(this);
     const bool ok = genfill_->start(
         *setup, fill_options, master_dir, out,
@@ -1198,10 +1413,13 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                 self->set_ai_progress(std::max(was, 0.98 * o.value("index").toInt() / std::max(1, o.value("of").toInt())),
                                       QStringLiteral("frame %1 / %2").arg(o.value("index").toInt()).arg(o.value("of").toInt()));
                 self->log("AI fill saved " + o.value("file").toString());
+            } else if (ev == "note") {   // 1.5 row 57: e.g. drawn again in low-memory mode after running out of GPU memory
+                st->setText(QStringLiteral("AI fill: ") + o.value("text").toString());
+                self->log(QStringLiteral("AI fill: ") + o.value("text").toString());
             }
             st->show();
         },
-        [self, out, master_dir, finished](bool done, const QJsonObject& last) {
+        [self, out, master_dir, finished, own_source, revision, learned = fill_options.condition == QLatin1String("aces")](bool done, const QJsonObject& last) {
             if (!self) return;
             self->ai_progress_done();
             auto* st = self->findChild<QLabel*>("renderStatus");
@@ -1212,8 +1430,6 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                 if (nf > 0 && last.value("seconds").toDouble() > 0)
                     QSettings().setValue("genfill/secPerFrame", last.value("seconds").toDouble() / nf);
                 self->genfill_last_out_ = out;
-                self->genfill_last_master_ = master_dir;
-                self->fill_view_cache_.clear();
                 // 4 Nov 2026 (Ahmed: option a): the fill fixes the master in place; the
                 // originals go to <master>_before_aifill. Only after a fill that finished.
                 QString where = QStringLiteral("to %1").arg(QDir::toNativeSeparators(out));
@@ -1225,17 +1441,37 @@ bool MainWindow::start_genfill_with(const QString& master_dir, const GenFillOpti
                         where = QStringLiteral("fixed in place in %1; the originals are in %2")
                                     .arg(QDir::toNativeSeparators(master_dir), QDir::toNativeSeparators(sw.backup));
                 }
-                // 1.2.6 (checklist item 6): the disclosure record beside genfill.json.
-                const QString route = self->deliver_choice().source == QLatin1String("aces") ? QStringLiteral("Learned ACES 2.0")
-                                                                                           : QStringLiteral("Analytic");
+                // Check coverage after the optional move into the master. A full
+                // delivery supersedes the short preview, including its pinned mask.
+                if (!own_source && revision == self->shot_revision_ && !self->frames_.empty() &&
+                    genfill_filled_frames(out, master_dir).size() == int(self->frames_.size())) {
+                    self->genfill_preview_.reset();
+                    self->genfill_preview_pinned_ = false;
+                    self->fill_view_out_ = out;
+                    self->genfill_last_master_ = master_dir;
+                    self->fill_view_key_.clear();
+                    self->fill_view_cache_.clear();
+                    self->fill_view_files_.clear();
+                    if (auto* label = self->findChild<QLabel*>("deliverAiPreviewStatus")) label->clear();
+                    if (self->fill_view_on_) self->apply_fill_view(true);
+                }
+                // 1.2.6 (checklist item 6): the disclosure record beside genfill.json. 7 Dec 2026: a queued shot's route
+                // is its own (the fill's condition), not the Deliver tab's of the moment.
+                const bool aces = own_source ? learned : self->deliver_choice().source == QLatin1String("aces");
+                const QString route = aces ? QStringLiteral("Learned ACES 2.0") : QStringLiteral("Analytic");
                 const QString disclosure = write_genfill_disclosure(out, route);
                 if (!disclosure.isEmpty()) where += QStringLiteral(" · disclosure: %1").arg(QDir::toNativeSeparators(disclosure));
                 if (const QString qc = self->rewrite_qc_with_fill(master_dir, disclosure); !qc.isEmpty())   // 1.3
                     where += QStringLiteral(" · QC: %1").arg(QFileInfo(qc).fileName());
-                text = QStringLiteral("AI fill: %1 frame(s) %2 · %3 % of pixels generated")
+                const QString coverage = QStringLiteral("%1 % mask coverage")
+                    .arg(100.0 * last.value("generated_fraction").toDouble(), 0, 'f', 2);
+                const QString changed = last.value("changed_fraction").isDouble()
+                    ? QStringLiteral(" · %1 % RGB changed").arg(100.0 * last.value("changed_fraction").toDouble(), 0, 'f', 2)
+                    : QString();
+                text = QStringLiteral("AI fill: %1 frame(s) %2 · %3")
                            .arg(last.value("frames").toInt())
                            .arg(where)
-                           .arg(100.0 * last.value("generated_fraction").toDouble(), 0, 'f', 2) +
+                           .arg(coverage) + changed +
                        (last.value("flagged_frames").toInt() > 0
                             ? QStringLiteral(" · %1 frame(s) flicker: Review fill… before it goes out").arg(last.value("flagged_frames").toInt())
                             : QStringLiteral(" · Review fill… to check it"));

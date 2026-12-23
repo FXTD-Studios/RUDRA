@@ -1,0 +1,6 @@
+{
+  "registered": "2026-12-16",
+  "scope": "H15 development diagnostic only. Replay H14 unchanged on all 50 views. Match scene, eligibility, primary count, both motion counts and both p95 values within 1e-9 stop. Preserve <1000 pairs as incomplete.",
+  "method": "On H14 primary pixels partition signed direct log Y error in order: original <=165, decoded <=165, decoded >=250, remaining invalid Y or MaxRGB >1000, then additive gain clamp, peak cap and PQ16 rounding on allowed pixels. Difference signed terms over every H14 motion pair. Require per-pixel and pair reconstruction within 1e-9 stop.",
+  "report": "For each component report nonzero pair count, p95 absolute term and p95 absolute residual after subtracting only that term on all pairs. Count measured failures remaining per term using original shipped p95 + 0.02 stop. Arithmetic attribution only, no candidate or gate changes."
+}

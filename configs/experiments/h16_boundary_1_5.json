@@ -1,0 +1,7 @@
+{
+  "registered":"2026-12-16",
+  "scope":"H16, H14 development panel only. Reuse H14 inputs, shipped and direct controls. Require identical historical scene IDs, primary and motion counts and measured motion verdicts. Record historical p95 drift.",
+  "partition":"All H14 motion pairs by decoded peak >=250 at neither, one (up/down), or both ends. H15 signed decoded-high contribution, remove crossings only or sustained only with full denominators. Require direct p95 reconstruction within 1e-9 stop against same-frame H14. Report original and decoded peak p05/50/95 across both endpoints, count cap overlap (either endpoint strictly capped in direct or extended arm).",
+  "diagnostic":"Extend H14 direct only where decoded peak >=250 and original peak <250. Preserve all other guards, gain, peak and rounding. True HDR Y and original RGB8 are privileged. No change to production.",
+  "decision":"Use H9 check unchanged per look, all H14 endpoints and missing evidence rules. Both must pass. No frozen scoring. Report motion independently even on failure."
+}

@@ -1,0 +1,9 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Dev only. Test a conservative shot choice on existing H0 native dev measurements only. First pilot, no deployment or tuning.",
+ "measurements_sha256": "afbd43ba09289eb54793e7c08c780003440c18cf785d51ce567b3dcec3404a3c",
+ "input": "96 canonical inputs from H0. Use the stored frame only. Hold out each entire title and all generated derivatives before fitting a selector. No generative look ID, title, target, transfer label or asset ID as inference features.",
+ "choices": ["bt1886_shoulder", "agx", "hable", "camera_log", "reinhard"],
+ "method": "Standardize SDR features p10, med, p90, top230, top250, pile255, flat255, sat_mid and sat_nw using only the other titles. Nearest 9 distinct shots by Euclidean distance. Choose least mean primary stop error. Switch only with >=7 supporting neighbours improving vs shoulder, mean gain >=0.10 stop, and distance to closest <=3. Else shoulder.",
+ "pass": "All: >=50 percent switching coverage on eligible inputs, capture >=60 percent of per-shot oracle headroom among these choices, fewer than 2 percent of switched eligible inputs with raw absolute PU21 0 EV loss >1 dB, mean raw PU21 nondecreasing for real trims at all 3 exposures across all frames and no increase in mean bright colour-only delta E ITP on paired real samples. Missing colours or coverage fail closed. Preserve failures and report. No default change."
+}

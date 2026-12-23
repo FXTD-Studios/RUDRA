@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Offline development only. Reconstruct the failed g02_agx_toe blend on the same two recorded inputs. Require exact stored input and both decoded output array hashes and historical fitted scores within 1e-5 dB. No changes to original verdicts.",
+ "method":"For each of nine frames compute shipped and candidate step10 fit on original PNG 40..110 and paired step9 PU21 at -3 and +3 EV. Also report both using shipped gain and both without fit. Decompose dB delta into fixed-gain pixel change plus candidate refit. Split fixed-gain PU squared error changes by decoded peak <64, 64..<128 and >=128, plus unchanged pixels anywhere. Require exact protected RGB above or at 128 and at zero. Report original mask >=64 changes separately. No new gate.",
+ "decision":"For each EV call a fitted loss predominantly fit-driven only if the total loss exceeds 0.10 dB, refitting contributes over half that loss and fixed-gain loss is <=0.10 dB. Report raw results even if inconclusive."
+}

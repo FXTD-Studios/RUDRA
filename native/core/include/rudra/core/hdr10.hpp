@@ -16,6 +16,8 @@ namespace rudra {
 // SMPTE ST 2084, float32: nits -> [0,1] code, and back.
 float pq_oetf(float nits) noexcept;
 float pq_eotf(float code) noexcept;
+// Retain precision through the power functions for 16-bit sequence quantization.
+double pq_oetf64(double nits) noexcept;
 
 // 12-bit PQ code of a luminance, as metadata._pq12 computes it.
 int pq12(double nits) noexcept;
@@ -30,7 +32,8 @@ int pq12(double nits) noexcept;
 //     weights) just far enough that the channel fits. Luminance and hue
 //     direction kept, saturation given up, and only on pixels the display
 //     cannot show at that peak anyway. Pixels already inside are untouched.
-// A pixel whose luminance itself reaches the peak is scaled, as before.
+// At exactly the peak, white is the only in-range RGB with that luminance.
+// The exponential shoulder can round to this endpoint even for finite inputs.
 enum class PeakFit { Scale, KeepLuminance };
 const char* peak_fit_name(PeakFit fit) noexcept;   // "scale" / "luminance"
 std::optional<PeakFit> peak_fit_from_name(std::string_view name) noexcept;
@@ -42,8 +45,8 @@ inline void fit_to_peak(T px[3], T lum, T top, PeakFit fit) noexcept {
     T cmax = px[0] > px[1] ? px[0] : px[1];
     cmax = cmax > px[2] ? cmax : px[2];
     if (!(cmax > top)) return;
-    if (fit == PeakFit::KeepLuminance && lum >= T(0) && lum < top) {
-        const T t = (top - lum) / (cmax - lum);   // cmax > top > lum: 0 <= t < 1
+    if (fit == PeakFit::KeepLuminance && lum >= T(0) && lum <= top) {
+        const T t = (top - lum) / (cmax - lum);   // cmax > top >= lum: 0 <= t < 1
         for (int c = 0; c < 3; ++c) px[c] = lum + t * (px[c] - lum);
         return;
     }
@@ -63,6 +66,8 @@ Result<std::pair<PlanarBuffer, PlanarBuffer>> master_to_pq(const PlanarBuffer& r
 
 // BT.2100 HLG, float64.
 double hlg_oetf(double scene) noexcept;
+// Normalized HLG Rec.2020 codes to display light at the selected peak (zero black).
+PlanarBuffer hlg_display_nits(const PlanarBuffer& code, double peak_nits);
 
 // profiles.PROFILES: what ffmpeg is told for each delivery profile.
 struct DeliveryProfile {
@@ -78,6 +83,9 @@ const std::vector<DeliveryProfile>& delivery_profiles();
 const std::vector<DeliveryProfile>& log_delivery_profiles();
 // Either list, by name; nullptr when neither has it.
 const DeliveryProfile* find_delivery_profile(std::string_view name);
+
+// Convert already mastered display nits without applying the knee again.
+std::pair<PlanarBuffer, PlanarBuffer> encode_mastered_hlg(const PlanarBuffer& mastered, double peak);
 
 // profiles.encode_master: (code values in [0,1], display light in nits), float32.
 Result<std::pair<PlanarBuffer, PlanarBuffer>> encode_master(const PlanarBuffer& rgb_normalized,

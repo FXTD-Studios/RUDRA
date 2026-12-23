@@ -1,0 +1,14 @@
+{
+  "registered": "2026-12-19",
+  "kind": "diagnostic",
+  "scope": "Offline development only. Reuses the H53 caches of 185 development scenes. No frozen, reserved or test material. No production, grading or default change.",
+  "inputs": "reports/h0/h53_quiet/*/rows.jsonl views with clipped fidelity support (118).",
+  "hypotheses": [
+    "D1: The fixed screen-space clipped gate penalizes legitimate HDR motion. Test by scoring HDR truth through the same QaMeter.",
+    "D2: H53 suppressed shipped strong changes classify as genuine, reversed or spurious against truth. Test whether SDR DIS optical-flow motion compensation separates them.",
+    "D3: Oracle bound. With truth, choose the best output under <=4.9% of clipped pairs above 0.10 stop (step space). Compare selection among shipped/H53 steps and unrestricted steps against shipped moving error.",
+    "D4: Screen production-safe direction predictors (motion-compensated warps of shipped light using SDR flow), capped at min(0.09375, shipped clipped p95 + 0.006)."
+  ],
+  "note": "D3 and D4 were added after D1 and D2 results. They are diagnostic screens in step space, not registered candidates. Any candidate derived from them needs its own registration and a full render, gate and picture run before scoring.",
+  "truth_use": "Scoring and labelling only."
+}

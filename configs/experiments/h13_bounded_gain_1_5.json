@@ -1,0 +1,8 @@
+{
+ "registered":"2026-12-16",
+ "parent":"h12_motion_attribution_1_5.json",
+ "scope":"Development rejection screen after H12 ramp failures. H11 known metadata request only. Use pinned H11 gains, identical 20 clips including five fallback outcomes, plus synthetic native neutral ramp at all 14 matched gains. No new tuning, no SDR-only claim, and no shipping change. Shot support still incomplete for H11 fallbacks. Retain all original failures.",
+ "method":"Replace H11 gain times weight by a tent in log2 master luminance. Magnitude min(abs(request), 0.5*log2(Y/100), 0.5*log2(600/Y)), floored at zero. Apply original sign. Smoothly taper by decoded luma smoothstep 167..195 and 1-smoothstep peak 230..250 as colour guards. No additional SDR peak knee. Preserve zero gain, RGB peak >1000, decoded peak <=165 and >=250 exactly. Common gain, cap and PQ16 as H11. The half slope applies to the tent only, before guards, cap and rounding.",
+ "pass":"Same protection, ramp and motion gates as H12 plus H9 picture, eligibility and temporal checks, H11 known support and H10 comparison unchanged. Require no new strict brightness reversals on the same 77 neutral intervals at any matched gain. Require historical shipped and H11 known motion counts, >0.10 tails and p95 agreement per clip including non-crossing and plateau strata. Require no more than 7 matched motion failures (H10) and strictly fewer than 2060560 non-crossing residuals above 0.10 stop on the 14 matched clips (H11). Report still clipped failures separately and flag missing coverage. No gate waived for low activity.",
+ "cost":"One offline prepass inherited from H11 plus per-pixel analytic gain. No new renders except synthetic controls."
+}

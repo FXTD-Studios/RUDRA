@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H24 diagnostic only. Three archived H23 motion failures, H18 cache. No tuning, production changes or pass claim. Replay all H23 motion pairs in those views; require shipped, luma and direction counts and p95 within 1e-9.",
+ "attribution":"At shipped p95 +0.02 stop split H23 motion exceedances and newly failing pairs versus luma into switches, linked pairs, adjacent enabled runs, and both disabled. Count changed endpoints.",
+ "model":"Before PQ rounding, one log2 gain per unchanged H23 luma run, inactive gain zero. Enforce +/-2 stops. Compare with and without strictest 1000-nit cap and with and without H23 90% switch bounds. No restriction to shrinking the requested gain. Keep original support. For each motion pair require absolute error <= archived limit. Compute exact minimum number exceeding that limit across the chain of runs at each coordinate by interval propagation. Report fixed internal failures, impossible edges and additional joint conflicts.",
+ "check":"Construct one continuous witness minimizing exceedance count for full constraints. Prefer H23 gains on backward projection. Quantize to PQ16 with H23 whole-run fallback on switch sign mismatch. Report actual p95, peak, protected pixels and original switch sign checks. Minimum count is not an optimized interpolated percentile or a guarantee after rounding. This uses true HDR and evaluation masks, never a candidate."
+}

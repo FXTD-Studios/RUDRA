@@ -11,9 +11,10 @@
 // (the display-referred targets, 28 Oct 2026 review)
 // in these files:
 //   tiff16         16-bit TIFF per frame (lossless), <dir>/<frame>.tif
-//   dpx10          10-bit DPX per frame (RGB, 10 bits a channel), <dir>_dpx/<frame>.dpx
-//   prores4444xq   ProRes 4444 XQ (12-bit 4:4:4), one .mov for the run
-//   prores4444     ProRes 4444 (12-bit 4:4:4), one .mov for the run
+//   dpx10/12/16    RGB DPX per frame, <dir>_dpx/<frame>.dpx
+//   dnxhr_hqx/444  10-bit DNxHR HQX or 444 in MXF OP1a
+//   prores4444xq   ProRes 4444 XQ (10-bit 4:4:4 input), one .mov for the run
+//   prores4444     ProRes 4444 (10-bit 4:4:4 input), one .mov for the run
 //   prores422hq    ProRes 422 HQ (10-bit 4:2:2), one .mov for the run
 //   mov16          uncompressed 16-bit RGB QuickTime ('b48r', lossless), one .mov
 //   hevc10         HDR10 HEVC Main 10 (pq1000 only), one .mp4: a ProRes 4444 XQ
@@ -63,15 +64,20 @@ struct AcesLogOptions {
     std::string target = "pq1000";   // which (aces_display_target), when pq
     const AcesDisplayTarget& display_target() const { return *aces_display_target(target); }
     bool hdr10() const { return pq && std::string(display_target().transfer) == "pq"; }
-    bool tiff16 = false, dpx10 = false;
+    bool tiff16 = false;
+    int dpx_bits = 0;   // 0, 10, 12 or 16
+    bool movie12 = false; // Experimental, separate encoder.
+    std::string dnx;   // dnxhr_hqx or dnxhr_444, MXF OP1a
     std::string prores;              // "", "4444xq", "4444" or "422hq"
     bool mov16 = false;              // uncompressed 16-bit RGB QuickTime
     bool hevc10 = false;             // HDR10 HEVC Main 10 (.mp4), PQ only
+    std::filesystem::path audio_source;  // single continuous movie, at source rate
+    int audio_first = 0;
     bool flat = false;               // TIFF / DPX beside the EXRs in the output folder, not in sub-folders
     bool encoded() const { return curve.has_value() || pq; }
-    bool movie() const { return !prores.empty() || mov16 || hevc10; }
-    std::string movie_extension() const { return hevc10 ? ".mp4" : ".mov"; }
-    bool any() const { return encoded() && (tiff16 || dpx10 || movie()); }
+    bool movie() const { return !dnx.empty() || !prores.empty() || mov16 || hevc10; }
+    std::string movie_extension() const { return !dnx.empty() ? ".mxf" : hevc10 ? ".mp4" : ".mov"; }
+    bool any() const { return encoded() && (tiff16 || dpx_bits || movie()); }
     // "logc4", "acescct" or the target (what parse_aces_log takes); "" for none.
     std::string name() const;
 };
@@ -103,7 +109,7 @@ public:
     // `timecode` (the frame's own, "" for none) goes into the DPX's TV header with the rate and the reel.
     // `alpha` (1 Nov 2026): the frame's straight alpha (AcesFrameIn::alpha) or null.
     // It goes, straight (log codes are not premultiplied), into the formats that
-    // carry one: 16-bit TIFF (RGBA) and ProRes 4444 / 4444 XQ (yuva444p10le,
+    // carry one: 16-bit TIFF (RGBA) and ProRes 4444 / 4444 XQ (yuva444p10le or yuva444p12le,
     // 16-bit alpha). HEVC, ProRes 422 HQ, DPX and the 16-bit QuickTime (ffmpeg's
     // QuickTime writer has no 16-bit RGBA) do not: provenance() says it was dropped. The movie decides on its first
     // frame; a later frame without alpha is written opaque.
@@ -119,11 +125,15 @@ public:
     // The run's HDR10 light level goes into an HEVC's SEI (0: none measured).
     Result<void> finish(double maxcll = 0, double maxfall = 0);
     nlohmann::json provenance() const;
+    // Set by finish() when source audio had to be left out of the movie; "" otherwise.
+    const std::string& audio_warning() const { return audio_warning_; }
 
     // The code values each file holds, in [0, 1]: the log curve in its gamut, or PQ.
     PlanarBuffer codes(const PlanarBuffer& acescg) const;
     // The ffmpeg arguments of the movie (from "-c:v" on), for these options.
     static std::vector<std::string> movie_arguments(const AcesLogOptions& o, bool alpha = false);
+    // Limited-range planar samples from normalized RGB codes. HQX requires even width.
+    static std::vector<std::uint16_t> yuv12(const PlanarBuffer& codes, bool bt2020, bool hqx);
     // Whether this writer's movie can hold an alpha channel.
     static bool movie_takes_alpha(const AcesLogOptions& o) {
         return !o.hevc10 && !o.mov16 && (o.prores == "4444" || o.prores == "4444xq");
@@ -142,6 +152,8 @@ private:
     std::string timecode_, reel_;
     double fps_ = 24.0;
     int width_ = 0, height_ = 0, frames_ = 0;
+    std::string verified_pixel_format_, audio_warning_;
+    int audio_tracks_ = 0;
     std::unique_ptr<Process> ffmpeg_;
 };
 

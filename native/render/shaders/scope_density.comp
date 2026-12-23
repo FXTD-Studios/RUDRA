@@ -1,0 +1,11 @@
+#version 450
+// Export the 24-bit density and clear the grid for the next frame.
+layout(local_size_x = 128) in;
+layout(rgba8, binding = 1) uniform writeonly image2D result;
+layout(std430, binding = 2) coherent buffer Density { uint cells[65536]; };
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    uint n = atomicExchange(cells[i], 0u);
+    imageStore(result, ivec2(i % 256, 81 + i / 256),
+               vec4(float(n & 255u), float((n >> 8u) & 255u), float(n >> 16u), 255.0) / 255.0);
+}

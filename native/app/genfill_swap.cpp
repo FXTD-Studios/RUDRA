@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 
 namespace rudra::app {
 
@@ -61,6 +62,34 @@ QStringList genfill_filled_frames(const QString& fill_dir, const QString& master
     const QFileInfo m(QDir::cleanPath(master_dir));
     const QStringList backups = m.dir().entryList({m.fileName() + QStringLiteral("_before_aifill*")}, QDir::Dirs | QDir::NoDotAndDotDot);
     return backups.isEmpty() ? QStringList{} : exrs(master_dir);
+}
+
+int genfill_drop_working_exr(const QString& master_dir, const QString& fill_dir, const QStringList& frames) {
+    QSet<QString> names;
+    for (const QString& f : frames)
+        if (f.endsWith(QStringLiteral(".exr"), Qt::CaseInsensitive)) names.insert(QFileInfo(f).fileName());
+    if (names.isEmpty()) return 0;
+    QStringList dirs;
+    for (const QString& f : frames) dirs << QFileInfo(f).absolutePath();
+    if (!master_dir.isEmpty()) {
+        dirs << QDir::cleanPath(master_dir);
+        const QFileInfo m(QDir::cleanPath(master_dir));
+        for (const QString& b : m.dir().entryList({m.fileName() + QStringLiteral("_before_aifill*")}, QDir::Dirs | QDir::NoDotAndDotDot))
+            dirs << m.dir().filePath(b);
+    }
+    if (!fill_dir.isEmpty()) dirs << QDir::cleanPath(fill_dir);
+    dirs.removeDuplicates();
+    int removed = 0;
+    for (const QString& d : dirs) {
+        const QDir dir(d);
+        for (const QString& n : names) {
+            removed += QFile::remove(dir.filePath(n)) ? 1 : 0;
+            removed += QFile::remove(dir.filePath(QStringLiteral("mask/") + n)) ? 1 : 0;
+        }
+        dir.rmdir(QStringLiteral("mask"));   // only when empty
+        if (QFileInfo(d).fileName().contains(QStringLiteral("_before_aifill")) && dir.isEmpty()) QDir().rmdir(d);
+    }
+    return removed;
 }
 
 }  // namespace rudra::app

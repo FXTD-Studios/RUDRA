@@ -1,0 +1,7 @@
+{
+ "registered":"2026-12-16",
+ "cli":"3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+ "scope":"Independent synthetic mechanism check after observing H12 attribution. Shipped analytic CLI SHA-256 3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b. No product change, reference scoring or parameter search.",
+ "method":"Three repeated neutral ramp frames 2048x128, RGB 0..255 at 8 columns per value. Same 24fps FFV1 BT709 limited 420 input and shipped analytic FFV1 RGB16 master as dev. Center sample of each stripe on center row of final frame. Replay every one of the 14 matched H11 known gains without re-estimation, plus gain zero control. Same decoded code weights, ceiling and rounding as H11. This tests sensitivity to possible gain requests, not shot selection. Evaluate adjacent original codes 165..255 where decoded peak strictly rises and shipped Y is nondecreasing. Require >=60 eligible intervals.",
+ "pass":"Zero gain must be bit-identical, no original code <=165 changed, report existing shipped decreases separately, require zero new strict luminance reversals on every gain. Report worst drop in stops and interval, number exceeding 0.10 stop, and intervals ending at original codes <=230 vs >230. Do not treat spatial drops as measured temporal flicker."
+}

@@ -469,7 +469,7 @@ Result<GenFillConfig> load_genfill_config() {
     }
     const json& j = *jr;
     if (!j.contains("genfill") || !j["genfill"].is_object())
-        return make_error(ErrorCode::NotFound, "AI fill is not set up for the plug-in: set up AI fill in RUDRA (Reconstruct > AI generation > Setup), then choose Help > Install the OFX plug-in again.");
+        return make_error(ErrorCode::NotFound, "AI fill is not set up for the plug-in: set up AI fill in RUDRA (Reconstruct > AI generation > Setup), then choose Help > Install for this plug-in (OFX, or After Effects and Premiere Pro) again.");
     const json& g = j["genfill"];
     GenFillConfig c{utf8_path(g.value("python", std::string())), utf8_path(g.value("repo", std::string())),
                     utf8_path(g.value("base", std::string())), utf8_path(g.value("lora", std::string()))};

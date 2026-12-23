@@ -90,9 +90,27 @@ TEST(VideoProbe, ContractAndClockMatchThePython) {
 TEST(VideoProbe, LiveProbeOfTheClips) {
     if (!find_executable("ffprobe")) GTEST_SKIP() << "ffprobe is not on PATH";
     const json idx = index();
-    for (const auto& c : idx["cases"])
-        expect_matches(c, open_video_source(kDir / "clips" / c["clip"].get<std::string>(),
-                                            args_for(idx["args"][c["args"].get<std::string>()])), "live");
+    for (const auto& c : idx["cases"]) {
+        const auto path = kDir / "clips" / c["clip"].get<std::string>();
+        const auto args = args_for(idx["args"][c["args"].get<std::string>()]);
+        // The recorded ProRes probe omitted range. FFprobe 8 explicitly reports TV
+        // range on this same clip. Require the full corresponding limited-range result.
+        if (c["args"] == "prores4444_straight" && c["clip"] == "prores4444_alpha.mov") {
+            auto probe = probe_video(path);
+            ASSERT_TRUE(probe);
+            ASSERT_EQ(probe->video_streams.size(), 1u);
+            if (probe->video_streams.front().color_range == "tv") {
+                const auto& cases = idx["cases"];
+                const auto it = std::find_if(cases.begin(), cases.end(), [&](const json& row) {
+                    return row["clip"] == c["clip"] && row["args"] == "prores4444_straight_limited";
+                });
+                ASSERT_NE(it, cases.end());
+                expect_matches(*it, open_video_source(*probe, args), "live TV range");
+                continue;
+            }
+        }
+        expect_matches(c, open_video_source(path, args), "live");
+    }
 }
 
 TEST(VideoProbe, Fractions) {
@@ -128,6 +146,45 @@ TEST(VideoProbe, RefusalsTheClipsDoNotReach) {
     p.video_streams.clear();
     EXPECT_EQ(open_video_source(p, {}).error().message, "Select a source containing exactly one video stream");
     EXPECT_EQ(open_video_source(kDir / "clips" / "no-such.mp4", {}).ok(), false);
+}
+
+// 1.5 final: the app reads an untagged SDR movie as Rec.709 (its transfer and primaries); the commands stay strict,
+// and a movie that does not say its matrix or range is still refused (they decide the codes).
+TEST(VideoProbe, TheAppReadsAnUntaggedSdrMovieAsRec709) {
+    VideoStreamInfo s;
+    s.width = 64, s.height = 36, s.pix_fmt = "yuv420p", s.avg_frame_rate = "24/1", s.time_base = "1/24";
+    s.color_space = "bt709", s.color_range = "tv";   // no transfer, no primaries
+    VideoProbe p;
+    p.video_streams = {s};
+    p.frames = {{0.0, 64, 36}, {1.0 / 24, 64, 36}};
+    EXPECT_EQ(open_video_source(p, {}).error().message, "Missing/unsupported colour transfer; specify --input-transfer");
+    std::vector<std::string> assumed;
+    auto v = open_video_source_sdr(p, &assumed);
+    ASSERT_TRUE(v.ok()) << v.error().message;
+    EXPECT_EQ(v->contract.transfer, "rec709");
+    EXPECT_EQ(v->contract.primaries, "rec709");
+    EXPECT_EQ(v->contract.matrix, "bt709");
+    EXPECT_EQ(v->contract.range, "limited");
+    EXPECT_EQ(assumed, (std::vector<std::string>{"transfer", "primaries"}));
+    // What the movie does say is kept: Rec.2020 primaries stay Rec.2020.
+    p.video_streams[0].color_primaries = "bt2020";
+    v = open_video_source_sdr(p, &assumed);
+    ASSERT_TRUE(v.ok());
+    EXPECT_EQ(v->contract.primaries, "rec2020");
+    EXPECT_EQ(assumed, (std::vector<std::string>{"transfer"}));
+    // A tagged movie needs nothing assumed.
+    p.video_streams[0].color_transfer = "bt709";
+    ASSERT_TRUE(open_video_source_sdr(p, &assumed).ok());
+    EXPECT_TRUE(assumed.empty());
+    // No range: refused as before (the codes would be read wrongly).
+    p.video_streams[0].color_transfer.reset();
+    p.video_streams[0].color_range.reset();
+    EXPECT_EQ(open_video_source_sdr(p, &assumed).error().message, "Missing/unsupported colour range; specify --input-range");
+    EXPECT_TRUE(assumed.empty());
+    // HDR stays refused.
+    p.video_streams[0].color_range = "tv";
+    p.video_streams[0].color_transfer = "smpte2084";
+    EXPECT_FALSE(open_video_source_sdr(p).ok());
 }
 
 // Step 2: the decoder. Its command is held to the Python's argument for

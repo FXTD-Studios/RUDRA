@@ -67,6 +67,12 @@ public:
     void set(const RegionHistogram& h, const std::array<float, 3>& tint, bool analytic = false,
              const std::array<float, 3>& shadow_tint = {0.30f, 0.52f, 1.00f});
     void clear();
+    void set_range(const ReconstructionRegion& r) { if (!(r == range_)) { range_=r; update(); } }
+    std::function<void()> begin_range;
+    std::function<void(bool, int)> change_edge;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
     const RegionHistogram& histogram() const { return h_; }
     QString caption() const;   // "Acts on 12.3 % of this frame · at half strength or more on 4.1 %"
 
@@ -74,6 +80,8 @@ protected:
     void paintEvent(QPaintEvent* e) override;
 
 private:
+    ReconstructionRegion range_;
+    int drag_edge_ = 0;
     RegionHistogram h_;
     std::array<float, 3> tint_{1.00f, 0.62f, 0.18f}, shadow_tint_{0.30f, 0.52f, 1.00f};
     bool valid_ = false;

@@ -1,4 +1,7 @@
 #include "rudra/core/hdr10.hpp"
+#include <stdexcept>
+
+#include "parallel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +27,18 @@ float pq_oetf(float nits) noexcept {
     const float v = std::clamp(nits / 10000.0f, 0.0f, 1.0f);
     const float p = std::pow(v, float(kM1));
     return std::pow((float(kC1) + float(kC2) * p) / (1.0f + float(kC3) * p), float(kM2));
+}
+
+double pq_oetf64(double nits) noexcept {
+    const double p = std::pow(std::clamp(nits / 10000.0, 0.0, 1.0), kM1);
+    return std::pow((kC1 + kC2 * p) / (1.0 + kC3 * p), kM2);
+}
+
+static void encode_pq(std::span<float> out, std::span<const float> in) {
+    detail::parallel_chunks(out.size(), detail::worker_count(out.size(), 65536),
+                            [&](int, std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) out[i] = pq_oetf(in[i]);
+    });
 }
 
 float pq_eotf(float code) noexcept {
@@ -83,7 +98,7 @@ Result<std::pair<PlanarBuffer, PlanarBuffer>> master_to_pq(const PlanarBuffer& i
     PlanarBuffer pq(3, in.height(), in.width());
     auto o = pq.span();
     const auto s = m->span();
-    for (std::size_t i = 0; i < o.size(); ++i) o[i] = pq_oetf(s[i]);
+    encode_pq(o, s);
     return std::pair{std::move(pq), std::move(*m)};
 }
 
@@ -98,6 +113,25 @@ double hlg_inverse(double code) noexcept {
     return code <= 0.5 ? code * code / 3.0 : (std::exp((code - kHlgC) / kHlgA) + kHlgB) / 12.0;
 }
 }  // namespace
+
+PlanarBuffer hlg_display_nits(const PlanarBuffer& code, double peak) {
+    if (code.empty() || code.channels() != 3 || !(peak > 0) || !std::isfinite(peak))
+        throw std::invalid_argument("Expected RGB HLG codes and positive finite display peak");
+    const double gamma = 1.2 + 0.42 * std::log10(peak / 1000.0);
+    PlanarBuffer output(3, code.height(), code.width());
+    for (std::size_t i = 0; i < code.plane_size(); ++i) {
+        double scene[3];
+        for (int c = 0; c < 3; ++c) {
+            const double v = code.plane(c)[i];
+            if (!(v >= 0 && v <= 1)) throw std::invalid_argument("Invalid normalized HLG code");
+            scene[c] = hlg_inverse(v);
+        }
+        const double y = scene[0]*kLuma2020[0] + scene[1]*kLuma2020[1] + scene[2]*kLuma2020[2];
+        const double gain = std::pow(std::max(y, 1e-12), gamma - 1.0);
+        for (int c = 0; c < 3; ++c) output.plane(c)[i] = float(scene[c] * gain * peak);
+    }
+    return output;
+}
 
 const std::vector<DeliveryProfile>& delivery_profiles() {
     static const std::vector<DeliveryProfile> p{
@@ -149,17 +183,21 @@ Result<std::pair<PlanarBuffer, PlanarBuffer>> encode_master(const PlanarBuffer& 
         PlanarBuffer pq(3, in.height(), in.width());
         auto o = pq.span();
         const auto s = m->span();
-        for (std::size_t i = 0; i < o.size(); ++i) o[i] = pq_oetf(s[i]);
+        encode_pq(o, s);
         return std::pair{std::move(pq), std::move(*m)};
     }
+    return encode_mastered_hlg(*m, peak);
+}
+
+std::pair<PlanarBuffer, PlanarBuffer> encode_mastered_hlg(const PlanarBuffer& mastered, double peak) {
     // Display light -> scene light, gamma on luminance, then HLG; and the
     // display light that code decodes back to.
     const double gamma = 1.2 + 0.42 * std::log10(peak / 1000.0);
-    PlanarBuffer code(3, in.height(), in.width()), disp(3, in.height(), in.width());
-    const std::size_t n = in.plane_size();
+    PlanarBuffer code(3, mastered.height(), mastered.width()), disp(3, mastered.height(), mastered.width());
+    const std::size_t n = mastered.plane_size();
     for (std::size_t i = 0; i < n; ++i) {
         double d[3];
-        for (int c = 0; c < 3; ++c) d[c] = double(m->plane(c)[i]) / peak;
+        for (int c = 0; c < 3; ++c) d[c] = double(mastered.plane(c)[i]) / peak;
         const double lum = (d[0] * kLuma2020[0] + d[1] * kLuma2020[1]) + d[2] * kLuma2020[2];
         const double k = std::pow(std::max(lum, 1e-12), (1.0 - gamma) / gamma);
         double sc[3];

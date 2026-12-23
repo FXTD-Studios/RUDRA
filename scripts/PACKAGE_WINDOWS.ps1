@@ -74,8 +74,12 @@ param(
     [switch]$NoInstaller,
     [switch]$NoModels,
     [string]$BuildDirectory = "",
+    # Rehearse a release without replacing a prior installer, ZIP or staged tree.
+    [switch]$Isolated,
     [switch]$InstallBuildTools,
     [switch]$NoFfmpeg,
+    # Internal opt-in directory holding the verified rudra-12.exe and pristine FFmpeg archive.
+    [string]$ExperimentalCodec12 = "",
     [string]$FfmpegVersion = "8.1.2",
     # The pinned build's SHA-256 (GyanD/codexffmpeg release asset, its digest on GitHub, 11 Nov 2026).
     # 8.1.2 replaces 7.1.1, which has CVE-2025-9951 (JPEG 2000 decoder); gyan.dev has no later 7.1 build.
@@ -96,10 +100,19 @@ param(
     [switch]$AllowNonCommercialWeights,
     # 1.2.5: stop after the package folder is built and checked, before the ZIP and the installer.
     # release.yml signs the folder's executables (SignPath), then PACKAGE_WINDOWS_ARCHIVE.ps1 makes both.
-    [switch]$NoArchive
+    [switch]$NoArchive,
+    # 20 Dec 2026: the After Effects and Premiere Pro plug-in (native/adobe), built when Adobe's After Effects SDK is
+    # unpacked here or in tmp\native_deps\AfterEffectsSDK (its licence keeps it out of the repo, so CI builds none);
+    # Help > Install the After Effects and Premiere Pro plug-in copies it. -NoAdobe leaves it out.
+    [string]$AdobeSdk = "",
+    [switch]$NoAdobe
 )
 
 $ErrorActionPreference = "Stop"
+if ($ExperimentalCodec12) {
+    if ($PublicRelease -or $NoFfmpeg) { throw "Experimental 12-bit packaging requires an internal build with FFmpeg." }
+    $ExperimentalCodec12 = (Resolve-Path -LiteralPath $ExperimentalCodec12).Path
+}
 $Repo = Split-Path -Parent $PSScriptRoot
 Set-Location $Repo
 $Deps = Join-Path $Repo "tmp\native_deps"
@@ -107,6 +120,18 @@ $QtRoot = Join-Path $Deps "Qt\$QtVersion\msvc2022_64"
 $Build = Join-Path $Repo "build\native_release"
 if ($BuildDirectory) { $Build = (Resolve-Path -LiteralPath $BuildDirectory).Path }
 New-Item -ItemType Directory -Force -Path $Deps | Out-Null
+
+# 20 Dec 2026: Adobe's SDK, given or found (the folder holding Examples\Headers\AE_Effect.h).
+$AdobeSdkDir = $null
+if (-not $NoAdobe) {
+    $cands = @()
+    if ($AdobeSdk) { $cands += $AdobeSdk }
+    $cands += (Join-Path $Deps "AfterEffectsSDK\AfterEffectsSDK"), (Join-Path $Deps "AfterEffectsSDK")
+    foreach ($c in $cands) {
+        if ($c -and (Test-Path (Join-Path $c "Examples\Headers\AE_Effect.h"))) { $AdobeSdkDir = (Resolve-Path $c).Path; break }
+    }
+    if ($AdobeSdk -and -not $AdobeSdkDir) { Write-Host "FAILED: -AdobeSdk $AdobeSdk holds no Examples\Headers\AE_Effect.h" -ForegroundColor Red; exit 1 }
+}
 
 function Say($m) { Write-Host "`n== $m" -ForegroundColor Cyan }
 function Fail($m) { Write-Host "FAILED: $m" -ForegroundColor Red; exit 1 }
@@ -306,13 +331,21 @@ if (-not $SkipBuild) {
         $OcioFlags = @("-DRUDRA_WITH_OCIO=ON", "-DOpenColorIO_DIR=$OcioRoot\lib\cmake\OpenColorIO")
     }
     Reset-StaleCMakeCache $Build $tc.Generator
+    # Keep the single no-SDK argument in an array when splatting into CMake.
+    $AdobeFlags = @("-DRUDRA_BUILD_ADOBE=OFF")
+    if ($AdobeSdkDir) {
+        $AdobeFlags = @("-DRUDRA_BUILD_ADOBE=ON", "-DRUDRA_AE_SDK_DIR=$AdobeSdkDir")
+    }
+    Write-Host ("After Effects and Premiere Pro plug-in: " + $(if ($AdobeSdkDir) { "built with the SDK in $AdobeSdkDir" } else { "not built (no Adobe SDK)" }))
     $testsFlag = if ($Tests) { "ON" } else { "OFF" }
     & $cmake -S native -B $Build -G $tc.Generator -A x64 `
         "-DRUDRA_BUILD_TESTS=$testsFlag" -DRUDRA_BUILD_CLI=ON -DRUDRA_BUILD_APP=ON -DRUDRA_BUILD_RENDER=ON `
         -DRUDRA_WITH_ONNXRUNTIME=ON "-DONNXRUNTIME_ROOT=$OrtRoot" -DRUDRA_WITH_LIBTORCH=OFF `
-        -DRUDRA_WITH_OPENCV=ON "-DOpenCV_DIR=$CvConfigDir" "-DCMAKE_PREFIX_PATH=$QtRoot" @OcioFlags -DRUDRA_BUILD_OFX=ON -DRUDRA_OPENEXR_FETCH=ON
+        -DRUDRA_WITH_OPENCV=ON "-DOpenCV_DIR=$CvConfigDir" "-DCMAKE_PREFIX_PATH=$QtRoot" @OcioFlags -DRUDRA_BUILD_OFX=ON -DRUDRA_OPENEXR_FETCH=ON `
+        @AdobeFlags
     if ($LASTEXITCODE -ne 0) { Fail "cmake configure" }
     $targets = @("RUDRA", "rudra-native", "rudra_ofx_plugin")   # 26 Nov 2026: the OFX plug-in, installed from Help
+    if ($AdobeSdkDir) { $targets += "rudra_adobe_plugin" }        # 20 Dec 2026: RUDRA.aex, installed from Help
     if ($Tests) { $targets += "rudra_app_tests" }
     & $cmake --build $Build --config Release --parallel --target $targets
     if ($LASTEXITCODE -ne 0) { Fail "build" }
@@ -342,6 +375,9 @@ $Version = (Get-Item $App).VersionInfo.ProductVersion
 if (-not $Version) { Fail "RUDRA.exe has no version resource" }
 $Name = "RUDRA-$Version-windows-x64"
 $Out = Join-Path $Repo "dist\beta\$Name"
+if ($Isolated) {
+    $Out = Join-Path $Repo ("dist\rehearsal\" + [guid]::NewGuid().ToString('N') + "\$Name")
+}
 if ($NoModels) {
     # A new staging parent for every analytic build: never replace a beta.
     $Out = Join-Path $Repo ("dist\analytic\" + [guid]::NewGuid().ToString('N') + "\$Name")
@@ -360,6 +396,16 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Out "ofx\nuke") | Out-Null
 Copy-Item $OfxBundle (Join-Path $Out "ofx") -Recurse -Force
 Copy-Item native\ofx\nuke\* (Join-Path $Out "ofx\nuke") -Force
 Invoke-Sign @((Join-Path $Out "RUDRA.exe"), (Join-Path $Out "rudra-native.exe"), (Join-Path $Out "ofx\RUDRA.ofx.bundle\Contents\Win64\RUDRA.ofx"))
+# 20 Dec 2026: the After Effects and Premiere Pro plug-in, beside the app (adobe\RUDRA.aex), when it was built.
+$Aex = Join-Path $Build "adobe\Release\RUDRA.aex"
+if ($AdobeSdkDir -and $SkipBuild -and -not (Test-Path $Aex)) {
+    Write-Host "No RUDRA.aex in $Build (built without the SDK): this package carries no After Effects and Premiere Pro plug-in"
+} elseif ($AdobeSdkDir) {
+    if (-not (Test-Path $Aex)) { Fail "not built: $Aex (rudra_adobe_plugin)" }
+    New-Item -ItemType Directory -Force -Path (Join-Path $Out "adobe") | Out-Null
+    Copy-Item $Aex (Join-Path $Out "adobe") -Force
+    Invoke-Sign @((Join-Path $Out "adobe\RUDRA.aex"))
+}
 # Qt and its plugins beside the executables.
 & (Join-Path $QtRoot "bin\windeployqt.exe") --release --no-translations (Join-Path $Out "RUDRA.exe")
 if ($LASTEXITCODE -ne 0) { Fail "windeployqt" }
@@ -414,6 +460,21 @@ if ($BundleModels) {
     Get-ChildItem $OutModels -Recurse -Include *.safetensors, *.config.json | Remove-Item -Force
 }
 Copy-Item LICENSE, NOTICE $Out
+# 1.5 (8 Dec 2026, checklist row 64): the licence texts the components ask to travel with them, beside NOTICE
+# (docs/licenses/README.md): Qt's LGPL and GPL 3 texts, ONNX Runtime's and DirectML's notices and DirectML's licence
+# from their NuGet packages, and what the prebuilt opencv_world bundles (OpenCV's etc\licenses).
+$OutLic = Join-Path $Out "licenses"
+New-Item -ItemType Directory -Force -Path $OutLic | Out-Null
+Copy-Item docs\licenses\* $OutLic
+foreach ($l in @(@((Join-Path $OrtPkg "ThirdPartyNotices.txt"), "onnxruntime-ThirdPartyNotices.txt"),
+                 @((Join-Path $DmlPkg "LICENSE.txt"), "DirectML-LICENSE.txt"),
+                 @((Join-Path $DmlPkg "ThirdPartyNotices.txt"), "DirectML-ThirdPartyNotices.txt"))) {
+    if (-not (Test-Path $l[0])) { Fail "no $($l[0]) for the package's licenses folder" }
+    Copy-Item $l[0] (Join-Path $OutLic $l[1])
+}
+$CvLicenses = Join-Path $CvBuild "etc\licenses"
+if (-not (Test-Path $CvLicenses)) { Fail "no $CvLicenses (OpenCV's bundled licences) for the package's licenses folder" }
+Copy-Item $CvLicenses (Join-Path $OutLic "opencv") -Recurse
 # 7 Nov 2026: the Python side of the AI fill (rudra/, config/, the bootstrap), no weights. The
 # app finds it beside itself (genfill_job.cpp find_repo) and "Set up automatically" makes its
 # own Python environment from it (scripts\genfill_bootstrap.ps1), so a package user needs no checkout.
@@ -462,7 +523,15 @@ if ($FfDir) {
     ) | Set-Content -Encoding utf8 (Join-Path $OutFf "SOURCE.txt")
 }
 
+if ($ExperimentalCodec12) {
+    & (Join-Path $Repo "tools/codec12/stage.ps1") -Artifacts $ExperimentalCodec12 -Destination $OutFf
+}
+
 Say "Check the package runs from where it is"
+$versionText = & (Join-Path $Out "rudra-native.exe") version
+if ($LASTEXITCODE -ne 0 -or -not "$versionText".StartsWith("rudra-native $Version ")) {
+    Fail "CLI and app versions differ: $versionText, expected $Version"
+}
 if ($BundleModels) {
     $pkg = Get-ChildItem $OutModels -Directory | Where-Object { Test-Path (Join-Path $_.FullName "manifest.json") } | Select-Object -First 1
     & (Join-Path $Out "rudra-native.exe") info $pkg.FullName | Out-Null

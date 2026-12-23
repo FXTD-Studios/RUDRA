@@ -1,0 +1,8 @@
+{
+ "registered":"2026-12-16",
+ "scope":"H21 offline diagnosis only. Same H18 arrays. Five H20 luma worse-clipped views fixed by archived checks. Evaluate all eligible views, retain missing evidence. Reference gain and original eligibility remain privileged.",
+ "integrity":"Verify H20 hashes and metadata. Match shipped and luma band counts, p95 and verdicts, motion counts and p95 within 1e-9. Reproduce missing-high-Y clipped counts and luma clipped histogram. Keep nonpositive reference samples in gate only.",
+ "attribution":"Partition clipped meter pairs by broken decoded luma link, H19 run eligibility switch and absolute HDR log2 Y change >0.10. Compare signed luma-output change minus reference with shipped residual. Count >0.10 error, >0.10 output changes and overlap. Replace switched pairs with shipped changes only for diagnostic p95. No pair-local rendering claim.",
+ "decoded_probe":"Fixed SDR-only link extension. On a broken luma link, require both decoded RGB peaks >=240 and at least five of eight surrounding coordinates linked by the original H20 decoded luma test. Zero-pad borders. No cascading. Respect cuts. Report selected switches with stable reference and excess error, and selected moving reference pairs, both on clipped support and all broken bright pairs. No tuning.",
+ "decision":"Re-render with probe using H19 shared gain unchanged. H9 check separately per look including full motion, relative and absolute gates, hue, coverage and missing support. Report new regressions outside focus. No production, frozen or threshold changes."
+}

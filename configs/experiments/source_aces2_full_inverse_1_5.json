@@ -1,0 +1,37 @@
+{
+  "name": "source_aces2_full_inverse_1_5",
+  "row": "Roadmap 1.5, S1",
+  "purpose": "Source > ACES 2 (SDR 100 nits) through OpenColorIO's full inverse of the ACES 2.0 SDR view, in place of its neutral axis applied to each channel, so saturated highlights keep the level and hue the view gave them. If it passes, the entry loses its Experimental label; if not, nothing changes.",
+  "registered": "2026-12-12T23:00+02:00, before any code, bake or score for it",
+  "evidence_before": {
+    "review_11_dec_M5": "tools/audit_1_5/hue_check.py: the per-channel neutral-axis inverse gives saturated highlights far brighter, and shifted in hue (ICtCp), than OpenColorIO's own inverse",
+    "val_study_5_dec": "reports/step20/menu_curves_val.md (val splits only): ACES 2 exact inverse +8.03 / +8.45 dB PU21 at -3 / +3 EV over the shoulder, the per-channel table +6.94 / +7.61 (45 units)",
+    "disclosed": "Meridian's ACES 2 frames were scored with the table (gate17a, 5 Dec: +7.28 / +6.82) and with the exact inverse (step20 part 1): Meridian is spent for this question and is reported for information only"
+  },
+  "design": {
+    "transform": "OCIO 2.6.0's inverse (the version that holds this built-in config, and the one configs/source_menu_tables_1_5.json was made with) of studio-config-v5.0.0_aces-v2.1_ocio-v2.6 'ACES 2.0 - SDR 100 nits (Rec.709)' on 'Rec.1886 Rec.709 - Display' (the view pipeline/sdr_paths.py's aces2 path uses), to linear Rec.709 at the entry's existing scale",
+    "in_core": "a 3D LUT over the SDR code values, tetrahedral interpolation, baked by a tool that records its OCIO and config versions; core keeps no OCIO dependency. Size 33^3, or 65^3 if 33^3 misses part (1): chosen on parity alone, never on scores",
+    "unchanged": "the menu id, Source: Auto, the default and every other entry; the old table stays in the code until the gate passes"
+  },
+  "success_criteria": {
+    "gate": "ALL of: (1) parity: over a fixed grid of 4,913 codes (17^3) and 10,000 seeded random codes (seed 20261212), the core LUT within 0.02 stop of OCIO's exact inverse in luminance and within 1.0 degree of its ICtCp hue wherever the exact inverse is above 1 nit; (2) on BM1's frozen test clips whose SDR was made by pipeline/sdr_paths.py's aces2 path (fresh, scored once): PU21-PSNR at -3 EV and at +3 EV, the new entry against today's ACES 2 entry, 95 % interval by bootstrap over scenes (20,000 draws, seed 20261212) with its lower end above -0.10 dB, and against the shoulder above 0; (3) on the same clips, pixels whose truth is saturated (ICtCp chroma above the 90th percentile) and above 203 nits: median hue error against the truth not worse than today's entry; (4) Source: Auto, the default and every other entry unchanged bit for bit (core tests); (5) the GPU viewer's path matches the CPU within the existing parity tolerance on D3D11, D3D12, Vulkan and OpenGL",
+    "fallback": "if any part fails, the entry stays as it is, marked Experimental, and the release notes give the numbers",
+    "information_only": "Meridian's ACES 2 frames (spent)"
+  },
+  "compute": "CPU: the bake (minutes), the gate on BM1's aces2 clips (under an hour)",
+  "depends_on": "BM1's frozen test split (being rendered 12 Dec)",
+  "approved": "Ahmed, 2026-12-12 22:46 (Cairo), as written",
+  "probe_2026_12_12": {
+    "what": "part (1) checked on the LUT design before any code or score (no BM1 or Meridian data read): OpenColorIO 2.6.0's exact inverse against a 3D LUT with tetrahedral interpolation, at the registered codes (17^3 grid and 10,000 random, seed 20261212), where the exact inverse is above 1 nit (1.0 = 203 nits)",
+    "results": {
+      "33^3 log2": "max 0.383 stop (p99 0.061), hue max 16.9 deg (p99 1.30)",
+      "65^3 log2": "max 0.132 stop (p99 0.017), hue max 10.6 deg (p99 0.40)",
+      "97^3": "max 0.095 stop",
+      "129^3": "max 0.065 stop",
+      "65^3 shaped toward white, log2(v + eps)": "best max 0.101 stop, hue max 5.0-6.1 deg"
+    },
+    "where": "next to white (the inverse's slope runs away) and in dark saturated codes where one channel is near 0; the ACES 2 inverse's gamut compression has kinks a grid cannot follow",
+    "verdict": "no LUT of a size core can hold meets part (1). The LUT design is withdrawn before any code; the next design needs Ahmed's decision (2026-12-12)"
+  },
+  "status": "design withdrawn after the part (1) probe; awaiting Ahmed's decision on the next design"
+}

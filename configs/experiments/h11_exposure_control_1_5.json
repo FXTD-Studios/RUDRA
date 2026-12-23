@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-16",
+ "scope":"Separate synthetic diagnosis after early H11 exposure estimates reached the +/-2 EV cap. No candidate change or parameter selection. OCIO 2.6 ACES 1.3 and 2.1 via sdr_paths. Synthetic 9-frame static neutral wedge, 64x128, uniform log2 samples -1.5..+1.5 around 0.18. Quantize rendered SDR directly to RGB16. No transport compression.",
+ "method":"Full grid of nominal scene scale -1,0,+1 stops and render exposure -1,0,+1 EV. Same H11 blind estimator. Use equal total log2 scale groups as ambiguity controls. Check exact code equality within groups. Compare estimate changes from neutral center for a one-stop change in scene scale vs exposure.",
+ "pass":"Require exact matching SDR codes for equal total scale, all nine frames supported and identical estimates for identical codes. For exposure tracking require estimated change within 0.10 stop of each signed exposure step at fixed neutral scene. For scene invariance require absolute estimate drift <=0.10 stop at zero exposure for both scene changes. Report separately per version. Conflicting ground truth for identical inputs demonstrates ambiguity for this model, not an expected physical calibration."
+}

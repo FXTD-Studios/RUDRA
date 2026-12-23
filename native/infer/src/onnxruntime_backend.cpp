@@ -45,6 +45,11 @@ Ort::Env& env() {
     // logger mutex is gone, and macOS aborts ("mutex lock failed"). Every
     // session is owned by an object that is gone before exit.
     static Ort::Env e(ORT_LOGGING_LEVEL_ERROR, "rudra");
+    // 9 Dec 2026 (checklist row 64): ONNX Runtime's official Windows builds write telemetry events through
+    // Windows' event tracing, on by default (its docs/Privacy.md); RUDRA has none, so they are turned off for the
+    // process. A no-op elsewhere.
+    static const bool quiet = (e.DisableTelemetryEvents(), true);
+    (void)quiet;
     return e;
 }
 
@@ -271,7 +276,7 @@ Result<std::unique_ptr<InferenceBackend>> make_onnxruntime_backend(const ModelMa
 // display code, identical mask (tools/export_native_v2.py records it).
 namespace rudra::aces_v2 {
 
-Result<G1Fn> load_g1_onnxruntime(const std::filesystem::path& onnx, const std::string& device) {
+Result<G1Fn> load_g1_onnxruntime(const std::filesystem::path& onnx, const std::string& device, bool fixed_preview) {
     try {
         (void)rudra::env();
         Ort::SessionOptions so;
@@ -284,6 +289,7 @@ Result<G1Fn> load_g1_onnxruntime(const std::filesystem::path& onnx, const std::s
         } else if (device == "directml") {
 #if RUDRA_ORT_HAS_DML
             if (!offered("DmlExecutionProvider")) return make_error(ErrorCode::Unsupported, "This ONNX Runtime build has no DirectML provider.");
+            if (fixed_preview) so.SetIntraOpNumThreads(1);
             so.DisableMemPattern();
             so.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
             Ort::ThrowOnError(OrtSessionOptionsAppendExecutionProvider_DML(so, 0));
@@ -310,8 +316,8 @@ Result<G1Fn> load_g1_onnxruntime(const std::filesystem::path& onnx, const std::s
         // h/w dimensions the restorer's Pad->AveragePool chain has no size and
         // Core ML refuses it ("generic_pool_kernel: Zero dimension in output
         // shape"). So on Core ML the session is made per frame size, with h and
-        // w fixed; every other device keeps one dynamic-shape session.
-        const bool per_size = device == "coreml";
+        // w fixed. DirectML specializes only the dedicated playback session.
+        const bool per_size = device == "coreml" || (fixed_preview && device == "directml");
         struct Sessions {
             std::mutex m;
             std::shared_ptr<Ort::Session> s;

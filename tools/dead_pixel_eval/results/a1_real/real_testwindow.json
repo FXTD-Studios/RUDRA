@@ -1,0 +1,29 @@
+{
+ "source": "testwindow.mp4",
+ "size": [
+  1920,
+  1080
+ ],
+ "pix_fmt": "yuv420p10le",
+ "frames": 145,
+ "read": [
+  0,
+  13,
+  26,
+  39,
+  52,
+  65,
+  79,
+  92,
+  105,
+  118,
+  131,
+  144
+ ],
+ "bits_read": 16,
+ "finder": "frames 12 motion 0.01640 still 0",
+ "spots": [],
+ "scene_undoubted": 0,
+ "scene_doubted": 0,
+ "possible_real": 0
+}

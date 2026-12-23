@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "Alternate off/on AB BA AB per resolution for opt-in deliver QA on two synthetic tiled gradient frames per render at HD and UHD, native FFV1 RGB16 with explicit Rec.2020 scale, measured end to end including hash and file creation. Record sampled aggregate process-tree RSS, wall time and raw decoded pixel hashes.",
+ "pass": "All 12 dev deliveries successful with same decoded pixels per size, QA only where requested, median on/off ratio <=1.10 per resolution. Short delivery-only result. No claim about full analytic route, long shots or app performance."
+}

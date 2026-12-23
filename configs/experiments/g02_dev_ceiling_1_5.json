@@ -1,0 +1,5 @@
+{
+ "registered":"2026-12-15",
+ "scope":"All 86 mix2 moves validation clips in truth_partition.inputs excluding Tears of Steel. Metadata only. No candidate, benchmark or training data.",
+ "pass":"Require 9 distinct aligned source and target frames per clip, matching frame IDs, 203 nit scale, identical positive ceiling and consistent finite peak and fraction over ceiling. Each affected clip fails reference integrity for unrestricted full-precision comparisons if any recorded fraction exceeds zero. Report clips, unique scenes, frames and max fraction. No historical reclassification."
+}

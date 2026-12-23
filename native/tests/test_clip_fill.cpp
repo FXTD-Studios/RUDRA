@@ -480,6 +480,14 @@ TEST(ClipFillLossy, LossyFilesAreKnownByTheirExtension) {
         EXPECT_FALSE(is_lossy_still_path(p)) << p;
 }
 
+TEST(ClipFillLossy, CompressionCodecClassificationIsIndependentOfHighlightFill) {
+    EXPECT_TRUE(is_lossy_video_codec("HEVC"));
+    EXPECT_TRUE(is_lossy_video_codec("h264"));
+    EXPECT_FALSE(is_lossy_video_codec("ffv1"));
+    EXPECT_FALSE(is_lossy_video_codec("prores"));
+    EXPECT_FALSE(is_lossy_video("hevc", "yuv420p10le"));
+}
+
 TEST(ClipFillLossy, LossyMoviesAreKnownByCodecAndBitDepth) {
     for (auto [codec, fmt] : {std::pair{"h264", "yuv420p"}, {"hevc", "yuvj420p"}, {"vp9", "yuv420p"}, {"av1", "yuv420p"},
                               {"mpeg2video", "yuv422p"}, {"mjpeg", "yuvj422p"}, {"H264", "nv12"}, {"hevc", "nv21"}})
@@ -493,6 +501,52 @@ TEST(ClipFillLossy, LossyMoviesAreKnownByCodecAndBitDepth) {
 #include "rudra/deliver/master.hpp"
 #include "rudra/engine/project.hpp"
 #include "rudra/engine/session.hpp"
+
+TEST(ClipFillSettings, LargeDomeLimitLeavesSmallLightsAndManualPeaksAlone) {
+    const SdrImage sdr = render(sky(96, 128, true));
+    MasterRequest q;
+    q.clip_fill_large_max_ev = 0.0;
+    auto limited = clip_fill_options(q);
+    limited.large_fraction = 0.1;
+    auto normal = limited;
+    normal.large_max_ev = 1.5;
+    const auto small = reconstruct_clipped(sdr, kEv, limited);
+    const auto ref = reconstruct_clipped(sdr, kEv, normal);
+    ASSERT_FALSE(small.regions.empty());
+    EXPECT_TRUE(std::equal(small.gain_log2.span().begin(), small.gain_log2.span().end(),
+                           ref.gain_log2.span().begin(), ref.gain_log2.span().end()));
+
+    limited.large_fraction = normal.large_fraction = 0.001;
+    const auto capped = reconstruct_clipped(sdr, kEv, limited);
+    const auto automatic = reconstruct_clipped(sdr, kEv, normal);
+    const auto biggest = [](const ClipFill& f) {
+        return *std::max_element(f.regions.begin(), f.regions.end(),
+                                 [](const auto& a, const auto& b) { return a.pixels < b.pixels; });
+    };
+    ASSERT_FALSE(capped.regions.empty());
+    ASSERT_FALSE(automatic.regions.empty());
+    EXPECT_TRUE(biggest(capped).large);
+    EXPECT_LT(biggest(capped).peak_nits, biggest(automatic).peak_nits);
+    limited.overrides.push_back({0.5, 0.3, 2500.0});
+    const auto manual = reconstruct_clipped(sdr, kEv, limited);
+    ASSERT_FALSE(manual.regions.empty());
+    EXPECT_TRUE(biggest(manual).overridden);
+    EXPECT_NEAR(biggest(manual).peak_nits, 2500.0, 2500.0 * 0.08);
+}
+
+TEST(ClipFillSettings, LargeDomeLimitIsOptionalAndBounded) {
+    MasterRequest q;
+    EXPECT_EQ(clip_fill_options(q).large_max_ev, 1.5);
+    EXPECT_EQ(master_request_json(q).find("clip_fill_large_max_ev"), std::string::npos);
+    for (const double cap : {0.0, 0.5, 1.5}) {
+        q.clip_fill_large_max_ev = cap;
+        const auto back = master_request_from_json(master_request_json(q));
+        ASSERT_TRUE(back);
+        EXPECT_EQ(clip_fill_options(*back).large_max_ev, cap);
+    }
+    EXPECT_FALSE(master_request_from_json(R"({"clip_fill_large_max_ev":-0.01})"));
+    EXPECT_FALSE(master_request_from_json(R"({"clip_fill_large_max_ev":1.51})"));
+}
 
 TEST(ClipFillSettings, TheRequestJsonCarriesThemOnlyWhenNotTheDefault) {
     MasterRequest q;
@@ -730,4 +784,209 @@ TEST(ClipFill, ASpeckCannotOutshineItsBand) {
     EXPECT_LE(peak_hold, band_off + 2.0f);
     // Far from the rim the band is as it was.
     for (int y = 20; y < 26; ++y) EXPECT_NEAR(b.gain_log2.at(0, y, 4), a.gain_log2.at(0, y, 4), 1e-4);
+}
+
+// 1.5 (09V's residual specks, reports/specks_09v_bisect.md): a lossy source's smoothed chroma is never clamped one
+// channel at a time. A near-white whose red sits a little under the clip (09V's specks: G and B at 253-255, R
+// 240-253) in a lavender dusk sky took the sky's chroma; red and blue then ran past 1 and, clamped alone, left
+// green 2 % under both: purple, which the fill carried above the clip. Now, where the clamp would give the pixel
+// a lowest channel its own codes lack, the whole chroma comes towards the pixel's luma until it fits: the luma is
+// kept and the white stays white. (A flame's clipped red running over keeps the clamp: CompressionNoiseNearWhite.)
+TEST(ClipFill, ALossySourcesSmoothedChromaKeepsLumaAndDoesNotTurnAWhitePurple) {
+    const int h = 32, w = 32;
+    PlanarBuffer s(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            s.at(0, y, x) = 0.93f;   // the sky
+            s.at(1, y, x) = 0.90f;
+            s.at(2, y, x) = 1.00f;
+        }
+    const int specks[2][2] = {{16, 16}, {8, 24}};
+    for (const auto& p : specks) {
+        s.at(0, p[0], p[1]) = 0.97f;   // red under the clip
+        s.at(1, p[0], p[1]) = 1.0f;
+        s.at(2, p[0], p[1]) = 1.0f;
+    }
+    const SdrImage sdr(s);
+    const ClipFillOptions lossy = lossy_source_clip_options({});
+    ASSERT_GT(lossy.smooth_px, 0.0);
+    const PlanarBuffer d = lossy_denoised(sdr, lossy).buffer();
+    float worst = 0.0f;
+    for (std::size_t i = 0; i < s.plane_size(); ++i) {
+        for (int c = 0; c < 3; ++c) {
+            EXPECT_GE(d.plane(c)[i], 0.0f);
+            EXPECT_LE(d.plane(c)[i], 1.0f);
+        }
+        worst = std::max(worst, std::abs(luma(d, i) - luma(s, i)));
+    }
+    EXPECT_LT(worst, 1e-4f);                              // per-channel clamping lost 0.007 of luma here
+    for (const auto& p : specks) {
+        const float r = d.at(0, p[0], p[1]), g = d.at(1, p[0], p[1]), b = d.at(2, p[0], p[1]);
+        std::cout << "[ speck ] " << r << " " << g << " " << b << "\n";
+        EXPECT_GE(g, std::min(r, b) - 0.005f);           // was 0.019 under both: purple
+    }
+    // smooth_px 0: the frame itself, bit for bit.
+    ClipFillOptions off = lossy;
+    off.smooth_px = 0.0;
+    const PlanarBuffer same = lossy_denoised(sdr, off).buffer();
+    for (std::size_t i = 0; i < s.span().size(); ++i) EXPECT_EQ(same.span()[i], s.span()[i]);
+}
+
+// 1.5 (3 Dec 2026, 09V's specks, reports/specks_09v_bisect_fix.md): a lossy source's smoothing near white may darken
+// a noise peak, but not so as to leave a near-white a lowest channel its own codes do not have. Taken per channel it
+// pulled clipped green and blue down to their neighbours while red, under the clip zone, stayed: (249, 254, 253) came
+// out green lowest, purple. Judged as the master lights it under BT.1886 (code^2.4 x 2^gain): on this fill's own
+// steep baseline nothing reorders, which is how it went unseen.
+TEST(ClipFillLossy, TheSmoothingsDarkeningDoesNotTurnANearWhitePurple) {
+    const int h = 48, w = 48;
+    PlanarBuffer s(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {   // a JPEG's few codes of noise on a near-white, red a little under green and blue
+            s.at(0, y, x) = float(244 + (x * 7 + y * 3) % 9) / 255.0f;
+            s.at(1, y, x) = float(253 + (x + 2 * y) % 3) / 255.0f;
+            s.at(2, y, x) = float(253 + (2 * x + y) % 3) / 255.0f;
+        }
+    const SdrImage sdr(s);
+    const ClipFill f = reconstruct_clipped(sdr, kEv, lossy_source_clip_options({}));
+    ASSERT_FALSE(f.gain_log2.empty());
+    float worst = 2.0f;
+    for (std::size_t i = 0; i < s.plane_size(); ++i) {
+        const float r = std::pow(s.plane(0)[i], 2.4f) * std::exp2(f.gain_log2.plane(0)[i]);
+        const float g = std::pow(s.plane(1)[i], 2.4f) * std::exp2(f.gain_log2.plane(1)[i]);
+        worst = std::min(worst, g / r);
+    }
+    EXPECT_GE(worst, 0.97f);   // a speck's own test (G 3 % under R); per channel: 0.896, now 0.984
+}
+
+// 1.5 (3 Dec 2026, configs/experiments/clipfill_composite_gain_1_5.json): the clip fill hands composite() its gain,
+// applied on composite's own baseline, so it is the same on every Source. As a residual against the fill's own
+// baseline, an even darkening of a near-white (249, 254, 253) landed unevenly on BT.1886 and the shoulder (red, at a
+// lower code, got less) and green came out lowest: 09V's remaining purple specks.
+TEST(ClipFill, NearClipBlurPreservesClampedEdgesOnNarrowImages) {
+    ClipFillOptions opt;
+    opt.detail_gain = 2;
+    opt.detail_floor_stops = 0;
+    opt.detail_sigma_px = 2;
+    // Radius six exceeds both narrow dimensions. Every pixel has unit weight.
+    for (int h : {1, 3, 9}) for (int w : {1, 5, 17}) {
+        SdrImage image(h, w);
+        std::vector<float> lum;
+        for (int i = 0; i < h * w; ++i) {
+            const float v = 0.95f + 0.005f * float(i % 10);
+            for (int c = 0; c < 3; ++c) image.buffer().plane(c)[i] = v;
+            lum.push_back(2.4f * std::log2(0.2126f * v + 0.7152f * v + 0.0722f * v));
+        }
+        const auto gain = near_clip_detail(image, opt);
+        double norm = 0;
+        float kernel[13];
+        for (int k = -6; k <= 6; ++k) norm += kernel[k + 6] = float(std::exp(-k * k / 8.0));
+        for (auto& v : kernel) v = float(v / norm);
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+            double low = 0;
+            for (int j = -6; j <= 6; ++j) {
+                double row = 0;
+                for (int i = -6; i <= 6; ++i)
+                    row += double(kernel[i + 6]) * lum[std::clamp(y + j, 0, h - 1) * w + std::clamp(x + i, 0, w - 1)];
+                low += double(kernel[j + 6]) * float(row);
+            }
+            EXPECT_FLOAT_EQ(gain.plane(0)[y * w + x], lum[y * w + x] - float(low));
+        }
+    }
+}
+
+TEST(ClipFill, TheFillsGainIsTheSameOnEverySource) {
+    const int h = 8, w = 8;
+    PlanarBuffer s(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            s.at(0, y, x) = 249.0f / 255.0f;
+            s.at(1, y, x) = 254.0f / 255.0f;
+            s.at(2, y, x) = 253.0f / 255.0f;
+        }
+    const SdrImage sdr(s);
+    Fields none = analytic_fields(h, w);
+    for (float& v : none.highlight.span()) v = 1.0f;   // the clip fill marks what it touched
+    Fields dark = none;
+    dark.gain = PlanarBuffer(3, h, w);
+    for (float& v : dark.gain.span()) v = -0.2f;       // an even darkening, as the lossy smoothing gives one
+    for (const SourceCurve source : {SourceCurve::Unknown, SourceCurve::Bt1886, SourceCurve::Bt1886Shoulder}) {
+        CompositeParams p;
+        p.source = source;
+        p.own_codes = source != SourceCurve::Unknown;
+        const PlanarBuffer before = composite(sdr, none, FrameScalars{}, kAnalyticConstants, p).buffer();
+        const PlanarBuffer after = composite(sdr, dark, FrameScalars{}, kAnalyticConstants, p).buffer();
+        for (std::size_t i = 0; i < s.plane_size(); ++i) {
+            const float kr = after.plane(0)[i] / before.plane(0)[i];
+            const float kg = after.plane(1)[i] / before.plane(1)[i];
+            const float kb = after.plane(2)[i] / before.plane(2)[i];
+            EXPECT_LT(kr, 1.0f);
+            EXPECT_NEAR(kg, kr, 1e-5f) << int(source);   // one factor for the three channels
+            EXPECT_NEAR(kb, kr, 1e-5f) << int(source);
+            EXPECT_GT(after.plane(1)[i], after.plane(0)[i]) << int(source);   // green stays over red: not purple
+        }
+    }
+}
+
+
+// 1.5 (5 Dec 2026, row 24, configs/experiments/row24_partial_lift_shared_1_5.json): 09V frame 90 around one of the
+// specks left after 3 Dec (row 4, col 4: 253/253/255, a near-white just under a clipped edge). The smoothing lifted its
+// red 0.64 stop and its green not at all: purple. Partly clipped, its own codes carry its colour, so a lift that would
+// change its lowest channel is shared. Fully clipped pixels (254 and up in every channel) keep per-channel lifts.
+// The rule failed its gate on water's flicker (+0.013 stop against +0.01) and is off in 1.5; this test keeps it working.
+TEST(ClipFillLossy, ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple) {
+    static const unsigned char kPatch[3][9][9] = {
+        {{40, 41, 40, 40, 41, 41, 42, 45, 44}, {63, 63, 59, 59, 58, 59, 56, 59, 54}, {118, 112, 104, 102, 101, 101, 105, 104, 93},
+         {225, 218, 208, 202, 201, 204, 216, 216, 196}, {255, 255, 254, 254, 253, 253, 253, 255, 255},
+         {254, 253, 253, 253, 254, 254, 253, 252, 252}, {251, 251, 251, 251, 252, 252, 250, 250, 249},
+         {252, 251, 251, 252, 250, 250, 249, 247, 249}, {249, 249, 249, 249, 250, 250, 247, 247, 249}},
+        {{83, 84, 87, 87, 88, 88, 89, 91, 91}, {87, 87, 87, 87, 87, 88, 87, 89, 88}, {129, 123, 117, 115, 115, 115, 123, 122, 111},
+         {226, 219, 212, 207, 207, 210, 222, 222, 205}, {254, 253, 254, 254, 253, 253, 253, 255, 255},
+         {254, 253, 253, 253, 254, 254, 253, 252, 252}, {253, 253, 253, 253, 254, 254, 252, 252, 251},
+         {254, 253, 253, 254, 255, 255, 254, 253, 254}, {254, 254, 254, 254, 255, 255, 253, 253, 254}},
+        {{108, 109, 110, 110, 111, 111, 112, 115, 115}, {108, 108, 109, 109, 112, 113, 109, 111, 112},
+         {144, 138, 137, 134, 134, 134, 141, 140, 130}, {236, 229, 223, 217, 217, 221, 232, 232, 217},
+         {255, 255, 255, 255, 255, 255, 255, 255, 255}, {254, 253, 255, 255, 255, 255, 253, 252, 252},
+         {253, 253, 253, 253, 254, 254, 252, 252, 251}, {254, 253, 255, 255, 255, 255, 253, 252, 253},
+         {255, 255, 255, 255, 255, 255, 252, 252, 253}}};
+    const int h = 9, w = 9;
+    PlanarBuffer s(3, h, w);
+    for (int c = 0; c < 3; ++c)
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) s.at(c, y, x) = kPatch[c][y][x] / 255.0f;
+    const SdrImage sdr(s);
+    // Green over the lower of red and blue, as the master lights it: under 0.97 is a speck.
+    auto green_ratio = [&](const ClipFill& f, int y, int x) {
+        float v[3];
+        for (int c = 0; c < 3; ++c) v[c] = std::pow(s.at(c, y, x), 2.4f) * std::exp2(f.gain_log2.plane(c)[std::size_t(y) * w + x]);
+        return v[1] / std::min(v[0], v[2]);
+    };
+    ClipFillOptions before = lossy_source_clip_options({});
+    before.partial_lift_shared = false;   // 3 Dec's fill (7 Dec 2026: the shared lift is now on by default, row 24b)
+    const ClipFill old_fill = reconstruct_clipped(sdr, kEv, before);
+    ASSERT_FALSE(old_fill.gain_log2.empty());
+    EXPECT_LT(green_ratio(old_fill, 4, 4), 0.97f);   // 3 Dec's fill: the speck
+    ClipFillOptions after = lossy_source_clip_options({});   // the 1.5 default since 7 Dec 2026 (row 24b passed)
+    EXPECT_TRUE(after.partial_lift_shared);
+    EXPECT_DOUBLE_EQ(after.partial_lift_soft_stops, 0.05);
+    const ClipFill f = reconstruct_clipped(sdr, kEv, after);
+    ASSERT_FALSE(f.gain_log2.empty());
+    for (int y = 3; y < h; ++y)
+        for (int x = 1; x < w - 1; ++x) {
+            const int lo = std::min({kPatch[0][y][x], kPatch[1][y][x], kPatch[2][y][x]});
+            if (lo < 249 || lo > 253) continue;   // near-whites the fill classes partly clipped
+            EXPECT_GE(green_ratio(f, y, x), 0.97f) << y << "," << x;
+        }
+    // 6 Dec 2026 (row 24b): the 5 Dec rule, all or nothing (partial_lift_soft_stops 0), clears the speck too; the soft
+    // share (the default 0.05) gives the same answer wherever the reorder is plain, and never a gain outside the two.
+    ClipFillOptions hard = after;
+    hard.partial_lift_soft_stops = 0.0;
+    const ClipFill fh = reconstruct_clipped(sdr, kEv, hard);
+    ASSERT_FALSE(fh.gain_log2.empty());
+    EXPECT_GE(green_ratio(fh, 4, 4), 0.97f);
+    for (int c = 0; c < 3; ++c)
+        for (std::size_t i = 0; i < std::size_t(h * w); ++i) {
+            const float a0 = old_fill.gain_log2.plane(c)[i], a1 = fh.gain_log2.plane(c)[i], s0 = f.gain_log2.plane(c)[i];
+            EXPECT_GE(s0, std::min(a0, a1) - 1e-5f) << c << "," << i;
+            EXPECT_LE(s0, std::max(a0, a1) + 1e-5f) << c << "," << i;
+        }
 }

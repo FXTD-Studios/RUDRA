@@ -393,7 +393,7 @@
     "-qscale:v",
     "5",
     "-pix_fmt",
-    "yuv444p12le",
+    "yuv444p10le",
     "-color_primaries",
     "bt2020",
     "-colorspace",
@@ -427,9 +427,9 @@
      "color_space": "bt2020nc"
     },
     "tags_verified": true,
-    "note": "12-bit ProRes 4444, Rec.2020 PQ. The finishing format."
+    "note": "ProRes 4444, 10-bit input, Rec.2020 PQ."
    },
-   "report_json": "{\n  \"file\": \"OUTPUT.mov\",\n  \"frames\": 3,\n  \"target\": \"prores4444\",\n  \"fps\": 23.976,\n  \"peak_nits\": 1000.0,\n  \"maxcll\": 1000,\n  \"maxfall\": 899,\n  \"colour_tags\": {\n    \"color_primaries\": \"unknown\",\n    \"color_transfer\": \"unknown\",\n    \"color_space\": \"bt2020nc\"\n  },\n  \"prores_frame_tags\": {\n    \"color_primaries\": \"bt2020\",\n    \"color_transfer\": \"smpte2084\",\n    \"color_space\": \"bt2020nc\"\n  },\n  \"tags_verified\": true,\n  \"note\": \"12-bit ProRes 4444, Rec.2020 PQ. The finishing format.\"\n}",
+   "report_json": "{\n  \"file\": \"OUTPUT.mov\",\n  \"frames\": 3,\n  \"target\": \"prores4444\",\n  \"fps\": 23.976,\n  \"peak_nits\": 1000.0,\n  \"maxcll\": 1000,\n  \"maxfall\": 899,\n  \"colour_tags\": {\n    \"color_primaries\": \"unknown\",\n    \"color_transfer\": \"unknown\",\n    \"color_space\": \"bt2020nc\"\n  },\n  \"prores_frame_tags\": {\n    \"color_primaries\": \"bt2020\",\n    \"color_transfer\": \"smpte2084\",\n    \"color_space\": \"bt2020nc\"\n  },\n  \"tags_verified\": true,\n  \"note\": \"ProRes 4444, 10-bit input, Rec.2020 PQ.\"\n}",
    "container_colr": {
     "subtype": "nclc",
     "color_primaries": "unspecified",

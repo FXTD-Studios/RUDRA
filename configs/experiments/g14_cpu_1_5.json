@@ -1,0 +1,6 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Synthetic and development inputs only. No frozen scoring or threshold changes.",
+ "change": "CPU scope engine only. Support normalized PQ and HLG RGB waveform and parade using the actual delivery codes. Expose HLG inverse display path and online MaxCLL/MaxFALL from accepted report frames. No existing UI or plotting behavior changes.",
+ "pass": "Existing log scope and seven QA references unchanged. PQ and HLG patch columns and individual RGB medians within one 10-bit code of input. Decode known neutral/coloured HLG patches to within 1% of target on CPU at 1000 nits. Running values agree with completed report after each frame, missing before frames, ignore invalid size, distinguish black. Probe/GPU verification separate."
+}

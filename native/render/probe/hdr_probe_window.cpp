@@ -62,7 +62,7 @@ QString format_name(QRhiSwapChain::Format f) {
 // What Windows itself says about the output under the window, straight from
 // DXGI: the colour space is G2084/P2020 only when "Use HDR" is on for it.
 // Independent of Qt, so a FAIL can be told apart from a probe bug.
-QJsonObject dxgi_output_for(const QRect& screen_geometry) {
+QJsonObject dxgi_output_for(HMONITOR monitor) {
     QJsonObject out;
     IDXGIFactory1* factory = nullptr;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return out;
@@ -74,9 +74,7 @@ QJsonObject dxgi_output_for(const QRect& screen_geometry) {
             if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6)))) {
                 DXGI_OUTPUT_DESC1 d{};
                 if (SUCCEEDED(output6->GetDesc1(&d))) {
-                    const RECT r = d.DesktopCoordinates;
-                    const QRect g(r.left, r.top, r.right - r.left, r.bottom - r.top);
-                    if (out.isEmpty() || g.intersects(screen_geometry)) {
+                    if (monitor && d.Monitor == monitor) {
                         const bool hdr = d.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
                         out = QJsonObject{};
                         out["device"] = QString::fromWCharArray(d.DeviceName);
@@ -151,7 +149,8 @@ HdrProbeWindow::HdrProbeWindow(const Options& opt) : opt_(opt) {
 #ifdef __APPLE__
     if (opt.api == Api::OpenGL) setFormat(rhi_gl_format());
 #endif
-    setTitle(QStringLiteral("RUDRA HDR probe (Gate B)"));
+    setTitle(opt_.squares ? QStringLiteral("RUDRA HDR | 100/203     400/600     600/1000     1000/2000 nits | Esc to close")
+                          : QStringLiteral("RUDRA HDR probe (Gate B)"));
     resize(1280, 720);
 }
 
@@ -292,9 +291,8 @@ bool HdrProbeWindow::init() {
         report_["screen"] = sc->name();
         report_["screen_model"] = sc->model();
 #ifdef Q_OS_WIN
-        const qreal dpr = sc->devicePixelRatio();
-        const QRect native_geometry(sc->geometry().topLeft() * dpr, sc->geometry().size() * dpr);
-        report_["windows_output"] = dxgi_output_for(native_geometry);
+        report_["windows_output"] = dxgi_output_for(
+            MonitorFromWindow(reinterpret_cast<HWND>(winId()), MONITOR_DEFAULTTONULL));
 #endif
     }
     return true;
@@ -423,7 +421,7 @@ void HdrProbeWindow::render() {
     QRhiCommandBuffer* cb = sc_->currentFrameCommandBuffer();
     QRhiResourceUpdateBatch* u = rhi_->nextResourceUpdateBatch();
     const QMatrix4x4 corr = rhi_->clipSpaceCorrMatrix();
-    const float encode[4] = {scale_, mode_, peak_nits_, 0.0f};
+    const float encode[4] = {scale_, mode_, peak_nits_, opt_.squares ? 1.0f : 0.0f};
     u->updateDynamicBuffer(ubuf_.get(), 0, 64, corr.constData());
     u->updateDynamicBuffer(ubuf_.get(), 64, 16, encode);
 
@@ -488,8 +486,13 @@ void HdrProbeWindow::finish_report(const QRhiReadbackResult& rb) {
 
     QJsonArray patches;
     double at_white = 0.0, at_1000 = 0.0;
-    for (int i = 0; i < 6; ++i) {
-        const double nits = read((i + 0.5) / 6.0, 0.62 * 0.525);
+    constexpr int square_indices[] = {0, 1, 2, 3, 3, 4, 4, 5};
+    if (opt_.squares) report_["pattern"] = "squares";
+    for (int sample = 0; sample < (opt_.squares ? 8 : 6); ++sample) {
+        const int i = opt_.squares ? square_indices[sample] : sample;
+        const double nits = opt_.squares
+            ? read((sample / 2 + (sample % 2 ? 0.5 : 0.34)) / 4.0, 0.5)
+            : read((i + 0.5) / 6.0, 0.62 * 0.525);
         QJsonObject pch;
         pch["target_nits"] = kPatches[i];
         pch["swapchain_nits"] = std::round(nits * 10.0) / 10.0;
@@ -502,9 +505,11 @@ void HdrProbeWindow::finish_report(const QRhiReadbackResult& rb) {
     report_["patches"] = patches;
     // The swapchain carries the 1 000-nit patch at least a stop above SDR
     // white. Necessary, not sufficient: the glass is checked by eye or meter.
-    const bool pass = at_1000 > 2.0 * at_white && format_ != QRhiSwapChain::SDR;
+    const auto output = report_.value("windows_output").toObject();
+    const bool desktop_sdr = output.value("color_space").toString() == "G22_P709 (HDR off)";
+    const bool pass = !desktop_sdr && at_1000 > 2.0 * at_white && format_ != QRhiSwapChain::SDR;
     report_["verdict"] = pass ? "PASS" : "FAIL";
-    report_["verdict_note"] = pass
+    report_["verdict_note"] = desktop_sdr ? "Windows HDR is off on the selected display" : pass
         ? "swapchain carries the 1000-nit patch above SDR white; confirm on the glass"
         : "the 1000-nit patch does not reach the swapchain above SDR white";
 

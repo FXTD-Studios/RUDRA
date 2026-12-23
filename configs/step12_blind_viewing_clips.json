@@ -1,0 +1,36 @@
+{
+  "name": "step12_blind_viewing_clips",
+  "for": "configs/experiments/step12_blind_viewing_1_5.json",
+  "registered": "2026-12-04",
+  "cut_rule": "each motion clip is shown as 96 frames (4 s at 24 fps): the 96-frame window at the middle of the shot (start = floor((frames - 96) / 2)); a shot of 96 frames or fewer is shown whole. The same frames for both sides",
+  "part_A_check_shots": {
+    "role": "reported, not gated: these shots were used while developing and gating 1.5, so they are not independent of it",
+    "clips": [
+      {"id": "01V", "file": "D:\\video\\01V.mp4", "sha256": "7c6bb97ac5d439183c343a64fa82273b2ec8c191dfc417303f370e7f34abaa29", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "02V", "file": "D:\\video\\02V.mp4", "sha256": "6f6753c3767575e0f4b73cfc8d41e5714fb03362dfd887ce67459e85e19e0503", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "03V", "file": "D:\\video\\03V.mp4", "sha256": "3913e296326a13c0ea654583155ce901aa502f37eb08abb71fe8c686eb5d20e2", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "04V", "file": "D:\\video\\04V.mp4", "sha256": "4bc6435dbe48891e913a179efd5452500b202d61325ca85a336ee9fc59d59256", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "07V", "file": "D:\\video\\07V.mp4", "sha256": "ea56410204b186f1a189816fd693d459e434ef03d7bcd9be1963b7adc1d1e01f", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "09V", "file": "D:\\video\\09V.mp4", "sha256": "1d09f11a42987acd8a39ef5307b6309d4fc058ff24d326bea0e2daae206668b7", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "Porch", "file": "D:\\video\\Porch.mp4", "sha256": "b129bb778fe00e5e128ec0da1fa6c21278cb99ca5537be6772ced61c87c382d0", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "fire", "file": "D:\\video\\fire.mp4", "sha256": "4b307c3bb320a8c1fc73e676dfc85e317999ae5ad00e05d86696f9731e328f96", "format": "HEVC 1920x1080 10-bit, 24 fps, 97 frames", "window": [0, 95]},
+      {"id": "testwindow", "file": "D:\\video\\testwindow.mp4", "sha256": "4866d86c8283f5830be8e1fba839ad98be2cffc9f63bb95670c3d6bf62b16cbe", "format": "HEVC 1920x1080 10-bit, 24 fps, 145 frames", "window": [24, 119]},
+      {"id": "water", "file": "D:\\video\\water.mp4", "sha256": "3d9a7e03d41a6da357ca4828911c6ff39d7af27d8c92d07c134bc2d7706789ab", "format": "H.264 2560x1440 8-bit, 24 fps, 124 frames", "window": [14, 109]},
+      {"id": "v02_04", "file": "D:\\v02\\04.mp4", "sha256": "filled in by the kit before the first render (the folder is not connected to Claude)", "format": "filled in by the kit", "window": "by the cut rule"}
+    ]
+  },
+  "part_B_fresh_shots": {
+    "role": "GATED: the study's result rests on these",
+    "count": "12",
+    "rule": "SDR movies (Rec.709, BT.1886, 8 or 10 bit, at least 1920x1080, at least 4 s) that no RUDRA development, training, tuning, gate or check has ever read; each with clipped highlights in the shown window (at least 0.5 % of pixels at luma code 250 or more on the window's middle frame, the codes as the app reads them); allowed to be shown to viewers and in the paper (FXTD's own footage, or clips under a licence that allows it, recorded per clip). At least 4 daylight exteriors and at least 4 interiors or night scenes with practical lights",
+    "how_chosen": "Ahmed collects candidates; the kit checks the rule on each and takes them in the order they were added until there are 12; the list, each file's sha256, its licence and the reason any candidate was refused are written here before any of them is rendered. No clip is swapped after its render has been seen",
+    "clips": []
+  },
+  "part_C_meridian_stills": {
+    "role": "reported, not gated: an anchor against a colorist's HDR grade",
+    "source": "configs/compare_set_step10.json, kind meridian (Netflix Open Content, CC BY 4.0, credited as in NOTICE)",
+    "rule": "the 8 frames with the largest share of SDR pixels at code 250 or more, at most one frame per shot; shown as held stills for 6 s; conditions rudra, sdr and anchor_hdr_grade (three pairs per frame)",
+    "note": "these SDR frames were made from the HDR grade with BT.2390 (the corpus's own SDR), not graded as SDR by a colorist; say so wherever part C is reported",
+    "clips": "filled in by the kit from the rule before any render"
+  }
+}

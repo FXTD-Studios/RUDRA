@@ -1,0 +1,1 @@
+{"scope":"H35 offline, same H34 panel and decisions. Correct the rounded peak eligibility exclusion using the existing PQ quantized peak bound. Keep 1000 nits before requantization. Compare strict H34 with and without rounded peak eligibility at identical thresholds. Check both motion populations, support and protected low pixels."}

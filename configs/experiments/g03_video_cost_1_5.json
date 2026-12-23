@@ -1,0 +1,8 @@
+{
+ "registered": "2026-12-15",
+ "scope": "Offline video development comparison only. Reuse eight registered G03 video PNG spools and four matching lossless masters. No new frozen scores, no adoption, no change to UI, settings, CLI or existing options.",
+ "arms": ["medium3", "medium2", "fast2"],
+ "method": "x265 medium base QP3, medium QP2 and fast QP2, both psy controls disabled. Keep video signal chain, tags and audio-free fixture identical. Match raw feed SHA256, shipped and slow QP1 decoded SHA256 and support to earlier evidence. Preserve insufficient coverage. Record error and suppression relative to both shipped and QP1.",
+ "quality": "Same g03_video_route gate for every clip and format, primary and all measurable secondary p95 <=0.10 stop, minimum 1000, changing residual p95, suppression and three code RMSE no worse than shipped. Report regressions against QP1 explicitly. Select smallest total bytes among arms satisfying all eight and saving >=10% combined bytes vs QP1, no single output larger. No selection if none pass.",
+ "cost": "Confirm selected arm against slow QP1 with 3 paired replays per clip/format alternating AB BA AB and reversing start by clip/format index. Require each decoded hash and file size reproducible. Require >=10% reduction in sum of per-case median FFmpeg elapsed seconds vs QP1, no target format slower in aggregate. Cost comparison for short PNG replay only. New material and complete CLI tests needed before recommendation."
+}

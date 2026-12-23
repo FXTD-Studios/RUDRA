@@ -1,0 +1,6 @@
+{
+ "registered":"2026-12-15",
+ "scope":"Attribution diagnostic on White Studio pilot only. No renderer or filter change. Recorded AgX recipe with sRGB encoding vs shipped bt1886_shoulder. Use original SDR max RGB 1..63 on all nine frames. No exposure fit.",
+ "method":"Average signed changes in log2 Y (0.005 nit floor) between reference, clean float AgX via recorded recipe decoded sRGB, clean 8bit rounded decoded sRGB, stored PNG decoded sRGB, FFV1 decoded RGB48 decoded sRGB, same decoded codes raised to 2.4 and shipped PQ16 master. Intermediate SDR is a 203 nit proxy only. Report individual stage mean signed and absolute shifts. Require same 1064585 samples, original shipped MAE within 0.00001 and sum of signed shifts closes within 1e-6. Compare regenerated clean to stored codes as alignment sanity check (zero shift lower mean absolute difference than all four one-pixel offsets over full interior).",
+ "decision":"Test whether the sRGB to 2.4 interpretation proxy alone accounts for a majority of the mean signed darkening (same sign and >50% magnitude), otherwise reject. No causal or product claim without matched rerenders."
+}

@@ -1,0 +1,7 @@
+{
+  "stage":"V07",
+  "date":"2026-12-17",
+  "scope":"Development only. V04 is the calibration reel. Evaluate once on 20 disjoint train-partition camera shots from the same production, ten per sequence, sorted first eligible, lengths 10,15,12,17,14 repeated. Do not tune on these results. Exclude validation directories and frozen material.",
+  "method":"Compare shipped 0.15 with existing native conform --threshold 0.04. Choose 0.04 as rounded geometric midpoint of V04 highest within-shot and lowest join. Require identical native and Python ranges. Also check offline local contrast using the same thumbnail differences. Accept a transition at or above 0.04 and at least twice the median of up to three neighbouring transitions either side, excluding the candidate. Reject single-frame flash pairs returning to within 0.04 across two steps.",
+  "decision":"Report every missed and extra edit by frame and reject incomplete recovery. Test continuous pan, flash and fade separately. No automatic production reset, app or default changes."
+}

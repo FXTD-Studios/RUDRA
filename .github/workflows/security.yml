@@ -29,15 +29,16 @@ jobs:
       - name: Install pip-audit
         run: python -m pip install --upgrade pip pip-audit
       - name: The AI fill's fixed versions
-        run: pip-audit --requirement scripts/genfill_constraints.txt --disable-pip --no-deps --progress-spinner off --ignore-vuln PYSEC-2026-3804   # accelerate <= 1.14.0, no fix yet: path traversal via a sharded checkpoint index; the AI fill loads only its own base and checksummed LoRA. Remove when fixed.
+        run: python tools/audit_release.py --requirement scripts/genfill_constraints.txt --disable-pip --no-deps
       - name: The project's own dependencies, as they resolve today
         run: |
           # torch alone from the CPU index: with --index-url its own requirements (setuptools, jinja2,
           # filelock, fsspec, ...) would come from that index's old mirrored copies, which pip-audit
           # flags. --no-deps leaves them to the next line, which takes them from PyPI as they are today.
-          pip install torch --no-deps --index-url https://download.pytorch.org/whl/cpu
+          pip install "torch<2.16" --no-deps --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[genfill,test]"
-          pip-audit --local --skip-editable --progress-spinner off --ignore-vuln PYSEC-2026-3804   # as above
+          python -m pytest -q tests/test_pillow_isolation.py
+          python tools/audit_release.py --local
 
   codeql:
     name: CodeQL (Python)

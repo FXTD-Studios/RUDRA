@@ -518,7 +518,7 @@ PlanarBuffer apply_user_band(const PlanarBuffer& prediction, const PlanarBuffer&
 
 Result<FrameResult> run_frame(const PlanarBuffer& source, const AcesView& view, const G1Fn& g1, bool smoothing,
                               bool constrain, bool forbid_new_negative_y, const UserBand& band, const CleanShadows& clean,
-                              const LockSettings& lock) {
+                              const LockSettings& lock, PlanarBuffer* uncapped_inverse) {
     if (lock.on && !(lock.strength > 0.0 && lock.strength <= 1.0))
         return make_error(ErrorCode::InvalidArgument, "The lock's strength must be above 0 and at most 1.");
     if (lock.on && !lock.valid())
@@ -548,6 +548,8 @@ Result<FrameResult> run_frame(const PlanarBuffer& source, const AcesView& view, 
     // stop there, hue kept.
     const float ceiling = inverse_white_luma(view);
     PlanarBuffer baseline = view_inverse(view, source);
+    // The preview compares against the original inverse, before highlight limiting.
+    if (uncapped_inverse) *uncapped_inverse = baseline;
     cap_luminance(baseline, ceiling);
     out.ms.inverse = lap();
     auto net = g1(source, baseline);

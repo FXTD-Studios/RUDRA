@@ -1,0 +1,9 @@
+{
+  "registered": "2026-12-19",
+  "scope": "Development diagnosis only. No fitting, changes to rendering or defaults, frozen test or reserved comparison footage.",
+  "manifest_sha256": "61f0b53906273d326be381cc2813bb225bbc28dc0a9cd0c67b88ec638800bbe2",
+  "cli_sha256": "3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+  "selection": "First 32 of 416 distinct mix2 train scene IDs ordered by SHA256 of UTF8 scene ID. Reject overlap with other splits. H14 original EXRs, identical projection, nine frames, both neutral ACES looks, native analytic output, >=50 primary centre pixels. Save inputs before evaluation.",
+  "comparison": "Shipped, H47 ratio and H48 near unchanged. Score H9 per look, report all missing and failed checks, and separately require measured clipped p95 <=0.10 and <= shipped +0.01. No pooled decision.",
+  "diagnostic": "On measured clipped still-mask pairs use HDR change >0.10 stop in magnitude as moving, else stable. Split by decoded Rec.709 luma range >=4 RGB8 codes in a replicated 3x3 neighbourhood at either endpoint. Within each group report errors, direction agreement, and crossings above shipped clipped p95 +0.01 from H47 to H48. Break out changed pairs using signed step difference >1e-6 stops. Reconcile pair counts and signed-step errors with H34. A spatial cue alone is insufficient if new above-limit stable pairs persist on edges or moving errors there increase. Describe evidence only."
+}

@@ -16,8 +16,15 @@
 #include <vector>
 
 #include "rudra/video/queue_runner.hpp"
+#include "rudra/media/video_probe.hpp"
+
+class QWidget;
 
 namespace rudra::app {
+
+// Offer only missing SDR tags. Explicit HDR, unsupported values and ambiguous
+// formats still go through the normal refusal path.
+bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input);
 
 struct QueueEntry {
     std::filesystem::path queue;
@@ -32,6 +39,9 @@ struct QueueJobState {
     std::string error;
 };
 QueueJobState read_queue_state(const std::filesystem::path& queue);
+// 1.5 (PLAN_1_4_BATCH step 1): an export that runs the model (its checkpoint is a package's
+// manifest.json) is GPU work; one on the analytic grade alone is CPU work.
+bool export_queue_uses_model(const std::filesystem::path& queue);
 
 class VideoQueues {
 public:
@@ -39,6 +49,9 @@ public:
     // Adds (or re-adds) a queue and runs it after any already waiting.
     void run(const QueueEntry& entry, const VideoQueueOptions& options, bool retry_failed = false);
     void stop();                                   // the running one, as Ctrl+C stops it
+    // Atomically stop this job or remove it before it starts. True if no worker will write its state.
+    bool cancel(const std::filesystem::path& queue);
+    bool active(const std::filesystem::path& queue) const;
     bool running() const { return running_; }
     std::optional<std::filesystem::path> current() const;
     bool waiting(const std::filesystem::path& queue) const;
@@ -47,6 +60,11 @@ public:
     void set_entries(std::vector<QueueEntry> e);        // restored from settings
     // Called on the worker thread when a queue ends (its result).
     std::function<void(const std::filesystem::path&, const Result<int>&)> finished;
+    // 1.5 (PLAN_1_4_BATCH step 1), the two lanes: while the batch's GPU lane has a shot in hand (the
+    // window sets this), an export that runs the model waits before it starts; analytic-only
+    // exports (CPU) go on beside it. Never two GPU jobs at once.
+    std::atomic<bool> gpu_lane_busy{false};
+    bool held() const { return held_; }            // an export waiting for the GPU lane
 
 private:
     void pump();
@@ -59,7 +77,7 @@ private:
     std::vector<QueueEntry> entries_;
     std::deque<Pending> pending_;
     std::optional<std::filesystem::path> current_;
-    std::atomic<bool> running_{false}, cancel_{false};
+    std::atomic<bool> running_{false}, cancel_{false}, held_{false};
     std::thread worker_;
 };
 
@@ -72,6 +90,7 @@ private:
 Result<std::filesystem::path> write_export_queue(const std::filesystem::path& movie, const std::filesystem::path& output,
                                                  const std::filesystem::path& package_manifest, const std::string& format,
                                                  const std::filesystem::path& grade = {},
-                                                 std::optional<double> temporal_smoothing = {});
+                                                 std::optional<double> temporal_smoothing = {},
+                                                 const VideoArgs& input = {});
 
 }  // namespace rudra::app

@@ -13,7 +13,8 @@ def test_appended_last_and_not_the_default():
     assert baseline_curve_index("bt1886_shadows") == 7
     assert DEFAULT_BASELINE == "bt1886"
     assert baseline_curve_index("bt1886_shoulder") == 8   # 1.3.1: appended after it, indices kept
-    assert knots_table().shape == (9, 256)
+    assert BASELINE_CURVES[7:] == ("bt1886_shadows", "bt1886_shoulder", "reinhard", "aces2_sdr")   # 1.5: two more, appended
+    assert knots_table().shape == (len(BASELINE_CURVES), 256)
 
 
 def test_bt1886_from_code_40_and_lifted_below():

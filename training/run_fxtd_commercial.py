@@ -16,13 +16,14 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 SOURCE = Path('G:/datasets/corpora/rudra_commercial_review_20261018_v1/primary_fxtd_pipeline.jsonl')
 SOURCE_HASH = 'e1871a61c180af34e96f74c993e9648ff78a32e3d8c7af352359854e6888aa74'
-SPLITS = {'seta1':'train', 'lab':'train', 'setc':'val', 'setd':'test'}
-ROOTS = {
-    'seta1': Path(r'<FXTD archive>\SetA\SetA1\SetA1_Song\(Footage)\Song\FOOTAGE'),
-    'lab': Path(r'<FXTD archive>\SetA\SetA2_Scene\Project 4 folder\(Footage)\Footage'),
-    'setc': Path(r'<FXTD archive>\SETC\RAW'),
-    'setd': Path(r'<FXTD archive>\SetD'),
-}
+from rudra.fxtd_names import local_path as _local_path, with_aliases as _with_aliases  # FXTD datasets
+SPLITS = _with_aliases({'seta1':'train', 'lab':'train', 'setc':'val', 'setd':'test'})
+ROOTS = {k: Path(_local_path(k, v)) for k, v in {
+    'seta1': r'<FXTD archive>\SetA\SetA1\SetA1_Song\(Footage)\Song\FOOTAGE',
+    'lab': r'<FXTD archive>\SetA\SetA2_Scene\Project 4 folder\(Footage)\Footage',
+    'setc': r'<FXTD archive>\SETC\RAW',
+    'setd': r'<FXTD archive>\SetD',
+}.items()}
 
 def dump(path, value):
     tmp = path.with_suffix(path.suffix + '.tmp')

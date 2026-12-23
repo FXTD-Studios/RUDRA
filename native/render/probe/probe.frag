@@ -20,6 +20,16 @@ const float kRampHi = 13.287712;       // log2(10000)
 float rampX(float nits) { return (log2(nits) - kRampLo) / (kRampHi - kRampLo); }
 
 float nitsAt(vec2 uv) {
+    if (encode.w > 0.5) {
+        // Four frames with a brighter inset. Avoid a large bright ramp
+        // competing with the small steps at the top of the range.
+        float cell = uv.x * 4.0;
+        int i = clamp(int(floor(cell)), 0, 3);
+        float d = max(abs(fract(cell) - 0.5), abs(uv.y - 0.5) * 2.25);
+        if (d > 0.22) return kSurround;
+        int base = i == 0 ? 0 : i + 1;
+        return kPatch[base + (d <= 0.10 ? 1 : 0)];
+    }
     if (uv.y < 0.62) {
         float cell = uv.x * 6.0;
         int i = clamp(int(floor(cell)), 0, 5);

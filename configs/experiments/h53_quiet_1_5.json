@@ -1,0 +1,17 @@
+{
+  "registered": "2026-12-19",
+  "scope": "Offline development only. No frozen, reserved or test material. Keep production, grading and default behaviour unchanged.",
+  "manifest_sha256": "61f0b53906273d326be381cc2813bb225bbc28dc0a9cd0c67b88ec638800bbe2",
+  "cli_sha256": "3cf20344da9d15e626f78ba29b5cfc879b798fe8012ab76224182842dc2af49b",
+  "prior": {
+    "h52_adaptive/h18": "9f00a6ea2fccc5a63bff78a829a531dbc169b0455e0e1094c1fe3456eab7100f",
+    "h52_adaptive/h49": "b5a6b50123159606ec68903702c075221a4a932b5990517da67f52d16047d523",
+    "h52_adaptive/h50": "acdff6fe05fea3d4d3d4b6572994ee73c9bfd47b1b80e599f0b59fbbc56c1b95",
+    "h52_adaptive/h51": "e1f7e8ec4b509719a1142da9e86fee26c2142fca7e33dcffcc3461305e762c2a",
+    "h52_adaptive/fresh": "6b0c7986c5baf9a81103240372728cf5cca9b588913ad3099ce9e06abbf0f622"
+  },
+  "start": 128,
+  "selection": "All H52 panels plus train hash ranks 129-160. H14 paired nine-frame pans, both looks and support criteria. Repeat Shanghai Bund for 33 frames.",
+  "method": "Studio Kontrast diagnostic motivated a quiet-shot estimate using bright linked pixels with absolute decoded luma movement <=1 code. Require >=1000 pairs and shipped absolute log-luma change p90 <=1/32 stop. In quiet shots cap H41 increases and subsequent H50 increases at the original step magnitude plus 0.005 stop. Preserve reductions and H52 adaptive restoration. Reset at cuts. No HDR, original codes, QA mask, scene ID or look input. Compare H52 adaptive, H50 shot and shipped per panel and look. Retain Studio Kontrast and Shanghai Bund as explicit checks.",
+  "decision": "Keep H9 checks by panel and look. Require measured clipped p95 <=0.10 and <= shipped +0.01, including the five H48 regressions. Require no temporal regression. Report support gaps. Compare mean absolute error in signed steps on moving and stable clipped pairs against both shipped and H50 shot without pooling across looks or panels. Require no increase versus either. Count changes above 0.10 and large errors. No promotion without all picture and coverage requirements."
+}

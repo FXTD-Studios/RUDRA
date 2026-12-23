@@ -29,6 +29,7 @@ struct StillColour {
     std::string tag;                           // "icc", "cicp", "srgb", "chrm" or "" (untagged)
     std::string profile;                       // the ICC description, when there is one
     int orientation = 1;                       // EXIF 1..8, 1 = as stored
+    std::optional<int> cicp_transfer;          // H.273 transfer characteristics code, when present
     // One line for the log and the Source panel: what was found and what is done.
     std::string note() const;
 };

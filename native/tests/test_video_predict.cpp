@@ -214,6 +214,179 @@ TEST(VideoPredict, InsideClippedHighlightsTheHdrsOwnChangeDecides) {
     EXPECT_EQ(s.hold_pixels(luma, peak, linear, moved).plane(0)[8 * w + 8], 0.4f);
 }
 
+// 1.5 row 20 (configs/experiments/row20_bright_still_hold_1_5.json): with bright_still_hold, a pixel bright in either
+// frame whose largest code moved by at most 2 codes is held as a still pixel, even across the clip threshold, until its
+// HDR's own change reaches 0.25 EV (released fully at 0.50); one that moved more is held as before, here not at all.
+TEST(VideoPredict, AdaptiveChromaIsLimitedToStationaryClippedWhites) {
+    const int h = 8, w = 8;
+    const std::vector<double> luma(h*w, 0.9), peak(h*w, 1.0), light(h*w, 0.8);
+    PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer rgb(3, h, w, 1.0f);
+    rgb.at(1, 2, 2) = 0.5f;
+    const PlanarBuffer grey(3, h, w, 0.1f);
+    PlanarBuffer tinted = grey;
+    for (int j = 0; j < h*w; ++j) {
+        tinted.plane(0)[j] += 0.05f;
+        tinted.plane(1)[j] -= 0.05f * 0.2627f / 0.6780f;
+    }
+    ShadowSmoother sm(0.75, 0.15, true);
+    sm.update(thumb, 1.0);
+    sm.hold_pixels(luma, peak, light, grey, &rgb);
+    sm.update(thumb, 1.0);
+    const auto out = sm.hold_pixels(luma, peak, light, tinted, &rgb);
+    EXPECT_NEAR(out.at(0, 3, 3), 0.1125, 1e-5);
+    EXPECT_NEAR(out.at(0, 2, 2), 0.15, 1e-5);
+    for (auto& v : thumb.span()) v = 1.0f;
+    sm.update(thumb, 1.0);
+    EXPECT_FLOAT_EQ(sm.hold_pixels(luma, peak, light, tinted, &rgb).at(0, 3, 3), tinted.at(0, 3, 3));
+}
+
+TEST(VideoPredict, AdaptiveNearWhiteToleratesNoiseButReleasesOnMotion) {
+    constexpr int h = 8, w = 8;
+    const std::vector<double> luma(h*w, 0.98), peak(h*w, 252.0/255), light(h*w, 0.8);
+    const PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer rgb(3, h, w, 252.0f/255);
+    const PlanarBuffer a(3, h, w, 0.1f), b(3, h, w, 0.2f);
+    ShadowSmoother sm(0.75, 0.15, true);
+    rgb.at(1, 3, 5) = 0.6f;
+    sm.update(thumb, 1.0);
+    sm.hold_pixels(luma, peak, light, a, &rgb);
+    rgb.at(2, 3, 3) = 248.0f/255;
+    rgb.at(2, 3, 4) = 244.0f/255;
+    rgb.at(2, 3, 5) = 248.0f/255;
+    sm.update(thumb, 1.0);
+    const auto out = sm.hold_pixels(luma, peak, light, b, &rgb);
+    EXPECT_NEAR(out.at(0, 3, 3), 0.1 * std::exp2(0.06), 1e-6);
+    EXPECT_FLOAT_EQ(out.at(0, 3, 4), 0.2f);
+    EXPECT_GT(out.at(0, 3, 5), out.at(0, 3, 3));
+}
+
+TEST(VideoPredict, AdaptiveHoldReleasesCoherentWhiteFlashButKeepsIsolatedNoise) {
+    constexpr int h = 8, w = 8;
+    const PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    const PlanarBuffer a(3, h, w, 0.1f), b(3, h, w, 0.2f);
+    const std::vector<double> light(h*w, 0.8);
+    ShadowSmoother sm(0.75, 0.15, true);
+    auto step = [&](bool flash) {
+        PlanarBuffer rgb(3, h, w, 251.0f/255);
+        std::vector<double> codes(h*w, 251.0/255);
+        if (flash) {
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x) {
+                    if (x >= 4 && !(x == 6 && y == 6)) continue;
+                    codes[y*w + x] = 1.0;
+                    for (int c = 0; c < 3; ++c) rgb.at(c, y, x) = 1.0f;
+                }
+        }
+        sm.update(thumb, 1.0);
+        return sm.hold_pixels(codes, codes, light, flash ? b : a, &rgb);
+    };
+    step(false);
+    const auto on = step(true);
+    EXPECT_FLOAT_EQ(on.at(0, 2, 2), 0.2f);
+    EXPECT_FLOAT_EQ(on.at(0, 0, 0), 0.2f);
+    EXPECT_NEAR(on.at(0, 6, 6), 0.1 * std::exp2(0.06), 1e-6);
+    EXPECT_FLOAT_EQ(step(false).at(0, 2, 2), 0.1f);
+}
+
+TEST(VideoPredict, AdaptiveHoldChecksEveryChannelAndResetsOnCuts) {
+    const int h = 8, w = 8;
+    const std::vector<double> luma(h*w, 0.9), peak(h*w, 1.0), light(h*w, 0.8);
+    PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer rgb(3, h, w, 1.0f);
+    const PlanarBuffer a(3, h, w, 0.1f), b(3, h, w, 0.2f);
+    ShadowSmoother sm(0.75, 0.15, true);
+    sm.update(thumb, 1.0);
+    sm.hold_pixels(luma, peak, light, a, &rgb);
+    rgb.at(2, 3, 3) = 0.8f;
+    sm.update(thumb, 1.0);
+    const auto held = sm.hold_pixels(luma, peak, light, b, &rgb);
+    EXPECT_FLOAT_EQ(held.at(0, 3, 3), 0.2f);
+    EXPECT_NEAR(held.at(0, 3, 4), 0.1 * std::exp2(0.06), 1e-6);
+    for (auto& v : thumb.span()) v = 1.0f;
+    ASSERT_TRUE(sm.update(thumb, 1.0).second);
+    EXPECT_FLOAT_EQ(sm.hold_pixels(luma, peak, light, b, &rgb).at(0, 3, 4), 0.2f);
+    sm.update(thumb, 1.0);
+    const PlanarBuffer flash(3, h, w, 0.01f);
+    EXPECT_FLOAT_EQ(sm.hold_pixels(luma, peak, light, flash, &rgb).at(0, 3, 4), 0.01f);
+}
+
+TEST(VideoPredict, BrightStillPixelsAreHeldWhenAskedFor) {
+    const int h = 16, w = 16;
+    const std::size_t n = std::size_t(h) * w;
+    const std::vector<double> luma(n, 0.97), linear(n, 0.9), peak1(n, 249.0 / 255.0);
+    std::vector<double> peak2(n, 251.0 / 255.0);   // 2 codes up, across 0.98
+    for (int y = 4; y < 12; ++y)
+        for (int x = 4; x < 12; ++x) peak2[std::size_t(y) * w + x] = 1.0;   // 6 codes up: moved
+    const PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    const PlanarBuffer base(3, h, w, 0.2f);
+    const float wobble = static_cast<float>(0.2 * std::exp2(0.15));   // the shoulder's 2-code wobble, 0.15 EV
+    const PlanarBuffer wobbled(3, h, w, wobble);
+    for (const bool on : {false, true}) {
+        ShadowSmoother s(0.5, 0.15, true, on);
+        EXPECT_EQ(s.bright_still_hold(), on);
+        s.update(thumb, 1.0);
+        s.hold_pixels(luma, peak1, linear, base);
+        s.update(thumb, 1.0);
+        const PlanarBuffer o = s.hold_pixels(luma, peak2, linear, wobbled);
+        if (on)
+            EXPECT_NEAR(o.plane(0)[1 * w + 1], 0.2 * (1.0 + std::exp2(0.15)) / 2.0, 1e-6);   // held half way (r = 0.5)
+        else
+            EXPECT_EQ(o.plane(0)[1 * w + 1], wobble);   // clipped in one frame only: never held, as shipped
+        EXPECT_EQ(o.plane(1)[8 * w + 8], wobble);       // moved 6 codes: its own either way
+        // A real change, 0.6 EV over the frame before: released however still the source is.
+        s.update(thumb, 1.0);
+        const PlanarBuffer jump(3, h, w, static_cast<float>(wobble * std::exp2(0.6)));
+        EXPECT_EQ(s.hold_pixels(luma, peak2, linear, jump).plane(2)[1 * w + 1], jump.plane(2)[1 * w + 1]);
+    }
+}
+
+// The reach is only that (1.5 row 20): with bright_still_hold on, a pixel dark in both frames, or bright and moved by
+// more than 2 codes, is held exactly as with it off, bit for bit.
+TEST(VideoPredict, BrightStillHoldLeavesEveryOtherPixelAsShipped) {
+    const int h = 24, w = 32;
+    const std::size_t n = std::size_t(h) * w;
+    unsigned v = 7u;
+    auto next = [&] { v = v * 1664525u + 1013904223u; return double(v >> 8) / double(1u << 24); };
+    // Frame 1: largest codes from 200 to 255 (dark, near and over the clip threshold); frame 2 the same codes moved by
+    // -3 to +3 and its HDR by under 0.05 EV, so some pixels are in the reach and some just outside it.
+    std::vector<double> l1(n), p1(n), s1(n), l2(n), p2(n), s2(n);
+    PlanarBuffer h1(3, h, w), h2(3, h, w);
+    for (std::size_t i = 0; i < n; ++i) {
+        const int code1 = 200 + int(next() * 56.0), code2 = std::clamp(code1 + int(next() * 7.0) - 3, 0, 255);
+        const double k = 0.9 + 0.05 * next();
+        p1[i] = code1 / 255.0, p2[i] = code2 / 255.0;
+        l1[i] = p1[i] * k, l2[i] = p2[i] * k;
+        s1[i] = std::pow(l1[i], 2.4), s2[i] = std::pow(l2[i], 2.4);
+        const double lift = 1.0 + 2.0 * next(), wobble = std::exp2(0.05 * (next() - 0.5));
+        for (int c = 0; c < 3; ++c) {
+            h1.plane(c)[i] = static_cast<float>(s1[i] * lift);
+            h2.plane(c)[i] = static_cast<float>(s2[i] * lift * wobble);
+        }
+    }
+    const PlanarBuffer thumb(3, kCutThumbHeight, kCutThumbWidth, 0.0f);
+    PlanarBuffer out[2];
+    for (const bool on : {false, true}) {
+        ShadowSmoother s(0.85, 0.15, true, on);
+        s.update(thumb, 1.0);
+        s.hold_pixels(l1, p1, s1, h1);
+        s.update(thumb, 1.0);
+        out[on ? 1 : 0] = s.hold_pixels(l2, p2, s2, h2);
+    }
+    int outside = 0, inside = 0, changed_inside = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+        const bool reach = std::max(p1[i], p2[i]) >= kStaticClipped && std::fabs(p1[i] - p2[i]) <= kStaticBrightStill;
+        for (int c = 0; c < 3; ++c) {
+            if (!reach) EXPECT_EQ(out[1].plane(c)[i], out[0].plane(c)[i]) << i;
+            else if (c == 0 && out[1].plane(c)[i] != out[0].plane(c)[i]) ++changed_inside;
+        }
+        (reach ? inside : outside) += 1;
+    }
+    EXPECT_GT(outside, 100);
+    EXPECT_GT(inside, 10);
+    EXPECT_GT(changed_inside, 0);   // and the rule does reach some
+}
+
 TEST(VideoPredict, ExposureCellsAverageToTheExposure) {
     std::vector<double> lum(72 * 128);
     for (std::size_t i = 0; i < lum.size(); ++i) lum[i] = 0.01 + double(i % 97) / 50.0;

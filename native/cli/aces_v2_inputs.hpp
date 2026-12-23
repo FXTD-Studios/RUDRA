@@ -87,7 +87,7 @@ Result<AcesFrameIn> aces_read_one(const std::filesystem::path& source, int frame
 // file, starts a decoder there. Stills are read as aces_read_one reads them.
 class AcesFrameReader {
 public:
-    explicit AcesFrameReader(std::filesystem::path decode_log);
+    explicit AcesFrameReader(std::filesystem::path decode_log, int preview_side = 0);
     ~AcesFrameReader();
     AcesFrameReader(const AcesFrameReader&) = delete;
     AcesFrameReader& operator=(const AcesFrameReader&) = delete;
@@ -97,6 +97,7 @@ private:
     std::filesystem::path log_, path_;
     std::optional<VideoSource> video_;
     std::unique_ptr<VideoDecoder> decoder_;
+    int preview_side_ = 0;
     int next_ = -1;   // the frame decoder_ gives next
 };
 
