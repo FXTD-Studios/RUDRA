@@ -60,6 +60,7 @@
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <limits>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -270,6 +271,13 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
     // The viewer's frames (8 Nov 2026): one open decoder per session, so the playback cache's
     // frames in order are read on instead of decoded from the start every time.
     AcesFrameReader preview_reader(fs::temp_directory_path() / "rudra_aces_preview_decode.log");
+    // At most one speculative decode. Only this worker or the request thread
+    // owns the decoder at a time. Its future joins before the reader dies.
+    AcesFrameReader live_reader(fs::temp_directory_path() / "rudra_aces_live_decode.log", 256);
+    std::future<Result<AcesFrameIn>> ahead;
+    fs::path ahead_source;
+    int ahead_frame = -1, ahead_side = 0;
+    std::string ahead_display;
     std::thread reader([&in] {
         std::string line;
         while (std::getline(std::cin, line)) {
@@ -336,19 +344,52 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                     send(err(id, make_error(ErrorCode::InvalidArgument, "exr_input is linear_rec709, acescg, aces2065_1 or srgb.")));
                     continue;
                 }
-                auto still = preview_reader.read(src, frame_index, *exr);   // 8 Nov 2026: reads on, no re-decode
-                if (!still) {
-                    send(err(id, still.error()));
-                    continue;
-                }
                 const std::string source_display = req.value("source_display", std::string("bt1886"));
                 if (!aces_valid_source_display(source_display)) {
                     send(err(id, "source_display is bt1886, srgb or gamma22.", source_display));
                     continue;
                 }
-                aces_adapt_source(still->codes, source_display);   // the same display light, as BT.1886 codes
-                // A playback proxy: the codes area-averaged down before the model (the app asks while playing).
-                const PlanarBuffer codes = aces_area_downscale(still->codes, req.value("max_side", 0));
+                const int preview_side = req.value("max_side", 0);
+                bool prepared = false;
+                auto still = [&]() -> Result<AcesFrameIn> {
+                    if (ahead.valid()) {
+                        try {
+                            auto decoded = ahead.get();
+                            if (decoded && ahead_source == src && ahead_frame == frame_index &&
+                                ahead_side == preview_side && ahead_display == source_display) {
+                                prepared = true;
+                                return decoded;
+                            }
+                        } catch (const std::exception&) { /* retry synchronously */ }
+                    }
+                    return (preview_side == 256 ? live_reader : preview_reader).read(src, frame_index, *exr);
+                }();
+                if (!still) {
+                    send(err(id, still.error()));
+                    continue;
+                }
+                // Prime the live decoder while the first full frame is rendering.
+                const int next_side = preview_side == 0 && req.value("playback_side", 0) == 256 ? 256 : preview_side;
+                if (next_side > 0 && req.value("read_ahead", false) && aces_is_video(src) &&
+                    frame_index < std::numeric_limits<int>::max()) {
+                    ahead_source = src;
+                    ahead_frame = frame_index + 1;
+                    ahead_side = next_side;
+                    ahead_display = source_display;
+                    try {
+                        ahead = std::async(std::launch::async,
+                            [&preview_reader, &live_reader, src, next = ahead_frame, input = *exr, next_side, source_display] {
+                                auto decoded = (next_side == 256 ? live_reader : preview_reader).read(src, next, input);
+                                if (decoded) {
+                                    aces_adapt_source(decoded->codes, source_display);
+                                    if (next_side != 256) decoded->codes = aces_area_downscale(decoded->codes, next_side);
+                                }
+                                return decoded;
+                            });
+                    } catch (const std::system_error&) { /* synchronous decoding still works */ }
+                }
+                if (!prepared) aces_adapt_source(still->codes, source_display);
+                const PlanarBuffer codes = prepared ? std::move(still->codes) : aces_area_downscale(still->codes, preview_side);
                 bool monitor_ok = true;
                 const AcesMonitor monitor = aces_monitor_from(req.value("display", std::string()), &monitor_ok);
                 if (!monitor_ok) {
@@ -427,7 +468,7 @@ int cmd_aces_v2_serve(const std::vector<std::string>& args) {
                 // Independent monitor transforms use immutable OCIO processors and separate buffers.
                 std::future<PlanarBuffer> plain;
                 if (req.contains("model_out") && req.contains("baseline_out") &&
-                    codes.plane_size() >= 65536 && monitor != AcesMonitor::Scene && threads > 1)
+                    codes.plane_size() >= 16384 && monitor != AcesMonitor::Scene && threads > 1)
                     plain = std::async(std::launch::async | std::launch::deferred, [&] {
                         return aces_monitor_planes(k.baseline, mview, monitor);
                     });

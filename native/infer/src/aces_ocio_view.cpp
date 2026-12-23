@@ -28,14 +28,14 @@ public:
 private:
     void apply(const OCIO::CPUProcessor& p, float* rgb, std::size_t pixels) const {
         if (pixels == 0) return;
-        // Keep 640 x 360 playback parallel while avoiding workers on tiny spans.
-        if (threads_ <= 1 || pixels < 65536) {
+        // Keep playback proxies parallel while avoiding workers on tiny spans.
+        if (threads_ <= 1 || pixels < 16384) {
             run(p, rgb, pixels);
             return;
         }
-        std::vector<std::thread> pool;
         const std::size_t t = static_cast<std::size_t>(threads_);
         const std::size_t base = pixels / t, extra = pixels % t;   // numpy.array_split sizes
+        std::vector<std::thread> pool;
         std::size_t start = 0;
         for (std::size_t i = 0; i < t; ++i) {
             const std::size_t count = base + (i < extra ? 1 : 0);

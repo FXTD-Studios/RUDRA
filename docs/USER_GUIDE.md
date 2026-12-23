@@ -479,9 +479,15 @@ yours to give.
   frames in the background. Play uses the shot clock as soon as the next
   frames are cached. At a gap it resumes model processing, which can be
   slower than the shot rate. Pause restores the full-resolution view.
-- **Playback size** controls the preview. The 960 px and 640 px choices
-  cache smaller frames. Full runs the model at source resolution.
-  A change to the look or monitor requires matching preview frames.
+- For a timing pass with learned ACES, choose **Clip › While playing ›
+  Live proxy (256 px)** and leave **Keep time** on. Press **Space**.
+  Studio prepares a few frames, then plays in order at the source rate
+  while the model works ahead. Slow machines can pause to refill the buffer.
+  The proxy is soft. Pause to inspect detail at full resolution.
+- **Playback size** affects the preview only. Use **960 px** (default) or
+  **640 px** for more detail during playback, or **Full** to run the model
+  at source resolution. Each size, look and monitor uses its own cached
+  frames. Changing playback size leaves export resolution unchanged.
 - **Playback cache** keeps prepared frames in memory and optionally on
   disk. A fast SSD helps with longer clips. A paused full-size frame
   can also be reused with the same settings. For a timing review, wait

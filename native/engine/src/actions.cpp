@@ -118,7 +118,8 @@ const std::vector<ActionSpec> kActions = {
     // keeps time by skipping frames the model has not reached.
     {"playback-side-0", "Model at full size", "", "playback:0", O::Native, E::Always, ""},
     {"playback-side-960", "Model at 960 px (faster)", "", "playback:960", O::Native, E::Always, ""},
-    {"playback-side-640", "Model at 640 px (fastest)", "", "playback:640", O::Native, E::Always, ""},
+    {"playback-side-640", "Model at 640 px", "", "playback:640", O::Native, E::Always, ""},
+    {"playback-side-256", "Live proxy (256 px)", "", "playback:256", O::Native, E::Always, ""},
     {"playback-realtime", "Keep time (skip frames when behind)", "", "playbackRealtime", O::Native, E::Always, ""},
     // Temporal consistency (10 Oct 2026): the per-frame values held within a
     // shot while playing and in movie exports.
@@ -163,7 +164,7 @@ const std::vector<MenuSpec> kMenus = {
     {"Edit", {"undo", "redo", "-", "reset-recon", "reset-regions"}},
     {"Clip",
      {"first", "prev", "next", "last", "-", "play", "-", ">While playing", "playback-side-0", "playback-side-960",
-      "playback-side-640", "-", "playback-realtime", "<", "steady-shots"}},
+      "playback-side-640", "playback-side-256", "-", "playback-realtime", "<", "steady-shots"}},
     {"Reconstruct",
      {"use-model", "-", "clip-fill", "clip-peak", "clip-peaks-clear", "keep-super-whites", "clean-compression", "clean-skies", "-", ">Source", "source-bt1886", "source-bt1886_shadows", "source-bt1886_shoulder", "source-unknown", "source-aces", "source-hable", "source-agx", "source-camera_log", "source-clip", "<", "-",
       "exposure-down", "exposure-up", "exposure-reset", "-", "mode-all", "mode-highlights", "mode-shadows", "mode-off", "-", "preserve", "-", "strength-down", "strength-up"}},

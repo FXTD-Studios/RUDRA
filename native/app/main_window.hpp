@@ -197,6 +197,7 @@ public:
     QString aces_full_disk_id() const;   // 1.5: the disk cache's folder for full-size (paused) frames of this look
     void open_cache_settings();       // 1.5: the playback cache's RAM and disk
     void maybe_ask_cache_folder();    // 1.5: once, where the disk cache is (a faster drive?)
+    bool aces_preview_pending() const { return aces_busy_ || aces_next_ >= 0; }
     bool aces_realtime_playing() const { return aces_rt_playing_; }
     bool aces_playing() const { return aces_playing_; }   // through the model, frame by frame
     QString aces_cache_key() const;   // the shot, trims, monitor and source display it was made with
@@ -1360,6 +1361,7 @@ private:
     // The learned ACES 2.0 route of the main viewer.
     bool aces_view_ = true;
     bool aces_busy_ = false, aces_playing_ = false;
+    bool aces_live_buffering_ = false;
     bool aces_from_disk_ = false;
     int aces_next_ = -1;            // a frame asked for while one was running
     int aces_shown_ = -1;

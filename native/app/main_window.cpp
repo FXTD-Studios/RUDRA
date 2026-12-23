@@ -521,6 +521,7 @@ void MainWindow::bind_handlers() {
     h["playback-side-0"] = [this] { set_playback_side(0); };
     h["playback-side-960"] = [this] { set_playback_side(960); };
     h["playback-side-640"] = [this] { set_playback_side(640); };
+    h["playback-side-256"] = [this] { set_playback_side(256); };
     h["playback-realtime"] = [this] { set_playback_realtime(!realtime_); };
     h["steady-shots"] = [this] {
         if (!steady_ && refuse_under_super_whites(QStringLiteral("Hold steady within a shot"))) return;
@@ -768,6 +769,7 @@ void MainWindow::sync_checks() {
     set("playback-side-0", play_state_->side.load() == 0);
     set("playback-side-960", play_state_->side.load() == 960);
     set("playback-side-640", play_state_->side.load() == 640);
+    set("playback-side-256", play_state_->side.load() == 256);
     set("playback-realtime", realtime_);
     set("steady-shots", steady_);
     set("auto-updates", QSettings().value("updates/auto", true).toBool());
@@ -1750,23 +1752,52 @@ void MainWindow::toggle_play() {
         if (frames_.size() < 2) return;
         // Play a prepared prefix immediately, even if the rest is still cold.
         aces_cache_fresh();
-        if (aces_frame_ready((current_ + 1) % int(frames_.size()))) {
+        const bool live = shot_video_ && playback_side() == 256 && realtime_;
+        if (live || aces_frame_ready((current_ + 1) % int(frames_.size()))) {
+            aces_live_buffering_ = live && !aces_frame_ready((current_ + 1) % int(frames_.size()));
             const double fps = shot_video_ && shot_video_->fps && *shot_video_->fps > 0 ? *shot_video_->fps : deliver_.fps;
             if (!aces_rt_timer_) {
                 aces_rt_timer_ = new QTimer(this);
+                aces_rt_timer_->setObjectName("learnedPlaybackClock");
                 aces_rt_timer_->setTimerType(Qt::PreciseTimer);
-                connect(aces_rt_timer_, &QTimer::timeout, this, [this] {
-                    if (!aces_routed() || frames_.empty() || aces_cache_.size() != frames_.size() || aces_cache_key_ != aces_cache_key()) {
+                connect(aces_rt_timer_, &QTimer::timeout, this,
+                        [this, last_present = std::chrono::steady_clock::time_point{}]() mutable {
+                    if (!aces_routed() || frames_.empty() || aces_cache_.size() != frames_.size()) {
                         aces_rt_stop();
                         return;
+                    }
+                    const bool streaming = playback_side() == 256 && realtime_ && shot_video_;
+                    if (streaming && aces_live_buffering_) {
+                        if (aces_cache_key_ != aces_cache_key()) { aces_rt_stop(); return; }
+                        aces_prefetch_next();
+                        // Prime a short queue once. On a later miss, resume
+                        // with the very next frame without repeating startup.
+                        const int count = int(frames_.size());
+                        const int prime = aces_rt_shown_ ? 1 : 6;
+                        for (int k = 1; k <= std::min(prime, count - 1); ++k)
+                            if (!aces_frame_ready((current_ + k) % count)) return;
+                        aces_live_buffering_ = false;
+                        aces_rt_from_ = current_;
+                        aces_rt_t0_ = std::chrono::steady_clock::now() -
+                            std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                                std::chrono::duration<double>(1.0 / aces_rt_timer_fps_));
                     }
                     // By the clock (4 Nov 2026): the frame due now, so playback keeps the shot's speed;
                     // a late tick drops frames (counted) instead of slowing down.
                     const double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - aces_rt_t0_).count();
                     const int n = int(frames_.size());
-                    const int due = (aces_rt_from_ + int(el * aces_rt_timer_fps_)) % n;
-                    aces_stream_ahead(due);   // 1.5: from disk into RAM, ahead of the playhead
+                    int due = (aces_rt_from_ + int(el * aces_rt_timer_fps_)) % n;
                     if (due == current_) return;
+                    if (aces_cache_key_ != aces_cache_key()) { aces_rt_stop(); return; }
+                    if (streaming) {
+                        // After a late callback, avoid submitting two frames in
+                        // one refresh. Recover time over subsequent ticks.
+                        if (aces_rt_shown_ > 0 && std::chrono::steady_clock::now() - last_present <
+                                std::chrono::duration<double>(0.65 / aces_rt_timer_fps_)) return;
+                        due = (current_ + 1) % n;
+                        aces_prefetch_next();
+                    }
+                    aces_stream_ahead(due);   // from disk into RAM, ahead of the playhead
                     // A late timer may skip a frame on a warm pass. Never skip over
                     // an unprepared gap, or the cache could stay incomplete forever.
                     int missing = -1;
@@ -1776,6 +1807,11 @@ void MainWindow::toggle_play() {
                         if (!aces_frame_ready(candidate)) { missing = candidate; break; }
                     }
                     if (missing >= 0) {
+                        if (streaming) {
+                            ++aces_rt_waits_;
+                            aces_live_buffering_ = true;
+                            return;
+                        }
                         // The prepared run ended. Resume inference at the first missing frame.
                         aces_rt_timer_->stop();
                         aces_rt_playing_ = false;
@@ -1839,7 +1875,10 @@ void MainWindow::toggle_play() {
                     }
 #endif
                     apply_fill_view();
-                    if (aces_rt_shown_ % 6 == 0) sync_ui();   // the whole UI 4 times a second, not every frame
+                    if (streaming) {
+                        sync_playhead();
+                        last_present = std::chrono::steady_clock::now();
+                    } else if (aces_rt_shown_ % 6 == 0) sync_ui();   // the whole UI 4 times a second, not every frame
                 });
             }
             aces_rt_timer_fps_ = std::max(1.0, fps);
@@ -1853,7 +1892,11 @@ void MainWindow::toggle_play() {
             fill_view_cache_.clear();   // fills at the playback size while playing
             aces_rt_playing_ = true;
             btn_play_->set_glyph(IconButton::Glyph::Pause);
-            log(QStringLiteral("playing the cached learned frames in real time (%1 fps)").arg(fps, 0, 'f', 3));
+            log((live ? QStringLiteral("Live proxy at %1 fps") : QStringLiteral("playing the cached learned frames in real time (%1 fps)")).arg(fps, 0, 'f', 3));
+            if (live) {
+                aces_rt_timer_->setInterval(4);
+                aces_prefetch_next();
+            }
             aces_rt_timer_->start();
             return;
         }

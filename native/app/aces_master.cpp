@@ -1322,8 +1322,13 @@ void MainWindow::aces_request(int index) {
         }
     }
     QJsonObject req = aces_request_json(index, source, movie, QString());
-    if (!full) req["max_side"] = play_state_->side.load();
-    else if (movie && frames_.size() > 1) req["playback_side"] = play_state_->side.load();
+    if (!full) {
+        req["max_side"] = play_state_->side.load();
+        if (movie && index + 1 < n) req["read_ahead"] = true;
+    } else if (movie && frames_.size() > 1) {
+        req["playback_side"] = play_state_->side.load();
+        if (index == 0 && play_state_->side.load() == 256) req["read_ahead"] = true;
+    }
     const QString key = aces_cache_key();
     aces_engine_->request(req, [self, index, model_path, base_path, key, full](const QJsonObject& o) {
         if (!self) return;
@@ -1549,7 +1554,10 @@ bool MainWindow::aces_cache_ram_put(int index, std::shared_ptr<const NetworkLine
     const std::size_t budget = std::size_t(ram_cache_budget_bytes());
     if (aces_cache_bytes_ + bytes > budget) {
         auto& disk = DiskFrameCache::instance();
-        if (!disk.enabled()) return false;
+        // Live proxies are reproducible. With a small RAM-only cache, make
+        // room by evicting played frames, never the pending display queue.
+        const bool rolling = aces_rt_playing_ && playback_side() == 256 && realtime_ && shot_video_;
+        if (!rolling && !disk.enabled()) return false;
         const int n = int(aces_cache_.size());
         // Furthest ahead first, never the frame itself or the next few it will need.
         for (int d = n - 1; d > 0 && aces_cache_bytes_ + bytes > budget; --d) {
@@ -1557,7 +1565,7 @@ bool MainWindow::aces_cache_ram_put(int index, std::shared_ptr<const NetworkLine
             if (i == index || !aces_cache_[std::size_t(i)]) continue;
             const int ahead_of_index = (i - index + n) % n;
             if (ahead_of_index > 0 && ahead_of_index <= 2) continue;
-            if (!disk.has(aces_disk_id_, i)) continue;
+            if (rolling ? d <= 6 : !disk.has(aces_disk_id_, i)) continue;
             const auto& m = aces_cache_[std::size_t(i)];
             aces_cache_bytes_ -= std::min(aces_cache_bytes_, std::size_t(m->width()) * std::size_t(m->height()) * 10 * sizeof(float));
             aces_cache_[std::size_t(i)].reset();
@@ -1611,7 +1619,8 @@ void MainWindow::aces_stream_ahead(int from) {
 // idle, the next frame missing from the playback cache is rendered at the playback size
 // and cached without being shown, so Play is real time once every frame is in. It never
 // runs while the engine is busy or a view the user asked for waits; such a request runs
-// first. Off with the setting aces/prefetch = false, or playback size Full.
+// first. Disabling idle prefetch still permits explicit live playback to
+// request the next frames. Full resolution never uses this proxy queue.
 void MainWindow::aces_prefetch_soon(int delay_ms) {
     QTimer::singleShot(delay_ms, this, [self = QPointer<MainWindow>(this)] {
         if (self) self->aces_prefetch_next();
@@ -1620,13 +1629,17 @@ void MainWindow::aces_prefetch_soon(int delay_ms) {
 
 void MainWindow::aces_prefetch_next() {
     const int n = int(frames_.size());
-    if (!aces_routed() || !aces_engine_ || n < 2 || aces_busy_ || aces_next_ >= 0 || aces_playing_ || aces_rt_playing_)
+    const bool live = aces_rt_playing_ && shot_video_ && realtime_ && playback_side() == 256;
+    if (!aces_routed() || !aces_engine_ || n < 2 || aces_busy_ || aces_next_ >= 0 || aces_playing_ || (aces_rt_playing_ && !live))
         return;
-    if (play_state_->side.load() <= 0 || !QSettings().value("aces/prefetch", true).toBool()) return;
+    if (live && aces_cache_key_ != aces_cache_key()) { aces_rt_stop(); return; }
+    if (play_state_->side.load() <= 0 || (!live && !QSettings().value("aces/prefetch", true).toBool())) return;
     aces_cache_fresh();   // a fresh cache for what shows now
     // The next frame neither in RAM nor on disk after the one on screen, wrapping: what Play shows first.
     int index = -1;
-    for (int k = 0; k < n; ++k) {
+    // Bound live lookahead. Idle preparation may still fill the whole shot.
+    const int limit = live ? std::min(17, n) : n;
+    for (int k = live ? 1 : 0; k < limit; ++k) {
         const int i = (current_ + k) % n;
         if (!aces_frame_ready(i)) {
             index = i;
@@ -1635,7 +1648,7 @@ void MainWindow::aces_prefetch_next() {
     }
     if (index < 0) return;   // all in
     // Without the disk cache RAM is the limit (with it, RAM only keeps what plays next).
-    if (!DiskFrameCache::instance().enabled()) {
+    if (!live && !DiskFrameCache::instance().enabled()) {
         const std::size_t px = std::size_t(std::max(1, play_state_->side.load())) * std::size_t(play_state_->side.load());
         if (aces_cache_bytes_ + px * 10 * sizeof(float) / 2 > ram_cache_budget_bytes()) return;   // about full (16:9 at the side)
     }
@@ -1645,6 +1658,7 @@ void MainWindow::aces_prefetch_next() {
     const QString source = movie ? qp(shot_sources_.front()) : qp(frames_[std::size_t(index)]);
     QJsonObject req = aces_request_json(index, source, movie, QStringLiteral("pf_"));
     req["max_side"] = play_state_->side.load();
+    if (live && index + 1 < n) req["read_ahead"] = true;
     const QString key = aces_cache_key();
     aces_busy_ = true;
     const QPointer<MainWindow> self(this);
@@ -1667,6 +1681,10 @@ void MainWindow::aces_after_prefetch(const QJsonObject& o, int index, const QStr
             if (auto s = read_planes(req.value("sdr_out").toString(), w, h)) sdr = std::make_shared<const SdrImage>(std::move(*s));
             aces_cache_put(index, std::make_shared<const NetworkLinearImage>(aces_view_image(*model)),
                            std::make_shared<const NetworkLinearImage>(aces_view_image(*base)), std::move(sdr), std::move(codes));
+            if (aces_rt_playing_ && playback_side() == 256 && aces_next_ < 0 && aces_frame_ready(index)) {
+                aces_prefetch_soon(0);
+                return;
+            }
             const int done = aces_cached_frames(), n = int(frames_.size());
             statusBar()->showMessage(done == n ? QStringLiteral("Playback ready: Play is real time")
                                                : QStringLiteral("Preparing playback: %1 of %2 frames").arg(done).arg(n), done == n ? 5000 : 0);
@@ -1678,6 +1696,11 @@ void MainWindow::aces_after_prefetch(const QJsonObject& o, int index, const QStr
         const int next = aces_next_;
         aces_next_ = -1;
         aces_request(next);
+        return;
+    }
+    if (aces_rt_playing_ && playback_side() == 256 && !aces_frame_ready(index)) {
+        log(QStringLiteral("Live playback stopped: ") + o.value("error").toString("could not cache the preview"));
+        aces_rt_stop();
         return;
     }
     aces_prefetch_soon(0);

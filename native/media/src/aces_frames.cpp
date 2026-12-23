@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -89,15 +90,17 @@ namespace {
 // The decode tools/rudra_aces_export.py uses (swscale, accurate rounding, full
 // chroma interpolation), so a frame reaches the model as the Python reads it.
 std::vector<std::string> aces_decoder_command(const std::string& ffmpeg, const fs::path& source, const VideoSource& video,
-                                              int only_frame, int count = 1) {
+                                              int only_frame, int count = 1, int width = 0, int height = 0) {
     const InputContract& c = video.contract;
     std::string vf;
     if (only_frame >= 0 && count == 1) vf = "select=eq(n\\," + std::to_string(only_frame) + "),";
     else if (only_frame >= 0)
         vf = "select=between(n\\," + std::to_string(only_frame) + "\\," + std::to_string(only_frame + count - 1) + "),";
-    if (c.matrix == "gbr") vf += "scale=flags=accurate_rnd+full_chroma_int";
+    vf += "scale=";
+    if (width && height) vf += std::to_string(width) + ":" + std::to_string(height) + ":";
+    if (c.matrix == "gbr") vf += "flags=accurate_rnd+full_chroma_int";
     else
-        vf += std::string("scale=in_color_matrix=") + (c.matrix == "bt2020nc" ? "bt2020" : "bt709") +
+        vf += std::string("in_color_matrix=") + (c.matrix == "bt2020nc" ? "bt2020" : "bt709") +
               ":in_range=" + (c.range == "full" ? "pc" : "tv") + ":out_range=pc:flags=accurate_rnd+full_chroma_int";
     vf += video.alpha ? ",format=rgba64le" : ",format=rgb48le";
     std::vector<std::string> a = {ffmpeg, "-hide_banner", "-v", "error", "-nostdin", "-noautorotate", "-i", source.string(),
@@ -117,14 +120,21 @@ Result<std::unique_ptr<VideoDecoder>> aces_open_video_decoder(const fs::path& fi
 }
 
 Result<std::unique_ptr<VideoDecoder>> aces_open_video_decoder_range(const fs::path& file, const VideoSource& video, int first,
-                                                                    int count, const fs::path& log) {
+                                                                    int count, const fs::path& log, int preview_side) {
     if (first < 0 || count < 1 || first + count > video.clock.frames)
         return make_error(ErrorCode::InvalidArgument, "That frame range is not in the video.",
                           std::to_string(first) + " +" + std::to_string(count) + " of " + std::to_string(video.clock.frames));
     auto ffmpeg = require_executable("ffmpeg");
     if (!ffmpeg) return ffmpeg.error();
-    return VideoDecoder::open_command(aces_decoder_command(ffmpeg->string(), file, video, first, count), video.stream.width,
-                                      video.stream.height, video.alpha ? 4 : 3, count, log);
+    const int w = video.stream.width, h = video.stream.height;
+    if (preview_side > 0 && std::max(w, h) > preview_side) {
+        const double ratio = double(preview_side) / std::max(w, h);
+        const int pw = std::max(1, int(std::lround(w * ratio))), ph = std::max(1, int(std::lround(h * ratio)));
+        return VideoDecoder::open_command(aces_decoder_command(ffmpeg->string(), file, video, first, count, pw, ph),
+                                          pw, ph, video.alpha ? 4 : 3, count, log);
+    }
+    return VideoDecoder::open_command(aces_decoder_command(ffmpeg->string(), file, video, first, count), w, h,
+                                      video.alpha ? 4 : 3, count, log);
 }
 
 Result<RawFrame16> aces_read_video_frame(const fs::path& file, const VideoSource& video, int index, const fs::path& log) {

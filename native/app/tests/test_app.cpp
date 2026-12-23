@@ -22,6 +22,7 @@
 #include <QMenuBar>
 #include <QDialog>
 #include <QMessageBox>
+#include <QEventLoop>
 #include <QTimer>
 #include <QAbstractButton>
 #include <QLabel>
@@ -3629,6 +3630,9 @@ TEST(AppPlayback, PlaysWithTheModelAndRefinesWhereItStops) {
     ASSERT_TRUE(wait_for([&] { return !w.frame_proxy(); }));
     // The settings are kept.
     EXPECT_EQ(QSettings().value("playback/side").toInt(), 8);
+    w.run("playback-side-256");
+    EXPECT_EQ(w.playback_side(), 256);
+    EXPECT_TRUE(w.action("playback-side-256")->isChecked());
     w.run("playback-side-960");
     EXPECT_EQ(w.playback_side(), 960);
     EXPECT_TRUE(w.action("playback-side-960")->isChecked());
@@ -7334,7 +7338,9 @@ for line in sys.stdin:
     // Play again in that state would pause the cached run.
     ASSERT_TRUE(wait_for([&] { return !w.aces_playing(); }));
     if (w.aces_cached_frames() < 3 && !w.aces_realtime_playing()) w.run("play");
-    ASSERT_TRUE(wait_for([&] { return w.aces_cached_frames() == 3 && !w.aces_playing(); }));
+    // The last proxy triggers a full-resolution pause request. Let that
+    // request finish before counting any new work during cached playback.
+    ASSERT_TRUE(wait_for([&] { return w.aces_cached_frames() == 3 && !w.aces_playing() && !w.aces_preview_pending(); }));
     const auto asked = previews().size();
     if (!w.aces_realtime_playing()) w.run("play");
     EXPECT_TRUE(w.aces_realtime_playing());
@@ -14081,6 +14087,7 @@ TEST(Colorist, ColdLearnedPlayback) {
     QSettings().clear();
     QSettings st;
     st.setValue("cache/diskOn", false);
+    st.setValue("aces/playCacheMB", qEnvironmentVariableIntValue("RUDRA_COLD_MB"));
     st.setValue("aces/prefetch", false);
     st.setValue("firstRun/done", true);
     st.setValue("aces/cli", qEnvironmentVariable("RUDRA_NATIVE_VIDEO"));
@@ -14095,7 +14102,7 @@ TEST(Colorist, ColdLearnedPlayback) {
     auto* engine = w.aces_engine();
     ASSERT_TRUE(wait_for([&]{return engine->state() != app::AcesEngine::State::Loading;},60000));
     ASSERT_EQ(engine->state(), app::AcesEngine::State::Ready) << engine->status_text().toStdString();
-    if (qEnvironmentVariableIntValue("RUDRA_COLD_SIDE") == 640) w.set_playback_side(640);
+    if (const int side = qEnvironmentVariableIntValue("RUDRA_COLD_SIDE"); side > 0) w.set_playback_side(side);
     QElapsedTimer opening;
     opening.start();
     w.open_source(base, true);
@@ -14105,16 +14112,35 @@ TEST(Colorist, ColdLearnedPlayback) {
     QElapsedTimer timer;
     timer.start();
     w.run("play");
-    for (int i=1; i<=15; ++i) {
-        ASSERT_TRUE(wait_for([&]{ return w.aces_shown() >= i; },20000));
-        EXPECT_EQ(w.aces_shown(),i);
+    const int last = std::clamp(qEnvironmentVariableIntValue("RUDRA_COLD_FRAMES"), 15, int(w.frame_count()) - 3);
+    // Observe each completed playback tick directly. Polling on a separate
+    // timer can miss a tick if Windows coalesces events under load.
+    auto* clock = w.findChild<QTimer*>("learnedPlaybackClock");
+    if (w.playback_side() == 256) ASSERT_TRUE(clock && w.aces_realtime_playing());
+    qint64 first_ms = 0;
+    for (int i=1; i<=last; ++i) {
+        if (clock && w.aces_realtime_playing()) {
+            QEventLoop loop;
+            QObject::connect(clock, &QTimer::timeout, &loop, [&] {
+                if (w.aces_shown() >= i) loop.quit();
+            });
+            QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+            loop.exec();
+        } else {
+            ASSERT_TRUE(wait_for([&]{ return w.aces_shown() >= i; },20000));
+        }
+        ASSERT_EQ(w.aces_shown(), i);
+        if (i == 1) first_ms = timer.elapsed();
         printf("cold %d %lld ms side %d cache %d\n", i, static_cast<long long>(timer.elapsed()), w.playback_side(), w.aces_cached_frames());
-        fflush(stdout);
     }
+    const double fps = 1000.0 * (last - 1) / std::max<qint64>(1, timer.elapsed() - first_ms);
+    printf("uncached playback %.3f fps after first frame\n", fps);
+    if (const int target = qEnvironmentVariableIntValue("RUDRA_COLD_TARGET"); target > 0)
+        EXPECT_NEAR(fps, target, target * 0.02);
     if (w.aces_playing() || w.aces_realtime_playing()) w.run("play");
     EXPECT_FALSE(w.aces_playing());
-    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()==15 && w.aces_preview() && w.aces_preview()->width()>w.playback_side(); },30000));
-    // Replay only the cached prefix, then cross into fresh inference.
+    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()==last && w.aces_preview() && w.aces_preview()->width()>w.playback_side(); },30000));
+    // Replay the prefix, crossing into fresh inference if it was evicted.
     w.run("first");
     ASSERT_TRUE(wait_for([&]{ return w.aces_shown()==0; },30000));
     timer.restart();
@@ -14122,10 +14148,12 @@ TEST(Colorist, ColdLearnedPlayback) {
     ASSERT_TRUE(w.aces_realtime_playing());
     ASSERT_TRUE(wait_for([&]{ return w.aces_shown()>0; },5000));
     printf("prepared prefix first frame %lld ms\n", static_cast<long long>(timer.elapsed()));
-    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()>=16; },15000));
-    EXPECT_TRUE(w.aces_playing());
+    ASSERT_TRUE(wait_for([&]{ return w.aces_shown()>last; },15000));
+    if (w.playback_side() == 256) EXPECT_TRUE(w.aces_realtime_playing());
+    else EXPECT_TRUE(w.aces_playing());
     w.run("play");
     EXPECT_FALSE(w.aces_playing());
+    EXPECT_FALSE(w.aces_realtime_playing());
 }
 
 TEST(Batch, FullWorkspaceLearnedHdr10RoundTrip) {
