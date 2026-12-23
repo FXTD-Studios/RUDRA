@@ -38,7 +38,7 @@ jobs:
           pip install "torch<2.16" --no-deps --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[genfill,test]"
           python -m pytest -q tests/test_pillow_isolation.py
-          python tools/audit_release.py --local --skip-editable
+          python tools/audit_release.py --local
 
   codeql:
     name: CodeQL (Python)

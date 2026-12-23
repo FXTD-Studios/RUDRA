@@ -2,8 +2,11 @@
 
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 import urllib.request
 
 EXPIRES = dt.date(2027, 1, 7)
@@ -20,27 +23,42 @@ def eligible(dep, finding, today):
     )
 
 
-def collect(report, skip_editable):
-    findings = []
-    for dep in report["dependencies"]:
-        if "skip_reason" in dep:
-            print(dep["name"], dep["skip_reason"])
-            if skip_editable and dep["name"] == "rudra-hdr" and "editable" in dep["skip_reason"].lower():
-                continue
-            raise ValueError("Unexpected skipped dependency")
-        findings.extend((dep, vuln) for vuln in dep["vulns"])
-    return findings
+def pins(packages):
+    # The CI runner installs the official CPU wheel. PyPI advisories are
+    # indexed by upstream version, without PyTorch's local build suffix.
+    for package in packages:
+        name, version = package["name"], package["version"]
+        if name == "rudra-hdr" and package.get("editable_project_location"):
+            continue
+        if name == "torch" and re.fullmatch(r"\d+\.\d+\.\d+\+cpu", version):
+            print(f"Checking {name} {version} against upstream advisories")
+            version = version.removesuffix("+cpu")
+        yield f"{name}=={version}"
 
 
-def main():
+def main(directory):
+    args = sys.argv[1:]
+    if args == ["--local"]:
+        packages = json.loads(subprocess.check_output(
+            [sys.executable, "-m", "pip", "list", "--local", "--format=json"]
+        ))
+        requirements = "\n".join(pins(packages)) + "\n"
+        path = Path(directory) / "installed.txt"
+        path.write_text(requirements, encoding="utf-8")
+        args = ["-r", str(path), "--no-deps", "--disable-pip"]
     result = subprocess.run(
-        ["pip-audit", "--format=json", "--progress-spinner=off", *sys.argv[1:]],
+        ["pip-audit", "--format=json", "--progress-spinner=off", *args],
         stdout=subprocess.PIPE, text=True, check=False,
     )
     if result.returncode not in (0, 1):
         return 1
     report = json.loads(result.stdout)
-    findings = collect(report, "--skip-editable" in sys.argv)
+    findings = []
+    for dep in report["dependencies"]:
+        if "skip_reason" in dep:
+            print(dep["name"], dep["skip_reason"])
+            return 1
+        findings.extend((dep, vuln) for vuln in dep["vulns"])
     if not findings:
         return result.returncode
     today = dt.datetime.now(dt.timezone.utc).date()
@@ -59,4 +77,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with tempfile.TemporaryDirectory() as directory:
+        sys.exit(main(directory))
