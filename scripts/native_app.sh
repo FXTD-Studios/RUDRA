@@ -64,7 +64,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then
   fi
 
   # -------------------------------------------------------------------------
-  if [ ! -f "$ORT_ROOT/include/onnxruntime_cxx_api.h" ]; then
+  if [ ! -f "$ORT_ROOT/include/onnxruntime_cxx_api.h" ] || [ ! -s "$ORT_ROOT/ThirdPartyNotices.txt" ]; then
     say "ONNX Runtime $ORT_VERSION"
     # 1.2.6: from NuGet, checked by its SHA-256; github.com/microsoft/onnxruntime is gone (17-18 Nov 2026).
     case "$OS" in mac) ORT_PLATFORM=osx-arm64 ;; *) ORT_PLATFORM=linux-x64 ;; esac
