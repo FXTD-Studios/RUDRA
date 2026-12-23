@@ -324,6 +324,20 @@ def test_a_pytorch_that_is_there_and_does_not_load_is_not_called_missing(tmp_pat
     assert "PyTorch is not installed" in setup.no_gpu_reason(m)
 
 
+@pytest.mark.parametrize("installed,upgrade", [("5.13.1", True), ("5.25.0rc1", True), ("5.25.0", False)])
+def test_ai_setup_checks_transformers_before_import(monkeypatch, installed, upgrade):
+    versions = {"transformers": installed, "huggingface-hub": "2.4.0", "diffusers": "0.43.0"}
+    imported = []
+    monkeypatch.setattr(setup.metadata, "version", versions.__getitem__)
+    monkeypatch.setattr(setup.importlib, "import_module", imported.append)
+    missing = setup.missing_packages()
+    assert ("transformers" in missing) == upgrade
+    assert ("diffusers" in missing) == upgrade
+    assert ("transformers" in imported) != upgrade
+    assert ("diffusers" in imported) != upgrade
+    assert "cv2" not in missing
+
+
 def test_only_the_missing_packages_are_installed(monkeypatch):
     ran = []
 
@@ -335,7 +349,7 @@ def test_only_the_missing_packages_are_installed(monkeypatch):
 
     monkeypatch.setattr(setup.subprocess, "Popen", lambda cmd, **k: ran.append(cmd) or Proc())
     assert setup.install_packages(["cv2"])
-    assert ran[0][-1] == "opencv-python-headless>=4.9" and "diffusers>=0.35" not in ran[0]
+    assert ran[0][-1] == "opencv-python-headless>=4.9" and not any(arg.startswith("diffusers") for arg in ran[0])
     assert "cv2" in setup.IMPORTS and "numpy" in setup.IMPORTS
 
 

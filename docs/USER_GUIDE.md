@@ -28,7 +28,12 @@ version inside the app; F1 opens this page.
 | Memory | 8 GB or more; long 4K movies need more. |
 | Display | An HDR monitor is recommended for judging the result; RUDRA simulates HDR on an SDR screen. |
 
-**AI fill** (optional, experimental):
+**AI fill** (optional, experimental)
+
+Automatic setup uses a private Python 3.12 environment. If you maintain your own
+environment, use Python 3.11–3.13 with Transformers 5.25.0 or later, Diffusers
+0.43.0 or later and Hugging Face Hub 2.4.0 or later. Rerun setup to upgrade
+older installations.
 
 | | |
 |---|---|

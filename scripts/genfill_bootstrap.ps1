@@ -150,8 +150,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 Step "Installing the AI fill's Python packages"
 $pkgs = @('numpy>=1.26,<3', 'opencv-python-headless>=4.9', 'OpenEXR>=3.2', 'opencolorio>=2.5', 'safetensors>=0.4',
-          'diffusers>=0.35', 'transformers>=4.45', 'peft>=0.13', 'accelerate>=1.0', 'sentencepiece', 'ftfy',
-          'huggingface-hub>=0.25', 'PyYAML>=6', 'tqdm>=4.66')
+          'diffusers>=0.43.0', 'transformers>=5.25.0', 'peft>=0.13', 'accelerate>=1.0', 'sentencepiece', 'ftfy',
+          'huggingface-hub>=2.4.0', 'PyYAML>=6', 'tqdm>=4.66')
 # Fixed versions for every package (genfill_constraints.txt beside this script): the tested set, not the newest.
 $cons = Join-Path $PSScriptRoot 'genfill_constraints.txt'
 if (Test-Path $cons) { $pkgs += @('-c', $cons) } else { [Console]::Error.WriteLine("no genfill_constraints.txt beside the bootstrap: installing unpinned versions") }

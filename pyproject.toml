@@ -11,8 +11,8 @@ requires-python = ">=3.10,<3.14"
 license = {file = "LICENSE"}   # AGPL-3.0-only (code, from 16 Dec 2026); weights: checkpoints/LICENSE
 classifiers = ["License :: OSI Approved :: GNU Affero General Public License v3"]
 # Floors raised 11 Nov 2026 (security review): torch 2.6 is the first whose torch.load refuses
-# code in a checkpoint by default; Pillow 10.3 and transformers 4.48 carry fixes for flaws in
-# reading crafted files. The AI fill's exact versions: scripts/genfill_constraints.txt.
+# code in a checkpoint by default. Transformers 5.25 fixes CVE-2026-145808.
+# The optional AI packages require Python 3.11+. See scripts/genfill_constraints.txt.
 dependencies = [
   "numpy>=1.26,<3",
   "torch>=2.6,<2.16",   # 2.16 (17 Dec 2026) removed torch.jit.script/trace/load: tools/export_model.py and Gate A
@@ -30,21 +30,21 @@ rudra = "rudra.delivery.cli:main"
 [project.optional-dependencies]
 metrics = ["cvvdp>=0.5.1", "lpips>=0.1.4"]
 vae = [
-  "diffusers>=0.35",
-  "transformers>=4.48",
+  "diffusers>=0.43.0",
+  "transformers>=5.25.0",
   "accelerate>=1.0",
-  "huggingface-hub>=0.25",
+  "huggingface-hub>=2.4.0",
   "OpenEXR>=3.2",
 ]
 genfill = [
-  "diffusers>=0.35",
-  "transformers>=4.48",
+  "diffusers>=0.43.0",
+  "transformers>=5.25.0",
   "peft>=0.13",
   "accelerate>=1.0",
   "OpenEXR>=3.2",
   "sentencepiece",
   "ftfy",
-  "huggingface-hub>=0.25",
+  "huggingface-hub>=2.4.0",
 ]
 test = ["pytest>=8", "scipy>=1.11", "OpenEXR>=3.2", "opencolorio>=2.4", "psutil>=5.9", "jsonschema>=4.20,<5"]
 
