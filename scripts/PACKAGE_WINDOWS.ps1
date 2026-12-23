@@ -331,7 +331,11 @@ if (-not $SkipBuild) {
         $OcioFlags = @("-DRUDRA_WITH_OCIO=ON", "-DOpenColorIO_DIR=$OcioRoot\lib\cmake\OpenColorIO")
     }
     Reset-StaleCMakeCache $Build $tc.Generator
-    $AdobeFlags = if ($AdobeSdkDir) { @("-DRUDRA_BUILD_ADOBE=ON", "-DRUDRA_AE_SDK_DIR=$AdobeSdkDir") } else { @("-DRUDRA_BUILD_ADOBE=OFF") }
+    # Keep the single no-SDK argument in an array when splatting into CMake.
+    $AdobeFlags = @("-DRUDRA_BUILD_ADOBE=OFF")
+    if ($AdobeSdkDir) {
+        $AdobeFlags = @("-DRUDRA_BUILD_ADOBE=ON", "-DRUDRA_AE_SDK_DIR=$AdobeSdkDir")
+    }
     Write-Host ("After Effects and Premiere Pro plug-in: " + $(if ($AdobeSdkDir) { "built with the SDK in $AdobeSdkDir" } else { "not built (no Adobe SDK)" }))
     $testsFlag = if ($Tests) { "ON" } else { "OFF" }
     & $cmake -S native -B $Build -G $tc.Generator -A x64 `
