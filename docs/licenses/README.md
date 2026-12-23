@@ -6,6 +6,8 @@ components ask to travel with them.
 
 From this folder, in every package:
 
+- Apache-2.0.txt for OpenCV and OFL.txt and OFL-Geist.txt for the embedded fonts.
+
 - `LGPL-3.0.txt` and `GPL-3.0.txt`: Qt 6.8.3 is licensed under the LGPL version 3, which is a set of additional
   permissions on the GPL version 3, so both texts go with it.
 - `ICU-73-LICENSE.txt`: ICU 73.2, which comes with Qt in the Linux package's `lib/` (from ICU's release-73-2 tag).

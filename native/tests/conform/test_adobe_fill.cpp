@@ -204,6 +204,12 @@ TEST_F(AdobeFill, OnePressIsOnePressAndAResetIsNone) {
     EXPECT_TRUE(f.accept(13.0));
 }
 
+TEST_F(AdobeFill, AdobeUsesOnePromptWriterEvenForAnImmediateRender) {
+    EXPECT_FALSE(fill_settings(p_, st_, "After Effects", 100, true).prefetch_prompt);
+    EXPECT_FALSE(fill_settings(p_, st_, "Premiere Pro", 100, true).prefetch_prompt);
+    EXPECT_TRUE(rudra_ofx::Settings{}.prefetch_prompt);
+}
+
 TEST_F(AdobeFill, GenerateCollectsTheClipDrawsItAndShowsTheStoredFill) {
     draw(100, argb());
     const std::vector<float> plain = out_;
@@ -411,4 +417,51 @@ TEST_F(AdobeFill, TheHostsFrameCacheIsToldWhenAFrameIsNoLongerWhatItWas) {
     draw(102, argb());
     ASSERT_TRUE(wait_for("done"));
     EXPECT_NE(token(), collecting);
+}
+
+// Explicit local integration run only. Use an isolated store and a configured model.
+TEST(AdobeModel, DISABLED_ColdPromptAndCache) {
+    const char* root = std::getenv("RUDRA_OFX_FILL_ROOT");
+    ASSERT_TRUE(root && *root && !fs::exists(root));
+    ASSERT_NE(std::getenv("RUDRA_OFX_ENGINE_CONFIG"), nullptr);
+    constexpr int w = 320, h = 192;
+    std::vector<float> px(w * h * 4), out(px.size());
+    for (int i = 0; i < w * h; ++i) {
+        px[i * 4] = 1;
+        float v = i / w < 70 && i % w > 100 && i % w < 210 ? 1.f : (50 + i % w / 2) / 255.f;
+        for (int c = 1; c <= 3; ++c) px[i * 4 + c] = v;
+    }
+    Params p;
+    FillState st;
+    FakeUi ui;
+    const Clip clip{100, 100, 100};
+    const std::string host = "After Effects";
+    auto render = [&] {
+        return render_fill(p, st, host, 100, true, Image{Layout::argb32f, px.data(), w*16, w, h},
+                           Image{Layout::argb32f, out.data(), w*16, w, h});
+    };
+    ASSERT_EQ(render().error, "");
+    const auto plain = out;
+    st.prompt = "bright sky";
+    auto result = press(Press::generate, p, st, host, clip, ui.ui());
+    ASSERT_TRUE(ui.said.empty()) << ui.said.front();
+    ASSERT_TRUE(result.turn_on);
+    p.ai_fill = true;
+    ASSERT_EQ(render().error, "");
+    auto settings = fill_settings(p, st, host, 100, true);
+    for (int i = 0; i < 420; ++i) {
+        auto state = rudra_ofx::ai_progress(settings).state;
+        if (state == "done" || state == "failed") break;
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+    ASSERT_EQ(rudra_ofx::ai_progress(settings).state, "done") << rudra_ofx::ai_status(settings);
+    auto cached = render();
+    ASSERT_EQ(cached.error, "");
+    ASSERT_TRUE(cached.guide.empty()) << cached.guide;
+    EXPECT_NE(plain, out);
+    const auto filled = out;
+    const auto saved = pack(st);
+    st = unpack(saved.data(), saved.size());
+    ASSERT_EQ(render().error, "");
+    EXPECT_EQ(filled, out);
 }

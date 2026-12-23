@@ -40,4 +40,4 @@ calibrated display. The application cannot measure physical panel brightness.
 - Problems: https://github.com/FXTD-Studios/RUDRA/issues
 - FXTD Studios: https://www.fxtdstudios.com
 
-The code is AGPL-3.0-only from 16 Dec 2026 and the 1.0 models are Apache 2.0 (see LICENSE and NOTICE).
+The code is AGPL-3.0-only from 16 Dec 2026 and the current RUDRA ACES 2 and AI Fill v5 model downloads are AGPL-3.0-only (see LICENSE and NOTICE).

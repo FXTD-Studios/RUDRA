@@ -54,6 +54,7 @@ struct Settings {
     std::string alpha = "source";          // source, limit, ai_fill, reflection, reflection_fill
     // AI fill (phase 3).
     bool ai_fill = false;
+    bool prefetch_prompt = true;
     std::string shot_id;                   // the instance's own (a hidden parameter, made at the first Generate)
     std::string clip_key;                  // 23 Dec 2026 (After Effects, Premiere Pro): which piece of the clip, for the stored
                                            // fill's key, where frame 1 is the clip's own first frame ("" for OFX hosts)

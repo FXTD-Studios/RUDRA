@@ -167,9 +167,12 @@ DirectML 1.15.4 (Windows: the learned model on any DirectX 12 GPU)
     Use is limited to Windows; it may not be reverse engineered except as
     those terms allow.
 
+Embedded fonts
+    IBM Plex and Geist are distributed under the SIL Open Font License.
+    See licenses/OFL.txt and licenses/OFL-Geist.txt for attribution and terms.
+
 OpenCV 4.14.0 (image reading and processing; all platforms)
-    Copyright the OpenCV authors. Apache License 2.0 (the same text as
-    RUDRA's own LICENSE). https://opencv.org/
+    Copyright the OpenCV authors. Apache License 2.0 (licenses/Apache-2.0.txt). https://opencv.org/
     The Windows package carries OpenCV's prebuilt opencv_world library,
     which includes libjpeg-turbo (IJG and BSD-style licences), libpng
     (libpng licence), libtiff (libtiff licence), OpenJPEG (BSD-2-Clause),
@@ -233,7 +236,7 @@ Downloaded by RUDRA, not in the packages
 ------------------------------------------------------------------------
 RUDRA's own models (RUDRA ACES 2, RUDRA AI fill v5) are downloads in File >
 Model packages, each with its licence shown before it is downloaded
-(Apache 2.0, https://huggingface.co/fxtdstudios/rudra-models).
+(AGPL-3.0-only, https://huggingface.co/fxtdstudios/rudra-models).
 
 AI fill's setup downloads, when you ask for it:
     Wan2.1-VACE-1.3B -- Wan-AI. Apache License 2.0.

@@ -1107,7 +1107,7 @@ std::string generate(const Settings& s) {
     auto r = rudra::ofx_fill::begin_collect(req);
     if (!r) return r.error().message;
     // 1.3.2: a new prompt is read while the frames are collected, not after them (the fill waits for it if need be).
-    (void)rudra::ofx_fill::start_prompt_embed(req, *cfg);
+    if (s.prefetch_prompt) (void)rudra::ofx_fill::start_prompt_embed(req, *cfg);
     return {};
 }
 

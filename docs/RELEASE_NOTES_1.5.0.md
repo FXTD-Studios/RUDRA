@@ -12,7 +12,7 @@ Standard HD and UHD HDR10 and HLG movie exports now use a guarded HEVC encoder o
 
 Reflection tracking and the viewer now share a completed frame when both request the same uncached movie frame. [Full reflection removal](REFLECTION_REMOVAL.md) is experimental and off by default. Persistent glare can remain visible. AI Fill adds synthetic texture. The public Windows download excludes model weights and the experimental 12-bit movie helper.
 
-## Engineering checks on 16 December## Engineering checks on 16 December 2026
+## Engineering checks on 16 December 2026
 
 [H14](G01_H14_FEASIBILITY_2026-12-16.md) failed both truth-assisted
 development checks. Direct correction exceeded the motion limit on 3 of 18
@@ -437,8 +437,8 @@ A **Queue** tab renders a list of shots, on either route.
 - **AI fill (experimental)** in both, as in the OFX plug-in: write or suggest a prompt, press Generate, let the
   program render the clip once at full size, and follow or cancel it in a progress window. A finished fill is stored and
   shown again when the project is opened. Details: [ADOBE_PLUGIN.md](ADOBE_PLUGIN.md).
-- Windows packages built with Adobe's After Effects SDK carry it. The SDK cannot be shared in the repository, so
-  packages built without it, such as GitHub's, do not; macOS comes later.
+- The official Windows 1.5.0 downloads include the Adobe plug-in. Automated preview builds without the
+  Adobe SDK omit it. The Adobe plug-in is available for Windows only.
 
 ## Reflection (Experimental)
 

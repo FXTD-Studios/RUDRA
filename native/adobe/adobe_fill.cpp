@@ -233,6 +233,9 @@ rudra_ofx::Settings fill_settings(const Params& p, const FillState& st, const st
     rudra_ofx::Settings s = settings(p, host_label);
     s.alpha = p.alpha == 2 ? "ai_fill" : "source";
     s.ai_fill = p.ai_fill;
+    // Immediate Adobe renders can race the prefetch worker on a new prompt.
+    // Let the fill job own the cache write.
+    s.prefetch_prompt = false;
     s.shot_id = st.shot_id;
     s.prompt = st.prompt;
     s.prompt_strength = p.prompt_strength;
