@@ -13048,7 +13048,7 @@ TEST(CleanCompression, TheMotionCleanIsForLossyMoviesAndKeepsTheSourcesSoundTags
     const QStringList d = app::clean_decode_arguments("in.mp4", 4, "420");
     EXPECT_EQ(d.value(d.indexOf("-vf") + 1), "spp=quality=3:qp=4,format=yuv420p16le");
     EXPECT_EQ(d.value(d.indexOf("-pix_fmt") + 1), "yuv420p16le");
-    EXPECT_EQ(d.value(d.indexOf("-vsync") + 1), "0");   // every frame once
+    EXPECT_EQ(d.value(d.indexOf("-fps_mode") + 1), "passthrough");   // every frame once
     EXPECT_EQ(d.last(), "-");
     EXPECT_EQ(app::clean_decode_arguments("in.mp4", 0, "422").value(d.indexOf("-vf") + 1), "format=yuv422p16le");
     const QStringList e = app::clean_encode_arguments("in.mp4", "out.mkv", 1920, 1080, "24000/1001", app::ShadowClean::Standard,

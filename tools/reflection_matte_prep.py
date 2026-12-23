@@ -66,7 +66,7 @@ def extract(ff: str, src: Path, idx: list[int], out: Path, pq: bool, w: int) -> 
         tone = ""
     tmp = out / "_n%04d.jpg"
     subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-vf", f"select='{sel}',{tone}{scale}",
-                    "-vsync", "0", "-q:v", "2", str(tmp)], check=True)
+                    "-fps_mode", "passthrough", "-q:v", "2", str(tmp)], check=True)
     made = sorted(out.glob("_n*.jpg"))
     if len(made) != len(idx):
         raise SystemExit(f"{out}: expected {len(idx)} frames, got {len(made)}")

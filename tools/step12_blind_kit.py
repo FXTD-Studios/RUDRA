@@ -112,7 +112,7 @@ class Reader:
         mat = "bt2020nc" if pq else "bt709"
         vf = (f"select='between(n\\,{start}\\,{start + count - 1})',setpts=N/24/TB," if s["frames"] > 1 else "") + \
              f"scale={self.sw}:{self.sh}:flags=lanczos:in_color_matrix={mat},format=rgb48le"
-        args = ["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
+        args = ["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
         self.p = subprocess.Popen(args, stdout=subprocess.PIPE)
         self.still = s["frames"] <= 1
         self.last = None
@@ -183,7 +183,7 @@ def code250_share(path: str | Path, frame: int) -> float:
     """The share of pixels at luma code 250 or more on one frame, codes as the app reads them (8-bit units)."""
     s = probe(path)
     pf = "rgb24" if s["bits"] == 8 else "rgb48le"
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='eq(n\\,{frame})'", "-vsync", "0",
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='eq(n\\,{frame})'", "-fps_mode", "passthrough",
                         "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pf, "-"], capture_output=True, check=True).stdout
     w, h = int(s["width"]), int(s["height"])
     a = np.frombuffer(r, np.uint8 if s["bits"] == 8 else "<u2")[: w * h * 3].reshape(h, w, 3).astype(np.float64)

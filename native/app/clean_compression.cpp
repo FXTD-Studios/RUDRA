@@ -258,7 +258,7 @@ QStringList clean_decode_arguments(const QString& source, int qp, const QString&
     const QString raw = QStringLiteral("yuv%1p16le").arg(chroma);
     const QString spp = clean_filter(qp);
     return {"-hide_banner", "-v", "error", "-nostdin", "-i", source, "-map", "0:v:0", "-vf",
-            (spp.isEmpty() ? QString() : spp + QLatin1Char(',')) + QStringLiteral("format=") + raw, "-vsync", "0",
+            (spp.isEmpty() ? QString() : spp + QLatin1Char(',')) + QStringLiteral("format=") + raw, "-fps_mode", "passthrough",
             "-f", "rawvideo", "-pix_fmt", raw, "-"};
 }
 
@@ -1842,7 +1842,7 @@ void MainWindow::start_shot_highlights() {
             QProcess p;
             p.start(ffmpeg, {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-threads"),
                              QStringLiteral("2"), QStringLiteral("-skip_frame"), QStringLiteral("nokey"), QStringLiteral("-i"), movie,
-                             QStringLiteral("-vf"), vf.join(QLatin1Char(',')), QStringLiteral("-vsync"), QStringLiteral("0"),
+                             QStringLiteral("-vf"), vf.join(QLatin1Char(',')), QStringLiteral("-fps_mode"), QStringLiteral("passthrough"),
                              QStringLiteral("-frames:v"), QString::number(kHighlightEndFrames), QStringLiteral("-f"),
                              QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"), QStringLiteral("rgb24"), QStringLiteral("-")});
             if (p.waitForFinished(60000)) {
