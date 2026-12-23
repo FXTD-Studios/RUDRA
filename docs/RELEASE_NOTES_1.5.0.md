@@ -434,6 +434,9 @@ A **Queue** tab renders a list of shots, on either route.
   32-bit); in Premiere Pro it takes 8-bit or 32-bit float frames. Install it from **Help › Install the After Effects and
   Premiere Pro plug-in**, which asks for an administrator to copy it into Adobe's shared plug-in folder. Then find it
   under Effect › FXTD Studios in After Effects, or search RUDRA in Premiere Pro's Effects panel.
+- **AI fill (experimental)** in both, as in the OFX plug-in: write or suggest a prompt, press Generate, let the
+  program render the clip once at full size, and follow or cancel it in a progress window. A finished fill is stored and
+  shown again when the project is opened. Details: [ADOBE_PLUGIN.md](ADOBE_PLUGIN.md).
 - Windows packages built with Adobe's After Effects SDK carry it. The SDK cannot be shared in the repository, so
   packages built without it, such as GitHub's, do not; macOS comes later.
 

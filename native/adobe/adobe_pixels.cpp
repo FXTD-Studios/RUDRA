@@ -118,6 +118,7 @@ std::string recovery_menu() { return "All|Highlights|Shadows|Off"; }
 std::string output_menu() { return "Linear Rec.2020 (32-bit)|Linear ACEScg (32-bit)|PQ Rec.2020"; }
 std::string route_menu() { return "Analytic|Learned ACES 2.0"; }
 std::string limit_menu() { return "Off|Highlights|Shadows|Both|Band"; }
+std::string alpha_menu() { return "Source alpha|What AI drew"; }
 
 rudra_ofx::Settings settings(const Params& p, const std::string& host_label) {
     rudra_ofx::Settings s;
@@ -140,12 +141,15 @@ rudra_ofx::Settings settings(const Params& p, const std::string& host_label) {
 }
 
 rudra_ofx::Outcome render(const Params& p, const std::string& host_label, const Image& in, const Image& out) {
+    return render(settings(p, host_label), in, out);
+}
+
+rudra_ofx::Outcome render(const rudra_ofx::Settings& s, const Image& in, const Image& out, std::vector<float>* codes) {
     rudra_ofx::Outcome o;
     if (in.width != out.width || in.height != out.height || in.width <= 0 || in.height <= 0) {
         o.error = "RUDRA: input and output sizes differ";
         return o;
     }
-    const rudra_ofx::Settings s = settings(p, host_label);
     const bool hdr_out = out.layout == Layout::argb32f || out.layout == Layout::bgra32f;
     if (!hdr_out && s.output != "pq_rec2020") {
         o.error = "RUDRA: a linear Output needs 32-bit float (After Effects: Project Settings > Color > 32 bits per "
@@ -159,6 +163,7 @@ rudra_ofx::Outcome render(const Params& p, const std::string& host_label, const 
     o = rudra_ofx::render(run, src.data(), std::ptrdiff_t(in.width) * 4, dst.data(), std::ptrdiff_t(in.width) * 4,
                           in.width, in.height);
     if (o.error.empty()) from_rgba(dst.data(), out);
+    if (codes) codes->swap(src);
     return o;
 }
 

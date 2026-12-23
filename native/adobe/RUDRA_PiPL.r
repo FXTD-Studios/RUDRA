@@ -28,8 +28,9 @@ resource 'PiPL' (16000) {
 		AE_Effect_Info_Flags { 0 },
 		/* PF_OutFlag_DEEP_COLOR_AWARE */
 		AE_Effect_Global_OutFlags { 0x02000000 },
-		/* PF_OutFlag2_FLOAT_COLOR_AWARE | PF_OutFlag2_SUPPORTS_SMART_RENDER | PF_OutFlag2_SUPPORTS_THREADED_RENDERING */
-		AE_Effect_Global_OutFlags_2 { 0x08001400 },
+		/* PF_OutFlag2_FLOAT_COLOR_AWARE | PF_OutFlag2_SUPPORTS_SMART_RENDER | PF_OutFlag2_I_MIX_GUID_DEPENDENCIES |
+		   PF_OutFlag2_SUPPORTS_THREADED_RENDERING */
+		AE_Effect_Global_OutFlags_2 { 0x08201400 },
 		AE_Effect_Match_Name { "FXTD RUDRA SDR to HDR" },
 		AE_Reserved_Info { 0 },
 		AE_Effect_Support_URL { "https://www.fxtdstudios.com" }

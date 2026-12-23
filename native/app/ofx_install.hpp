@@ -63,7 +63,8 @@ bool nuke_init_has_rudra(const std::string& init_text);
 // ---- Help > Install the After Effects and Premiere Pro plug-in (20 Dec 2026) ----------------------------------------
 // A Windows package built with Adobe's SDK (scripts/PACKAGE_WINDOWS.ps1 -AdobeSdk) carries RUDRA.aex beside the app, in
 // adobe/. Both apps read it from Adobe's shared MediaCore folder, which needs an administrator, as the OFX folder does:
-// <Program Files>\Adobe\Common\Plug-ins\7.0\MediaCore\FXTD\RUDRA.aex. Nothing else is written: the plug-in runs on its own.
+// <Program Files>\Adobe\Common\Plug-ins\7.0\MediaCore\FXTD\RUDRA.aex. 23 Dec 2026: the same settings
+// file as the OFX plug-in's is written too (ofx_engine.json), for the learned route and AI fill.
 
 // The plug-in this RUDRA carries: <app>/adobe/RUDRA.aex; empty when the package has none (no SDK at build time).
 std::filesystem::path shipped_adobe_plugin(const std::filesystem::path& app_dir);
