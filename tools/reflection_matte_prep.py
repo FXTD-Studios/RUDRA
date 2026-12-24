@@ -23,6 +23,12 @@ import json
 import subprocess
 from pathlib import Path
 
+if __package__:
+    from .ffmpeg_compat import passthrough_args
+else:
+    from ffmpeg_compat import passthrough_args
+
+
 REPO = Path(__file__).resolve().parents[1]
 MAP = REPO / "configs" / "local" / "glass_shots_1_5.json"
 PREVIEW_MAX_W = 2048
@@ -55,12 +61,6 @@ def file_hash(p: Path, limit: int = 64 << 20) -> str:
     return h.hexdigest()[:16]
 
 
-def passthrough(ff: str) -> list[str]:
-    """ffmpeg 5.1+ spells it -fps_mode passthrough; 4.x only knows -vsync 0 (the same), which 9 no longer takes."""
-    v = subprocess.run([ff, "-hide_banner", "-h", "full"], capture_output=True, text=True).stdout
-    return ["-fps_mode", "passthrough"] if "-fps_mode" in v else ["-vsync", "0"]
-
-
 def extract(ff: str, src: Path, idx: list[int], out: Path, pq: bool, w: int) -> None:
     out.mkdir(parents=True, exist_ok=True)
     sel = "+".join(f"eq(n\\,{i})" for i in idx)
@@ -72,7 +72,7 @@ def extract(ff: str, src: Path, idx: list[int], out: Path, pq: bool, w: int) -> 
         tone = ""
     tmp = out / "_n%04d.jpg"
     subprocess.run([ff, "-v", "error", "-y", "-i", str(src), "-vf", f"select='{sel}',{tone}{scale}",
-                    *passthrough(ff), "-q:v", "2", str(tmp)], check=True)
+                    *passthrough_args(ff), "-q:v", "2", str(tmp)], check=True)
     made = sorted(out.glob("_n*.jpg"))
     if len(made) != len(idx):
         raise SystemExit(f"{out}: expected {len(idx)} frames, got {len(made)}")

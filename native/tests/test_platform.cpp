@@ -326,22 +326,29 @@ TEST(Tools, AnInstalledFfmpegIsFoundWhenThePathHasNone) {
     set_env("PATH", (root / "system").string());
     EXPECT_FALSE(rudra::use_installed_tools({root / "none"}));
     EXPECT_EQ(std::string(std::getenv("PATH")), (root / "system").string());
-    // RUDRA_FFMPEG_DIR=path: the PATH stays as it is, with or without an ffmpeg on it.
+    // The explicit opt-out prevents either lookup from changing PATH.
     set_env("RUDRA_FFMPEG_DIR", "path");
+    EXPECT_FALSE(rudra::use_bundled_tools(root / "app"));
     EXPECT_FALSE(rudra::use_installed_tools({root / "full"}));
     EXPECT_EQ(std::string(std::getenv("PATH")), (root / "system").string());
     set_env("RUDRA_FFMPEG_DIR", "");
-    std::vector<std::filesystem::path> dirs = {root / "none", root / "full", root / "plain"};
+
+    std::vector<std::filesystem::path> candidates = {root / "none"};
 #ifndef _WIN32
-    // A pair with one file that cannot be run is passed over.
-    touch_tools(root / "locked");
-    std::filesystem::permissions(root / "locked" / "ffmpeg", std::filesystem::perms::owner_all);
-    std::filesystem::permissions(root / "locked" / "ffprobe", std::filesystem::perms::owner_read);
-    EXPECT_FALSE(rudra::use_installed_tools({root / "locked"}));
-    dirs.insert(dirs.begin(), root / "locked");
+    // Either missing execute bit must disqualify the candidate.
+    for (const char* tool : {"ffmpeg", "ffprobe"}) {
+        const auto dir = root / tool;
+        touch_tools(dir);
+        for (const auto& e : std::filesystem::directory_iterator(dir))
+            std::filesystem::permissions(e.path(), e.path().filename() == tool
+                ? std::filesystem::perms::owner_read : std::filesystem::perms::owner_all);
+        EXPECT_FALSE(rudra::use_installed_tools({dir}));
+        candidates.push_back(dir);
+    }
 #endif
-    // The first folder with both, last on the PATH.
-    const auto used = rudra::use_installed_tools(dirs);
+    candidates.insert(candidates.end(), {root / "full", root / "plain"});
+    // The first usable pair, last on the PATH.
+    const auto used = rudra::use_installed_tools(candidates);
     ASSERT_TRUE(used);
     EXPECT_EQ(*used, root / "full");
     const std::string after = std::getenv("PATH");
