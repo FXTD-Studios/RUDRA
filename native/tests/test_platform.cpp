@@ -310,6 +310,57 @@ TEST(Tools, APackagesOwnFfmpegGoesFirst) {
     std::filesystem::remove_all(root);
 }
 
+// 24 Dec 2026: 1.5.0 started from Finder said "ffmpeg is not on the PATH" on a Mac with Homebrew's ffmpeg.
+TEST(Tools, AnInstalledFfmpegIsFoundWhenThePathHasNone) {
+    KeepEnv path("PATH"), chosen("RUDRA_FFMPEG_DIR");
+    set_env("RUDRA_FFMPEG_DIR", "");
+    const auto root = std::filesystem::temp_directory_path() / "rudra-installed-tools-test";
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "system");
+    std::filesystem::create_directories(root / "none");
+    touch_tools(root / "full");
+    touch_tools(root / "plain");
+    for (const char* d : {"full", "plain"})
+        for (const auto& e : std::filesystem::directory_iterator(root / d))
+            std::filesystem::permissions(e.path(), std::filesystem::perms::owner_all);
+    set_env("PATH", (root / "system").string());
+    EXPECT_FALSE(rudra::use_installed_tools({root / "none"}));
+    EXPECT_EQ(std::string(std::getenv("PATH")), (root / "system").string());
+    // The explicit opt-out prevents either lookup from changing PATH.
+    set_env("RUDRA_FFMPEG_DIR", "path");
+    EXPECT_FALSE(rudra::use_bundled_tools(root / "app"));
+    EXPECT_FALSE(rudra::use_installed_tools({root / "full"}));
+    EXPECT_EQ(std::string(std::getenv("PATH")), (root / "system").string());
+    set_env("RUDRA_FFMPEG_DIR", "");
+
+    std::vector<std::filesystem::path> candidates = {root / "none"};
+#ifndef _WIN32
+    // Either missing execute bit must disqualify the candidate.
+    for (const char* tool : {"ffmpeg", "ffprobe"}) {
+        const auto dir = root / tool;
+        touch_tools(dir);
+        for (const auto& e : std::filesystem::directory_iterator(dir))
+            std::filesystem::permissions(e.path(), e.path().filename() == tool
+                ? std::filesystem::perms::owner_read : std::filesystem::perms::owner_all);
+        EXPECT_FALSE(rudra::use_installed_tools({dir}));
+        candidates.push_back(dir);
+    }
+#endif
+    candidates.insert(candidates.end(), {root / "full", root / "plain"});
+    // The first usable pair, last on the PATH.
+    const auto used = rudra::use_installed_tools(candidates);
+    ASSERT_TRUE(used);
+    EXPECT_EQ(*used, root / "full");
+    const std::string after = std::getenv("PATH");
+    EXPECT_EQ(after.rfind((root / "system").string(), 0), 0u) << after;
+    EXPECT_TRUE(rudra::find_executable("ffmpeg"));
+    EXPECT_TRUE(rudra::find_executable("ffprobe"));
+    // The PATH has the pair now: it stays as it is.
+    EXPECT_FALSE(rudra::use_installed_tools({root / "plain"}));
+    EXPECT_EQ(std::string(std::getenv("PATH")), after);
+    std::filesystem::remove_all(root);
+}
+
 #ifdef _WIN32
 // cmake/utf8.manifest: the executables run in the UTF-8 code page, so narrow
 // paths carry any letter (Windows 10 1903 and later; the CI runners are).

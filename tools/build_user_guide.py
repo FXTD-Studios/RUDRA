@@ -94,7 +94,7 @@ intro = f'''<section class="page active" id="introduction" data-title="Introduct
 
 install = f'''<section class="page" id="installation" data-title="Installation">
 <div class="eyebrow">02 / Set up your workspace</div><h1>Install. Open.<br>Start creating.</h1>
-<p class="lede">Install the app, then download a model from inside it if you want one. Still images need nothing else; movies need FFmpeg, which the Windows package includes (on macOS and Linux, install it and put it on the PATH).</p>
+<p class="lede">Install the app, then download a model from inside it if you want one. Still images need nothing else; movies need FFmpeg, which the Windows and macOS packages include (on Linux, install it and put it on the PATH).</p>
 <div class="actions"><a class="button" href="{SETUP}">Windows installer ↓</a><a class="button outline" href="{DMG}">macOS (Apple silicon) ↓</a><a class="button outline" href="{TGZ}">Linux (x86-64) ↓</a></div>
 <p class="section-label">Windows 10 / 11 · x64</p>
 <div class="steps">
@@ -108,7 +108,7 @@ install = f'''<section class="page" id="installation" data-title="Installation">
 <tr><td>Any DirectX 12 GPU (DirectML) on Windows; Apple silicon on a Mac</td><td>The learned ACES 2.0 model</td><td>On Windows it runs on the GPU, else the CPU. On a Mac it runs on the CPU, or on the GPU / Neural Engine through Core ML. The GPU also draws the HDR viewer.</td></tr>
 <tr><td>16 GB NVIDIA GPU (Windows, Linux), or a Mac with 16 GB of memory or more</td><td>AI fill (experimental)</td><td>Only for the optional generative pass; everything else runs without it. On a Mac it runs on the GPU through Metal.</td></tr>
 <tr><td>HDR display (optional)</td><td>Seeing HDR 1000 as it is</td><td>On an SDR screen, choose the <strong>SDR 100</strong> monitor; the master is unchanged.</td></tr>
-<tr><td>FFmpeg / FFprobe</td><td>Movies in and out</td><td>Included in the Windows package. On macOS and Linux, install one with libx265, prores_ks and zscale and put it on the PATH.</td></tr>
+<tr><td>FFmpeg / FFprobe</td><td>Movies in and out</td><td>Included in the Windows and macOS packages. On Linux, install one with libx265, prores_ks and zscale and put it on the PATH.</td></tr>
 </tbody></table>
 {RC_NOTE}
 <p class="section-label">macOS · Apple silicon</p>

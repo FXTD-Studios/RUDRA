@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <fstream>
+#include <optional>
 #include <thread>
 
 #include <nlohmann/json.hpp>
@@ -88,7 +89,10 @@ TEST(Sequence, OpensLikeThePython) {
         }
         if (c.contains("error")) {
             ASSERT_FALSE(r.ok());
-            EXPECT_EQ(portable(r.error().message, root), c["error"].get<std::string>());
+            const std::string want = c["error"].get<std::string>(), got = portable(r.error().message, root);
+            // 24 Dec 2026: ffprobe's own reason follows the Python's words.
+            if (want.rfind("ffprobe found no video frames", 0) == 0) EXPECT_EQ(got.rfind(want, 0), 0u) << got;
+            else EXPECT_EQ(got, want);
             continue;
         }
         ASSERT_TRUE(r.ok()) << r.error().message;
@@ -103,6 +107,55 @@ TEST(Sequence, OpensLikeThePython) {
     }
     fs::remove_all(root);
 }
+
+#ifndef _WIN32
+namespace {
+
+class SequenceProbe : public ::testing::Test {
+protected:
+    fs::path root;
+    std::optional<std::string> old_path;
+
+    void SetUp() override {
+        if (const char* path = std::getenv("PATH")) old_path = path;
+        std::string temp = (fs::temp_directory_path() / "rudra-sequence-probe-XXXXXX").string();
+        ASSERT_NE(::mkdtemp(temp.data()), nullptr);
+        root = temp;
+        std::ofstream(root / "clip.mp4");
+        write_tool("ffmpeg", "exit 0\n");
+        ASSERT_EQ(::setenv("PATH", root.c_str(), 1), 0);
+    }
+
+    void TearDown() override {
+        if (root.empty()) return;
+        if (old_path) ::setenv("PATH", old_path->c_str(), 1);
+        else ::unsetenv("PATH");
+        fs::remove_all(root);
+    }
+
+    void write_tool(const char* name, const char* body) {
+        const auto tool = root / name;
+        std::ofstream(tool) << "#!/bin/sh\n" << body;
+        fs::permissions(tool, fs::perms::owner_all);
+    }
+};
+
+}  // namespace
+
+TEST_F(SequenceProbe, FailedProbeReportsItsFirstDiagnosticLine) {
+    write_tool("ffprobe", "printf '  dyld: Library not loaded: libx.dylib  \\nother details\\n' >&2\nexit 1\n");
+    const auto result = open_sequence((root / "clip.mp4").string());
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.error().message, "ffprobe found no video frames in clip.mp4: dyld: Library not loaded: libx.dylib");
+}
+
+TEST_F(SequenceProbe, SuccessfulProbeWithoutPacketsHasNoDiagnostic) {
+    write_tool("ffprobe", "exit 0\n");
+    const auto result = open_sequence((root / "clip.mp4").string());
+    ASSERT_FALSE(result.ok());
+    EXPECT_EQ(result.error().message, "ffprobe found no video frames in clip.mp4");
+}
+#endif
 
 TEST(Sequence, NaturalOrder) {
     EXPECT_TRUE(natural_less("frame_2.png", "frame_10.png"));

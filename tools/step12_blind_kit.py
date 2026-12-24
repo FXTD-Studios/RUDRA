@@ -39,6 +39,12 @@ from pathlib import Path
 
 import numpy as np
 
+if __package__:
+    from .ffmpeg_compat import passthrough_args
+else:
+    from ffmpeg_compat import passthrough_args
+
+
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "tools"))
 EXP = REPO / "configs" / "experiments" / "step12_blind_viewing_1_5.json"
@@ -112,7 +118,8 @@ class Reader:
         mat = "bt2020nc" if pq else "bt709"
         vf = (f"select='between(n\\,{start}\\,{start + count - 1})',setpts=N/24/TB," if s["frames"] > 1 else "") + \
              f"scale={self.sw}:{self.sh}:flags=lanczos:in_color_matrix={mat},format=rgb48le"
-        args = ["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
+        args = ["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, *passthrough_args("ffmpeg"),
+                "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
         self.p = subprocess.Popen(args, stdout=subprocess.PIPE)
         self.still = s["frames"] <= 1
         self.last = None
@@ -183,7 +190,7 @@ def code250_share(path: str | Path, frame: int) -> float:
     """The share of pixels at luma code 250 or more on one frame, codes as the app reads them (8-bit units)."""
     s = probe(path)
     pf = "rgb24" if s["bits"] == 8 else "rgb48le"
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='eq(n\\,{frame})'", "-vsync", "0",
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='eq(n\\,{frame})'", *passthrough_args("ffmpeg"),
                         "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pf, "-"], capture_output=True, check=True).stdout
     w, h = int(s["width"]), int(s["height"])
     a = np.frombuffer(r, np.uint8 if s["bits"] == 8 else "<u2")[: w * h * 3].reshape(h, w, 3).astype(np.float64)

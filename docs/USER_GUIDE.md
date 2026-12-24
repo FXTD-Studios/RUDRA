@@ -57,9 +57,7 @@ shared with the host.
   (installs for your user, no administrator prompt), or unzip the portable
   ZIP anywhere and run `RUDRA.exe`. ffmpeg comes with the package.
 - **macOS 13 or later (Apple silicon):** open the DMG and drag RUDRA to
-  Applications. Movies need an ffmpeg with `libx265`, `prores_ks` and
-  `zscale` on the PATH (`brew install ffmpeg`) unless the DMG says it carries
-  one.
+  Applications. ffmpeg comes with the app.
 - **Linux (x86-64)** (1.5): unpack `RUDRA-<version>-linux-x86_64.tar.gz` and run
   `RUDRA` inside it; `install-desktop-entry.sh` beside it adds RUDRA to your
   desktop's menu. Movies need an ffmpeg with `libx265`, `prores_ks` and
