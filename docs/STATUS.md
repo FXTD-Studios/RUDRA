@@ -764,7 +764,7 @@
 >   verified on 4.4.2 and 7.0.2, pinned by a test.
 > - Repo root organised: one-shot commit/push scripts → `scripts/archive/`
 >   (git-ignored), dated reports → `reports/`, `scripts/AUDIT_REPO.ps1` kept.
->   `codex/rudra-final-release` (20 Sep, +2,309 lines: batch/video delivery,
+>   `rudra-final-release` (20 Sep, +2,309 lines: batch/video delivery,
 >   quality benchmark, recovery ablation, finetune scripts, 14 test files) is a
 >   worktree branch off 6 Sep and has not been reviewed or merged; nothing here
 >   depends on it.
@@ -891,8 +891,8 @@
 >    `peak_nits_estimate` (expect thousands of nits). Then a **corpus_v4c**
 >    re-ingest with Sparks in, before the `rudra-studio` (no-HdM) retrain. Not
 >    before this run's acceptance: one variable at a time.
-> 10. **`codex/rudra-final-release` merged to main on GitHub (PR #1, `205b19b`).**
->     The review (`reports/CODEX_BRANCH_REVIEW_2026-09-23.md`, local) still
+> 10. **`rudra-final-release` merged to main on GitHub (PR #1, `205b19b`).**
+>     The review (23 Sep, local) still
 >     stands as a to-do list against what is now in main: `rudra/video.py`
 >     duplicates `rudra deliver` and converts input to Rec.2020 before the
 >     network; `quality_benchmark.py` / `recovery_ablation.py` /

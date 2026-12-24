@@ -145,6 +145,6 @@ $merged = git branch --merged origin/main --format="%(refname:short)" | Where-Ob
 if ($merged) {
     Say "Local branches already merged into origin/main: $($merged -join ', ')"
     if ($PruneBranches) { foreach ($b in $merged) { Run "git branch -d $b" { git branch -d $b } } }
-    else { Write-Host "  (pass -PruneBranches to delete them; unmerged backup/* and codex/* are never touched)" }
+    else { Write-Host "  (pass -PruneBranches to delete them; unmerged branches are never touched)" }
 }
 Say "Done. Next by hand: the HDR pass on the rebuilt app, then NATIVE_GATE_B.ps1 -Machine rtx4080s-win"

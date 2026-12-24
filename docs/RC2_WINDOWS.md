@@ -1,6 +1,6 @@
 # RUDRA 1.5.0-rc.2 for Windows x64
 
-**Internal candidate, 21 December 2026. Final release remains on hold.** The local branch is `codex/1.5-rc2`. Keep the [RC1 evidence](RC1_APP_AUDIT_2026-12-20.md) separate from the checks below.
+**Internal candidate, 21 December 2026. Final release remains on hold.** The branch was `1.5-rc2`. Keep the [RC1 evidence](RC1_APP_AUDIT_2026-12-20.md) separate from the checks below.
 
 ## Build and package
 

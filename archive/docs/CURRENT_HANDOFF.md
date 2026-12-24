@@ -525,7 +525,7 @@ docs/production/PARTIAL_CROP_GEOMETRY_2026-10-25.md and
 G:/rudra_training/partial_crop_geometry_20261025/report.json.
 Goal incomplete; historical entries below are not new pending instructions.
 
-**Current â€” independent partial preservation verified (25 Oct, Codex):**
+**Current â€” independent partial preservation verified (25 Oct, separate session):**
 rel3_w05 versus guarded_projected600: fully clipped and outside-highlight pixels
 bit exact on all24 old DEV frames, raw/smoothed/constrained stages; nontrained
 weights exact. Audit terminal; no default/weight/gate change. Original old H and
@@ -1023,7 +1023,7 @@ CPU OCIO threads (export defaults4, reference default1); odd-size signed/HDR
 parity tests pass.19 model/export tests and20 view/video tests passed. New export
 reports record implementation hashes. No native or release claim.
 
-**Latest â€” generated review running; partial-channel highlight colour defect measured (24 Oct, Codex):**
+**Latest â€” generated review running; partial-channel highlight colour defect measured (24 Oct, separate session):**
 Actual v7 checkpoint/hash and seven acceptance evidence hashes verified; 10 focused
 local tests pass. Registered 18-input review is running via PowerShell runner
 (exec session30948). Four CogVideoX clips complete and pass; remaining clips pending.
@@ -1093,7 +1093,7 @@ configs/experiments/aces_shadow_edge_seeds_20261024.json. Details:
 docs/production/ACES_SHADOW_CONTEXT_2026-10-23.md.
 
 **Latest â€” shadow context trial FAIL; edge-supervision trial prepared (24 Oct):**
-Codex ran matched local(radius8) vs wide(radius40) shadow branches on mixed144
+A separate session ran matched local(radius8) vs wide(radius40) shadow branches on mixed144
 (natural48+original96), frozen coverage4800, 1200 steps; then hit its usage limit
 (locked until 29 Oct) before recording. Wide FAIL: worse original-dev shadow and
 dark compressed motion .03054EV. Local most stable so far (.00800EV) but natural

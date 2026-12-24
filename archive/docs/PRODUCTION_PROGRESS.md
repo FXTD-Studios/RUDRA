@@ -876,7 +876,7 @@ Root G:/rudra_training/aces_full_temporal600_20261024. Goal incomplete.
   misses natural shadow accuracy versus coverage4800. No promotion.
 - Image-edge supervision gap found (4/21 natural shadow images never supervised);
   fix tested. Registered paired trial and one-command PowerShell runner added.
-- Codex usage limit reached; this session cannot run GPU jobs. Owner launches.
+- The other session's usage limit was reached; this session cannot run GPU jobs. Owner launches.
 
 ## 23 October 2026 — requantized consistency fails; shadow context limitation measured
 
