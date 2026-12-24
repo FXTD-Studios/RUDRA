@@ -39,4 +39,10 @@ if(RUDRA_OFX_HOST_TEST)
                              RUDRA_OFX_FAKE_ENGINE="$<TARGET_FILE:rudra_ofx_fake_engine>")   # 1.3.2: Suggest prompt's stand-in
   add_dependencies(rudra_ofx_host_tests rudra_ofx_plugin rudra_ofx_fake_engine)
   gtest_discover_tests(rudra_ofx_host_tests DISCOVERY_MODE PRE_TEST)
+  # 25 Dec 2026: the same pictures in a host that takes no message on the node.
+  add_test(NAME rudra_ofx_host_without_messages COMMAND rudra_ofx_host_tests "--gtest_filter=OfxHost.ARenderIsTheMasterChainsPicture:OfxHost.The*Picture*")
+  set_tests_properties(rudra_ofx_host_without_messages PROPERTIES ENVIRONMENT "RUDRA_OFX_TEST_NO_MESSAGES=1")
+  # And in a host of Resolve's name, which divides the colour by the alpha.
+  add_test(NAME rudra_ofx_host_as_resolve COMMAND rudra_ofx_host_tests "--gtest_filter=OfxHost.AMatte*:OfxHost.ARenderIs*:OfxHost.TheParameters*")
+  set_tests_properties(rudra_ofx_host_as_resolve PROPERTIES ENVIRONMENT "RUDRA_OFX_TEST_AS_RESOLVE=1")
 endif()

@@ -44,7 +44,8 @@ Feed it the SDR's own code values:
   `rec2100_pq_display`), so Resolve converts in and out of its working space. Since 1.3.3 it also takes
   `srgb_display` as a second choice and re-encodes those codes as BT.1886 (gamma 2.4) display codes before reading
   them, so the same light reaches every Source curve and a clipped white stays clipped. Without it, use a **DaVinci YRGB**
-  project with the timeline color space **Rec.709 Gamma 2.4** and an Output to suit the timeline. A color-managed
+  project with the timeline color space **Rec.709 Gamma 2.4** and an Output to suit the timeline: Resolve converts
+  nothing there, so RUDRA's linear or PQ picture is shown as it is. A color-managed
   project without OpenFX colour management hands a node its working space: on 27 Nov 2026 a new Resolve project
   (DaVinci YRGB Color Managed, HDR) gave RUDRA the clip with its clipped sky flat at code 195 of 255, so RUDRA found
   nothing to recover and AI fill nothing to draw. RUDRA says so on the node and, with AI fill on, in the picture, and
@@ -57,14 +58,20 @@ Feed it the SDR's own code values:
 - **Source, Recovery, Fill clipped highlights, Anchor:** the analytic route's, as in the app (greyed on the
   learned route). Source offers **ACES 2 (SDR 100 nits)** (1.5), the exact inverse of the ACES 2.0 SDR view's
   neutral axis, as the app does; it is last in the list, so a project saved with an older RUDRA keeps its Source.
-- **Exposure, Strength, Output:** both routes. Output is scene-linear Rec.2020 or ACEScg (1.0 = 203 nits), or PQ
+- **Strength:** on the learned route, how much of the model's reconstruction is added. On the analytic route it scales only
+  **Fill clipped highlights**, as Recovery does, so it changes fully clipped areas and nothing else; both are greyed when
+  the fill is off. For the picture's brightness use Exposure.
+- **Exposure, Output:** both routes. Output is scene-linear Rec.2020 or ACEScg (1.0 = 203 nits), or PQ
   Rec.2020.
 - **Luminance limit:** the app's Reconstruct › Limit to a luminance region. It limits where RUDRA reconstructs,
   and where AI fill may draw, by the SDR's brightness: Off, Highlights above, Shadows below, both, or a band, each
   edge with its Softness. Outside the limit the picture is RUDRA's plain inverse (of the Source curve on the
   analytic route, of the ACES 2.0 view on the learned route).
 - **Alpha:** the source's alpha, the luminance limit as a matte, what AI drew (`rudra.generated`), the
-  reflection's share of each pixel, or what the reflection fill drew, for keying or checking in the host. With a
+  reflection's share of each pixel, or what the reflection fill drew, for keying or checking in the host. The colour is
+  not multiplied by these mattes, and the host is told so; Resolve divides by them all the same, so there RUDRA hands the
+  colour over multiplied and the picture comes out as it should. In Resolve the node's **OFX Alpha › Use For Mixing** (on by
+  default) then blends RUDRA's picture with the node's input by the matte. With a
   Mask, each is the mask's too.
 - **Mask** (Nuke's mask input): where RUDRA acts, the reconstruction and AI fill alike; outside it the picture is
   the plain inverse, as outside the luminance limit. **Invert mask** (in the Luminance limit group) swaps inside and

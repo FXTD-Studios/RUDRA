@@ -120,7 +120,10 @@ std::string flat_top_advice(int code, const std::string& host_label, bool manage
 // the host chose: the native config's names from Core up, the generic ones in Basic, nothing without colour management
 // (then the host hands its working space: a colour-managed Resolve project handed an HDR picture).
 std::vector<std::string> colour_source_preferences(const std::string& style);
-std::string colour_output(const std::string& output, const std::string& style);
+// `input`: the colourspace the host says the source arrives in. "Raw" (25 Dec 2026) is a host that offers OpenFX colour
+// management but does not manage this project (Resolve's DaVinci YRGB): the output is named Raw too, as the picture stays in
+// the timeline's own terms.
+std::string colour_output(const std::string& output, const std::string& style, const std::string& input = {});
 // Why the picture coming in is not what RUDRA reads, "" when it is: under colour management a colourspace that is not
 // SDR display, or highlights that stop flat under white (flat_top_below_white).
 std::string input_problem(const Settings& s);

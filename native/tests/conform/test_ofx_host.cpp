@@ -50,6 +50,7 @@ float g_mask = -1.0f;
 float g_mask_alpha = -1.0f;   // 1.5: the Mask input's alpha apart from its RGB (>= 0), as Resolve hands a picture
 // 1.3.2: the host abandons the render (abort() answers 1 and the source gives no picture), or the source gives none.
 bool g_abort = false, g_no_source = false;
+bool g_premultiplied = false;   // 25 Dec 2026: the source clip is premultiplied
 
 std::vector<float> source_pixels() {
     std::vector<float> p(std::size_t(kW) * kH * 4);
@@ -100,8 +101,8 @@ public:
         return v;
     }
     const std::string& getPremult() const {
-        static const std::string v(kOfxImageUnPreMultiplied);
-        return v;
+        static const std::string v(kOfxImageUnPreMultiplied), p(kOfxImagePreMultiplied);
+        return g_premultiplied ? p : v;
     }
     double getAspectRatio() const { return 1.0; }
     double getFrameRate() const { return 24.0; }
@@ -237,7 +238,8 @@ public:
 class TestHost : public ImageEffect::Host {
 public:
     TestHost() {
-        _properties.setStringProperty(kOfxPropName, "rudra-test-host");
+        // 25 Dec 2026: with RUDRA_OFX_TEST_AS_RESOLVE set, a host of Resolve's name (what the plug-in does only there).
+        _properties.setStringProperty(kOfxPropName, std::getenv("RUDRA_OFX_TEST_AS_RESOLVE") ? "DaVinciResolve" : "rudra-test-host");
         _properties.setStringProperty(kOfxPropLabel, "RUDRA test host");
         _properties.setIntProperty(kOfxPropAPIVersion, 1, 0);
         _properties.setIntProperty(kOfxPropAPIVersion, 4, 1);
@@ -255,6 +257,12 @@ public:
         _properties.setIntProperty(kOfxImageEffectPropSetableFielding, 0);
         _properties.setIntProperty(kOfxParamHostPropMaxParameters, -1);
         _properties.setIntProperty(kOfxParamHostPropMaxPages, 0);
+    }
+    // 25 Dec 2026: with RUDRA_OFX_TEST_NO_MESSAGES set, a host without the message suite's version 2 (the calls that put a
+    // message on the node). The support library throws there; every picture must arrive all the same.
+    const void* fetchSuite(const char* name, int version) {
+        if (std::getenv("RUDRA_OFX_TEST_NO_MESSAGES") && version == 2 && std::string(name) == kOfxMessageSuite) return nullptr;
+        return ImageEffect::Host::fetchSuite(name, version);
     }
     ImageEffect::Instance* newInstance(void*, ImageEffect::ImageEffectPlugin* plugin, ImageEffect::Descriptor& desc,
                                        const std::string& context) {
@@ -567,6 +575,61 @@ TEST(OfxHost, ARenderTheHostAbandonsLeavesNoErrorOnTheNode) {
     EXPECT_FALSE(render({}).empty());   // and the next render draws
 }
 
+// 25 Dec 2026: a matte in the alpha does not multiply the colour, and the host is told so; the source's alpha keeps the
+// source's state (premultiplied here).
+TEST(OfxHost, AMatteInTheAlphaIsDeclaredUnpremultiplied) {
+    for (int alpha = 0; alpha < 5; ++alpha) {
+        g_values = {{"alphaOut", double(alpha)}};
+        g_premultiplied = true;
+        std::unique_ptr<ImageEffect::Instance> instance(loaded().plugin->createInstance(kOfxImageEffectContextFilter, nullptr));
+        ASSERT_TRUE(instance);
+        instance->createInstanceAction();
+        ASSERT_TRUE(instance->getClipPreferences());
+        EXPECT_EQ(instance->getOutputPreMultiplication(), alpha == 0 || std::getenv("RUDRA_OFX_TEST_AS_RESOLVE") ? kOfxImagePreMultiplied : kOfxImageUnPreMultiplied) << alpha;
+    }
+    g_premultiplied = false;
+    g_values = {};
+}
+
+// 25 Dec 2026: what the host shows is RUDRA's colour, whichever matte is in the alpha. Resolve divides the colour by the
+// alpha where that is above 0, so there it is handed over multiplied; any other host gets the colour as it is.
+TEST(OfxHost, AMatteDoesNotChangeTheColourTheHostShows) {
+    const bool resolve = std::getenv("RUDRA_OFX_TEST_AS_RESOLVE") != nullptr;
+    for (const int output : {0, 2}) {   // linear and PQ
+        std::map<std::string, double> v = {{"limit", 1}, {"highlightsFrom", 0.5}, {"limitSoftness", 0.5}, {"output", output}};
+        const auto plain = render(v);
+        v["alphaOut"] = 1;
+        auto matte = render(v);
+        ASSERT_EQ(matte.size(), plain.size());
+        ASSERT_FALSE(matte.empty());
+        int soft = 0;
+        for (std::size_t i = 0; i < matte.size(); i += 4) {
+            const float a = matte[i + 3];
+            soft += a > 0.0f && a < 0.9f;
+            for (std::size_t c = 0; c < 3; ++c) {
+                const float shown = resolve && a > 0.0f ? matte[i + c] / a : matte[i + c];
+                ASSERT_NEAR(shown, plain[i + c], 1e-5f + 1e-5f * plain[i + c]) << i / 4 << " alpha " << a;
+            }
+        }
+        EXPECT_GT(soft, 20);
+    }
+}
+
+// 25 Dec 2026: on the analytic route Strength and Recovery act only on the clipped highlights' fill: greyed without it.
+TEST(OfxHost, StrengthAndRecoveryAreGreyedWhenNothingIsLeftForThem) {
+    struct Case { double route, fill; bool strength, recovery; };
+    for (const Case& c : {Case{0, 1, true, true}, Case{0, 0, false, false}, Case{1, 1, true, false}, Case{1, 0, true, false}}) {
+        g_values = {{"route", c.route}, {"clipFill", c.fill}};
+        std::unique_ptr<ImageEffect::Instance> instance(loaded().plugin->createInstance(kOfxImageEffectContextFilter, nullptr));
+        ASSERT_TRUE(instance);
+        instance->createInstanceAction();
+        const auto on = [&](const char* n) { return instance->getParam(n)->getProperties().getIntProperty(kOfxParamPropEnabled) != 0; };
+        EXPECT_EQ(on("strength"), c.strength) << c.route << c.fill;
+        EXPECT_EQ(on("recovery"), c.recovery) << c.route << c.fill;
+    }
+    g_values = {};
+}
+
 // 1.3.2 (27 Nov 2026): OpenFX colour management through the plug-in's own entry point, as a colour-managing host (Resolve
 // with "Enable OpenFX Color Management") calls it: the source asked for as Rec.709 display codes, the output named by
 // Output. A host without colour management is not asked anything (the other tests).
@@ -599,5 +662,14 @@ TEST(OfxHost, AColourManagingHostIsAskedForTheSdrAndToldTheOutput) {
     out.createProperty(got);
     EXPECT_EQ(instance->mainEntry(kOfxImageEffectActionGetOutputColourspace, instance->getHandle(), &in, &out), kOfxStatOK);
     EXPECT_EQ(out.getStringProperty(kOfxImageClipPropColourspace), "ACEScg");
+
+    // 25 Dec 2026: the host hands the source as Raw (Resolve 21, a DaVinci YRGB project): the output is Raw too.
+    auto* source = instance->getClip(kOfxImageEffectSimpleSourceClipName);
+    ASSERT_NE(source, nullptr);
+    static const Property::PropSpec raw = {kOfxImageClipPropColourspace, Property::eString, 1, false, "Raw"};
+    source->getProps().createProperty(raw);
+    source->getProps().setStringProperty(kOfxImageClipPropColourspace, "Raw");
+    EXPECT_EQ(instance->mainEntry(kOfxImageEffectActionGetOutputColourspace, instance->getHandle(), &in, &out), kOfxStatOK);
+    EXPECT_EQ(out.getStringProperty(kOfxImageClipPropColourspace), "Raw");
     g_values = {};
 }

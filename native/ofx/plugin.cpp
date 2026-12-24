@@ -149,7 +149,7 @@ public:
             suggest_prompt(args);
             return;
         }
-        if (name == kRoute || name == kLimit || name == kGlass || name == kMaskUse) update_enabled();
+        if (name == kRoute || name == kLimit || name == kGlass || name == kMaskUse || name == kClipFill) update_enabled();
         rudra_ofx::Settings s = settings_at(args.time, true);
         std::string why;
         bool render_again = false;
@@ -260,6 +260,28 @@ public:
         }
         if (!result.error.empty())
             fail(ticket, result.error + " (" + s.route + " route, " + std::to_string(w) + " x " + std::to_string(h) + ")");
+        if (s.alpha != "source" && resolve_host()) premultiply_matte(out);
+        // The picture goes to the host before anything is said to it (25 Dec 2026): in Resolve 21 every render ran, but none
+        // reached the viewer. The copy came after the node's message, so a message call that failed lost the frame.
+        const OfxRectI win = args.renderWindow, db = dst->getBounds();
+        const int x0 = std::max(win.x1, sb.x1), x1 = std::min(win.x2, sb.x2);
+        int rows = 0;
+        for (int y = std::max(win.y1, sb.y1); y < std::min(win.y2, sb.y2); ++y) {
+            if (x1 <= x0) break;
+            auto* row = static_cast<float*>(dst->getPixelAddress(x0, y));
+            if (!row) continue;
+            const std::size_t r = std::size_t(sb.y2 - 1 - y);   // RUDRA's row: the top is 0
+            const float* from = out.data() + (r * std::size_t(w) + std::size_t(x0 - sb.x1)) * 4;
+            std::copy(from, from + std::ptrdiff_t(x1 - x0) * 4, row);
+            ++rows;
+        }
+        if (s.full_size || rows == 0) {
+            const auto box = [](const OfxRectI& b) {
+                return std::to_string(b.x1) + "," + std::to_string(b.y1) + " to " + std::to_string(b.x2) + "," + std::to_string(b.y2);
+            };
+            log_delivery_once("Picture handed to the host: " + std::to_string(rows) + " rows; source " + box(sb) + ", output " + box(db) +
+                              ", window " + box(win) + ".");
+        }
         if (s.full_size) keep_frame(top, src_row, w, h, s.frame);   // Suggest prompt's frame where the host gives none there
         if (!result.log.empty()) log_note_once(result.log);           // each frame AI fill stored (1.3.2)
         if (result.log.empty()) log_guide(result.guide);              // not each frame's count while collecting
@@ -280,14 +302,18 @@ public:
         } else {
             say(ticket, OFX::Message::eMessageWarning, "");
         }
-        const OfxRectI win = args.renderWindow;
-        const int x0 = std::max(win.x1, sb.x1), x1 = std::min(win.x2, sb.x2);
-        for (int y = std::max(win.y1, sb.y1); y < std::min(win.y2, sb.y2); ++y) {
-            auto* row = static_cast<float*>(dst->getPixelAddress(x0, y));
-            if (!row || x1 <= x0) continue;
-            const std::size_t r = std::size_t(sb.y2 - 1 - y);   // RUDRA's row: the top is 0
-            const float* from = out.data() + (r * std::size_t(w) + std::size_t(x0 - sb.x1)) * 4;
-            std::copy(from, from + std::ptrdiff_t(x1 - x0) * 4, row);
+    }
+
+    // Alpha (25 Dec 2026): RUDRA's mattes ride beside the picture, its colour not multiplied by them, and the host is told
+    // so. Resolve 21 takes no notice: it divides the colour by any alpha above 0. There the colour is multiplied first
+    // (premultiply_matte) and declared so. The source's alpha keeps the source's own state: RUDRA passes it through.
+    void getClipPreferences(OFX::ClipPreferencesSetter& prefs) override {
+        int alpha = 0;
+        alpha_->getValue(alpha);
+        if (clamp_index(alpha, kAlphaCount) == 0) return;
+        try {
+            prefs.setOutputPremultiplication(resolve_host() ? OFX::eImagePreMultiplied : OFX::eImageUnPreMultiplied);
+        } catch (...) {   // a host without the property: as before
         }
     }
 
@@ -309,7 +335,12 @@ public:
     OfxStatus output_colourspace(OfxPropertySetHandle out) {
         int output = 0;
         output_->getValue(output);
-        const std::string cs = rudra_ofx::colour_output(kOutputs[clamp_index(output, 3)], colour_style());
+        // The source's colourspace decides too (25 Dec 2026): the host sets it before this action (ofxColour.h).
+        const std::string style = colour_style();
+        const std::string in = style.empty() ? std::string() : src_->getPropertySet().propGetString(kOfxImageClipPropColourspace, false);
+        const std::string cs = rudra_ofx::colour_output(kOutputs[clamp_index(output, 3)], style, in);
+        if (!cs.empty()) log_colour_once("Colour management: the source comes as " + (in.empty() ? std::string("(not said)") : in) +
+                                         ", the output is named " + cs + ".");
         if (cs.empty() || !out || !OFX::Private::gPropSuite) return kOfxStatReplyDefault;
         return OFX::Private::gPropSuite->propSetString(out, kOfxImageClipPropColourspace, 0, cs.c_str()) == kOfxStatOK ? kOfxStatOK
                                                                                                                       : kOfxStatFailed;
@@ -320,6 +351,19 @@ public:
     }
 
 private:
+    // What Resolve undoes (25 Dec 2026, measured in Resolve Studio 21.0): R, G and B divided by the alpha where it is above
+    // 0, as they are where it is 0. A matte under a 10-bit step is 0: no colour is carried on a value that small.
+    static void premultiply_matte(std::vector<float>& rgba) {
+        for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) {
+            float& a = rgba[i + 3];
+            if (!(a >= 1.0f / 1023.0f)) {
+                a = 0.0f;
+                continue;
+            }
+            for (std::size_t c = 0; c < 3; ++c) rgba[i + c] *= a;
+        }
+    }
+
     // The Mask input as weights over the source's bounds, the top row first (RUDRA's order): its alpha (or its only
     // channel), 0 outside the mask's own bounds, inverted when asked. Empty when nothing is connected.
     // 10 Dec 2026 (row 36): in Resolve the Mask variant changed nothing and nothing said why, so `seen` says what the
@@ -394,6 +438,14 @@ private:
         log_failure(seen);
     }
 
+    // What the host and RUDRA told each other about colour (25 Dec 2026), once per change.
+    void log_colour_once(const std::string& said) {
+        std::lock_guard<std::mutex> lock(note_mutex_);
+        if (said == last_colour_) return;
+        last_colour_ = said;
+        log_failure(said);
+    }
+
     // A warning once per change, not once per frame (renders run on several threads).
     void log_note_once(const std::string& note) {
         std::lock_guard<std::mutex> lock(note_mutex_);
@@ -427,11 +479,38 @@ private:
             std::lock_guard<std::mutex> lock(message_mutex_);
             if (ticket < said_) return;
             said_ = ticket;
+            // 25 Dec 2026: nothing on the node, nothing to clear: an ordinary render makes no message call at all.
+            if (text.empty() && !shown_) return;
+            // Resolve: a render's warnings stay in the log (and AI fill's in the picture); only an error goes on the node.
+            if (type != OFX::Message::eMessageError && !text.empty() && resolve_host()) return;
+            shown_ = !text.empty();
         }
-        if (text.empty())
-            clearPersistentMessage();
-        else
-            setPersistentMessage(type, "", text);
+        // A message is never worth a frame: the support library throws when the host has no such call.
+        try {
+            if (text.empty())
+                clearPersistentMessage();
+            else
+                setPersistentMessage(type, "", text);
+        } catch (const std::exception& e) {
+            log_message_failure_once(e.what());
+        } catch (...) {
+            log_message_failure_once("no reason given");
+        }
+    }
+
+    void log_message_failure_once(const std::string& why) {
+        std::lock_guard<std::mutex> lock(note_mutex_);
+        if (message_failed_) return;
+        message_failed_ = true;
+        log_failure("The host refused a message on the node (" + why + "); the picture is not affected.");
+    }
+
+    // Where the picture went (25 Dec 2026), once per change of size.
+    void log_delivery_once(const std::string& said) {
+        std::lock_guard<std::mutex> lock(note_mutex_);
+        if (said == last_delivery_) return;
+        last_delivery_ = said;
+        log_failure(said);
     }
 
     // `main_thread`: changedParam's (it may ask the host's timeline where Resolve's clip ends); a render's is false.
@@ -674,7 +753,11 @@ private:
         limit_->getValue(limit);
         const bool analytic = clamp_index(route, 2) == 0;
         source_->setEnabled(analytic);
-        recovery_->setEnabled(analytic);
+        // 25 Dec 2026: on the analytic route Strength and Recovery act only on the clipped highlights' fill.
+        bool fill = true;
+        clip_fill_->getValue(fill);
+        strength_->setEnabled(!analytic || fill);
+        recovery_->setEnabled(analytic && fill);
         clip_fill_->setEnabled(analytic);
         anchor_->setEnabled(analytic);
         const std::string l = kLimits[clamp_index(limit, 5)];
@@ -707,9 +790,13 @@ private:
     std::string last_note_;
     std::string last_guide_;
     std::string last_mask_;   // log_mask_once
+    std::string last_colour_;   // log_colour_once
+    std::string last_delivery_;   // log_delivery_once
+    bool message_failed_ = false;   // log_message_failure_once
     std::atomic<std::uint64_t> renders_{0};   // each render's ticket (say)
     std::atomic<int> flat_top_{0};            // the last full-size picture's flat_top_below_white, for Generate
     std::mutex message_mutex_;
+    bool shown_ = false;                      // the node shows a message of RUDRA's
     std::uint64_t said_ = 0;                  // the ticket of the render whose message the node shows
     std::mutex frame_mutex_;                 // the last full-size frame (keep_frame), for Suggest prompt
     std::vector<unsigned char> last_rgb_;
@@ -844,12 +931,17 @@ void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& 
 
     OFX::DoubleParamDescriptor* strength = desc.defineDoubleParam(kStrength);
     strength->setLabels("Strength", "Strength", "Reconstruction strength");
+    strength->setHint("Learned ACES 2.0: how much of the model's reconstruction is added (0 = the plain ACES inverse). "
+                      "Analytic: how strongly Fill clipped highlights acts, so it changes only fully clipped areas; greyed "
+                      "with the fill off. For the picture's brightness use Exposure.");
     strength->setDefault(1.0);
     strength->setRange(0.0, 1.0);
     strength->setDisplayRange(0.0, 1.0);
 
     OFX::ChoiceParamDescriptor* recovery = desc.defineChoiceParam(kRecovery);
     recovery->setLabels("Recovery", "Recovery", "Recovery");
+    recovery->setHint("Analytic route: where Fill clipped highlights may act. The fill draws only in clipped highlights, so "
+                      "All and Highlights give the same picture, and Shadows and Off leave the fill out.");
     for (const char* m : {"All", "Highlights", "Shadows", "Off"}) recovery->appendOption(m);
     recovery->setDefault(0);
 
@@ -922,6 +1014,7 @@ void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& 
     for (const char* m : {"Source alpha", "Luminance limit", "What AI drew", "Reflection", "What the reflection fill drew"})
         alpha->appendOption(m);
     alpha->setDefault(0);
+    desc.addClipPreferencesSlaveParam(*alpha);   // 25 Dec 2026: getClipPreferences says how the colour goes with it
 
     // Reflection (4 Dec 2026): a reflection on glass as its own layer. Glass adds light on top of what is under it, so
     // dimming the reflection shows the picture underneath instead of a flat grey patch.

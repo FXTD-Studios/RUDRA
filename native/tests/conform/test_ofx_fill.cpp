@@ -740,6 +740,14 @@ TEST_F(OfxFill, ColourManagementAsksForTheSdrAndNamesTheOutput) {
     EXPECT_EQ(rudra_ofx::colour_output("linear_acescg", basic), "ofx_scene_linear");
     EXPECT_EQ(rudra_ofx::colour_output("pq_rec2020", basic), "ofx_display_hdr");
     EXPECT_EQ(rudra_ofx::colour_output("linear_rec2020", ""), "");
+    EXPECT_EQ(rudra_ofx::colour_output("linear_rec2020", core, "rec1886_rec709_display"), "lin_rec2020");
+    // 25 Dec 2026: Raw is a project the host does not manage (Resolve's DaVinci YRGB): the output stays Raw, by the
+    // host's own name for it, whatever Output is.
+    for (const char* raw : {"Raw", "ofx_raw"})
+        for (const char* o : {"linear_rec2020", "linear_acescg", "pq_rec2020"}) {
+            EXPECT_EQ(rudra_ofx::colour_output(o, core, raw), raw) << o;
+            EXPECT_EQ(rudra_ofx::colour_output(o, basic, raw), raw) << o;
+        }
 
     rudra_ofx::Settings s;
     s.host_label = "Resolve", s.colour_style = core;
@@ -752,6 +760,12 @@ TEST_F(OfxFill, ColourManagementAsksForTheSdrAndNamesTheOutput) {
               "the host hands RUDRA the picture as ACEScct, not the SDR Rec.709 codes it reads, so RUDRA finds nothing clipped to recover. "
               "Resolve did not hand RUDRA the Rec.709 codes it asks for: use a DaVinci YRGB project with the timeline color space "
               "Rec.709 Gamma 2.4 (Project Settings > Color Management).");
+    s.input_colourspace = "Raw";
+    EXPECT_EQ(rudra_ofx::input_problem(s), "");   // an unmanaged project's own codes: what RUDRA reads
+    s.flat_top = 195;                             // unless they are not the SDR clip's; then as without colour management
+    EXPECT_NE(rudra_ofx::input_problem(s).find("In Resolve, turn on Enable OpenFX Color Management"), std::string::npos)
+        << rudra_ofx::input_problem(s);
+    s.flat_top = 0;
     // 1.5: sRGB display (the second choice) is taken, and converted to BT.1886 codes; nothing to convert otherwise.
     EXPECT_EQ(rudra_ofx::input_conversion(s), "");
     for (const char* srgb : {"srgb_display", "sRGB - Display"}) {
