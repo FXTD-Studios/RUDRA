@@ -33,9 +33,10 @@ std::optional<std::filesystem::path> use_bundled_tools(const std::filesystem::pa
 // Empty on Windows and Linux.
 std::vector<std::filesystem::path> installed_tools_dirs();
 
-// When the PATH lacks ffmpeg or ffprobe: puts the first of `dirs` holding both
-// LAST on the PATH, so it hides none of the system's own tools. Returns the
-// folder added; nullopt when the PATH already has the pair or no folder does.
+// When the PATH lacks ffmpeg or ffprobe: puts the first of `dirs` where both can
+// be run LAST on the PATH, so it hides none of the system's own tools. Returns
+// the folder added; nullopt when the PATH already has the pair, no folder does,
+// or RUDRA_FFMPEG_DIR=path asks for the PATH as it is.
 std::optional<std::filesystem::path> use_installed_tools(
     const std::vector<std::filesystem::path>& dirs = installed_tools_dirs());
 

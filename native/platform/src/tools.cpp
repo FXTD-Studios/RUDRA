@@ -10,6 +10,9 @@
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace rudra {
 
@@ -51,6 +54,15 @@ bool has_ffmpeg(const fs::path& dir) {
     return fs::is_regular_file(dir / "ffmpeg.exe", ec) && fs::is_regular_file(dir / "ffprobe.exe", ec);
 #else
     return fs::is_regular_file(dir / "ffmpeg", ec) && fs::is_regular_file(dir / "ffprobe", ec);
+#endif
+}
+
+// Both can be run, as find_executable asks of what is on the PATH.
+bool can_run_ffmpeg(const fs::path& dir) {
+#ifdef _WIN32
+    return has_ffmpeg(dir);
+#else
+    return has_ffmpeg(dir) && ::access((dir / "ffmpeg").c_str(), X_OK) == 0 && ::access((dir / "ffprobe").c_str(), X_OK) == 0;
 #endif
 }
 
@@ -125,9 +137,10 @@ std::vector<fs::path> installed_tools_dirs() {
 }
 
 std::optional<fs::path> use_installed_tools(const std::vector<fs::path>& dirs) {
+    if (chosen_tools_dir() == "path") return std::nullopt;   // the user keeps the PATH as it is
     if (find_executable("ffmpeg") && find_executable("ffprobe")) return std::nullopt;
     for (const fs::path& d : dirs)
-        if (has_ffmpeg(d)) {
+        if (can_run_ffmpeg(d)) {
             append_path(d);
             return d;
         }

@@ -94,7 +94,7 @@ intro = f'''<section class="page active" id="introduction" data-title="Introduct
 
 install = f'''<section class="page" id="installation" data-title="Installation">
 <div class="eyebrow">02 / Set up your workspace</div><h1>Install. Open.<br>Start creating.</h1>
-<p class="lede">Install the app, then download a model from inside it if you want one. Still images need nothing else; movies need FFmpeg, which the Windows package includes (on macOS and Linux, install it and put it on the PATH).</p>
+<p class="lede">Install the app, then download a model from inside it if you want one. Still images need nothing else; movies need FFmpeg, which the Windows and macOS packages include (on Linux, install it and put it on the PATH).</p>
 <div class="actions"><a class="button" href="{SETUP}">Windows installer ↓</a><a class="button outline" href="{DMG}">macOS (Apple silicon) ↓</a><a class="button outline" href="{TGZ}">Linux (x86-64) ↓</a></div>
 <p class="section-label">Windows 10 / 11 · x64</p>
 <div class="steps">

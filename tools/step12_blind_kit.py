@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import functools
 import hashlib
 import json
 import os
@@ -99,6 +100,13 @@ def sdr_to_pq(rgb01: np.ndarray) -> np.ndarray:
     return pq_encode((np.clip(rgb01, 0, 1) ** 2.4 * SDR_WHITE) @ M709_2020.T)
 
 
+@functools.lru_cache(maxsize=1)
+def passthrough() -> tuple[str, str]:
+    """ffmpeg 5.1+ spells it -fps_mode passthrough; 4.x only knows -vsync 0 (the same), which 9 no longer takes."""
+    v = subprocess.run(["ffmpeg", "-hide_banner", "-h", "full"], capture_output=True, text=True).stdout
+    return ("-fps_mode", "passthrough") if "-fps_mode" in v else ("-vsync", "0")
+
+
 class Reader:
     """Frames of a movie (or a still, repeated) as float RGB 0..1, fitted into HALF_W x H (letterboxed, black bars).
     pq=True: the source is HDR10 (BT.2020 non-constant luminance): the RGB stays PQ-coded."""
@@ -112,7 +120,7 @@ class Reader:
         mat = "bt2020nc" if pq else "bt709"
         vf = (f"select='between(n\\,{start}\\,{start + count - 1})',setpts=N/24/TB," if s["frames"] > 1 else "") + \
              f"scale={self.sw}:{self.sh}:flags=lanczos:in_color_matrix={mat},format=rgb48le"
-        args = ["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
+        args = ["ffmpeg", "-v", "error", "-i", str(path), "-vf", vf, *passthrough(), "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"]
         self.p = subprocess.Popen(args, stdout=subprocess.PIPE)
         self.still = s["frames"] <= 1
         self.last = None
@@ -183,7 +191,7 @@ def code250_share(path: str | Path, frame: int) -> float:
     """The share of pixels at luma code 250 or more on one frame, codes as the app reads them (8-bit units)."""
     s = probe(path)
     pf = "rgb24" if s["bits"] == 8 else "rgb48le"
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='eq(n\\,{frame})'", "-fps_mode", "passthrough",
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"select='eq(n\\,{frame})'", *passthrough(),
                         "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", pf, "-"], capture_output=True, check=True).stdout
     w, h = int(s["width"]), int(s["height"])
     a = np.frombuffer(r, np.uint8 if s["bits"] == 8 else "<u2")[: w * h * 3].reshape(h, w, 3).astype(np.float64)

@@ -107,6 +107,33 @@ TEST(Sequence, OpensLikeThePython) {
     fs::remove_all(root);
 }
 
+#ifndef _WIN32   // the stand-ins are shell scripts
+TEST(Sequence, AFailingProbeSaysWhyAndAnEmptyOneDoesNot) {
+    const fs::path root = fs::temp_directory_path() / "rudra-probe-message-test";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    std::ofstream(root / "clip.mp4") << "x";
+    const auto script = [&](const char* name, const char* body) {
+        std::ofstream(root / name) << "#!/bin/sh\n" << body << "\n";
+        fs::permissions(root / name, fs::perms::owner_all);
+    };
+    const char* old = std::getenv("PATH");
+    const std::string before = old ? old : "";
+    setenv("PATH", (root.string() + ":/usr/bin:/bin").c_str(), 1);
+    script("ffmpeg", "exit 0");
+    script("ffprobe", "echo 'dyld: Library not loaded: libx.dylib' >&2; echo 'second line' >&2; exit 1");
+    const auto failed = open_sequence((root / "clip.mp4").string());
+    script("ffprobe", "exit 0");
+    const auto empty = open_sequence((root / "clip.mp4").string());
+    setenv("PATH", before.c_str(), 1);
+    fs::remove_all(root);
+    ASSERT_FALSE(failed.ok());
+    EXPECT_EQ(failed.error().message, "ffprobe found no video frames in clip.mp4: dyld: Library not loaded: libx.dylib");
+    ASSERT_FALSE(empty.ok());
+    EXPECT_EQ(empty.error().message, "ffprobe found no video frames in clip.mp4");
+}
+#endif
+
 TEST(Sequence, NaturalOrder) {
     EXPECT_TRUE(natural_less("frame_2.png", "frame_10.png"));
     EXPECT_FALSE(natural_less("frame_10.png", "frame_2.png"));

@@ -312,7 +312,8 @@ TEST(Tools, APackagesOwnFfmpegGoesFirst) {
 
 // 24 Dec 2026: 1.5.0 started from Finder said "ffmpeg is not on the PATH" on a Mac with Homebrew's ffmpeg.
 TEST(Tools, AnInstalledFfmpegIsFoundWhenThePathHasNone) {
-    KeepEnv path("PATH");
+    KeepEnv path("PATH"), chosen("RUDRA_FFMPEG_DIR");
+    set_env("RUDRA_FFMPEG_DIR", "");
     const auto root = std::filesystem::temp_directory_path() / "rudra-installed-tools-test";
     std::filesystem::remove_all(root);
     std::filesystem::create_directories(root / "system");
@@ -325,8 +326,22 @@ TEST(Tools, AnInstalledFfmpegIsFoundWhenThePathHasNone) {
     set_env("PATH", (root / "system").string());
     EXPECT_FALSE(rudra::use_installed_tools({root / "none"}));
     EXPECT_EQ(std::string(std::getenv("PATH")), (root / "system").string());
+    // RUDRA_FFMPEG_DIR=path: the PATH stays as it is, with or without an ffmpeg on it.
+    set_env("RUDRA_FFMPEG_DIR", "path");
+    EXPECT_FALSE(rudra::use_installed_tools({root / "full"}));
+    EXPECT_EQ(std::string(std::getenv("PATH")), (root / "system").string());
+    set_env("RUDRA_FFMPEG_DIR", "");
+    std::vector<std::filesystem::path> dirs = {root / "none", root / "full", root / "plain"};
+#ifndef _WIN32
+    // A pair with one file that cannot be run is passed over.
+    touch_tools(root / "locked");
+    std::filesystem::permissions(root / "locked" / "ffmpeg", std::filesystem::perms::owner_all);
+    std::filesystem::permissions(root / "locked" / "ffprobe", std::filesystem::perms::owner_read);
+    EXPECT_FALSE(rudra::use_installed_tools({root / "locked"}));
+    dirs.insert(dirs.begin(), root / "locked");
+#endif
     // The first folder with both, last on the PATH.
-    const auto used = rudra::use_installed_tools({root / "none", root / "full", root / "plain"});
+    const auto used = rudra::use_installed_tools(dirs);
     ASSERT_TRUE(used);
     EXPECT_EQ(*used, root / "full");
     const std::string after = std::getenv("PATH");
