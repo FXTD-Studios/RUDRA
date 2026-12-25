@@ -144,8 +144,9 @@ separate commercial licence: contact us at [www.fxtdstudios.com](https://www.fxt
 Before we accept a contribution, we ask its author to agree that FXTD Studios may
 license it under both.
 
-The models keep their own licences: RUDRA ACES 2, AI fill v5 and the retired AI fill
-v3 and v4 are Apache 2.0.
+The models RUDRA downloads (RUDRA ACES 2, AI fill v5 and the retired AI fill v3 and v4)
+are AGPL-3.0-only too, from 16 December 2026. Copies obtained before that under the
+Apache License 2.0 keep that licence.
 
 The packages carry no model weights; each model is a download that shows its
 licence first. The older Beta 2 weights (`sdr2hdr_shadow_v1` and its seeds) are
