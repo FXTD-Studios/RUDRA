@@ -3417,6 +3417,7 @@ TEST(AppHelp, TheOfxInstallsVersionsAndHostsAreRead) {
 #elif defined(__APPLE__)
     EXPECT_EQ(c[0], "osascript");
     EXPECT_NE(c.back().find("with administrator privileges"), std::string::npos);
+    EXPECT_NE(c.back().find("xattr -dr com.apple.quarantine '/OFX/Plugins/RUDRA.ofx.bundle'"), std::string::npos);   // the copy only
 #else
     EXPECT_EQ(c[0], "pkexec");
 #endif

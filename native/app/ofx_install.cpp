@@ -161,7 +161,10 @@ std::vector<std::string> elevated_copy_command(const fs::path& bundle, const fs:
     const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && rm -rf " + sh_quote(target) + " && cp -R " +
                                sh_quote(bundle) + " " + sh_quote(dest_dir) + "/";
 #ifdef __APPLE__
-    return {"osascript", "-e", "do shell script " + applescript_string(script) + " with administrator privileges"};
+    // 25 Dec 2026: cp keeps the mark a downloaded RUDRA carries (com.apple.quarantine), and macOS can then refuse the
+    // plug-in when Resolve or Nuke loads it. Only the installed copy is cleared; one without the mark is not an error.
+    const std::string clear = " && { /usr/bin/xattr -dr com.apple.quarantine " + sh_quote(target) + " 2>/dev/null || true; }";
+    return {"osascript", "-e", "do shell script " + applescript_string(script + clear) + " with administrator privileges"};
 #else
     return {"pkexec", "/bin/sh", "-c", script};
 #endif

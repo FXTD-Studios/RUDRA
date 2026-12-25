@@ -24,7 +24,8 @@ Every RUDRA package carries the plug-in (from 1.3.2). Close Resolve and Nuke, th
 **Help › Install the OFX plug-in for Resolve and Nuke…**. It:
 
 1. copies `RUDRA.ofx.bundle` into the system's OFX folder, asking once for an administrator
-   (`C:\Program Files\Common Files\OFX\Plugins`, `/Library/OFX/Plugins`, `/usr/OFX/Plugins`);
+   (`C:\Program Files\Common Files\OFX\Plugins`, `/Library/OFX/Plugins`, `/usr/OFX/Plugins`), and on a Mac clears
+   the downloaded-file mark from that copy, so that Resolve and Nuke may load it;
 2. writes `ofx_engine.json` for this RUDRA: its engine, its learned ACES 2.0 model and, when set up, AI fill v5;
 3. gives Nuke's toolbar the RUDRA icon (`~/.nuke/RUDRA` and one line in `~/.nuke/init.py`).
 
