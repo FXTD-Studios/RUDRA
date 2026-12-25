@@ -131,7 +131,7 @@ Third-party software in the RUDRA packages
 The desktop app, the command line (rudra-native) and the OFX plug-in are
 built with the components below. Each keeps its own licence; the licence
 texts that must travel with them follow in the next sections. Versions are
-those of RUDRA 1.5.0's release builds.
+those of RUDRA 1.5's release builds.
 
 Qt 6.8.3 (the app's window; Windows, macOS and Linux)
     (c) The Qt Company Ltd. and other contributors.
