@@ -68,7 +68,8 @@ cmake --build "$B" --target rudra_adobe_plugin --parallel "$JOBS" || fail "build
 P=$B/adobe/RUDRA.plugin
 BIN=$P/Contents/MacOS/RUDRA
 [ -f "$BIN" ] || fail "no $BIN"
-lipo "$BIN" -verify_arch arm64 x86_64 || fail "RUDRA.plugin is not universal: $(lipo -archs "$BIN")"
+archs=" $(lipo -archs "$BIN") "   # not -verify_arch: Xcode's newer lipo refuses that call (25 Dec 2026)
+for a in arm64 x86_64; do [[ "$archs" == *" $a "* ]] || fail "RUDRA.plugin is not universal:$archs"; done
 symbols=$(nm -gU -arch arm64 "$BIN")
 for s in _EffectMain _PluginDataEntryFunction2; do grep -q " T $s\$" <<<"$symbols" || fail "RUDRA.plugin does not export $s"; done
 grep -aq "FXTD RUDRA SDR to HDR" "$P/Contents/Resources/RUDRA.rsrc" || fail "RUDRA.rsrc holds no PiPL: After Effects would not list the effect"

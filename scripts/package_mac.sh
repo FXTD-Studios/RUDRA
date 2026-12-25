@@ -100,7 +100,8 @@ if [ -z "${SKIP_BUILD:-}" ] || [ ! -f "$OFX_BUILD/RUDRA.ofx.bundle/Contents/MacO
 fi
 OFX_BIN=$OFX_BUILD/RUDRA.ofx.bundle/Contents/MacOS/RUDRA.ofx
 [ -f "$OFX_BIN" ] || fail "no OFX plug-in at $OFX_BUILD/RUDRA.ofx.bundle"
-lipo "$OFX_BIN" -verify_arch arm64 x86_64 || fail "the OFX plug-in is not universal: $(lipo -archs "$OFX_BIN")"
+archs=" $(lipo -archs "$OFX_BIN") "   # not -verify_arch: Xcode's newer lipo refuses that call (25 Dec 2026)
+for a in arm64 x86_64; do [[ "$archs" == *" $a "* ]] || fail "the OFX plug-in is not universal:$archs"; done
 mkdir -p "$APP/Contents/PlugIns/ofx/nuke"
 cp -R "$OFX_BUILD/RUDRA.ofx.bundle" "$APP/Contents/PlugIns/ofx/"
 cp native/ofx/nuke/* "$APP/Contents/PlugIns/ofx/nuke/"
