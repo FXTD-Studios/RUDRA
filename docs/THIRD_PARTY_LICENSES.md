@@ -10,7 +10,7 @@ The record for RUDRA 1.5.0, on Windows, macOS and Linux, written 8 Dec 2026 from
 
 Every package copies `LICENSE`, `NOTICE` and a `licenses` folder (`docs/licenses/README.md`: the LGPL-3.0 and GPL-3.0
 texts for Qt, ONNX Runtime's ThirdPartyNotices, and on Windows DirectML's licence and notices and OpenCV's
-`etc/licenses`); the Windows and macOS packages also carry ffmpeg with its `LICENSE.txt` and `SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
+`etc/licenses`); the packages also carry ffmpeg with its `LICENSE.txt` and `SOURCE.txt`. No package carries model weights: every model is a download in the app that shows its licence first.
 
 | Component | Version | Where | How it ships | Licence | In NOTICE |
 |---|---|---|---|---|---|
@@ -26,6 +26,8 @@ texts for Qt, ONNX Runtime's ThirdPartyNotices, and on Windows DirectML's licenc
 | OpenFX SDK | OFX_Release_1.5.1 | the OFX plug-in | compiled into `RUDRA.ofx` | BSD-3-Clause | yes |
 | MSVC runtime | Visual Studio's redistributable folder | Windows | DLLs beside the app | Visual Studio redistributable terms | yes |
 | FFmpeg, FFprobe | 8.1.2 gyan.dev "full" (pinned by SHA-256) | Windows | separate programs, never linked | GPL-3.0 | yes (as before) |
+| FFmpeg, FFprobe | 8.1.2-5 Jellyfin portable GPL (pinned by SHA-256) | macOS | separate programs, never linked | GPL-3.0 | yes |
+| FFmpeg, FFprobe | 8.1.2 BtbN GPL, n8.1.2-50-g1a748fe2cd (pinned by SHA-256; no libfdk-aac) | Linux | separate programs, never linked | GPL-3.0 | yes |
 | ICU | 73.2 (with Qt) | Linux | `lib/libicu*` | Unicode License (ICU) | yes: `licenses/ICU-73-LICENSE.txt` |
 | Linux system libraries the package brings | as on AlmaLinux 8 | Linux | `lib/` | MIT (xcb-util, libxcb parts, xkbcommon-x11), libpng, LGPL-2.1+ (GnuTLS, libtasn1), LGPL-3.0+ or GPL-2.0+ (Nettle, GMP, libidn2, libunistring), BSD-3-Clause (p11-kit), OpenSSL / SSLeay (libcrypto 1.1) | yes: NOTICE, and `licenses/system-libraries.txt` with each package's licence files, written by `package_linux.sh` |
 

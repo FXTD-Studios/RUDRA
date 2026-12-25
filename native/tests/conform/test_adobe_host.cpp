@@ -2,14 +2,14 @@
 // SDK's entry points, with the suites and callbacks it uses, one frame and one press at a time. AI fill end to end in both
 // hosts' ways: SmartFX with ARGB in layer time, and RENDER with BGRA in clip time; and its real windows, which a thread of
 // the test finds and presses. Not a check of the hosts themselves: docs/ADOBE_PLUGIN.md lists what to try there.
-// Windows, with Adobe's SDK (RUDRA_BUILD_ADOBE).
+// Windows and macOS (RUDRA.plugin, 25 Dec 2026), with Adobe's SDK (RUDRA_BUILD_ADOBE).
 #include <gtest/gtest.h>
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
+#include "adobe_host_window.hpp"
 
+#ifdef __APPLE__
+#include <MacTypes.h>   // as adobe/plugin.cpp
+#endif
 #include "AEConfig.h"
 #include "entry.h"
 #include "AE_Effect.h"
@@ -36,6 +36,10 @@
 #include "adobe_fill.hpp"
 
 namespace fs = std::filesystem;
+using host_window::click;
+using host_window::Part;
+using host_window::text;
+using host_window::Window;
 
 namespace {
 
@@ -173,13 +177,12 @@ class AdobeHost : public ::testing::TestWithParam<bool> {
 protected:
     static void SetUpTestSuite() {
         fill_suites();
-        aex_ = LoadLibraryW(fs::path(RUDRA_AEX).wstring().c_str());
-        ASSERT_NE(aex_, nullptr) << GetLastError();
-        entry_ = reinterpret_cast<Entry>(reinterpret_cast<void*>(GetProcAddress(aex_, "EffectMain")));
+        const char* under_test = std::getenv("RUDRA_ADOBE_PLUGIN_UNDER_TEST");   // another build's: the universal Mac one
+        entry_ = reinterpret_cast<Entry>(host_window::load(under_test ? under_test : RUDRA_AEX, "EffectMain"));
         ASSERT_NE(entry_, nullptr);
     }
     static void TearDownTestSuite() {
-        if (aex_) FreeLibrary(aex_);
+        host_window::unload();
     }
     void SetUp() override {
         root_ = fs::temp_directory_path() / "rudra_adobe_host_test";
@@ -194,14 +197,11 @@ protected:
         const auto q = [](const fs::path& p) { return "\"" + p.generic_string() + "\""; };
         std::ofstream(root_ / "ofx_engine.json") << "{\"genfill\": {\"python\": " << q(RUDRA_OFX_FAKE_ENGINE) << ", \"repo\": " << q(root_ / "repo")
                                                  << ", \"base\": " << q(root_ / "base") << ", \"lora\": " << q(root_ / "lora.safetensors") << "}}";
-        SetEnvironmentVariableW(L"RUDRA_OFX_FAKE_JOB", nullptr);
-        // Both: the plug-in may have another C runtime than the test's, with an environment of its own.
+        host_window::environment("RUDRA_OFX_FAKE_JOB", "");
         for (const auto& [name, value] : std::map<std::string, fs::path>{{"RUDRA_OFX_FILL_ROOT", root_ / "store"},
                                                                        {"RUDRA_OFX_ENGINE_CONFIG", root_ / "ofx_engine.json"},
-                                                                       {"RUDRA_OFX_LOG_DIR", root_ / "log"}}) {
-            SetEnvironmentVariableA(name.c_str(), value.string().c_str());
-            _putenv_s(name.c_str(), value.string().c_str());
-        }
+                                                                       {"RUDRA_OFX_LOG_DIR", root_ / "log"}})
+            host_window::environment(name, value.string());
         premiere = GetParam();
         g = Host{};
         held.clear();
@@ -270,7 +270,7 @@ protected:
     }
     // A press as the host sends it; true when the plug-in changed the hidden parameter (so the host renders again).
     bool press(const std::string& button) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // a person's
+        host_window::pause(200);   // a person's
         return message(button);
     }
     bool message(const std::string& button) {
@@ -331,27 +331,22 @@ protected:
         return out.return_msg;
     }
     // Waits for one of the plug-in's windows and does `act` with it, on a thread of its own (the press is waiting).
-    static std::thread when_window(const wchar_t* cls, const wchar_t* title, std::function<void(HWND)> act) {
+    static std::thread when_window(const char* name, std::function<void(Window)> act) {
         return std::thread([=] {
             for (int i = 0; i < 400; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(25)))
-                if (HWND h = FindWindowW(cls, title); h && IsWindowVisible(h)) {
+                if (Window h = host_window::find(name)) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(100));
                     return act(h);
                 }
             ADD_FAILURE() << "no window";
         });
     }
-    static std::wstring text(HWND h, int id) {
-        wchar_t b[1024] = {};
-        SendMessageW(GetDlgItem(h, id), WM_GETTEXT, 1024, reinterpret_cast<LPARAM>(b));
-        return b;
-    }
     std::string log() const {
         std::ifstream f(root_ / "log" / "rudra_adobe.log");
         return {std::istreambuf_iterator<char>(f), {}};
     }
     bool drawn() const {   // the job says done
-        for (int i = 0; i < 200; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(50)))
+        for (int i = 0; i < 200; ++i, host_window::pause(50))
             if (fs::exists(root_ / "store"))
                 for (const auto& e : fs::recursive_directory_iterator(root_ / "store"))
                     if (e.path().filename() == "status.json") {
@@ -362,7 +357,6 @@ protected:
         return false;
     }
 
-    static inline HMODULE aex_ = nullptr;
     static inline Entry entry_ = nullptr;
     PF_InData in_{};
     _PF_UtilCallbacks utils_{};
@@ -400,11 +394,11 @@ TEST_P(AdobeHost, GenerateTheFramesTheProgressWindowAndTheStoredFill) {
     EXPECT_EQ(s.origin, first);
     EXPECT_EQ(s.first, 1);
     EXPECT_EQ(s.count, 3) << log();
-    HWND bar = nullptr;
-    std::wstring said;
-    when_window(L"FXTD.RUDRA.Progress", nullptr, [&](HWND h) { bar = h, said = text(h, 102); }).join();
-    EXPECT_NE(said.find(L"collecting frames, 0 of 3"), std::wstring::npos) << std::string(said.begin(), said.end());
-    EXPECT_EQ(text(bar, IDCANCEL), L"Cancel");
+    Window bar = nullptr;
+    std::string said;
+    host_window::join(when_window("FXTD.RUDRA.Progress", [&](Window h) { bar = h, said = text(h, Part::note); }));
+    EXPECT_NE(said.find("collecting frames, 0 of 3"), std::string::npos) << said;
+    EXPECT_EQ(text(bar, Part::cancel), "Cancel");
     draw(first);
     const std::string collecting = g.mixed;
     EXPECT_EQ(collecting, premiere ? "" : "collecting");
@@ -414,11 +408,11 @@ TEST_P(AdobeHost, GenerateTheFramesTheProgressWindowAndTheStoredFill) {
     draw(first + 2, 0.04f);
     draw(first + 1, 0.02f);
     ASSERT_TRUE(drawn()) << log();
-    std::this_thread::sleep_for(std::chrono::milliseconds(1200));   // the window asks twice a second
-    EXPECT_EQ(text(bar, IDCANCEL), L"Close");
-    EXPECT_NE(text(bar, 102).find(L"ready"), std::wstring::npos);
-    SendMessageW(bar, WM_COMMAND, IDCANCEL, 0);
-    EXPECT_FALSE(IsWindowVisible(bar));
+    host_window::pause(1200);   // the window asks twice a second
+    EXPECT_EQ(text(bar, Part::cancel), "Close");
+    EXPECT_NE(text(bar, Part::note).find("ready"), std::string::npos);
+    click(bar, Part::cancel);
+    EXPECT_FALSE(host_window::visible(bar));
     EXPECT_TRUE(press("Progress"));   // Refresh status: the host draws again
     draw(first);
     if (!premiere) EXPECT_EQ(g.mixed, "done");
@@ -451,24 +445,23 @@ TEST_P(AdobeHost, GenerateTheFramesTheProgressWindowAndTheStoredFill) {
 
 TEST_P(AdobeHost, ThePromptIsTypedInItsWindowAndCancelLeavesIt) {
     // Text beyond the code page: UTF-16 in the window, UTF-8 in the project.
-    const std::wstring typed = L"  \u0633\u0645\u0627\u0621, ciel cl\u00E9ment ";
-    auto t = when_window(L"FXTD.RUDRA.Prompt", nullptr, [&](HWND h) {
-        SendMessageW(GetDlgItem(h, 101), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(typed.c_str()));
-        PostMessageW(h, WM_COMMAND, IDOK, 0);
+    auto t = when_window("FXTD.RUDRA.Prompt", [&](Window h) {
+        host_window::type(h, "  \xD8\xB3\xD9\x85\xD8\xA7\xD8\xA1, ciel cl\xC3\xA9ment ");
+        click(h, Part::ok);
     });
     EXPECT_TRUE(press("Prompt"));
-    t.join();
+    host_window::join(std::move(t));
     EXPECT_EQ(state().prompt, "\xD8\xB3\xD9\x85\xD8\xA7\xD8\xA1, ciel cl\xC3\xA9ment");
     EXPECT_FALSE(message("Prompt"));   // Premiere's second message for the same press: no second window
-    std::wstring opened;
-    t = when_window(L"FXTD.RUDRA.Prompt", nullptr, [&](HWND h) {
-        opened = text(h, 101);
-        SendMessageW(GetDlgItem(h, 101), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"other"));
-        PostMessageW(GetDlgItem(h, 101), WM_KEYDOWN, VK_ESCAPE, 1);
+    std::string opened;
+    t = when_window("FXTD.RUDRA.Prompt", [&](Window h) {
+        opened = text(h, Part::edit);
+        host_window::type(h, "other");
+        host_window::escape(h);
     });
     EXPECT_FALSE(press("Prompt"));
-    t.join();
-    EXPECT_EQ(opened, L"\u0633\u0645\u0627\u0621, ciel cl\u00E9ment");
+    host_window::join(std::move(t));
+    EXPECT_EQ(opened, "\xD8\xB3\xD9\x85\xD8\xA7\xD8\xA1, ciel cl\xC3\xA9ment");
     EXPECT_EQ(state().prompt, "\xD8\xB3\xD9\x85\xD8\xA7\xD8\xA1, ciel cl\xC3\xA9ment");
 }
 
@@ -476,11 +469,11 @@ TEST_P(AdobeHost, CancelInTheProgressWindowStopsCollecting) {
     const A_long first = g.now;
     draw(first);
     press("Draw this clip");
-    HWND bar = nullptr;
-    when_window(L"FXTD.RUDRA.Progress", nullptr, [&](HWND h) { bar = h; }).join();
+    Window bar = nullptr;
+    host_window::join(when_window("FXTD.RUDRA.Progress", [&](Window h) { bar = h; }));
     draw(first);
-    SendMessageW(bar, WM_COMMAND, IDCANCEL, 0);
-    EXPECT_EQ(text(bar, IDCANCEL), L"Close");
+    click(bar, Part::cancel);
+    EXPECT_EQ(text(bar, Part::cancel), "Close");
     draw(first + 1, 0.02f);
     draw(first + 2, 0.04f);
     int stored = 0;
@@ -492,19 +485,19 @@ TEST_P(AdobeHost, AResetPressesNothing) {
     press("AI fill");
     for (const char* b : {"Prompt", "Suggest from this frame", "Draw this clip", "Stop", "Progress", "Delete from disk"}) message(b);
     EXPECT_EQ(state().count, 0);
-    EXPECT_EQ(FindWindowW(L"FXTD.RUDRA.Prompt", nullptr), nullptr);
+    EXPECT_EQ(host_window::find("FXTD.RUDRA.Prompt"), nullptr);
     EXPECT_FALSE(fs::exists(root_ / "store"));
 }
 
 TEST_P(AdobeHost, SuggestPromptOffersItsTextForEditing) {
     press("AI fill");   // the checkbox: from here on frames are kept
     draw(g.now);
-    auto t = when_window(L"FXTD.RUDRA.Prompt", nullptr, [&](HWND h) {
-        EXPECT_NE(text(h, 102).find(L"From this shot"), std::wstring::npos);
-        PostMessageW(h, WM_COMMAND, IDOK, 0);
+    auto t = when_window("FXTD.RUDRA.Prompt", [&](Window h) {
+        EXPECT_NE(text(h, Part::note).find("From this shot"), std::string::npos);
+        click(h, Part::ok);
     });
     EXPECT_TRUE(press("Suggest from this frame"));
-    t.join();
+    host_window::join(std::move(t));
     EXPECT_EQ(state().prompt, "bright hazy sky, stand-in");
 }
 

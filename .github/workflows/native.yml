@@ -82,15 +82,18 @@ jobs:
         run: pip install playwright && python -m playwright install --with-deps chromium
       - name: GoogleTest, JSON, OpenCV (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtest-dev nlohmann-json3-dev ninja-build libopencv-dev ffmpeg
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgtest-dev nlohmann-json3-dev ninja-build libopencv-dev ffmpeg libexpat1-dev
+          echo "OFX=-DRUDRA_BUILD_OFX=ON" >> "$GITHUB_ENV"
       - name: GoogleTest, JSON, OpenCV (macOS)
         if: runner.os == 'macOS'
         # FFmpeg 6.1: Homebrew's plain ffmpeg (pulled in by OpenCV) has no
         # zscale, and the movie tests run what a user's Mac would. Keg-only,
         # so it goes first on the PATH.
         run: |
-          brew install googletest nlohmann-json ninja opencv ffmpeg@6
+          brew install googletest nlohmann-json ninja opencv ffmpeg@6 expat
           echo "$(brew --prefix ffmpeg@6)/bin" >> "$GITHUB_PATH"
+          echo "OFX=-DRUDRA_BUILD_OFX=ON -DCMAKE_PREFIX_PATH=$(brew --prefix expat)" >> "$GITHUB_ENV"
       - name: vcpkg binary cache (Windows)
         if: runner.os == 'Windows'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9   # v6.1.0
@@ -122,7 +125,11 @@ jobs:
           tools/ci_run.sh "Goldens moved" git diff --exit-code native/tests/golden/core/index.json native/tests/golden/decode native/tests/golden/queue native/tests/golden/sequence/index.json native/tests/golden/actions native/tests/golden/session native/tests/golden/layout native/tests/golden/scopes/drawings.json native/tests/golden/readouts native/tests/golden/render_plan native/tests/golden/catalog native/tests/golden/copy native/tests/golden/fit native/tests/golden/video/index.json
       - name: Configure
         shell: bash
-        run: tools/ci_run.sh "Configure" cmake -S native -B build -DCMAKE_BUILD_TYPE=Release -DRUDRA_BUILD_TESTS=ON -DRUDRA_WITH_OPENCV=ON ${TOOLCHAIN:-}
+        # 25 Dec 2026: with the OFX plug-in on Linux and macOS, loaded by a test host as Resolve and Nuke load it (the
+        # OfxHost tests). No check built it before, and a picture lost in Resolve went out with 1.5.0.
+        run: |
+          tools/ci_run.sh "Configure" cmake -S native -B build -DCMAKE_BUILD_TYPE=Release -DRUDRA_BUILD_TESTS=ON -DRUDRA_WITH_OPENCV=ON ${TOOLCHAIN:-} ${OFX:-}
+          if [ -n "${OFX:-}" ]; then grep -q 'RUDRA_OFX_HOST_TEST:INTERNAL=ON' build/CMakeCache.txt || { echo "::error::no OFX test host (expat not found)"; exit 1; }; fi
       - name: Build
         shell: bash
         run: tools/ci_run.sh "Build" cmake --build build --config Release --parallel 4

@@ -181,7 +181,7 @@ QString MainWindow::install_ofx(bool interactive) {
     const fs::path installed = dest / "RUDRA.ofx.bundle";
     const QString version = QString::fromStdString(ofx_bundle_version(bundle));
     const OfxInstalled state = ofx_installed(bundle, installed);
-    const bool copy = state != OfxInstalled::Same;
+    const bool copy = state != OfxInstalled::Same || quarantined(installed);
     if (interactive) {
         const QString what = state == OfxInstalled::None    ? QStringLiteral("Install RUDRA SDR to HDR %1 into %2?")
                              : state == OfxInstalled::Older ? QStringLiteral("Update the installed plug-in to %1, in %2?")
@@ -241,8 +241,8 @@ QString MainWindow::install_ofx(bool interactive) {
                   true);
 }
 
-// Help > Install the After Effects and Premiere Pro plug-in (20 Dec 2026, ofx_install.hpp): RUDRA.aex from the package's
-// adobe/ folder into Adobe's shared MediaCore folder, as an administrator. 23 Dec 2026: and, as for the OFX
+// Help > Install the After Effects and Premiere Pro plug-in (20 Dec 2026, ofx_install.hpp): RUDRA.aex (a Mac's: RUDRA.plugin)
+// from the package into Adobe's shared MediaCore folder, as an administrator. 23 Dec 2026: and, as for the OFX
 // plug-in, where this RUDRA's engine, model and AI fill are (ofx_engine.json, one file for both plug-ins).
 QString MainWindow::install_adobe(bool interactive) {
     const QString app_env = qEnvironmentVariable("RUDRA_ADOBE_APP_DIR");   // tests: a package's adobe/ folder
@@ -258,24 +258,24 @@ QString MainWindow::install_adobe(bool interactive) {
         return text;
     };
     const fs::path dest = system_adobe_dir();
-    if (dest.empty()) return finish(QStringLiteral("The After Effects and Premiere Pro plug-in is built for Windows only for now."), false);
+    if (dest.empty()) return finish(QStringLiteral("The After Effects and Premiere Pro plug-in is for Windows and macOS, where Adobe's apps run."), false);
     if (plugin.empty())
         return finish(QStringLiteral("This RUDRA carries no After Effects and Premiere Pro plug-in (a package carries it when it "
-                                     "was built with Adobe's SDK: scripts\\PACKAGE_WINDOWS.ps1 -AdobeSdk)."),
+                                     "was built with Adobe's SDK: docs/ADOBE_PLUGIN.md)."),
                       false);
     if (const auto hosts = adobe_hosts_running(process_names()); !hosts.empty()) {
         QStringList h;
         for (const auto& n : hosts) h << QString::fromStdString(n);
         return finish(QStringLiteral("Close %1 first: an Adobe app that has the plug-in loaded keeps it locked.").arg(h.join(", ")), false);
     }
-    const fs::path installed = dest / "RUDRA.aex";
+    const fs::path installed = dest / plugin.filename();
     const OfxInstalled state = adobe_installed(plugin, installed);
     QString learned, aifill;
     const OfxEngineSettings settings = plugin_settings(aces_engine_config(model_roots()), learned, aifill);
     const QString uses = QStringLiteral("\nLearned ACES 2.0: %1\nAI fill: %2").arg(learned, aifill);
     const QString unwritten = QStringLiteral("The plug-in is in %1, but its settings could not be written to %2.")
                                   .arg(from_path(dest), from_path(ofx_engine::engine_config_path()));
-    if (state == OfxInstalled::Same) {   // the settings again all the same: the model or AI fill may be new since
+    if (state == OfxInstalled::Same && !quarantined(installed)) {   // the settings again all the same: the model or AI fill may be new since
         if (!write_plugin_settings(settings)) return finish(unwritten, false);
         return finish(QStringLiteral("This RUDRA's plug-in is already in %1. In After Effects: Effect › FXTD Studios › RUDRA SDR "
                                      "to HDR; in Premiere Pro: search RUDRA in the Effects panel.").arg(from_path(dest)) + uses,
@@ -293,7 +293,8 @@ QString MainWindow::install_adobe(bool interactive) {
     }
     std::error_code ec;
     if (writable(dest)) {
-        fs::copy_file(plugin, installed, fs::copy_options::overwrite_existing, ec);
+        fs::remove_all(installed, ec);
+        fs::copy(plugin, installed, fs::copy_options::recursive, ec);   // one file, or a Mac's bundle
         if (ec) return finish(QStringLiteral("Could not copy the plug-in into %1: %2").arg(from_path(dest), QString::fromStdString(ec.message())), false);
     } else {
         const fs::path err = fs::temp_directory_path(ec) / "rudra_adobe_install_error.txt";

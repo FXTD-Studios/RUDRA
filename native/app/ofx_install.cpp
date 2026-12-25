@@ -8,6 +8,10 @@
 
 #include <nlohmann/json.hpp>
 
+#ifdef __APPLE__
+#include <sys/xattr.h>
+#endif
+
 namespace rudra::app {
 
 namespace fs = std::filesystem;
@@ -117,12 +121,54 @@ std::string ofx_bundle_version(const fs::path& bundle) {
     return v;
 }
 
+namespace {
+
+bool same_file(const fs::path& a_path, const fs::path& b_path) {
+    std::error_code ec;
+    if (!fs::is_regular_file(b_path, ec) || fs::file_size(a_path, ec) != fs::file_size(b_path, ec) || ec) return false;
+    std::ifstream a(a_path, std::ios::binary), b(b_path, std::ios::binary);
+    std::istreambuf_iterator<char> ia(a), ib(b), end;
+    for (; ia != end && ib != end; ++ia, ++ib)
+        if (*ia != *ib) return false;
+    return ia == end && ib == end;
+}
+
+int files_in(const fs::path& dir) {
+    std::error_code ec;
+    int n = 0;
+    for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) n += it->is_regular_file(ec);
+    return n;
+}
+
+// Every file of the bundle `a`, and no other, with the same bytes in `b`.
+bool same_tree(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(a, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && !same_file(it->path(), b / it->path().lexically_relative(a))) return false;
+    return !ec && files_in(a) == files_in(b);
+}
+
+}  // namespace
+
+bool quarantined(const fs::path& installed) {
+#ifdef __APPLE__
+    std::error_code ec;
+    if (::getxattr(installed.c_str(), "com.apple.quarantine", nullptr, 0, 0, 0) >= 0) return true;
+    for (fs::recursive_directory_iterator it(installed, ec), end; !ec && it != end; it.increment(ec))
+        if (::getxattr(it->path().c_str(), "com.apple.quarantine", nullptr, 0, 0, 0) >= 0) return true;
+#else
+    (void)installed;
+#endif
+    return false;
+}
+
 OfxInstalled ofx_installed(const fs::path& shipped, const fs::path& installed) {
     if (!is_dir(installed / "Contents")) return OfxInstalled::None;
     const std::string have = ofx_bundle_version(installed), ours = ofx_bundle_version(shipped);
     if (have.empty()) return OfxInstalled::Older;   // a build from before version.txt (1.3.1's tests)
     const int c = compare_versions(have, ours);
-    return c < 0 ? OfxInstalled::Older : c == 0 ? OfxInstalled::Same : OfxInstalled::Newer;
+    if (c == 0) return same_tree(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
+    return c < 0 ? OfxInstalled::Older : OfxInstalled::Newer;
 }
 
 std::string ofx_engine_json(const OfxEngineSettings& s) {
@@ -161,7 +207,10 @@ std::vector<std::string> elevated_copy_command(const fs::path& bundle, const fs:
     const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && rm -rf " + sh_quote(target) + " && cp -R " +
                                sh_quote(bundle) + " " + sh_quote(dest_dir) + "/";
 #ifdef __APPLE__
-    return {"osascript", "-e", "do shell script " + applescript_string(script) + " with administrator privileges"};
+    // 25 Dec 2026: cp keeps the mark a downloaded RUDRA carries (com.apple.quarantine), and macOS can then refuse the
+    // plug-in when Resolve or Nuke loads it. Only the installed copy is cleared; one without the mark is not an error.
+    const std::string clear = " && { /usr/bin/xattr -dr com.apple.quarantine " + sh_quote(target) + " 2>/dev/null || true; }";
+    return {"osascript", "-e", "do shell script " + applescript_string(script + clear) + " with administrator privileges"};
 #else
     return {"pkexec", "/bin/sh", "-c", script};
 #endif
@@ -190,8 +239,13 @@ bool nuke_init_has_rudra(const std::string& init_text) { return init_text.find("
 
 fs::path shipped_adobe_plugin(const fs::path& app_dir) {
     std::error_code ec;
+#ifdef __APPLE__
+    const fs::path p = app_dir / ".." / "PlugIns" / "adobe" / "RUDRA.plugin";
+    return fs::is_regular_file(p / "Contents" / "MacOS" / "RUDRA", ec) ? p.lexically_normal() : fs::path();
+#else
     const fs::path p = app_dir / "adobe" / "RUDRA.aex";
     return fs::is_regular_file(p, ec) ? p.lexically_normal() : fs::path();
+#endif
 }
 
 fs::path system_adobe_dir() {
@@ -199,6 +253,8 @@ fs::path system_adobe_dir() {
 #ifdef _WIN32
     const fs::path pf = env_path("ProgramFiles");
     return (pf.empty() ? fs::path("C:\\Program Files") : pf) / "Adobe" / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "FXTD";
+#elif defined(__APPLE__)
+    return "/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD";
 #else
     return {};
 #endif
@@ -206,13 +262,9 @@ fs::path system_adobe_dir() {
 
 OfxInstalled adobe_installed(const fs::path& shipped, const fs::path& installed) {
     std::error_code ec;
-    if (!fs::is_regular_file(installed, ec)) return OfxInstalled::None;
-    if (fs::file_size(shipped, ec) != fs::file_size(installed, ec) || ec) return OfxInstalled::Older;
-    std::ifstream a(shipped, std::ios::binary), b(installed, std::ios::binary);
-    std::istreambuf_iterator<char> ia(a), ib(b), end;
-    for (; ia != end && ib != end; ++ia, ++ib)
-        if (*ia != *ib) return OfxInstalled::Older;
-    return ia == end && ib == end ? OfxInstalled::Same : OfxInstalled::Older;
+    if (!fs::exists(installed, ec)) return OfxInstalled::None;
+    if (!is_dir(shipped)) return same_file(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
+    return same_tree(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
 }
 
 std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, const fs::path& dest_dir, const fs::path& error_file) {
@@ -224,9 +276,12 @@ std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, cons
     return {"powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script};
 #else
     (void)error_file;
-    const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && cp -f " + sh_quote(plugin) + " " + sh_quote(dest_dir) + "/";
+    const std::string target = sh_quote(dest_dir / plugin.filename());
+    const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && rm -rf " + target + " && cp -R " + sh_quote(plugin) + " " + sh_quote(dest_dir) + "/";
 #ifdef __APPLE__
-    return {"osascript", "-e", "do shell script " + applescript_string(script) + " with administrator privileges"};
+    // The mark a downloaded RUDRA carries, off the installed copy, as for the OFX plug-in above.
+    const std::string clear = " && { /usr/bin/xattr -dr com.apple.quarantine " + target + " 2>/dev/null || true; }";
+    return {"osascript", "-e", "do shell script " + applescript_string(script + clear) + " with administrator privileges"};
 #else
     return {"pkexec", "/bin/sh", "-c", script};
 #endif
@@ -234,7 +289,7 @@ std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, cons
 }
 
 std::vector<std::string> adobe_hosts_running(const std::vector<std::string>& process_names) {
-    static const char* const kHosts[] = {"afterfx", "adobe premiere pro", "adobe media encoder", "aerender"};
+    static const char* const kHosts[] = {"afterfx", "after effects", "adobe premiere", "adobe media encoder", "aerender"};   // "After Effects": a Mac's
     std::vector<std::string> out;
     for (const auto& name : process_names) {
         const std::string n = lower(fs::path(name).filename().string());

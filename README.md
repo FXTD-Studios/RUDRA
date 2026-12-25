@@ -48,8 +48,8 @@ Use **RUDRA SDR to HDR** inside your editor, grading suite or compositor. Instal
 
 | Host | Plug-in | Platform | Where to start |
 | --- | --- | --- | --- |
-| **After Effects** | [Adobe · new in 1.5](docs/ADOBE_PLUGIN.md) | Windows x64 | Apply the effect first on the layer. Use **Full** resolution for AI Fill. |
-| **Premiere Pro** | [Adobe · new in 1.5](docs/ADOBE_PLUGIN.md) | Windows x64 | Apply the effect first on the clip. For AI Fill, choose **Sequence › Render In to Out**. |
+| **After Effects** | [Adobe · new in 1.5](docs/ADOBE_PLUGIN.md) | Windows x64; macOS [from source](docs/ADOBE_PLUGIN.md#on-a-mac) | Apply the effect first on the layer. Use **Full** resolution for AI Fill. |
+| **Premiere Pro** | [Adobe · new in 1.5](docs/ADOBE_PLUGIN.md) | Windows x64; macOS [from source](docs/ADOBE_PLUGIN.md#on-a-mac) | Apply the effect first on the clip. For AI Fill, choose **Sequence › Render In to Out**. |
 | **DaVinci Resolve 20+** | [OFX](docs/OFX_PLUGIN.md) | Windows, macOS, Linux | On the Color page, find **RUDRA** in the OpenFX library. |
 | **Nuke 13+** | [OFX](docs/OFX_PLUGIN.md) | Windows, macOS, Linux | Use the Tab menu or RUDRA toolbar. Connect a matte to limit the effect. |
 

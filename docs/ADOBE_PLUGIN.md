@@ -1,8 +1,26 @@
 # RUDRA SDR to HDR in After Effects and Premiere Pro
 
-**RUDRA SDR to HDR** is one effect for both programs (`RUDRA.aex`, Windows). It gives the picture of the
+**RUDRA SDR to HDR** is one effect for both programs (`RUDRA.aex` on Windows, `RUDRA.plugin` on a Mac). It gives the picture of the
 [OFX plug-in](OFX_PLUGIN.md), with the same controls. This page is about **AI fill (experimental)**, which works as it
 does in Resolve and Nuke: the same settings, the same background job, the same stored fills.
+
+## On a Mac
+
+`RUDRA.plugin` runs on Apple silicon and Intel, macOS 13.3 and later: the analytic route, and learned ACES 2.0 through
+RUDRA on the same Mac. AI fill uses RUDRA's own setup there (Apple silicon with 16 GB); from the plug-in it is untried.
+
+Adobe's SDK may not be passed on, so the DMG that GitHub builds has no Adobe plug-in. Build it on the Mac with the
+After Effects SDK for macOS from Adobe's developer site, Xcode (or `xcode-select --install`) and CMake:
+
+```
+scripts/build_adobe_mac.sh --sdk ~/Downloads/AfterEffectsSDK_27.0.0_mac.zip --install
+```
+
+It builds, tests and installs into `/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD`, and leaves
+a zip of the plug-in in `dist/adobe`. On Apple silicon, `scripts/package_mac.sh` puts the plug-in in the DMG, and then
+**Help › Install the After Effects and Premiere Pro plug-in** installs it. The log is `rudra_adobe.log` in `$TMPDIR`.
+
+**Not yet run on a Mac** (25 Dec 2026): try the list at the end of this page there first.
 
 ## What AI fill needs
 
@@ -69,6 +87,8 @@ picture without the fill is shown and says so. Put it back, or press Generate to
 The plug-in is tested in a stand-in for both programs (`tests/conform/test_adobe_host.cpp`), not certified in them. Before
 a release, in current After Effects and Premiere Pro:
 
+0. On a Mac: the effect is listed in both programs; Exposure at -3 darkens the picture; About, and the prompt's window with
+   typing, paste (Cmd-V), Return and Escape.
 1. An old project opens with its RUDRA settings unchanged.
 2. A trimmed clip, playhead in its middle: Generate says the clip's own number of frames.
 3. Preview at Full (After Effects), Render In to Out (Premiere): every frame is taken and the fill starts.

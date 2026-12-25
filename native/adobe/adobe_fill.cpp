@@ -319,6 +319,7 @@ void suggest(const Params& p, FillState& st, const std::string& host_label, cons
                     });
     const rudra_ofx::PromptSuggestion a = rudra_ofx::ai_suggest(s, k.rgb.data(), k.width, k.height, kSuggestWait, [&](double f) {
         wait->gone = f;
+        if (ui.serve) ui.serve();
         return !wait->stop.load();
     });
     if (ui.close_progress) ui.close_progress();

@@ -11,7 +11,7 @@
 //   the frames  are counted from the clip's own first frame, 1, in every message and in From / To: layer time (After
 //               Effects) and clip time (Premiere) mean nothing to the artist. Settings::clip_key tells two pieces of one
 //               clip apart.
-//   Ui          the prompt's window, messages and the progress window (adobe_ui_win.cpp; the tests give their own).
+//   Ui          the prompt's window, messages and the progress window (adobe_ui_win.cpp, adobe_ui_mac.mm; the tests give their own).
 //
 // Adobe documents that an effect must not check out layers while it handles its controls, so the frames are taken from
 // the host's own renders, as OFX does.
@@ -66,6 +66,9 @@ struct Ui {
     };
     std::function<void(std::function<Progress()> poll, std::function<std::string()> cancel)> progress;
     std::function<void()> close_progress;
+    // Called over and over while the host's thread waits (Suggest prompt), where the progress window lives on that thread: a
+    // Mac's. It serves that window, Cancel included, and nothing of the host's. Not set on Windows (25 Dec 2026).
+    std::function<void()> serve;
 };
 
 // This render's or press's settings: the effect's parameters and its state, at the host's frame `frame`.

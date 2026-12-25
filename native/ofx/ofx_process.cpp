@@ -755,6 +755,14 @@ bool srgb_display(const std::string& colourspace) {
     return c == "srgb_display" || c == "srgb - display";
 }
 
+// The native config's raw colourspaces: the host does not manage this picture's colour (Resolve's DaVinci YRGB project,
+// 25 Dec 2026), so the codes are the timeline's own, as without colour management.
+bool raw_colourspace(const std::string& colourspace) {
+    std::string c = colourspace;
+    for (char& ch : c) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    return c == "raw" || c == "ofx_raw" || c == "ofx generic raw";
+}
+
 // What to do about a picture that is not the SDR clip, in the host's terms.
 std::string host_advice(const std::string& host_label, bool is_managed) {
     if (host_label == "Resolve")
@@ -814,8 +822,9 @@ std::vector<float> srgb_display_to_bt1886(const float* rgba, std::ptrdiff_t row,
     return out;
 }
 
-std::string colour_output(const std::string& output, const std::string& style) {
+std::string colour_output(const std::string& output, const std::string& style, const std::string& input) {
     if (!managed(style)) return {};
+    if (raw_colourspace(input)) return input;
     const bool pq = output == "pq_rec2020";
     if (style == kStyleBasic) return pq ? "ofx_display_hdr" : "ofx_scene_linear";
     if (pq) return "rec2100_pq_display";
@@ -823,7 +832,7 @@ std::string colour_output(const std::string& output, const std::string& style) {
 }
 
 std::string input_problem(const Settings& s) {
-    const bool is_managed = managed(s.colour_style);
+    const bool is_managed = managed(s.colour_style) && !raw_colourspace(s.input_colourspace);   // Raw: not managed here
     if (is_managed && !s.input_colourspace.empty() && !sdr_display(s.input_colourspace) && !srgb_display(s.input_colourspace))
         return "the host hands RUDRA the picture as " + s.input_colourspace +
                ", not the SDR Rec.709 codes it reads, so RUDRA finds nothing clipped to recover. " + host_advice(s.host_label, true);

@@ -3337,19 +3337,35 @@ TEST(AppHelp, InstallTheOfxPlugInCopiesItWritesItsSettingsAndNukesIcon) {
     const std::string once = init();
     w.install_ofx(false);   // installed already: the settings again, nothing copied, init.py as it was
     EXPECT_EQ(init(), once);
+    // 25 Dec 2026: another build of the same version is not the installed one, and replaces it.
+    const fs::path installed = root / "OFX" / "Plugins" / "RUDRA.ofx.bundle";
+    EXPECT_EQ(app::ofx_installed(shipped, installed), app::OfxInstalled::Same);
+    std::ofstream(shipped / "Contents" / "RUDRA.ofx") << "built again";
+    EXPECT_EQ(app::ofx_installed(shipped, installed), app::OfxInstalled::Older);
+    w.install_ofx(false);
+    EXPECT_EQ(app::ofx_installed(shipped, installed), app::OfxInstalled::Same);
     for (const char* v : {"RUDRA_OFX_APP_DIR", "RUDRA_OFX_PLUGIN_DIR", "RUDRA_OFX_ENGINE_CONFIG", "RUDRA_NUKE_HOME"}) qunsetenv(v);
     std::filesystem::remove_all(root);
 }
 
-// 20 Dec 2026: Help > Install the After Effects and Premiere Pro plug-in. The package's adobe/RUDRA.aex (a stand-in here)
+// 20 Dec 2026: Help > Install the After Effects and Premiere Pro plug-in. The package's RUDRA.aex or RUDRA.plugin (a stand-in here)
 // into Adobe's MediaCore folder (a folder of the test's own, so no administrator); again, it is already there; a changed
 // file is replaced; a package without one says so.
 TEST(AppHelp, InstallTheAdobePlugInCopiesItOnceAndReplacesADifferentOne) {
     namespace fs = std::filesystem;
     const fs::path root = fresh_dir("adobe_install");
-    fs::create_directories(root / "app" / "adobe");
-    std::ofstream(root / "app" / "adobe" / "RUDRA.aex", std::ios::binary) << "MZ stand-in for RUDRA.aex";
-    qputenv("RUDRA_ADOBE_APP_DIR", QString::fromStdString((root / "app").string()).toUtf8());
+#ifdef __APPLE__   // 25 Dec 2026: a bundle, in RUDRA.app/Contents/PlugIns
+    const fs::path app = root / "MacOS", shipped = root / "PlugIns" / "adobe" / "RUDRA.plugin", code = fs::path("Contents") / "MacOS" / "RUDRA";
+    fs::create_directories(app);
+    fs::create_directories(shipped / "Contents" / "Resources");
+    std::ofstream(shipped / "Contents" / "Resources" / "RUDRA.rsrc", std::ios::binary) << "PiPL";
+#else
+    const fs::path app = root / "app", shipped = root / "app" / "adobe" / "RUDRA.aex", code;
+#endif
+    const auto binary = [&](const fs::path& plugin) { return code.empty() ? plugin : plugin / code; };
+    fs::create_directories(binary(shipped).parent_path());
+    std::ofstream(binary(shipped), std::ios::binary) << "a stand-in for the plug-in";
+    qputenv("RUDRA_ADOBE_APP_DIR", QString::fromStdString(app.string()).toUtf8());
     qputenv("RUDRA_ADOBE_PLUGIN_DIR", QString::fromStdString((root / "MediaCore" / "FXTD").string()).toUtf8());
     qputenv("RUDRA_OFX_ENGINE_CONFIG", QString::fromStdString((root / "cfg" / "ofx_engine.json").string()).toUtf8());   // not the user's
     QSettings().clear();
@@ -3358,19 +3374,19 @@ TEST(AppHelp, InstallTheAdobePlugInCopiesItOnceAndReplacesADifferentOne) {
     QString said = w.install_adobe(false);
     if (said.startsWith("Close ")) GTEST_SKIP() << said.toStdString();   // an Adobe app is open on this computer
     EXPECT_TRUE(said.contains("RUDRA SDR to HDR is in")) << said.toStdString();
-    const fs::path installed = root / "MediaCore" / "FXTD" / "RUDRA.aex";
-    EXPECT_EQ(app::adobe_installed(root / "app" / "adobe" / "RUDRA.aex", installed), app::OfxInstalled::Same);
+    const fs::path installed = root / "MediaCore" / "FXTD" / shipped.filename();
+    EXPECT_EQ(app::adobe_installed(shipped, installed), app::OfxInstalled::Same);
     EXPECT_TRUE(said.contains("AI fill: ")) << said.toStdString();
     EXPECT_TRUE(fs::is_regular_file(root / "cfg" / "ofx_engine.json"));   // 23 Dec 2026: what AI fill runs on
     fs::remove(root / "cfg" / "ofx_engine.json");
     said = w.install_adobe(false);
     EXPECT_TRUE(said.contains("already in")) << said.toStdString();
     EXPECT_TRUE(fs::is_regular_file(root / "cfg" / "ofx_engine.json"));   // written again: AI fill may be set up since
-    std::ofstream(installed, std::ios::binary) << "an older build";
-    EXPECT_EQ(app::adobe_installed(root / "app" / "adobe" / "RUDRA.aex", installed), app::OfxInstalled::Older);
+    std::ofstream(binary(installed), std::ios::binary) << "an older build";
+    EXPECT_EQ(app::adobe_installed(shipped, installed), app::OfxInstalled::Older);
     said = w.install_adobe(false);
-    EXPECT_EQ(app::adobe_installed(root / "app" / "adobe" / "RUDRA.aex", installed), app::OfxInstalled::Same) << said.toStdString();
-    fs::remove(root / "app" / "adobe" / "RUDRA.aex");
+    EXPECT_EQ(app::adobe_installed(shipped, installed), app::OfxInstalled::Same) << said.toStdString();
+    fs::remove_all(shipped);
     EXPECT_TRUE(w.install_adobe(false).contains("carries no After Effects"));
     for (const char* v : {"RUDRA_ADOBE_APP_DIR", "RUDRA_ADOBE_PLUGIN_DIR", "RUDRA_OFX_ENGINE_CONFIG"}) qunsetenv(v);
     std::filesystem::remove_all(root);
@@ -3380,6 +3396,10 @@ TEST(AppHelp, TheAdobeHostsAreReadAndTheCopyCommandTargetsMediaCore) {
     EXPECT_EQ(app::adobe_hosts_running({"explorer.exe", "AfterFX.exe", "Adobe Premiere Pro.exe", "Resolve.exe"}),
               (std::vector<std::string>{"AfterFX.exe", "Adobe Premiere Pro.exe"}));
     EXPECT_TRUE(app::adobe_hosts_running({"Code.exe"}).empty());
+    // A Mac's `ps -o comm=` gives whole paths.
+    const std::string ae = "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/MacOS/After Effects";
+    const std::string pr = "/Applications/Adobe Premiere Pro 2026/Adobe Premiere Pro 2026.app/Contents/MacOS/Adobe Premiere Pro 2026";
+    EXPECT_EQ(app::adobe_hosts_running({"/sbin/launchd", ae, pr}), (std::vector<std::string>{ae, pr}));
     const auto cmd = app::elevated_file_copy_command("C:/pkg/adobe/RUDRA.aex", "C:/Program Files/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD",
                                                      "C:/tmp/err.txt");
     ASSERT_FALSE(cmd.empty());
@@ -3387,6 +3407,11 @@ TEST(AppHelp, TheAdobeHostsAreReadAndTheCopyCommandTargetsMediaCore) {
     for (const auto& a : cmd) all += a + " ";
     EXPECT_NE(all.find("RUDRA.aex"), std::string::npos);
     EXPECT_NE(all.find("MediaCore"), std::string::npos);
+#ifdef __APPLE__
+    EXPECT_NE(all.find("rm -rf"), std::string::npos);
+    EXPECT_NE(all.find("xattr -dr com.apple.quarantine"), std::string::npos);
+    EXPECT_EQ(app::system_adobe_dir(), "/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD");
+#endif
 #ifdef _WIN32
     EXPECT_EQ(cmd.front(), "powershell.exe");
     EXPECT_NE(app::system_adobe_dir().string().find("MediaCore"), std::string::npos);
@@ -3417,6 +3442,7 @@ TEST(AppHelp, TheOfxInstallsVersionsAndHostsAreRead) {
 #elif defined(__APPLE__)
     EXPECT_EQ(c[0], "osascript");
     EXPECT_NE(c.back().find("with administrator privileges"), std::string::npos);
+    EXPECT_NE(c.back().find("xattr -dr com.apple.quarantine '/OFX/Plugins/RUDRA.ofx.bundle'"), std::string::npos);   // the copy only
 #else
     EXPECT_EQ(c[0], "pkexec");
 #endif
