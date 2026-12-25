@@ -65,16 +65,18 @@ bool nuke_init_has_rudra(const std::string& init_text);
 // adobe/. Both apps read it from Adobe's shared MediaCore folder, which needs an administrator, as the OFX folder does:
 // <Program Files>\Adobe\Common\Plug-ins\7.0\MediaCore\FXTD\RUDRA.aex. 23 Dec 2026: the same settings
 // file as the OFX plug-in's is written too (ofx_engine.json), for the learned route and AI fill.
+// 25 Dec 2026: on a Mac it is a bundle, RUDRA.app/Contents/PlugIns/adobe/RUDRA.plugin (package_mac.sh with the SDK), for
+// /Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD.
 
-// The plug-in this RUDRA carries: <app>/adobe/RUDRA.aex; empty when the package has none (no SDK at build time).
+// The plug-in this RUDRA carries: <app>/adobe/RUDRA.aex, on a Mac <app>/../PlugIns/adobe/RUDRA.plugin; empty when the package has none (no SDK at build time).
 std::filesystem::path shipped_adobe_plugin(const std::filesystem::path& app_dir);
 // Where After Effects and Premiere Pro read plug-ins on this system (RUDRA_ADOBE_PLUGIN_DIR first, for tests); empty on
-// systems without a RUDRA.aex build (macOS and Linux for now).
+// systems Adobe's apps do not run on (Linux).
 std::filesystem::path system_adobe_dir();
-// The installed RUDRA.aex against the shipped one: Same when the bytes match, Older otherwise (the .aex carries no
-// version file; a different file is replaced), None when there is none.
+// The installed plug-in against the shipped one: Same when the bytes match, of every file of a Mac's bundle; Older otherwise
+// (a different one is replaced, whatever its version), None when there is none.
 OfxInstalled adobe_installed(const std::filesystem::path& shipped, const std::filesystem::path& installed);
-// The command that copies `plugin` (one file) into `dest_dir` as an administrator, replacing the one there (Windows: an
+// The command that copies `plugin` (a file, or a Mac's bundle) into `dest_dir` as an administrator, replacing the one there (Windows: an
 // elevated powershell.exe's arguments, as elevated_copy_command). `error_file`: where it writes why it failed.
 std::vector<std::string> elevated_file_copy_command(const std::filesystem::path& plugin, const std::filesystem::path& dest_dir,
                                                     const std::filesystem::path& error_file);

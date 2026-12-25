@@ -193,8 +193,13 @@ bool nuke_init_has_rudra(const std::string& init_text) { return init_text.find("
 
 fs::path shipped_adobe_plugin(const fs::path& app_dir) {
     std::error_code ec;
+#ifdef __APPLE__
+    const fs::path p = app_dir / ".." / "PlugIns" / "adobe" / "RUDRA.plugin";
+    return fs::is_regular_file(p / "Contents" / "MacOS" / "RUDRA", ec) ? p.lexically_normal() : fs::path();
+#else
     const fs::path p = app_dir / "adobe" / "RUDRA.aex";
     return fs::is_regular_file(p, ec) ? p.lexically_normal() : fs::path();
+#endif
 }
 
 fs::path system_adobe_dir() {
@@ -202,20 +207,41 @@ fs::path system_adobe_dir() {
 #ifdef _WIN32
     const fs::path pf = env_path("ProgramFiles");
     return (pf.empty() ? fs::path("C:\\Program Files") : pf) / "Adobe" / "Common" / "Plug-ins" / "7.0" / "MediaCore" / "FXTD";
+#elif defined(__APPLE__)
+    return "/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD";
 #else
     return {};
 #endif
 }
 
-OfxInstalled adobe_installed(const fs::path& shipped, const fs::path& installed) {
+namespace {
+
+bool same_file(const fs::path& a_path, const fs::path& b_path) {
     std::error_code ec;
-    if (!fs::is_regular_file(installed, ec)) return OfxInstalled::None;
-    if (fs::file_size(shipped, ec) != fs::file_size(installed, ec) || ec) return OfxInstalled::Older;
-    std::ifstream a(shipped, std::ios::binary), b(installed, std::ios::binary);
+    if (!fs::is_regular_file(b_path, ec) || fs::file_size(a_path, ec) != fs::file_size(b_path, ec) || ec) return false;
+    std::ifstream a(a_path, std::ios::binary), b(b_path, std::ios::binary);
     std::istreambuf_iterator<char> ia(a), ib(b), end;
     for (; ia != end && ib != end; ++ia, ++ib)
-        if (*ia != *ib) return OfxInstalled::Older;
-    return ia == end && ib == end ? OfxInstalled::Same : OfxInstalled::Older;
+        if (*ia != *ib) return false;
+    return ia == end && ib == end;
+}
+
+int files_in(const fs::path& dir) {
+    std::error_code ec;
+    int n = 0;
+    for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) n += it->is_regular_file(ec);
+    return n;
+}
+
+}  // namespace
+
+OfxInstalled adobe_installed(const fs::path& shipped, const fs::path& installed) {
+    std::error_code ec;
+    if (!fs::exists(installed, ec)) return OfxInstalled::None;
+    if (!is_dir(shipped)) return same_file(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
+    for (fs::recursive_directory_iterator it(shipped, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && !same_file(it->path(), installed / it->path().lexically_relative(shipped))) return OfxInstalled::Older;
+    return !ec && files_in(shipped) == files_in(installed) ? OfxInstalled::Same : OfxInstalled::Older;
 }
 
 std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, const fs::path& dest_dir, const fs::path& error_file) {
@@ -227,9 +253,12 @@ std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, cons
     return {"powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script};
 #else
     (void)error_file;
-    const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && cp -f " + sh_quote(plugin) + " " + sh_quote(dest_dir) + "/";
+    const std::string target = sh_quote(dest_dir / plugin.filename());
+    const std::string script = "mkdir -p " + sh_quote(dest_dir) + " && rm -rf " + target + " && cp -R " + sh_quote(plugin) + " " + sh_quote(dest_dir) + "/";
 #ifdef __APPLE__
-    return {"osascript", "-e", "do shell script " + applescript_string(script) + " with administrator privileges"};
+    // The mark a downloaded RUDRA carries, off the installed copy, as for the OFX plug-in above.
+    const std::string clear = " && { /usr/bin/xattr -dr com.apple.quarantine " + target + " 2>/dev/null || true; }";
+    return {"osascript", "-e", "do shell script " + applescript_string(script + clear) + " with administrator privileges"};
 #else
     return {"pkexec", "/bin/sh", "-c", script};
 #endif
@@ -237,7 +266,7 @@ std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, cons
 }
 
 std::vector<std::string> adobe_hosts_running(const std::vector<std::string>& process_names) {
-    static const char* const kHosts[] = {"afterfx", "adobe premiere pro", "adobe media encoder", "aerender"};
+    static const char* const kHosts[] = {"afterfx", "after effects", "adobe premiere", "adobe media encoder", "aerender"};   // "After Effects": a Mac's
     std::vector<std::string> out;
     for (const auto& name : process_names) {
         const std::string n = lower(fs::path(name).filename().string());

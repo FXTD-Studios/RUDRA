@@ -11,7 +11,7 @@
 //   the frames  are counted from the clip's own first frame, 1, in every message and in From / To: layer time (After
 //               Effects) and clip time (Premiere) mean nothing to the artist. Settings::clip_key tells two pieces of one
 //               clip apart.
-//   Ui          the prompt's window, messages and the progress window (adobe_ui_win.cpp; the tests give their own).
+//   Ui          the prompt's window, messages and the progress window (adobe_ui_win.cpp, adobe_ui_mac.mm; the tests give their own).
 //
 // Adobe documents that an effect must not check out layers while it handles its controls, so the frames are taken from
 // the host's own renders, as OFX does.

@@ -34,6 +34,9 @@
 # zscale, and their LICENSE. They must link nothing outside the system (a
 # Homebrew ffmpeg does). MAC_FFMPEG_DIR=none leaves ffmpeg out: movies then
 # need Homebrew's (`brew install ffmpeg-full`: the plain one has no zscale).
+# After Effects and Premiere Pro (25 Dec 2026): RUDRA.plugin goes in when Adobe's SDK is there: RUDRA_AE_SDK_DIR=<folder>,
+# or tmp/native_deps/AfterEffectsSDK, where scripts/build_adobe_mac.sh unpacks it. The SDK may not be passed on, so GitHub
+# has none and its DMG carries no Adobe plug-in. NO_ADOBE=1 leaves it out.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ "$(uname -s)-$(uname -m)" = "Darwin-arm64" ] || { echo "package_mac.sh runs on Apple silicon" >&2; exit 2; }
@@ -101,6 +104,18 @@ lipo "$OFX_BIN" -verify_arch arm64 x86_64 || fail "the OFX plug-in is not univer
 mkdir -p "$APP/Contents/PlugIns/ofx/nuke"
 cp -R "$OFX_BUILD/RUDRA.ofx.bundle" "$APP/Contents/PlugIns/ofx/"
 cp native/ofx/nuke/* "$APP/Contents/PlugIns/ofx/nuke/"
+
+# 25 Dec 2026: the After Effects and Premiere Pro plug-in, universal too; Help > Install copies it into Adobe's MediaCore.
+ADOBE_BUNDLED=""
+if [ -z "${NO_ADOBE:-}" ] && { [ -n "${RUDRA_AE_SDK_DIR:-}" ] || [ -d tmp/native_deps/AfterEffectsSDK ]; }; then
+  say "After Effects and Premiere Pro plug-in, universal"
+  SKIP_TESTS="${SKIP_TESTS:-}" scripts/build_adobe_mac.sh || fail "the After Effects and Premiere Pro plug-in (NO_ADOBE=1 packages without it)"
+  mkdir -p "$APP/Contents/PlugIns/adobe"
+  cp -R dist/adobe/RUDRA.plugin "$APP/Contents/PlugIns/adobe/"
+  ADOBE_BUNDLED=1
+else
+  echo "no After Effects and Premiere Pro plug-in in this package (no Adobe SDK)"
+fi
 
 # ONNX Runtime and OpenColorIO (the learned ACES 2.0 engine) beside Qt, found
 # through @rpath from both executables.
@@ -211,6 +226,7 @@ if [ -n "$IDENTITY" ]; then
   while IFS= read -r -d '' f; do sign "$f"; done < <(find "$APP/Contents" -type f \( -name "*.dylib" -o -name "*.so" \) -print0)
   for fw in "$APP"/Contents/Frameworks/*.framework; do [ -d "$fw" ] && sign "$fw"; done
   sign "$APP/Contents/PlugIns/ofx/RUDRA.ofx.bundle"   # 26 Nov 2026: the OFX plug-in, a bundle of its own
+  if [ -n "$ADOBE_BUNDLED" ]; then sign "$APP/Contents/PlugIns/adobe/RUDRA.plugin"; fi
   sign "$APP/Contents/MacOS/rudra-native"
   if [ -n "$FFMPEG_BUNDLED" ]; then
     sign "$APP/Contents/MacOS/ffmpeg/ffmpeg"

@@ -17,6 +17,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef __APPLE__
+#include <MacTypes.h>   // Fixed and Handle, which the SDK takes from its projects' prefix header
+#endif
 #include "AEConfig.h"
 #include "entry.h"
 #include "AE_Effect.h"
@@ -523,7 +526,9 @@ PF_Err user_changed_param(PF_InData* in_data, PF_ParamDef* params[], const PF_Us
         return PF_Err_NONE;
     }
     void* window = nullptr;
+#ifdef AE_OS_WIN   // the SDK has no such window on a Mac
     if (in_data->utils->get_platform_data) PF_GET_PLATFORM_DATA(PF_PlatData_MAIN_WND, &window);
+#endif
     const rudra_adobe::Ui ui = rudra_adobe::windows_ui(window);
     try {
         rudra_adobe::FillState state = state_of(in_data, params[kAiState]);
