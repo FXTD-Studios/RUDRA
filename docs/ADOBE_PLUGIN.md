@@ -13,6 +13,8 @@ Adobe's SDK may not be passed on, so the DMG that GitHub builds has no Adobe plu
 After Effects SDK for macOS from Adobe's developer site, Xcode (or `xcode-select --install`) and CMake:
 
 ```
+git clone --branch v1.5.1 https://github.com/FXTD-Studios/RUDRA.git
+cd RUDRA
 scripts/build_adobe_mac.sh --sdk ~/Downloads/AfterEffectsSDK_27.0.0_mac.zip --install
 ```
 
@@ -20,7 +22,8 @@ It builds, tests and installs into `/Library/Application Support/Adobe/Common/Pl
 a zip of the plug-in in `dist/adobe`. On Apple silicon, `scripts/package_mac.sh` puts the plug-in in the DMG, and then
 **Help › Install the After Effects and Premiere Pro plug-in** installs it. The log is `rudra_adobe.log` in `$TMPDIR`.
 
-**Not yet run on a Mac** (25 Dec 2026): try the list at the end of this page there first.
+Tried on a Mac (25 Dec 2026): the effect loads in After Effects and Premiere Pro and Exposure changes the picture. The rest of
+the list at the end of this page has not been gone through there.
 
 ## What AI fill needs
 
