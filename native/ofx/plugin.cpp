@@ -25,6 +25,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ofxColour.h"
@@ -144,6 +145,7 @@ public:
 
     void changedParam(const OFX::InstanceChangedArgs& args, const std::string& name) {
         if (name == kAiStatus || name == kAiShot || name == kAiShown || name == kAiStart || name == kAiSpan) return;   // its own writes
+        clear_message();
         if (name == kAiPrompt && args.reason == OFX::eChangeUserEdit) suggest_pending_ = false;   // typed: no late suggestion over it
         if (name == kAiSuggest) {   // 1.3.2: it writes the Prompt and the Status itself
             suggest_prompt(args);
@@ -207,6 +209,8 @@ public:
         if (name == kAiRefresh && suggest_pending_) finish_suggestion(rudra_ofx::ai_suggestion(s), suggest_frame_);
     }
 
+    void changedClip(const OFX::InstanceChangedArgs&, const std::string&) override { clear_message(); }
+
     void render(const OFX::RenderArguments& args) {
         const std::uint64_t ticket = ++renders_;
         std::unique_ptr<OFX::Image> dst(dst_->fetchImage(args.time));
@@ -215,7 +219,18 @@ public:
             // A render the host abandons says nothing (1.3.2, 27 Nov 2026): Nuke abandons one when a knob moves while
             // it runs (a Grade's gain dragged above RUDRA) and hands it no picture, and the error then put on the node
             // ("no picture from the input") could stay after the picture had come back.
-            if (abort()) return;
+            // 25 Dec 2026: Nuke 17 hands the empty picture a moment before it says the render is abandoned, so it is asked for
+            // a little longer. If it never says so, the render fails with no message of RUDRA's: Nuke does not render a
+            // node that carries an error, so the message stayed and the viewer with it. A broken input shows its own.
+            for (int i = 0; i < 10; ++i) {
+                if (abort()) return;
+                if (!nuke_host()) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            if (nuke_host()) {
+                log_note_once("no picture from Nuke for a frame (a render it dropped, or an error in the node above).");
+                OFX::throwSuiteStatusException(kOfxStatFailed);
+            }
             fail(ticket, !src ? "no picture from the input (check the node above RUDRA for its own error)."
                               : "the host gave no output image.");
         }
@@ -464,7 +479,9 @@ private:
 
     [[noreturn]] void fail(std::uint64_t ticket, const std::string& why) {
         log_failure(why);
-        say(ticket, OFX::Message::eMessageError, "RUDRA: " + why);
+        // Nuke: a warning, not an error (25 Dec 2026). It does not render a node with an error on it, so the word could never
+        // be taken back, not by another frame nor by the setting that mends it. The failed render is Nuke's own error.
+        say(ticket, nuke_host() ? OFX::Message::eMessageWarning : OFX::Message::eMessageError, "RUDRA: " + why);
         OFX::throwSuiteStatusException(kOfxStatFailed);
         throw std::runtime_error(why);   // not reached
     }
@@ -497,6 +514,9 @@ private:
             log_message_failure_once("no reason given");
         }
     }
+
+    // Something changed: what the node says is about before it. The next render says it again if it still holds.
+    void clear_message() { say(++renders_, OFX::Message::eMessageError, ""); }
 
     void log_message_failure_once(const std::string& why) {
         std::lock_guard<std::mutex> lock(note_mutex_);
@@ -735,6 +755,8 @@ private:
         const OFX::ImageEffectHostDescription* host = OFX::getImageEffectHostDescription();
         return host && host->hostName.find("DaVinci") != std::string::npos;
     }
+
+    static bool nuke_host() { return host_label() == "Nuke"; }
 
     // The host's name for AI fill's guide in the picture ("Keep Resolve open"); "" for one it does not know.
     static std::string host_label() {

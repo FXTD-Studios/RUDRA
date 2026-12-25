@@ -45,4 +45,7 @@ if(RUDRA_OFX_HOST_TEST)
   # And in a host of Resolve's name, which divides the colour by the alpha.
   add_test(NAME rudra_ofx_host_as_resolve COMMAND rudra_ofx_host_tests "--gtest_filter=OfxHost.AMatte*:OfxHost.ARenderIs*:OfxHost.TheParameters*")
   set_tests_properties(rudra_ofx_host_as_resolve PROPERTIES ENVIRONMENT "RUDRA_OFX_TEST_AS_RESOLVE=1")
+  # And in a host of Nuke's name, which stops at a node that carries an error.
+  add_test(NAME rudra_ofx_host_as_nuke COMMAND rudra_ofx_host_tests)
+  set_tests_properties(rudra_ofx_host_as_nuke PROPERTIES ENVIRONMENT "RUDRA_OFX_TEST_AS_NUKE=1")
 endif()

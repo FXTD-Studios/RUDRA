@@ -200,8 +200,11 @@ public:
         messages.push_back(b);
         return kOfxStatOK;
     }
-    OfxStatus setPersistentMessage(const char* t, const char* id, const char* f, va_list a) { return vmessage(t, id, f, a); }
-    OfxStatus clearPersistentMessage() { return kOfxStatOK; }
+    OfxStatus setPersistentMessage(const char* t, const char* id, const char* f, va_list a) {
+        shown = t;
+        return vmessage(t, id, f, a);
+    }
+    OfxStatus clearPersistentMessage() { return shown.clear(), kOfxStatOK; }
     void getProjectSize(double& x, double& y) const { x = kW, y = kH; }
     void getProjectOffset(double& x, double& y) const { x = y = 0; }
     void getProjectExtent(double& x, double& y) const { x = kW, y = kH; }
@@ -233,13 +236,16 @@ public:
     void timeLineGetBounds(double& a, double& b) { a = 0, b = 1; }
     int abort() { return g_abort ? 1 : 0; }
     std::vector<std::string> messages;
+    std::string shown;   // 25 Dec 2026: the type of the message the node carries now, "" for none
 };
 
 class TestHost : public ImageEffect::Host {
 public:
     TestHost() {
         // 25 Dec 2026: with RUDRA_OFX_TEST_AS_RESOLVE set, a host of Resolve's name (what the plug-in does only there).
-        _properties.setStringProperty(kOfxPropName, std::getenv("RUDRA_OFX_TEST_AS_RESOLVE") ? "DaVinciResolve" : "rudra-test-host");
+        _properties.setStringProperty(kOfxPropName, std::getenv("RUDRA_OFX_TEST_AS_RESOLVE") ? "DaVinciResolve"
+                                                     : std::getenv("RUDRA_OFX_TEST_AS_NUKE")  ? "uk.co.thefoundry.nuke"
+                                                                                              : "rudra-test-host");
         _properties.setStringProperty(kOfxPropLabel, "RUDRA test host");
         _properties.setIntProperty(kOfxPropAPIVersion, 1, 0);
         _properties.setIntProperty(kOfxPropAPIVersion, 4, 1);
@@ -570,9 +576,38 @@ TEST(OfxHost, ARenderTheHostAbandonsLeavesNoErrorOnTheNode) {
     render({}, &messages, kOfxImageEffectContextFilter, &status);
     g_no_source = false;
     EXPECT_EQ(status, kOfxStatFailed);
-    ASSERT_FALSE(messages.empty());
-    EXPECT_NE(messages.back().find("no picture from the input"), std::string::npos) << messages.back();
+    if (std::getenv("RUDRA_OFX_TEST_AS_NUKE")) {   // 25 Dec 2026: Nuke stops at a node with a message of this kind
+        EXPECT_TRUE(messages.empty()) << messages.front();
+    } else {
+        ASSERT_FALSE(messages.empty());
+        EXPECT_NE(messages.back().find("no picture from the input"), std::string::npos) << messages.back();
+    }
     EXPECT_FALSE(render({}).empty());   // and the next render draws
+}
+
+// 25 Dec 2026: Nuke does not render a node that carries an error, so there a failed render's word is a warning; and in
+// every host a change of a control or an input takes the word back.
+TEST(OfxHost, AChangeTakesTheNodesMessageBack) {
+    g_values = {{"exposure", 99.0}};   // out of range: the render fails and says so
+    for (const bool clip : {false, true}) {
+        std::unique_ptr<ImageEffect::Instance> instance(loaded().plugin->createInstance(kOfxImageEffectContextFilter, nullptr));
+        ASSERT_TRUE(instance);
+        instance->createInstanceAction();
+        ASSERT_TRUE(instance->getClipPreferences());
+        const OfxPointD scale{1.0, 1.0};
+        const OfxRectI window{0, 0, kW, kH};
+        instance->beginRenderAction(0, 0, 1.0, false, scale, true, false);
+        EXPECT_EQ(instance->renderAction(0, kOfxImageFieldNone, window, scale, true, false, false), kOfxStatFailed);
+        instance->endRenderAction(0, 0, 1.0, false, scale, true, false);
+        auto* fx = static_cast<Effect*>(instance.get());
+        EXPECT_EQ(fx->shown, std::getenv("RUDRA_OFX_TEST_AS_NUKE") ? kOfxMessageWarning : kOfxMessageError);
+        instance->beginInstanceChangedAction(kOfxChangeUserEdited);
+        if (clip) instance->clipInstanceChangedAction(kOfxImageEffectSimpleSourceClipName, kOfxChangeUserEdited, 0.0, scale);
+        else instance->paramInstanceChangedAction("exposure", kOfxChangeUserEdited, 0.0, scale);
+        instance->endInstanceChangedAction(kOfxChangeUserEdited);
+        EXPECT_EQ(fx->shown, "") << (clip ? "clip" : "exposure");
+    }
+    g_values = {};
 }
 
 // 25 Dec 2026: a matte in the alpha does not multiply the colour, and the host is told so; the source's alpha keeps the
