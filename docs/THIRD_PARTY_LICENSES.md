@@ -47,7 +47,7 @@ AGPL section 7 in `NOTICE`, so the packages can be passed on under the AGPL.
 
 | What | From | Licence |
 |---|---|---|
-| RUDRA ACES 2, RUDRA AI fill v5 | huggingface.co/fxtdstudios/rudra-models (`dist/hf/models_1_5.json`) | AGPL-3.0-only per the live model repository and www.fxtdstudios.com/rudra-docs/models.json. The older local index is obsolete |
+| RUDRA ACES 2, RUDRA AI fill v5 | huggingface.co/fxtdstudios/rudra-models (`dist/hf/models_1_5.json`) | AGPL-3.0-only from 16 Dec 2026, as the model repository says; copies obtained before under Apache 2.0 keep it |
 | Wan2.1-VACE-1.3B (AI fill's base model) | `Wan-AI/Wan2.1-VACE-1.3B-diffusers` (`rudra/genfill/setup.py`) | Apache-2.0 |
 | Florence-2-base (Suggest a prompt) | `florence-community/Florence-2-base` | MIT |
 | AI fill's Python, PyTorch (CUDA 12.8 build) and packages | `scripts/genfill_bootstrap.ps1` / `.sh`, `scripts/genfill_constraints.txt` | each its own |
@@ -60,8 +60,8 @@ AGPL section 7 in `NOTICE`, so the packages can be passed on under the AGPL.
 
 ## Model weights
 
-- RUDRA ACES 2 and RUDRA AI fill v5 are published under Apache 2.0 (`dist/hf/models_1_5.json`, Hugging Face
-  revision 6fd8893). The NOTICE's non-commercial statement covers only the withdrawn Beta 2 weights
+- RUDRA ACES 2 and RUDRA AI fill v5 are AGPL-3.0-only from 16 Dec 2026 (files: `dist/hf/models_1_5.json`, Hugging
+  Face revision 6fd8893, published under Apache 2.0 before that date). The NOTICE's non-commercial statement covers only the withdrawn Beta 2 weights
   (`sdr2hdr_*`), which no package carries (`package_mac.sh` and `package_linux.sh` refuse them; a public Windows
   package carries no weights).
 - The ACES v2 data audit of 25 Oct 2026 stands as recorded then: 351 fine-tune rows, all CC0 with

@@ -598,7 +598,7 @@ FirstRun::FirstRun(MainWindow* w, bool with_card) : QDialog(w), w_(w) {
     body->addWidget(model_status_);
     v->addStretch(1);
     auto* lic = label("RUDRA \u00a9 2026 FXTD Studios, under the GNU AGPL-3.0. Each model shows its licence "
-                      "before you download it: the RUDRA 1.0 models are Apache 2.0; the older Beta 2 weights "
+                      "before you download it: RUDRA ACES 2 and AI fill are AGPL-3.0; the older Beta 2 weights "
                       "(sdr2hdr_*) are non-commercial only.", "licenceNote", {},
                       right);
     v->addWidget(lic);

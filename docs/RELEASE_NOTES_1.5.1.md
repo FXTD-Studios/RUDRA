@@ -30,6 +30,8 @@ Pro one), with those programs closed: the plug-ins are not replaced until you do
 - **OFX: Alpha is one setting for the clip** and no longer takes keyframes.
 - **OFX, analytic route:** Strength and Recovery are greyed when **Fill clipped highlights** is off, since they act only on
   that fill. For brightness use Exposure.
+- **Models:** the app now gives RUDRA ACES 2 and AI fill their present licence, AGPL-3.0 (since 16 December 2026). Copies
+  you obtained before that under Apache 2.0 keep it.
 
 ## Known limits
 
