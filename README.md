@@ -2,7 +2,7 @@
   <img src="ui/assets/brand/png/rudra-icon-512.png" width="96" alt="RUDRA icon">
 </p>
 
-<h1 align="center">RUDRA 1.5.0</h1>
+<h1 align="center">RUDRA 1.5.1</h1>
 
 <p align="center">
   <b>SDR to HDR for colourists and compositors</b><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#download-and-install"><b>Download 1.5.0</b></a> ·
+  <a href="#download-and-install"><b>Download 1.5.1</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#plug-ins">Plug-ins</a> ·
   <a href="https://www.fxtdstudios.com/rudra-docs/">User guide</a> ·
@@ -66,15 +66,15 @@ Both Windows packages include the Adobe plug-in. **AI Fill is experimental** and
 
 ## Download and install
 
-RUDRA 1.5.0 is free and open source under [AGPL-3.0](#licence). No account, licence key or model download is required to start.
+RUDRA 1.5.1 is free and open source under [AGPL-3.0](#licence). No account, licence key or model download is required to start.
 
 | Desktop | Download | Installation |
 | --- | --- | --- |
-| **Windows x64** | [Installer](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-windows-x64.zip) | Run the installer or extract the ZIP. Both include Adobe and OFX plug-ins. |
-| **macOS · Apple silicon** | [Disk image](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-macos-arm64.dmg) | Open the DMG and drag RUDRA to Applications. |
-| **Linux x86-64** | [Archive](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.0/RUDRA-1.5.0-linux-x86_64.tar.gz) | Extract the archive and run `RUDRA` inside the folder. |
+| **Windows x64** | [Installer](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.1/RUDRA-1.5.1-windows-x64-setup.exe) · [Portable ZIP](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.1/RUDRA-1.5.1-windows-x64.zip) | Run the installer or extract the ZIP. Both include Adobe and OFX plug-ins. |
+| **macOS · Apple silicon** | [Disk image](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.1/RUDRA-1.5.1-macos-arm64.dmg) | Open the DMG and drag RUDRA to Applications. |
+| **Linux x86-64** | [Archive](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.1/RUDRA-1.5.1-linux-x86_64.tar.gz) | Extract the archive and run `RUDRA` inside the folder. |
 
-The Windows installer is unsigned. Check the [SHA-256 files on GitHub](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.0) before installing. See [system requirements](#system-requirements) and [code signing](#code-signing-policy).
+The Windows installer is unsigned. Check the [SHA-256 files on GitHub](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.1) before installing. See [system requirements](#system-requirements) and [code signing](#code-signing-policy).
 
 ## Your first shot
 
@@ -120,7 +120,7 @@ Details: [docs/PRIVACY.md](docs/PRIVACY.md).
 | | |
 |---|---|
 | Learn RUDRA | [User guide](https://www.fxtdstudios.com/rudra-docs/) (also as text: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)) |
-| What's new | [Latest release notes](https://github.com/FXTD-Studios/RUDRA/releases/latest) · [1.5.0 in this repository](docs/RELEASE_NOTES_1.5.0.md) |
+| What's new | [Latest release notes](https://github.com/FXTD-Studios/RUDRA/releases/latest) · [1.5.1](docs/RELEASE_NOTES_1.5.1.md) and [1.5.0](docs/RELEASE_NOTES_1.5.0.md) in this repository |
 | Something wrong? | [Report a problem](https://github.com/FXTD-Studios/RUDRA/issues): include your RUDRA version, system, GPU, the file type and the exact message |
 | Security problem | [Report it privately](SECURITY.md) |
 | Models | Every model, its licence and its status: [docs/MODELS.md](docs/MODELS.md) · [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models) |
