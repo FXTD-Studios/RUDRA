@@ -3337,6 +3337,13 @@ TEST(AppHelp, InstallTheOfxPlugInCopiesItWritesItsSettingsAndNukesIcon) {
     const std::string once = init();
     w.install_ofx(false);   // installed already: the settings again, nothing copied, init.py as it was
     EXPECT_EQ(init(), once);
+    // 25 Dec 2026: another build of the same version is not the installed one, and replaces it.
+    const fs::path installed = root / "OFX" / "Plugins" / "RUDRA.ofx.bundle";
+    EXPECT_EQ(app::ofx_installed(shipped, installed), app::OfxInstalled::Same);
+    std::ofstream(shipped / "Contents" / "RUDRA.ofx") << "built again";
+    EXPECT_EQ(app::ofx_installed(shipped, installed), app::OfxInstalled::Older);
+    w.install_ofx(false);
+    EXPECT_EQ(app::ofx_installed(shipped, installed), app::OfxInstalled::Same);
     for (const char* v : {"RUDRA_OFX_APP_DIR", "RUDRA_OFX_PLUGIN_DIR", "RUDRA_OFX_ENGINE_CONFIG", "RUDRA_NUKE_HOME"}) qunsetenv(v);
     std::filesystem::remove_all(root);
 }

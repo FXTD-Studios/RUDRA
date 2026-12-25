@@ -492,20 +492,24 @@ private:
     // and a lock held across them, taken by changedParam too, could stop both (27 Nov 2026: Resolve stopped
     // responding with that build).
     void say(std::uint64_t ticket, OFX::Message::MessageTypeEnum type, const std::string& text) {
+        // Resolve: a render's warnings stay in the log (and AI fill's in the picture); only an error goes on the node, and a
+        // render that has none takes an earlier one's back.
+        const bool clear = text.empty() || (type != OFX::Message::eMessageError && resolve_host());
+        std::uint64_t call = 0;
         {
             std::lock_guard<std::mutex> lock(message_mutex_);
             if (ticket < said_) return;
             said_ = ticket;
             // 25 Dec 2026: nothing on the node, nothing to clear: an ordinary render makes no message call at all.
-            if (text.empty() && !shown_) return;
-            // Resolve: a render's warnings stay in the log (and AI fill's in the picture); only an error goes on the node.
-            if (type != OFX::Message::eMessageError && !text.empty() && resolve_host()) return;
-            shown_ = !text.empty();
+            if (clear && !shown_) return;
+            if (!clear) shown_ = true, ++posting_;
+            call = ++message_calls_;
         }
+        bool cleared = false;
         // A message is never worth a frame: the support library throws when the host has no such call.
         try {
-            if (text.empty())
-                clearPersistentMessage();
+            if (clear)
+                cleared = clearPersistentMessage() != OFX::Message::eMessageReplyFailed;
             else
                 setPersistentMessage(type, "", text);
         } catch (const std::exception& e) {
@@ -513,6 +517,11 @@ private:
         } catch (...) {
             log_message_failure_once("no reason given");
         }
+        // The node counts as clean only when the host took the clear and no message was on its way beside it: else the next
+        // render or change clears again.
+        std::lock_guard<std::mutex> lock(message_mutex_);
+        if (!clear) --posting_;
+        else if (cleared && posting_ == 0 && call == message_calls_) shown_ = false;
     }
 
     // Something changed: what the node says is about before it. The next render says it again if it still holds.
@@ -818,7 +827,9 @@ private:
     std::atomic<std::uint64_t> renders_{0};   // each render's ticket (say)
     std::atomic<int> flat_top_{0};            // the last full-size picture's flat_top_below_white, for Generate
     std::mutex message_mutex_;
-    bool shown_ = false;                      // the node shows a message of RUDRA's
+    bool shown_ = false;                      // the node may show a message of RUDRA's
+    int posting_ = 0;                         // messages on their way to the host
+    std::uint64_t message_calls_ = 0;
     std::uint64_t said_ = 0;                  // the ticket of the render whose message the node shows
     std::mutex frame_mutex_;                 // the last full-size frame (keep_frame), for Suggest prompt
     std::vector<unsigned char> last_rgb_;
@@ -1036,6 +1047,7 @@ void RudraFactoryT<kMaskVariant>::describeInContext(OFX::ImageEffectDescriptor& 
     for (const char* m : {"Source alpha", "Luminance limit", "What AI drew", "Reflection", "What the reflection fill drew"})
         alpha->appendOption(m);
     alpha->setDefault(0);
+    alpha->setAnimates(false);   // 25 Dec 2026: as Output, one answer for the clip, which getClipPreferences gives the host
     desc.addClipPreferencesSlaveParam(*alpha);   // 25 Dec 2026: getClipPreferences says how the colour goes with it
 
     // Reflection (4 Dec 2026): a reflection on glass as its own layer. Glass adds light on top of what is under it, so

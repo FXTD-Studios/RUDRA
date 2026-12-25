@@ -254,7 +254,11 @@ fi
 
 say "Check: glibc $GLIBC_MAX, libstdc++ $GLIBCXX_MAX, nothing outside the package"
 ver_max() { grep -o "$1_[0-9][0-9.]*" | sed "s/^$1_//" | sort -uV | tail -1; }
-all=$(find "$OUT" -type f \( -name '*.so*' -o -name RUDRA -o -name rudra-native -o -path "$OUT/ffmpeg/*" \) -print)
+all=$(find "$OUT" -type f \( -name '*.so*' -o -name RUDRA -o -name rudra-native \) -print)
+# ffmpeg too, unless it is static: that needs no glibc and no library, and objdump -T and ldd fail on it. (An ELF: seen above.)
+for t in ffmpeg ffprobe; do
+  if [ -f "$OUT/ffmpeg/$t" ] && [[ $(readelf -lW "$OUT/ffmpeg/$t") == *INTERP* ]]; then all+=$'\n'"$OUT/ffmpeg/$t"; fi
+done
 need_glibc=$(for f in $all; do objdump -T "$f" 2>/dev/null; done | ver_max GLIBC)
 need_cxx=$(for f in $all; do objdump -T "$f" 2>/dev/null; done | ver_max GLIBCXX)
 echo "needs glibc $need_glibc, libstdc++ (GLIBCXX) ${need_cxx:-none}"

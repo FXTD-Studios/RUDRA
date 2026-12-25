@@ -66,6 +66,9 @@ struct Ui {
     };
     std::function<void(std::function<Progress()> poll, std::function<std::string()> cancel)> progress;
     std::function<void()> close_progress;
+    // Called over and over while the host's thread waits (Suggest prompt), where the progress window lives on that thread: a
+    // Mac's. It serves that window, Cancel included, and nothing of the host's. Not set on Windows (25 Dec 2026).
+    std::function<void()> serve;
 };
 
 // This render's or press's settings: the effect's parameters and its state, at the host's frame `frame`.

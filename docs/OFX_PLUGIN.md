@@ -60,7 +60,7 @@ Feed it the SDR's own code values:
   learned route). Source offers **ACES 2 (SDR 100 nits)** (1.5), the exact inverse of the ACES 2.0 SDR view's
   neutral axis, as the app does; it is last in the list, so a project saved with an older RUDRA keeps its Source.
 - **Strength:** on the learned route, how much of the model's reconstruction is added. On the analytic route it scales only
-  **Fill clipped highlights**, as Recovery does, so it changes fully clipped areas and nothing else; both are greyed when
+  **Fill clipped highlights**, as Recovery does, so it changes clipped highlights (every channel clipped, or some) and nothing else; both are greyed when
   the fill is off. For the picture's brightness use Exposure.
 - **Exposure, Output:** both routes. Output is scene-linear Rec.2020 or ACEScg (1.0 = 203 nits), or PQ
   Rec.2020.

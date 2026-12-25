@@ -181,7 +181,7 @@ QString MainWindow::install_ofx(bool interactive) {
     const fs::path installed = dest / "RUDRA.ofx.bundle";
     const QString version = QString::fromStdString(ofx_bundle_version(bundle));
     const OfxInstalled state = ofx_installed(bundle, installed);
-    const bool copy = state != OfxInstalled::Same;
+    const bool copy = state != OfxInstalled::Same || quarantined(installed);
     if (interactive) {
         const QString what = state == OfxInstalled::None    ? QStringLiteral("Install RUDRA SDR to HDR %1 into %2?")
                              : state == OfxInstalled::Older ? QStringLiteral("Update the installed plug-in to %1, in %2?")
@@ -275,7 +275,7 @@ QString MainWindow::install_adobe(bool interactive) {
     const QString uses = QStringLiteral("\nLearned ACES 2.0: %1\nAI fill: %2").arg(learned, aifill);
     const QString unwritten = QStringLiteral("The plug-in is in %1, but its settings could not be written to %2.")
                                   .arg(from_path(dest), from_path(ofx_engine::engine_config_path()));
-    if (state == OfxInstalled::Same) {   // the settings again all the same: the model or AI fill may be new since
+    if (state == OfxInstalled::Same && !quarantined(installed)) {   // the settings again all the same: the model or AI fill may be new since
         if (!write_plugin_settings(settings)) return finish(unwritten, false);
         return finish(QStringLiteral("This RUDRA's plug-in is already in %1. In After Effects: Effect › FXTD Studios › RUDRA SDR "
                                      "to HDR; in Premiere Pro: search RUDRA in the Effects panel.").arg(from_path(dest)) + uses,

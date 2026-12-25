@@ -204,7 +204,10 @@ public:
         shown = t;
         return vmessage(t, id, f, a);
     }
-    OfxStatus clearPersistentMessage() { return shown.clear(), kOfxStatOK; }
+    OfxStatus clearPersistentMessage() {
+        if (refuse_clears > 0) return --refuse_clears, kOfxStatFailed;
+        return shown.clear(), kOfxStatOK;
+    }
     void getProjectSize(double& x, double& y) const { x = kW, y = kH; }
     void getProjectOffset(double& x, double& y) const { x = y = 0; }
     void getProjectExtent(double& x, double& y) const { x = kW, y = kH; }
@@ -237,6 +240,7 @@ public:
     int abort() { return g_abort ? 1 : 0; }
     std::vector<std::string> messages;
     std::string shown;   // 25 Dec 2026: the type of the message the node carries now, "" for none
+    int refuse_clears = 0;
 };
 
 class TestHost : public ImageEffect::Host {
@@ -601,6 +605,11 @@ TEST(OfxHost, AChangeTakesTheNodesMessageBack) {
         instance->endRenderAction(0, 0, 1.0, false, scale, true, false);
         auto* fx = static_cast<Effect*>(instance.get());
         EXPECT_EQ(fx->shown, std::getenv("RUDRA_OFX_TEST_AS_NUKE") ? kOfxMessageWarning : kOfxMessageError);
+        fx->refuse_clears = 1;   // the host does not take the first: the next change asks again
+        instance->beginInstanceChangedAction(kOfxChangeUserEdited);
+        instance->paramInstanceChangedAction("strength", kOfxChangeUserEdited, 0.0, scale);
+        instance->endInstanceChangedAction(kOfxChangeUserEdited);
+        EXPECT_NE(fx->shown, "");
         instance->beginInstanceChangedAction(kOfxChangeUserEdited);
         if (clip) instance->clipInstanceChangedAction(kOfxImageEffectSimpleSourceClipName, kOfxChangeUserEdited, 0.0, scale);
         else instance->paramInstanceChangedAction("exposure", kOfxChangeUserEdited, 0.0, scale);

@@ -196,6 +196,7 @@ bool ask(const std::string& text, bool question) {
 - (void)showWithPoll:(std::function<rudra_adobe::Ui::Progress()>)poll cancel:(std::function<std::string()>)cancel;
 - (void)hide;      // the window only: the fill goes on
 - (void)forget;    // and what it asks
+- (void)serve;     // the host's thread is waiting: this window's events, and only its
 - (void)finish;    // for good: nothing of it runs after this
 @end
 
@@ -209,7 +210,8 @@ bool ask(const std::string& text, bool question) {
     std::function<rudra_adobe::Ui::Progress()> _poll;
     std::function<std::string()> _cancel;
     std::string _said;   // why Cancel could not
-    BOOL _ended, _asking;
+    BOOL _ended, _asking, _serving;
+    NSModalSession _session;   // while serve is being called
     unsigned _turn;      // an answer to an older window's question is dropped
     // One question at a time:
     dispatch_queue_t _queue;
@@ -319,7 +321,26 @@ bool ask(const std::string& text, bool question) {
     [_timer invalidate];   // it holds this object
     _timer = nil;
     ++_turn;
+    if (!_serving) [self endSession];
     [_panel orderOut:nil];
+}
+
+// A modal session of the progress window: the host's own windows take no events, so nothing of it is entered again while
+// its effect is still in the call.
+- (void)serve {
+    if (_serving || ![_panel isVisible]) return;
+    _serving = YES;
+    if (!_session) _session = [NSApp beginModalSessionForWindow:_panel];
+    [NSApp runModalSession:_session];
+    // The timer and the answers, which the session leaves to the run loop.
+    [[NSRunLoop currentRunLoop] runMode:NSModalPanelRunLoopMode beforeDate:[NSDate date]];
+    _serving = NO;
+    if (![_panel isVisible]) [self endSession];   // closed meanwhile
+}
+
+- (void)endSession {
+    if (_session) [NSApp endModalSession:_session];
+    _session = nullptr;
 }
 
 - (void)forget {
@@ -375,6 +396,11 @@ Ui windows_ui(void*) {
     ui.close_progress = [] {
         on_main(^{
             [g_progress forget];
+        });
+    };
+    ui.serve = [] {
+        on_main(^{
+            [g_progress serve];
         });
     };
     return ui;

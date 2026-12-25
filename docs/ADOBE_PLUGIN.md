@@ -17,7 +17,7 @@ scripts/build_adobe_mac.sh --sdk ~/Downloads/AfterEffectsSDK_27.0.0_mac.zip --in
 ```
 
 It builds, tests and installs into `/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore/FXTD`, and leaves
-a zip of the plug-in in `dist/adobe`. `scripts/package_mac.sh` run on that Mac puts the plug-in in the DMG, and then
+a zip of the plug-in in `dist/adobe`. On Apple silicon, `scripts/package_mac.sh` puts the plug-in in the DMG, and then
 **Help › Install the After Effects and Premiere Pro plug-in** installs it. The log is `rudra_adobe.log` in `$TMPDIR`.
 
 **Not yet run on a Mac** (25 Dec 2026): try the list at the end of this page there first.

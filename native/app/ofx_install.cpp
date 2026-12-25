@@ -8,6 +8,10 @@
 
 #include <nlohmann/json.hpp>
 
+#ifdef __APPLE__
+#include <sys/xattr.h>
+#endif
+
 namespace rudra::app {
 
 namespace fs = std::filesystem;
@@ -117,12 +121,54 @@ std::string ofx_bundle_version(const fs::path& bundle) {
     return v;
 }
 
+namespace {
+
+bool same_file(const fs::path& a_path, const fs::path& b_path) {
+    std::error_code ec;
+    if (!fs::is_regular_file(b_path, ec) || fs::file_size(a_path, ec) != fs::file_size(b_path, ec) || ec) return false;
+    std::ifstream a(a_path, std::ios::binary), b(b_path, std::ios::binary);
+    std::istreambuf_iterator<char> ia(a), ib(b), end;
+    for (; ia != end && ib != end; ++ia, ++ib)
+        if (*ia != *ib) return false;
+    return ia == end && ib == end;
+}
+
+int files_in(const fs::path& dir) {
+    std::error_code ec;
+    int n = 0;
+    for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) n += it->is_regular_file(ec);
+    return n;
+}
+
+// Every file of the bundle `a`, and no other, with the same bytes in `b`.
+bool same_tree(const fs::path& a, const fs::path& b) {
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(a, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(ec) && !same_file(it->path(), b / it->path().lexically_relative(a))) return false;
+    return !ec && files_in(a) == files_in(b);
+}
+
+}  // namespace
+
+bool quarantined(const fs::path& installed) {
+#ifdef __APPLE__
+    std::error_code ec;
+    if (::getxattr(installed.c_str(), "com.apple.quarantine", nullptr, 0, 0, 0) >= 0) return true;
+    for (fs::recursive_directory_iterator it(installed, ec), end; !ec && it != end; it.increment(ec))
+        if (::getxattr(it->path().c_str(), "com.apple.quarantine", nullptr, 0, 0, 0) >= 0) return true;
+#else
+    (void)installed;
+#endif
+    return false;
+}
+
 OfxInstalled ofx_installed(const fs::path& shipped, const fs::path& installed) {
     if (!is_dir(installed / "Contents")) return OfxInstalled::None;
     const std::string have = ofx_bundle_version(installed), ours = ofx_bundle_version(shipped);
     if (have.empty()) return OfxInstalled::Older;   // a build from before version.txt (1.3.1's tests)
     const int c = compare_versions(have, ours);
-    return c < 0 ? OfxInstalled::Older : c == 0 ? OfxInstalled::Same : OfxInstalled::Newer;
+    if (c == 0) return same_tree(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
+    return c < 0 ? OfxInstalled::Older : OfxInstalled::Newer;
 }
 
 std::string ofx_engine_json(const OfxEngineSettings& s) {
@@ -214,34 +260,11 @@ fs::path system_adobe_dir() {
 #endif
 }
 
-namespace {
-
-bool same_file(const fs::path& a_path, const fs::path& b_path) {
-    std::error_code ec;
-    if (!fs::is_regular_file(b_path, ec) || fs::file_size(a_path, ec) != fs::file_size(b_path, ec) || ec) return false;
-    std::ifstream a(a_path, std::ios::binary), b(b_path, std::ios::binary);
-    std::istreambuf_iterator<char> ia(a), ib(b), end;
-    for (; ia != end && ib != end; ++ia, ++ib)
-        if (*ia != *ib) return false;
-    return ia == end && ib == end;
-}
-
-int files_in(const fs::path& dir) {
-    std::error_code ec;
-    int n = 0;
-    for (fs::recursive_directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) n += it->is_regular_file(ec);
-    return n;
-}
-
-}  // namespace
-
 OfxInstalled adobe_installed(const fs::path& shipped, const fs::path& installed) {
     std::error_code ec;
     if (!fs::exists(installed, ec)) return OfxInstalled::None;
     if (!is_dir(shipped)) return same_file(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
-    for (fs::recursive_directory_iterator it(shipped, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file(ec) && !same_file(it->path(), installed / it->path().lexically_relative(shipped))) return OfxInstalled::Older;
-    return !ec && files_in(shipped) == files_in(installed) ? OfxInstalled::Same : OfxInstalled::Older;
+    return same_tree(shipped, installed) ? OfxInstalled::Same : OfxInstalled::Older;
 }
 
 std::vector<std::string> elevated_file_copy_command(const fs::path& plugin, const fs::path& dest_dir, const fs::path& error_file) {

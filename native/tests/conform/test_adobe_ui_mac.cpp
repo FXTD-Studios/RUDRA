@@ -56,6 +56,28 @@ TEST_F(AdobeUiMac, ThePromptIsReadAndEscapeLeavesIt) {
     EXPECT_EQ(prompt, "\xD8\xB3\xD9\x85\xD8\xA7\xD8\xA1");
 }
 
+// Suggest prompt waits on the thread the windows live on: the window still moves, and Cancel still ends the wait.
+TEST_F(AdobeUiMac, TheProgressWindowIsServedWhileItsThreadWaits) {
+    std::atomic<int> asked{0};
+    std::atomic<bool> stop{false};
+    ui.progress([&] { return ++asked, rudra_adobe::Ui::Progress{"reading", 0.1, false}; }, [&] { return stop = true, std::string(); });
+    std::thread t = when_window("FXTD.RUDRA.Progress", [&](Window w) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+        click(w, Part::cancel);
+    });
+    int turns = 0;
+    for (; turns < 100 && !stop; ++turns, std::this_thread::sleep_for(std::chrono::milliseconds(100))) ui.serve();   // no pause()
+    EXPECT_TRUE(stop) << "Cancel was not heard";
+    EXPECT_GE(asked, 2);
+    ui.close_progress();
+    host_window::join(std::move(t));
+    EXPECT_EQ(host_window::find("FXTD.RUDRA.Progress"), nullptr);
+    std::string prompt = "a";   // the session is over: another window can be modal
+    t = when_window("FXTD.RUDRA.Prompt", [](Window w) { click(w, Part::ok); });
+    EXPECT_TRUE(ui.edit_prompt(prompt, ""));
+    host_window::join(std::move(t));
+}
+
 TEST_F(AdobeUiMac, TheProgressWindowFollowsCancelsAndCloses) {
     std::atomic<int> asked{0}, cancelled{0};
     ui.progress(

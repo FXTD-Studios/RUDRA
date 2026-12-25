@@ -31,7 +31,8 @@ std::filesystem::path system_ofx_dir();
 std::string ofx_bundle_version(const std::filesystem::path& bundle);
 
 enum class OfxInstalled { None, Older, Same, Newer };
-// The installed bundle against the shipped one, by their version.txt ("1.3.10" > "1.3.9").
+// The installed bundle against the shipped one, by their version.txt ("1.3.10" > "1.3.9"). 25 Dec 2026: Same only with the
+// same bytes too: a package built again under one version (a fix tried before its release) is Older, and is replaced.
 OfxInstalled ofx_installed(const std::filesystem::path& shipped, const std::filesystem::path& installed);
 
 // What the plug-in needs from this RUDRA. Empty paths are left out; the plug-in then says what is missing.
@@ -46,6 +47,10 @@ struct OfxEngineSettings {
 };
 // The file's text, as ofx/engine_client.cpp reads it (cli, package, runtime, device, path_prepend, genfill).
 std::string ofx_engine_json(const OfxEngineSettings& s);
+
+// Does macOS's mark of a downloaded file (com.apple.quarantine) sit on the installed plug-in? A host may then refuse to load
+// it, so it is copied again, which clears the mark, also when nothing else differs. False on other systems.
+bool quarantined(const std::filesystem::path& installed);
 
 // The command that copies `bundle` into `dest_dir` as an administrator, replacing an older RUDRA.ofx.bundle there:
 // Windows, the arguments of an elevated powershell.exe (ShellExecute "runas"); a Mac, osascript's "with
