@@ -1,6 +1,6 @@
 # Third-party components and licences (release record)
 
-The record for RUDRA 1.5.0, on Windows, macOS and Linux, written 8 Dec 2026 from the packaging scripts
+The record for RUDRA 1.5.0 and 1.5.1, on Windows, macOS and Linux, written 8 Dec 2026 from the packaging scripts
 (`scripts/PACKAGE_WINDOWS.ps1`, `scripts/package_mac.sh`, `scripts/package_linux.sh`, `scripts/native_app.sh`),
 `native/cmake/RudraDeps.cmake`, `native/ofx/CMakeLists.txt` and the licence files of the pinned dependencies in
 `tmp/native_deps`. It replaces the draft of 25 Oct 2026, which covered Windows only. The notices users receive are in
