@@ -26,8 +26,10 @@
 #   models/                    the model packages (internal builds only; none in a public release)
 #   rudra.desktop, rudra.png, install-desktop-entry.sh   an entry in the desktop's menu, per user
 #   LICENSE, NOTICE, Read me first.md, Privacy.md
-# ffmpeg: LINUX_FFMPEG_DIR=<a folder with a static x86-64 ffmpeg and ffprobe (libx265, prores_ks,
-# zscale) and their LICENSE> bundles them in ffmpeg/; otherwise movies need ffmpeg on the PATH.
+# ffmpeg: the pinned build of scripts/fetch_linux_ffmpeg.sh goes into ffmpeg/, which the app and the
+# CLI put first on their PATH (platform/tools.hpp). LINUX_FFMPEG_DIR=<folder> takes another one: an
+# x86-64 ffmpeg and ffprobe with libx265, prores_ks and zscale that need nothing but glibc and libgcc,
+# and their LICENSE. LINUX_FFMPEG_DIR=none leaves ffmpeg out: movies then need one on the PATH.
 # Needs patchelf (pip install patchelf), objdump (binutils) and ldd.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -223,7 +225,11 @@ EOF
 chmod +x "$OUT/install-desktop-entry.sh" "$OUT/RUDRA" "$OUT/rudra-native"
 
 FFMPEG_BUNDLED=""
-if [ -n "${LINUX_FFMPEG_DIR:-}" ]; then
+if [ -z "${LINUX_FFMPEG_DIR:-}" ]; then
+  say "ffmpeg (pinned)"
+  LINUX_FFMPEG_DIR=$(scripts/fetch_linux_ffmpeg.sh) || fail "the pinned ffmpeg (LINUX_FFMPEG_DIR=none packages without it)"
+fi
+if [ "$LINUX_FFMPEG_DIR" != none ]; then
   say "ffmpeg into the package ($LINUX_FFMPEG_DIR)"
   for t in ffmpeg ffprobe; do [ -x "$LINUX_FFMPEG_DIR/$t" ] || fail "LINUX_FFMPEG_DIR has no executable $t"; done
   ls "$LINUX_FFMPEG_DIR" | grep -qi '^licen[sc]e' || fail "LINUX_FFMPEG_DIR has no LICENSE for the ffmpeg build (GPL: it must travel with it)"
@@ -235,17 +241,20 @@ if [ -n "${LINUX_FFMPEG_DIR:-}" ]; then
     # failure); captured first, so grep -q stopping early cannot fail the pipe either.
     # readelf must read it (a shell wrapper around a host ffmpeg is no ELF at all, review 19 Nov).
     deps=$(readelf -d "$OUT/ffmpeg/$t" 2>/dev/null) || fail "the bundled $t is not an ELF executable"
-    if grep -q '(NEEDED)' <<<"$deps"; then fail "the bundled $t is not static"; fi
+    # 25 Dec 2026: glibc's own libraries and libgcc, which every system has; anything else would be missing somewhere.
+    outside=$(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<<"$deps" |
+              grep -vE '^(lib(c|m|dl|rt|pthread|mvec|gcc_s)\.so\.[0-9]+|ld-linux-x86-64\.so\.2)$' || true)
+    [ -z "$outside" ] || fail "the bundled $t needs from the system: $(tr '\n' ' ' <<<"$outside")"
   done
   "$OUT/ffmpeg/ffmpeg" -hide_banner -h encoder=prores_ks >/dev/null || fail "the bundled ffmpeg does not run"
   FFMPEG_BUNDLED=1
 else
-  echo "ffmpeg not bundled (LINUX_FFMPEG_DIR unset): movies need one on the PATH"
+  echo "ffmpeg not bundled (LINUX_FFMPEG_DIR=none): movies need one on the PATH"
 fi
 
 say "Check: glibc $GLIBC_MAX, libstdc++ $GLIBCXX_MAX, nothing outside the package"
 ver_max() { grep -o "$1_[0-9][0-9.]*" | sed "s/^$1_//" | sort -uV | tail -1; }
-all=$(find "$OUT" -type f \( -name '*.so*' -o -name RUDRA -o -name rudra-native \) -print)
+all=$(find "$OUT" -type f \( -name '*.so*' -o -name RUDRA -o -name rudra-native -o -path "$OUT/ffmpeg/*" \) -print)
 need_glibc=$(for f in $all; do objdump -T "$f" 2>/dev/null; done | ver_max GLIBC)
 need_cxx=$(for f in $all; do objdump -T "$f" 2>/dev/null; done | ver_max GLIBCXX)
 echo "needs glibc $need_glibc, libstdc++ (GLIBCXX) ${need_cxx:-none}"
@@ -272,6 +281,15 @@ home=$(mktemp -d)
 env -i PATH=/usr/bin:/bin HOME="$home" QT_QPA_PLATFORM=offscreen "$OUT/RUDRA" --theme-check "$home/theme-check.json" >/dev/null ||
   fail "RUDRA in the package does not start"
 [ -s "$home/theme-check.json" ] || fail "RUDRA in the package wrote no theme check"
+if [ -n "$FFMPEG_BUNDLED" ]; then
+  # 25 Dec 2026, as package_mac.sh: with a PATH that need not have an ffmpeg. It decodes and encodes a small movie too.
+  ffcheck=$(env -i PATH=/usr/bin:/bin HOME="$home" "$OUT/rudra-native" ffmpeg-check --force 2>&1) ||
+    { printf '%s\n' "$ffcheck"; fail "the bundled ffmpeg does not pass ffmpeg-check"; }
+  case "$ffcheck" in
+    *"${OUT##*/}/ffmpeg/ffmpeg"*) ;;
+    *) printf '%s\n' "$ffcheck"; fail "RUDRA does not use the bundled ffmpeg" ;;
+  esac
+fi
 aces_usage=$(env -i PATH=/usr/bin:/bin HOME="$home" "$OUT/rudra-native" aces-v2 --help 2>&1 || true)   # non-zero after the usage
 if ! grep -q "usage: rudra-native aces-v2 <package>" <<<"$aces_usage"; then
   [ -n "${ALLOW_NO_ACES:-}" ] || fail "the packaged rudra-native has no ACES 2.0 engine, or cannot load OpenColorIO / ONNX Runtime"

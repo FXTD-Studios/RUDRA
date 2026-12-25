@@ -60,8 +60,7 @@ shared with the host.
   Applications. ffmpeg comes with the app.
 - **Linux (x86-64)** (1.5): unpack `RUDRA-<version>-linux-x86_64.tar.gz` and run
   `RUDRA` inside it; `install-desktop-entry.sh` beside it adds RUDRA to your
-  desktop's menu. Movies need an ffmpeg with `libx265`, `prores_ks` and
-  `zscale` on the PATH.
+  desktop's menu. ffmpeg comes with the package.
 
 RUDRA 1.5 is not code-signed. The first time, on Windows choose **More info ›
 Run anyway**; on macOS right-click RUDRA.app › **Open** › **Open** (or System
