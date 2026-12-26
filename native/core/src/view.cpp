@@ -76,7 +76,7 @@ std::array<float, 3> range_colour(float stops) noexcept {
     return {0.90f, 0.25f, 0.25f};
 }
 
-std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> target_knots) {
+std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> target_knots, ShoulderHueKeep hue) {
     if (!sdr) return {};
     const PlanarBuffer& c = sdr->buffer();
     const std::size_t n = c.plane_size();
@@ -92,6 +92,12 @@ std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> ta
             out[i * 4 + std::size_t(k)] = light * white;
             if (v >= kSdrClipCode) flags |= (1 << k);
             mx = std::max(mx, v);
+        }
+        if (hue.on) {
+            const float own[3] = {c.plane(0)[i], c.plane(1)[i], c.plane(2)[i]};
+            double light[3] = {out[i * 4], out[i * 4 + 1], out[i * 4 + 2]};
+            shoulder_hue_keep_light(own, hue, light);
+            for (std::size_t k = 0; k < 3; ++k) out[i * 4 + k] = float(light[k]);
         }
         if (mx <= kSdrCrushCode) flags |= kFlagCrush;
         out[i * 4 + 3] = float(flags);
@@ -146,7 +152,7 @@ std::vector<float> sdr_reading_light(const SdrImage* sdr, const ViewParams& p, S
     if (reading != SdrReading::Curve)
         return sdr_graded_light_rgba(sdr, reading == SdrReading::Placed203 ? kSdrPlacedNits : kSdrGradedNits);
     if (p.original && p.original->cpu) return sdr_light_through(*sdr, *p.original, p.source);
-    return sdr_light_rgba(sdr, p.anchor_knots);
+    return sdr_light_rgba(sdr, p.anchor_knots, p.anchor_hue);
 }
 
 std::vector<float> sdr_max_codes(const SdrImage* sdr, int width, int height) {
@@ -167,7 +173,7 @@ double srgb_to_linear_dbl(double c) noexcept {
 }  // namespace
 
 double anchor_hold(const NetworkLinearImage& model, const SdrImage& sdr, double knee, double softness,
-                   const std::vector<float>* grade_gain, std::span<const float> target_knots) {
+                   const std::vector<float>* grade_gain, std::span<const float> target_knots, ShoulderHueKeep hue) {
     // anchor_to_sdr's hold, on the composite in network units (x 10 000 = nits).
     const std::size_t n = model.buffer().plane_size();
     const PlanarBuffer& m = model.buffer();
@@ -176,14 +182,18 @@ double anchor_hold(const NetworkLinearImage& model, const SdrImage& sdr, double 
     std::vector<double> want, band;
     want.reserve(n);
     for (std::size_t i = 0; i < n; ++i) {
-        double target = 0.0, actual = 0.0, mx = -1.0;
+        double target = 0.0, actual = 0.0, mx = -1.0, light[3];
         for (int c = 0; c < 3; ++c) {
             const double v = s.plane(c)[i];
-            double light = srgb_to_linear_dbl(v);
-            if (!target_knots.empty()) light *= std::exp2(double(anchor_target_log2(float(v), target_knots)));
-            target += light * luma[c];
-            actual += double(m.plane(c)[i]) * 10000.0 * luma[c];
+            light[c] = srgb_to_linear_dbl(v);
+            if (!target_knots.empty()) light[c] *= std::exp2(double(anchor_target_log2(float(v), target_knots)));
             mx = std::max(mx, v);
+        }
+        const float own[3] = {s.plane(0)[i], s.plane(1)[i], s.plane(2)[i]};
+        shoulder_hue_keep_light(own, hue, light);
+        for (int c = 0; c < 3; ++c) {
+            target += light[c] * luma[c];
+            actual += double(m.plane(c)[i]) * 10000.0 * luma[c];
         }
         target *= 203.0;
         if (grade_gain && i < grade_gain->size()) target *= double((*grade_gain)[i]);
@@ -280,13 +290,16 @@ PlanarBuffer render_view(const NetworkLinearImage& model, const NetworkLinearIma
         // inverse as it is, on its own or on the wipe's left.
         if (anchoring && &pic == &m) {
             const std::size_t i = std::size_t(y) * std::size_t(w) + std::size_t(x);
-            float target = 0.0f;
+            float target = 0.0f, own[3];
+            double light[3];
             for (int k = 0; k < 3; ++k) {
-                const float v = sdr_buf->plane(k)[i];
-                float lt = srgb_to_linear(v);
-                if (!p.anchor_knots.empty()) lt *= std::exp2(anchor_target_log2(v, p.anchor_knots));
-                target += kRec2020Luma[std::size_t(k)] * lt;
+                own[k] = sdr_buf->plane(k)[i];
+                float lt = srgb_to_linear(own[k]);
+                if (!p.anchor_knots.empty()) lt *= std::exp2(anchor_target_log2(own[k], p.anchor_knots));
+                light[k] = lt;
             }
+            shoulder_hue_keep_light(own, p.anchor_hue, light);
+            for (int k = 0; k < 3; ++k) target += kRec2020Luma[std::size_t(k)] * float(light[k]);
             if (p.grade_gain && i < p.grade_gain->size()) target *= (*p.grade_gain)[i];
             const float gain = anchor_gain_f(target, hr, hg, hb, codes[i], knee, softness, hold);
             hr *= gain, hg *= gain, hb *= gain;

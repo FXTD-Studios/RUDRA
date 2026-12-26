@@ -233,11 +233,10 @@ changes until you click **Use** or **Auto**.
     ACES 2.0 route measured +1.7 stops at code 242 on a welding shot and
     +0.5 on a sunrise. Large blown areas get brighter but no more detail:
     judge them at -3 EV, and use AI fill or a lower Strength there.
-    (1.5) Bright colours keep their hue: each pixel above code 165 shares
-    half of its brightest channel's lift and is then set back to the
-    shoulder's own brightness, so strong colours no longer come out more
-    saturated or turn a little. The highlights are exactly as bright as before;
-    skin, shadows and mid-tones are untouched.
+    (1.5.2) Bright colours keep the hue they have in the SDR: sunsets, sand
+    and fire no longer turn pink, or a pale blue sky purple. The highlights
+    are exactly as bright as before, and shadows and mid-tones are untouched.
+    Strong sunsets look calmer than in 1.5.0 and 1.5.1.
   - *Unknown (ACES inverse)*: RUDRA's default before 13 Oct 2026; projects
     saved with it keep it.
   - *ACES*, *filmic (Hable)*, *AgX*: CG renders and games with those tone mappers.

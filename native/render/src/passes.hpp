@@ -356,7 +356,7 @@ inline std::vector<float> rgba_of(const PlanarBuffer& rgb) {
 // Rec.2020 luma of its linearised codes (the anchor's target, roadmap 3.3);
 // alpha 1 without an SDR.
 inline std::vector<float> model_rgba(const PlanarBuffer& rgb, const SdrImage* sdr,
-                                     std::span<const float> anchor_knots = {}) {
+                                     std::span<const float> anchor_knots = {}, ShoulderHueKeep hue = {}) {
     std::vector<float> out = rgba_of(rgb);
     if (!sdr) return out;
     const PlanarBuffer& s = sdr->buffer();
@@ -369,11 +369,14 @@ inline std::vector<float> model_rgba(const PlanarBuffer& rgb, const SdrImage* sd
     }
     // The anchor's target follows the Source picker (13 Oct 2026): render_view's light.
     for (std::size_t i = 0; i < n; ++i) {
-        float t = 0.0f;
+        float t = 0.0f, own[3];
+        double light[3];
         for (int k = 0; k < 3; ++k) {
-            const float v = s.plane(k)[i];
-            t += kRec2020Luma[std::size_t(k)] * (srgb_to_linear(v) * std::exp2(anchor_target_log2(v, anchor_knots)));
+            own[k] = s.plane(k)[i];
+            light[k] = srgb_to_linear(own[k]) * std::exp2(anchor_target_log2(own[k], anchor_knots));
         }
+        shoulder_hue_keep_light(own, hue, light);
+        for (int k = 0; k < 3; ++k) t += kRec2020Luma[std::size_t(k)] * float(light[k]);
         out[i * 4 + 3] = t;
     }
     return out;

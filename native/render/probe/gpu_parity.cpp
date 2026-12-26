@@ -385,6 +385,14 @@ int main(int argc, char** argv) {
             k.anchor_knots = anchor_target_knots(bt);
             k.anchor_hold = anchor_hold(m, sdr, 0.9, 0.04, nullptr, k.anchor_knots);
             frame_views.emplace_back("anchored BT.1886 1000", k);
+            // 1.5.2: the default Source, whose target keeps the SDR's hue.
+            CompositeParams sh;
+            sh.source = SourceCurve::Bt1886Shoulder;
+            sh.own_codes = true;
+            k.anchor_knots = anchor_target_knots(sh);
+            k.anchor_hue = shoulder_hue_keep_of(sh);
+            k.anchor_hold = anchor_hold(m, sdr, 0.9, 0.04, nullptr, k.anchor_knots, k.anchor_hue);
+            frame_views.emplace_back("anchored BT.1886 shoulder 1000", k);
             // Roadmap 3.3: the mask being painted, tinted over the picture.
             auto t = view_params(ViewMode::Image, 1000.0);
             t.paint_band = 0;

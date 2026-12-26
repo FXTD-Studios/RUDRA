@@ -1107,8 +1107,10 @@ void MainWindow::session_changed(std::uint32_t what) {
                 bt.source = SourceCurve::Bt1886;
                 bt.own_codes = session_.own_codes();   // 24 Nov 2026: the codes the server reads, as video codes
                 v.anchor_knots = anchor_target_knots(bt);
+                v.anchor_hue = {};
             } else {
                 v.anchor_knots = anchor_target_knots(session_.composite_params());
+                v.anchor_hue = shoulder_hue_keep_of(session_.composite_params());   // 1.5.2: as the masters read it
             }
             // The anchor (3.3): the Deliver setting, live, with the hold the
             // last measure computed for this knee (a stale hold until the

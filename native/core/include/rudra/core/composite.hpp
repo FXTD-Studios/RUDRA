@@ -124,9 +124,9 @@ struct CompositeParams {
     // re-encoded as sRGB (the command-line video path): BT.1886 and BT.1886 shadows then read each code as the
     // BT.709 video code it is (source_curve.hpp source_curve_params). Other curves: no change.
     bool own_codes = false;
-    // 1.5 row 21b (baseline.hpp ShoulderHueKeep, configs/experiments/row21b_hue_lum_match_1_5.json): on the BT.1886
-    // shoulder, bright saturated colours keep their hue at the shoulder's own brightness. On by default from 7 Dec
-    // 2026, after its gate passed; false gives the gate's "before". Other Source curves: no effect.
+    // 1.5 rows 21b and 21c (baseline.hpp ShoulderHueKeep, configs/experiments/row21c_hue_full_1_5_2.json): on the BT.1886
+    // shoulder, bright colours keep the SDR's hue at the shoulder's own brightness. On by default from 7 Dec 2026; the
+    // full rule from 1.5.2. False gives the shoulder alone. Other Source curves: no effect.
     bool shoulder_hue_keep = true;
 };
 

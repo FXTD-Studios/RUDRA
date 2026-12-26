@@ -96,6 +96,8 @@ struct ViewParams {
     // anchor_target_knots, 13 Oct 2026); empty for the sRGB reading. The
     // composite.frag twin carries it in the target channel too.
     std::vector<float> anchor_knots;
+    // 1.5.2: the same target with the BT.1886 shoulder's hue kept (composite.hpp shoulder_hue_keep_of), as the composite.
+    ShoulderHueKeep anchor_hue;
     // Roadmap 3.3: the painted mask being edited, tinted over the picture
     // (Image mode): the band's channel of `masks`, in `paint_tint` (an sRGB
     // colour) mixed by kMaskTintMix times the mask. -1 for none.
@@ -215,7 +217,7 @@ inline constexpr int kFlagClipR = 1, kFlagClipG = 2, kFlagClipB = 4, kFlagCrush 
 // units, the anchor's reading (sRGB decode times the Source picker's knots,
 // composite.hpp anchor_target_knots) with the code's white at 203 nits; a the
 // flags above, as a small integer. Empty without an SDR.
-std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> target_knots = {});
+std::vector<float> sdr_light_rgba(const SdrImage* sdr, std::span<const float> target_knots = {}, ShoulderHueKeep hue = {});
 
 // 1.5 Step 18: the SDR as it was graded, a reference SDR display's reading: BT.1886 (gamma 2.4, black 0) with
 // the white at 100 nits, Rec.709. Laid out as sdr_light_rgba (rgb in network units, a the same flags).
@@ -276,7 +278,8 @@ inline constexpr std::array<float, 3> kReinterpretedColour{0.25f, 0.78f, 0.86f};
 // With `grade_gain` (composite()'s), the hold of the ungraded picture, as the
 // master computes it before its grade.
 double anchor_hold(const NetworkLinearImage& model, const SdrImage& sdr, double knee = 0.9, double softness = 0.04,
-                   const std::vector<float>* grade_gain = nullptr, std::span<const float> target_knots = {});
+                   const std::vector<float>* grade_gain = nullptr, std::span<const float> target_knots = {},
+                   ShoulderHueKeep hue = {});
 
 // The anchor gain of one pixel, fp32 as the display shader computes it:
 // target the SDR's Rec.2020 luma of its linearised codes (diffuse white 1.0),

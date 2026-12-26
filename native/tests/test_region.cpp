@@ -363,7 +363,7 @@ TEST(ReconstructionMattes, PublishedBesideTheMasterWithThePaintedMasks) {
     fs::remove_all(dir);
 }
 
-// 7 Dec 2026 (the review of 1.5): the QC baseline is the composite's own, the shoulder's hue kept (row 21b). It was built
+// 7 Dec 2026 (the review of 1.5): the QC baseline is the composite's own, the shoulder's hue kept (rows 21b, 21c). It was built
 // without the rule, so on the default Source a bright saturated colour read as changed where nothing was reconstructed.
 TEST(ReconstructionMattes, TheHueKeepingShoulderIsNotAChange) {
     const int n = 16;

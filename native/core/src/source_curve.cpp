@@ -241,7 +241,7 @@ std::vector<float> build_params(SourceCurve c, bool own_codes = false) {
 
 }  // namespace
 
-// Row 21b (source_curve.hpp): ported from tools/row21_hue_skin.py and tools/row21b_hue_lum.py, the rule its gate scored.
+// The shoulder's hue (source_curve.hpp): rows 21b and 21c.
 float shoulder_video_code(float sdr_value, bool own_codes) noexcept {
     const float v = std::clamp(sdr_value, 0.0f, 1.0f);
     const float read = own_codes ? bt709_inverse_oetf(v) : srgb_to_linear(v);
@@ -249,46 +249,66 @@ float shoulder_video_code(float sdr_value, bool own_codes) noexcept {
 }
 
 namespace {
-float smoothstep01(float e0, float e1, float x) noexcept {
-    const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
+// OKLab from and to linear Rec.709 (tools/row21c_hue_full.py has the same numbers).
+void oklab_from_rec709(const float v[3], float q[3]) noexcept {
+    const float l = std::cbrt(0.4122214708f * v[0] + 0.5363325363f * v[1] + 0.0514459929f * v[2]);
+    const float m = std::cbrt(0.2119034982f * v[0] + 0.6806995451f * v[1] + 0.1073969566f * v[2]);
+    const float s = std::cbrt(0.0883024619f * v[0] + 0.2817188376f * v[1] + 0.6299787005f * v[2]);
+    q[0] = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
+    q[1] = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+    q[2] = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
 }
-}  // namespace
 
-float shoulder_skin_weight(const float c[3]) noexcept {
-    const float r = c[0], g = c[1], b = c[2];
-    const float m = std::max({r, g, b}), n = std::min({r, g, b});
-    const float sat = m > 1e-6f ? (m - n) / m : 0.0f;
-    const float d = std::max(m - n, 1e-9f);
-    float h;
-    if (m == r) {
-        h = std::fmod((g - b) / d, 6.0f);
-        if (h < 0.0f) h += 6.0f;   // numpy's % is never negative
-    } else if (m == g) {
-        h = (b - r) / d + 2.0f;
-    } else {
-        h = (r - g) / d + 4.0f;
-    }
-    h *= 60.0f;
-    if (h >= 0.0f && h <= 50.0f && sat >= 0.1f && sat <= 0.6f) return 1.0f;   // skin_mask
-    float dh = h <= 50.0f ? (h >= 0.0f ? 0.0f : -h) : h - 50.0f;
-    dh = std::min(dh, 360.0f - h);   // the hue wraps: 350 degrees is 10 from 0
-    const float ds = sat < 0.1f ? 0.1f - sat : (sat > 0.6f ? sat - 0.6f : 0.0f);
-    return (1.0f - smoothstep01(0.0f, 10.0f, dh)) * (1.0f - smoothstep01(0.0f, 0.05f, ds));
+void rec709_from_oklab(const float q[3], float v[3]) noexcept {
+    float l = q[0] + 0.3963377774f * q[1] + 0.2158037573f * q[2];
+    float m = q[0] - 0.1055613458f * q[1] - 0.0638541728f * q[2];
+    float s = q[0] - 0.0894841775f * q[1] - 1.2914855480f * q[2];
+    l = l * l * l, m = m * m * m, s = s * s * s;
+    v[0] = 4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
+    v[1] = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
+    v[2] = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
 }
+
+float rec709_luminance(const float v[3]) noexcept { return 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2]; }
+}  // namespace
 
 void shoulder_hue_keep(const float code[3], float v[3]) noexcept {
     const float top = std::max({code[0], code[1], code[2]});
-    if (!(top > kShoulderKneeCode)) return;   // at or below the knee the shoulder adds nothing: unchanged to the bit
-    const float a = kShoulderHueKeepBlend * (1.0f - shoulder_skin_weight(code));
-    if (!(a > 0.0f)) return;                  // skin: the shoulder as it is
-    const float s_top = shoulder_log2(top);
+    if (!(top > kShoulderKneeCode)) return;                 // at or below the knee: unchanged to the bit
+    if (code[0] == code[1] && code[1] == code[2]) return;   // a grey has no hue to keep: unchanged to the bit
+    const float y = rec709_luminance(v);
+    if (!(y > 0.0f)) return;
+    float plain[3];   // without the shoulder's lift: plain BT.1886, the SDR's own colour
+    for (int c = 0; c < 3; ++c) plain[c] = v[c] * std::exp2(-shoulder_log2(code[c]));
+    const float y_plain = rec709_luminance(plain);
+    if (!(y_plain > 0.0f)) return;
+    float lifted[3];  // both at luminance 1, so only their colour differs
+    for (int c = 0; c < 3; ++c) plain[c] /= y_plain, lifted[c] = v[c] / y;
+    float p[3], q[3];
+    oklab_from_rec709(plain, p);
+    oklab_from_rec709(lifted, q);
+    const float chroma = std::hypot(p[1], p[2]);
+    const float extra = std::max(std::hypot(q[1], q[2]) - chroma, 0.0f);
+    const float gain = 1.0f + kShoulderExtraChroma * extra / std::max(chroma, 1e-6f);
+    p[1] *= gain, p[2] *= gain;
     float w[3];
-    for (int c = 0; c < 3; ++c) w[c] = v[c] * std::exp2(a * (s_top - shoulder_log2(code[c])));
-    const float y_shoulder = 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2];
-    const float y_rule = 0.2126f * w[0] + 0.7152f * w[1] + 0.0722f * w[2];
-    const float scale = y_rule > 0.0f ? y_shoulder / y_rule : 1.0f;
-    for (int c = 0; c < 3; ++c) v[c] = w[c] * scale;
+    rec709_from_oklab(p, w);
+    for (float& c : w) c = std::max(c, 0.0f);   // the added strength can leave Rec.709
+    const float y_rule = rec709_luminance(w);
+    if (!(y_rule > 0.0f)) return;
+    for (int c = 0; c < 3; ++c) v[c] = w[c] * (y / y_rule);
+}
+
+void shoulder_hue_keep_light(const float sdr[3], ShoulderHueKeep keep, double light[3]) noexcept {
+    if (!keep.on) return;
+    const float code[3] = {shoulder_video_code(sdr[0], keep.own_codes), shoulder_video_code(sdr[1], keep.own_codes),
+                           shoulder_video_code(sdr[2], keep.own_codes)};
+    // At or below the knee, and on a grey: the light as it is, to the bit.
+    if (!(std::max({code[0], code[1], code[2]}) > kShoulderKneeCode)) return;
+    if (code[0] == code[1] && code[1] == code[2]) return;
+    float v[3] = {float(light[0]), float(light[1]), float(light[2])};
+    shoulder_hue_keep(code, v);
+    for (int c = 0; c < 3; ++c) light[c] = double(v[c]);
 }
 
 std::string_view source_curve_id(SourceCurve c) noexcept {
