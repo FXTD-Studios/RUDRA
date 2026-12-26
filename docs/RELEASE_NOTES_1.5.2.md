@@ -40,5 +40,7 @@ in bright areas fell by 5.3 on average against what 1.5.1 exported (95 % interva
 
 - Strong sunsets look calmer than in 1.5.1. That is the SDR's own colour; add saturation in the grade if you want more.
 - RUDRA ACES 2 and the other Source curves are not changed.
+- **Small lamps in a dark, strongly coloured room can flicker** (bare bulbs in an orange tunnel). It comes from **Fill clipped
+  highlights**: switch it off for that shot. The lamps are then steady and less bright.
 
 Everything new in 1.5 is in the [1.5.0 release notes](https://github.com/FXTD-Studios/RUDRA/blob/main/docs/RELEASE_NOTES_1.5.0.md).
