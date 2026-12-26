@@ -13652,6 +13652,7 @@ TEST(DeadPixelsApp, CameraProfileStagesAReviewWithoutApplyingTheFix) {
     view.fix_changed = [&](bool) { ++edits; };
     auto* profiles = view.findChild<QPushButton*>("deadCameraProfiles");
     ASSERT_NE(profiles, nullptr);
+    EXPECT_TRUE(profiles->isHidden());   // 1.5.2: not offered until the recording works on a real camera
     auto inspect = [&](bool expected) {
         QTimer::singleShot(0, &view, [expected] {
             auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());

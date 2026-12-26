@@ -4,6 +4,8 @@
 
 ## Camera profiles and adaptive sampling
 
+**From 1.5.2 Camera pixel profiles is hidden in the app.** On a dark, still clip the finder marks every spot as one that could be the scene, so none is ticked and dark calibration cannot start. With 24 planted faults, two ordinary H.264 clips confirmed 8 to 16 of them. What follows describes the feature as it was in 1.5.0 and 1.5.1.
+
 The finder starts with up to 12 samples. For intermittent evidence it can fill gaps up to 24 and then 48 distinct samples where the shot and memory budget allow. The replay below predates this change. Its scores do not establish accuracy for adaptive sampling or camera profiles.
 
 Use **Camera pixel profiles** only for the same sensor, crop, orientation and frame size. RUDRA checks dimensions. The operator checks camera and framing. Record checked detections from two recordings with the same position and defect type. The first and last sampled images identify repeat captures, so matching endpoints can also exclude different clips. Manual marks do not count.

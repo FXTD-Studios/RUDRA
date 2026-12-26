@@ -325,6 +325,9 @@ DeadPixelView::DeadPixelView(QWidget* parent) : QWidget(parent) {
     profiles->setObjectName("deadCameraProfiles");
     connect(profiles, &QPushButton::clicked, this, &DeadPixelView::review_camera);
     v->addWidget(profiles);
+    // 1.5.2: not offered. On a lens-cap clip every spot is left unticked, so nothing can be recorded, and two ordinary
+    // clips confirm too few spots; it was never checked on a real camera. Shots keep the fixes they already have.
+    profiles->hide();
     v->addStretch(1);
 
     // 10 Dec 2026: the views of the picture, over it.

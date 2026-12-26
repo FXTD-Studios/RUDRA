@@ -23,6 +23,19 @@ in bright areas fell by 5.3 on average against what 1.5.1 exported (95 % interva
 (1.8 to 8.5). Eighteen of the 24 shots came closer to the master and six moved away
 (`configs/experiments/row21c_hue_full_1_5_2.json`).
 
+## Which route for your video
+
+- **Rec.709 and sRGB need no model.** Both use the analytic route. Rec.709 works on the default Source. For sRGB, choose
+  **Source: sRGB, plain clip**; when a file is tagged sRGB, RUDRA suggests it (**Use**) and **Auto** sets it.
+- **RUDRA ACES 2, the optional learned model, is only for SDR made through ACES 2.0.** On any other video it can make
+  windows and skies far too bright.
+
+## Changed
+
+- **Camera pixel profiles is hidden.** Recording a profile did not work well enough: calibrating with a lens-cap clip was
+  blocked, and two ordinary clips confirmed too few spots. The dead pixel finder and marking a pixel by hand stay
+  (Experimental), and shots keep the fixes they already have.
+
 ## Known limits
 
 - Strong sunsets look calmer than in 1.5.1. That is the SDR's own colour; add saturation in the grade if you want more.
