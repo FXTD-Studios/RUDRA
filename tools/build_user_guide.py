@@ -24,6 +24,12 @@ _ap.add_argument("--out", required=True, type=pathlib.Path, help="the rudra-docs
 _ap.add_argument("--source", type=pathlib.Path, help="the page to keep Train and Help from (default: <out>/index.html)")
 ARGS = _ap.parse_args()
 ARGS.label = ARGS.label or ARGS.version
+# Since 27 December 2026 the website keeps its own guide: index.html is the short guide and full.html is this one,
+# with later corrections. Building here would lose them, so leave that folder alone.
+if (ARGS.out / "full.html").exists():
+    print(f"The website keeps its own guide now, so {ARGS.out} was not changed.")
+    print(f"When {ARGS.version} is public on GitHub, run in the website folder: node scripts/rudra-release.mjs {ARGS.version}")
+    raise SystemExit(0)
 SRC_TAG = ARGS.tag or 'main'   # the source the training page clones and links to
 src = (ARGS.source or ARGS.out / "index.html").read_text(encoding="utf-8")
 _t = src.index('<section class="page" id="training"')

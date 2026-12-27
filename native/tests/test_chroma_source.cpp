@@ -160,3 +160,46 @@ TEST(ChromaSource, ShoulderSdrChromaKeepsNeutralAndColouredPatches) {
             EXPECT_NEAR(result->nits.plane(c)[i] / sum, std::pow(patches[x / 16][c], 2.4) / ref, 0.001);
     }
 }
+
+// 1.5.2 (26 Dec 2026): 1.5.0 and 1.5.1 kept the hue in the composite, then the anchor and the carry read the SDR per
+// channel and put the shoulder's own hue back into the master. The finished master, every stage on, keeps the SDR's hue
+// at the shoulder's brightness, and agrees with the composite the viewer shows.
+TEST(ChromaSource, TheFinishedShoulderMasterKeepsTheSdrsHueAndTheShouldersBrightness) {
+    const float patches[][3] = {{0.92f, 0.83f, 0.68f}, {0.94f, 0.745f, 0.47f}, {0.90f, 0.68f, 0.40f},   // sky, sand, fire
+                                {0.745f, 0.80f, 0.92f}, {0.60f, 0.45f, 0.35f}, {0.85f, 0.85f, 0.85f}};  // blue sky, below the knee, grey
+    PlanarBuffer p(3, 16, 192);
+    for (int y = 0; y < 16; ++y)
+        for (int x = 0; x < 192; ++x)
+            for (int c = 0; c < 3; ++c) p.at(c, y, x) = patches[x / 32][c];
+    const SdrImage sdr(std::move(p));
+    const auto f = analytic_fields(16, 192);
+    auto q = analytic("bt1886_shoulder", true);
+    q.own_codes = q.settle_grain = true;
+    ASSERT_TRUE(q.anchor && q.shoulder_hue_keep);
+    const auto kept = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q);
+    q.shoulder_hue_keep = false;
+    const auto shoulder = grade_master(sdr, f, FrameScalars{}, kAnalyticConstants, q);
+    ASSERT_TRUE(kept && shoulder);
+    const auto weights = normalized_primary_matrix(Primaries::Rec709)[1];
+    for (int x = 16; x < 192; x += 32) {
+        const std::size_t i = std::size_t(8 * 192 + x);
+        const float* sd = patches[x / 32];
+        double was = 0, now = 0;
+        for (int c = 0; c < 3; ++c) was += weights[c] * shoulder->nits.plane(c)[i], now += weights[c] * kept->nits.plane(c)[i];
+        EXPECT_NEAR(now / was, 1.0, 2e-3) << "patch " << x / 32;
+        for (int c = 0; c < 3; ++c)   // the viewer's picture and the master are one picture
+            EXPECT_NEAR(kept->nits.plane(c)[i] / (kept->network.buffer().plane(c)[i] * 10000.0), 1.0, 3e-3) << "patch " << x / 32;
+        if (x / 32 >= 4) {
+            for (int c = 0; c < 3; ++c) EXPECT_EQ(kept->nits.plane(c)[i], shoulder->nits.plane(c)[i]) << "patch " << x / 32;
+            continue;
+        }
+        // How far the middle channel sits between the lowest and the highest, against plain BT.1886's.
+        const auto place = [](double a, double b, double c) {
+            const double hi = std::max({a, b, c}), lo = std::min({a, b, c});
+            return (a + b + c - 2 * lo - hi) / (hi - lo);   // 0 to 1
+        };
+        const double sdr_place = place(std::pow(sd[0], 2.4), std::pow(sd[1], 2.4), std::pow(sd[2], 2.4));
+        const auto at = [&](const auto& m) { return place(m->nits.plane(0)[i], m->nits.plane(1)[i], m->nits.plane(2)[i]); };
+        EXPECT_LT(std::abs(at(kept) - sdr_place), 0.35 * std::abs(at(shoulder) - sdr_place)) << "patch " << x / 32;
+    }
+}

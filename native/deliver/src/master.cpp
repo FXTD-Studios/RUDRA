@@ -567,7 +567,8 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
     // The anchor follows the Source picker, its calibration and reference (13 Oct 2026).
     // The colour carry reads the SDR through the same curve (1.3.1, 25 Nov 2026).
     const std::vector<float> target_knots = anchor_target_knots(cp);
-    if (q.anchor) anchor_to_sdr(g.nits, sdr, q.anchor_knee, kAnchorSoftness, settle_hold, target_knots);
+    const ShoulderHueKeep hue = shoulder_hue_keep_of(cp);   // 1.5.2: both read the SDR's colour as the baseline does
+    if (q.anchor) anchor_to_sdr(g.nits, sdr, q.anchor_knee, kAnchorSoftness, settle_hold, target_knots, hue);
     if (q.shoulder_sdr_chroma && (!q.carry_chroma || cp.source != SourceCurve::Bt1886Shoulder ||
                                   !cp.calibration.empty() || !cp.reference.empty()))
         return make_error(ErrorCode::InvalidArgument,
@@ -584,7 +585,7 @@ Result<GradedMaster> grade_master(const SdrImage& sdr, const Fields& fields, con
         carry_source_chroma(*alternative, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma,
                             anchor_target_knots(plain));
     }
-    if (q.carry_chroma) carry_source_chroma(g.nits, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma, target_knots);
+    if (q.carry_chroma) carry_source_chroma(g.nits, sdr, q.chroma_knee, kChromaSoftness, kChromaMaskSigma, target_knots, hue);
     if (q.settle_grain) settle_highlight_grain(g.nits, sdr, q.anchor_knee);
     if (alternative) {
         const auto space = primaries_of(q.source_space);

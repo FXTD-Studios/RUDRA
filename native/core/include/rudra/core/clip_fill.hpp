@@ -130,9 +130,25 @@ struct ClipFillOptions {
     // or two of the clip and keep theirs. to <= from is off: bit-identical to 1.2.6.
     double chroma_from_stops = 3.0;
     double chroma_to_stops = 6.0;
+    // 1.5.2 (27 Dec 2026; configs/experiments/row73_fill_near_white_1_5_2.json): stage 1 reads a missing channel from
+    // the colour around the pixel. In a small lamp's core that is already nearly white (255, 253, 245) in an orange room,
+    // that colour is not the core's, and the lift it asks for jumped between 0 and 1.4 stops from frame to frame. A
+    // partly clipped pixel's lift is held, softly, to this share of the stops between its lowest channel and the ceiling:
+    // the nearer to white it already is, the less it is raised. Only in small lights: a clipped area (its partly clipped
+    // pixels counted) up to near_white_small of the frame, fading out by four times that, so a sky or a large window
+    // keeps the colour its surroundings rightly give it. 0 is off: bit-identical to 1.5.1.
+    double near_white_lift_share = 0.15;
+    double near_white_small = 0.005;
+    // 1.5.2 (27 Dec 2026): a light that is white in the SDR stays white. Where every channel is near the ceiling, the lift
+    // was taken from the colour around the light and given to one channel more than the others: a sun or a lamp core at
+    // 254/254/253 came out red (23.7/8.1/4.4). By the pixel's lowest code, none of this below near_white_hue_from and all
+    // of it from near_white_hue_to, the three channels share one lift, the one that keeps the filled pixel's luma: the
+    // light grows, its colour is the SDR's. to <= from is off: bit-identical to 1.5.1.
+    double near_white_hue_from = 0.95;
+    double near_white_hue_to = 0.985;
 };
 
-// The 1.2.6 clip fill exactly (no outlier hold, no near-white hue), for the
+// The 1.2.6 clip fill exactly (no outlier hold, no near-white hue, no near-white hold), for the
 // parity tests and anyone who must reproduce a 1.2.6 master.
 ClipFillOptions clip_fill_options_1_2_6(ClipFillOptions base = {});
 

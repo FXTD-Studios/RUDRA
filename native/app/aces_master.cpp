@@ -1108,11 +1108,11 @@ AcesEngine* MainWindow::aces_engine() {
             const QString text = aces_engine_->status_text();
             log(text);
             if (statusBar()) statusBar()->showMessage(text, st == AcesEngine::State::Loading ? 0 : 10000);
-            if (ckpt_ && st == AcesEngine::State::Ready && !aces_view_)   // 10 Dec 2026: loaded, though not on screen
+            if (ckpt_ && st == AcesEngine::State::Ready && (!aces_view_ || clip_analytic_))   // 10 Dec 2026: loaded, though not on screen
                 ckpt_->setText(QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture")
                                    .arg(q(aces_engine_->config().device)));
             if (aces_view_ && ckpt_) {
-                if (st == AcesEngine::State::Ready)
+                if (st == AcesEngine::State::Ready && !clip_analytic_)
                     ckpt_->setText(QStringLiteral("learned ACES 2.0 (%1)").arg(q(aces_engine_->config().device)));
                 else if (st == AcesEngine::State::Loading)
                     ckpt_->setText(QStringLiteral("loading learned ACES 2.0…"));
@@ -1131,18 +1131,24 @@ AcesEngine* MainWindow::aces_engine() {
 // ---- the main viewer through the learned ACES 2.0 model ----------------------
 
 bool MainWindow::aces_routed() const {
-    return aces_view_ && aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready && !frames_.empty() &&
+    return aces_view_ && !clip_analytic_ && aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready && !frames_.empty() &&
            !headroom_routed();
+}
+
+void MainWindow::set_model_card_text() {   // the Model card says which picture the viewer shows (10 Dec 2026)
+    if (!ckpt_ || !aces_engine_ || aces_engine_->state() != AcesEngine::State::Ready) return;
+    ckpt_->setText((aces_view_ && !clip_analytic_
+                        ? QStringLiteral("learned ACES 2.0 (%1)")
+                        : QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture"))
+                       .arg(q(aces_engine_->config().device)));
 }
 
 void MainWindow::set_aces_viewer(bool on) {
     aces_view_ = on;
+    if (on) clip_analytic_ = false;   // 1.5.2: asked for on this shot
     QSettings().setValue("aces/viewer", on);
     if (!on) aces_playing_ = false;
-    if (ckpt_ && aces_engine_ && aces_engine_->state() == AcesEngine::State::Ready)   // the Model card says which (10 Dec 2026)
-        ckpt_->setText(on ? QStringLiteral("learned ACES 2.0 (%1)").arg(q(aces_engine_->config().device))
-                          : QStringLiteral("learned ACES 2.0 (%1) loaded; the viewer shows the analytic picture")
-                                .arg(q(aces_engine_->config().device)));
+    set_model_card_text();
     if (!frames_.empty()) step_to(current_);
     sync_reflection_card();   // its "Back to the learned ACES picture" follows (10 Dec 2026)
 }

@@ -1,0 +1,268 @@
+{
+  "name": "row21c_hue_full_1_5_2",
+  "purpose": "The BT.1886 shoulder still turned bright warm light pink and pale blue sky purple in 1.5.0 and 1.5.1: row 21b keeps the hue half of the way and not at all in the skin range (hue 0-50 degrees, saturation 0.1-0.6), where sunsets, sand and fire sit.",
+  "registered": "26 Dec 2026, before any score against an HDR master",
+  "change": "tools/row21c_hue_full.py rule: above code 165, luminance the shoulder's exactly; OKLab hue plain BT.1886's; OKLab chroma plain BT.1886's plus 0.25 of what the shoulder adds. No skin guard. At or below code 165 nothing changes.",
+  "choice": "0.25 picked by eye on 12 stills from FXTD's own test shots, against 0, 0.5 and two blends of the shoulder; not tuned on the gate's titles.",
+  "compared_with": "tools/row21b_hue_lum.py render_v2, the rule of 1.5.1's composite and viewer",
+  "data": {
+    "gate": "configs/compare_set_realsdr_dev_1_5.json (Nocturne, Sparks, Cosmos Laundromat): scored for row 21b, never for this rule",
+    "motion": "the ten check shots"
+  },
+  "success_criteria": "ALL of, new minus 1.5.1, 95 % interval by bootstrap over shots (20,000 draws, seed 20261226): (1) bright areas (max code above 165), colour-only dE ITP: upper end below 0; (2) bright skin-range pixels, colour-only dE ITP: upper end below +0.5; (3) PU21 at -3 and +3 EV: no frame differs by 0.01 dB or more; (4) pixels at or below code 165 identical; (5) no check shot up more than 0.01 stop in brightness flicker or 5 % in colour flicker (p95 ICtCp colour step of still pixels above code 165)",
+  "fallback": "1.5.1's rule stays",
+  "result_2026_12_26": {
+    "frames": 1533,
+    "scored": 1517,
+    "titles": {
+      "all": {
+        "de_colour": {
+          "diff_ci": [
+            -2.055,
+            -3.936,
+            -0.346
+          ],
+          "shots": 24,
+          "shots_better": 15
+        },
+        "de_skin": {
+          "diff_ci": [
+            -4.649,
+            -8.455,
+            -1.762
+          ],
+          "shots": 21,
+          "shots_better": 16
+        },
+        "de": {
+          "diff_ci": [
+            -0.683,
+            -1.632,
+            0.03
+          ],
+          "shots": 24,
+          "shots_better": 11
+        }
+      },
+      "Cosmos Laundromat": {
+        "de_colour": {
+          "diff_ci": [
+            -1.568,
+            -6.003,
+            1.886
+          ],
+          "shots": 8,
+          "shots_better": 5
+        },
+        "de_skin": {
+          "diff_ci": [
+            -7.732,
+            -12.959,
+            -3.144
+          ],
+          "shots": 8,
+          "shots_better": 7
+        },
+        "de": {
+          "diff_ci": [
+            -0.577,
+            -3.445,
+            1.726
+          ],
+          "shots": 8,
+          "shots_better": 4
+        }
+      },
+      "Nocturne": {
+        "de_colour": {
+          "diff_ci": [
+            -0.336,
+            -3.066,
+            1.197
+          ],
+          "shots": 8,
+          "shots_better": 3
+        },
+        "de_skin": {
+          "diff_ci": [
+            -4.207,
+            -12.989,
+            0.865
+          ],
+          "shots": 5,
+          "shots_better": 2
+        },
+        "de": {
+          "diff_ci": [
+            -0.424,
+            -2.266,
+            0.511
+          ],
+          "shots": 8,
+          "shots_better": 2
+        }
+      },
+      "Sparks": {
+        "de_colour": {
+          "diff_ci": [
+            -3.455,
+            -5.927,
+            -1.049
+          ],
+          "shots": 8,
+          "shots_better": 7
+        },
+        "de_skin": {
+          "diff_ci": [
+            -4.56,
+            -9.074,
+            -1.354
+          ],
+          "shots": 8,
+          "shots_better": 7
+        },
+        "de": {
+          "diff_ci": [
+            -0.897,
+            -2.106,
+            -0.09
+          ],
+          "shots": 8,
+          "shots_better": 5
+        }
+      }
+    },
+    "pu_max_abs_diff_db": 1.4210854715202004e-14,
+    "motion": [
+      {
+        "shot": "01V.mp4",
+        "frames": 97,
+        "static_px": 1742282,
+        "T_now": 0.121,
+        "T_e": 0.121,
+        "C_now": 1.49,
+        "C_e": 1.32
+      },
+      {
+        "shot": "02V.mp4",
+        "frames": 97,
+        "static_px": 74637,
+        "T_now": 0.117,
+        "T_e": 0.117,
+        "C_now": 4.5200000000000005,
+        "C_e": 3.06
+      },
+      {
+        "shot": "03V.mp4",
+        "frames": 97,
+        "static_px": 226995,
+        "T_now": 0.145,
+        "T_e": 0.145,
+        "C_now": 2.89,
+        "C_e": 1.95
+      },
+      {
+        "shot": "04V.mp4",
+        "frames": 97,
+        "static_px": 2380188,
+        "T_now": 0.07200000000000001,
+        "T_e": 0.07200000000000001,
+        "C_now": 3.87,
+        "C_e": 2.32
+      },
+      {
+        "shot": "07V.mp4",
+        "frames": 97,
+        "static_px": 7905345,
+        "T_now": 0.069,
+        "T_e": 0.069,
+        "C_now": 2.07,
+        "C_e": 1.3900000000000001
+      },
+      {
+        "shot": "09V.mp4",
+        "frames": 97,
+        "static_px": 3007417,
+        "T_now": 0.089,
+        "T_e": 0.089,
+        "C_now": 3.04,
+        "C_e": 1.82
+      },
+      {
+        "shot": "Porch.mp4",
+        "frames": 97,
+        "static_px": 1509504,
+        "T_now": 0.121,
+        "T_e": 0.121,
+        "C_now": 1.68,
+        "C_e": 1.53
+      },
+      {
+        "shot": "fire.mp4",
+        "frames": 97,
+        "static_px": 215601,
+        "T_now": 0.112,
+        "T_e": 0.112,
+        "C_now": 3.98,
+        "C_e": 2.8000000000000003
+      },
+      {
+        "shot": "testwindow.mp4",
+        "frames": 145,
+        "static_px": 14124885,
+        "T_now": 0.083,
+        "T_e": 0.083,
+        "C_now": 1.58,
+        "C_e": 1.08
+      },
+      {
+        "shot": "water.mp4",
+        "frames": 124,
+        "static_px": 949903,
+        "T_now": 0.11,
+        "T_e": 0.11,
+        "C_now": 3.0500000000000003,
+        "C_e": 2.0
+      }
+    ],
+    "verdict": {
+      "(1) bright areas, colour-only dE ITP: upper end below 0": true,
+      "(2) bright skin-range pixels, colour-only dE ITP: upper end below +0.5": true,
+      "(3) PU21 at -3 and +3 EV: no frame differs by 0.01 dB or more": true,
+      "(4) at or below the knee identical": true,
+      "(5) no check shot flickers more": true
+    },
+    "note": "Not better everywhere: 15 of 24 shots closer to the master, 9 further. Nocturne alone is not proven (3 of 8 shots better). Full dE ITP (with intensity) is not proven better. The skin range is a colour range, not detected faces.",
+    "against_1_5_1_exports": {
+      "de_colour": {
+        "diff_ci": [
+          -5.319,
+          -9.764,
+          -1.483
+        ],
+        "shots": 24,
+        "shots_better": 18
+      },
+      "de_skin": {
+        "diff_ci": [
+          -4.649,
+          -8.455,
+          -1.762
+        ],
+        "shots": 21,
+        "shots_better": 16
+      },
+      "de": {
+        "diff_ci": [
+          -1.88,
+          -3.573,
+          -0.44
+        ],
+        "shots": 24,
+        "shots_better": 15
+      }
+    }
+  },
+  "rule_for_later": "These titles are now used for this rule and cannot tune a successor.",
+  "found_while_porting": "1.5.0 and 1.5.1 never exported row 21b's colour. core/src/master.cpp anchor_to_sdr and carry_source_chroma read the SDR per channel through the shoulder, so every master below the clip was the shoulder alone (23 stills: within 1 % at the 99th percentile), while the viewer showed row 21b. 1.5.2 gives both the same rule (source_curve.hpp shoulder_hue_keep_light). Against those files the new rule is result_2026_12_26.against_1_5_1_exports."
+}

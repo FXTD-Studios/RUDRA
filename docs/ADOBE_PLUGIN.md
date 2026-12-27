@@ -13,7 +13,7 @@ Adobe's SDK may not be passed on, so the DMG that GitHub builds has no Adobe plu
 After Effects SDK for macOS from Adobe's developer site, Xcode (or `xcode-select --install`) and CMake:
 
 ```
-git clone --branch v1.5.1 https://github.com/FXTD-Studios/RUDRA.git
+git clone --branch v1.5.2 https://github.com/FXTD-Studios/RUDRA.git
 cd RUDRA
 scripts/build_adobe_mac.sh --sdk ~/Downloads/AfterEffectsSDK_27.0.0_mac.zip --install
 ```

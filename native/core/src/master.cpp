@@ -65,7 +65,7 @@ void apply_region_ev(NitsFrame& nits, std::span<const RegionBand> bands, double 
 }
 
 void anchor_to_sdr(NitsFrame& nits, const SdrImage& sdr, double knee, double softness, const HoldSettle& settle,
-                   std::span<const float> target_knots) {
+                   std::span<const float> target_knots, ShoulderHueKeep hue) {
     assert(nits.height() == sdr.height() && nits.width() == sdr.width());
     assert(knee > 0.0 && knee < 1.0);
     const std::size_t n = nits.plane_size();
@@ -74,14 +74,18 @@ void anchor_to_sdr(NitsFrame& nits, const SdrImage& sdr, double knee, double sof
     std::vector<double> want(n), code(n);
     std::vector<double> band;
     for (std::size_t i = 0; i < n; ++i) {
-        double target = 0.0, actual = 0.0, mx = -1.0;
+        double target = 0.0, actual = 0.0, mx = -1.0, light[3];
         for (int c = 0; c < 3; ++c) {
             const double v = s.plane(c)[i];
-            double light = srgb_to_linear_d(v);
-            if (!target_knots.empty()) light *= std::exp2(double(anchor_target_log2(float(v), target_knots)));
-            target += light * kLuma2020[c];
-            actual += nits.plane(c)[i] * kLuma2020[c];
+            light[c] = srgb_to_linear_d(v);
+            if (!target_knots.empty()) light[c] *= std::exp2(double(anchor_target_log2(float(v), target_knots)));
             mx = std::max(mx, v);
+        }
+        const float own[3] = {s.plane(0)[i], s.plane(1)[i], s.plane(2)[i]};
+        shoulder_hue_keep_light(own, hue, light);
+        for (int c = 0; c < 3; ++c) {
+            target += light[c] * kLuma2020[c];
+            actual += nits.plane(c)[i] * kLuma2020[c];
         }
         target *= kDiffuseWhiteNits;
         want[i] = (target + eps) / (actual + eps);
@@ -139,7 +143,7 @@ std::vector<float> gaussian_blur_replicate(std::span<const float> plane, int hei
 }
 
 void carry_source_chroma(NitsFrame& nits, const SdrImage& sdr, double knee, double softness, double mask_sigma,
-                         std::span<const float> target_knots) {
+                         std::span<const float> target_knots, ShoulderHueKeep hue) {
     assert(nits.height() == sdr.height() && nits.width() == sdr.width());
     assert(knee > 0.0 && knee < 1.0);
     const std::size_t n = nits.plane_size();
@@ -157,9 +161,13 @@ void carry_source_chroma(NitsFrame& nits, const SdrImage& sdr, double knee, doub
             // The light of the channel's code through the Source curve, as anchor_to_sdr reads it
             // (1.3.1): under BT.1886 the sRGB reading took 16 % of the colour out of mid-tones, 38 % of shadows.
             const double v = s.plane(c)[i];
-            double light = srgb_to_linear_d(v);
-            if (!target_knots.empty()) light *= std::exp2(double(anchor_target_log2(float(v), target_knots)));
-            source[c] = light * kDiffuseWhiteNits;
+            source[c] = srgb_to_linear_d(v);
+            if (!target_knots.empty()) source[c] *= std::exp2(double(anchor_target_log2(float(v), target_knots)));
+        }
+        const float own[3] = {s.plane(0)[i], s.plane(1)[i], s.plane(2)[i]};
+        shoulder_hue_keep_light(own, hue, source);   // 1.5.2: else the carry puts the shoulder's own hue back
+        for (int c = 0; c < 3; ++c) {
+            source[c] *= kDiffuseWhiteNits;
             source_luma += source[c] * kLuma2020[c];
             hdr_luma += nits.plane(c)[i] * kLuma2020[c];
         }

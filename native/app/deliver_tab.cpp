@@ -114,6 +114,27 @@ DeliverChoice MainWindow::deliver_for_batch() const {
     return c;
 }
 
+bool MainWindow::new_clip_learned() const {
+    return QSettings().value("deliver/source", DeliverChoice{}.source).toString() == "aces" && !aces_curve_mismatch();
+}
+
+// 1.5.2: the route a shot starts on (main_window.hpp clip_analytic_). The saved choice is not changed. Before
+// start_engine; the caller syncs Deliver once the shot's frames are in.
+void MainWindow::start_clip_route() {
+    const bool was = clip_analytic_;
+    route_by_hand_ = false;
+    route_mismatch_ = aces_curve_mismatch();
+    clip_analytic_ = route_mismatch_;
+    deliver_.source = new_clip_learned() ? QStringLiteral("aces") : QStringLiteral("analytic");
+    if (was != clip_analytic_) {
+        if (clip_analytic_) aces_playing_ = false;
+        if (clip_analytic_ && aces_engine_ && aces_engine_->state() != AcesEngine::State::Stopped)
+            log("Analytic route: this source is not an ACES 2.0 render, which the learned model is for "
+                "(Deliver > Source chooses it for this shot)");
+        set_model_card_text();
+    }
+}
+
 void MainWindow::load_deliver_settings() {
     QSettings st;
     DeliverChoice c;
@@ -249,6 +270,14 @@ void MainWindow::set_deliver(const QString& key, const QString& value) {
     if (key == "source" && (value == "aces" || value == "analytic")) {
         deliver_.source = value;
         st.setValue("deliver/source", value);
+        // 1.5.2: the choice for this shot; on a source that is not ACES the viewer follows it, so it shows what is written
+        route_by_hand_ = true;
+        if (const bool analytic = value == "analytic" && aces_curve_mismatch(); analytic != clip_analytic_) {
+            clip_analytic_ = analytic;
+            if (analytic) aces_playing_ = false;
+            set_model_card_text();
+            if (!frames_.empty()) step_to(current_);
+        }
     } else if (key == "output" && (value == "still" || value == "sequence" || value == "movie")) {
         deliver_.output = value;
         st.setValue("deliver/output", value);
@@ -583,6 +612,7 @@ void MainWindow::sync_deliver() {
     // switch is on; Deliver's checkbox is greyed out until then.
     show("deliverAiFillOptions", ai_generation_);
     if (auto* g = dynamic_cast<CheckRow*>(findChild<QWidget*>("reconAiGeneration"))) g->set_on(ai_generation_);
+    if (hl_ai_fill_) sync_inspector_card();   // 1.5.2: Light > Highlights has the same switch
     if (auto* ai = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiFill"))) {
         ai->set_on(c.ai_fill);
         ai->setEnabled(ai_generation_);

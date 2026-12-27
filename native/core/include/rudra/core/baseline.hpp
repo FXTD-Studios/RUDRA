@@ -30,12 +30,12 @@ float curve_correction_log2(float sdr_code, std::span<const float> params) noexc
 // An empty or single-element params span means "no curve head".
 NetworkLinearImage corrected_baseline(const SdrImage& sdr, float corpus_ev, std::span<const float> params);
 
-// 1.5 row 21b (configs/experiments/row21b_hue_lum_match_1_5.json, passed 7 Dec 2026): on the BT.1886 shoulder each
-// colour channel above the knee took its own shoulder gain, so a bright saturated colour (a red sign, an orange flame)
-// slid in hue as its channels were lifted unevenly. With `on`, every pixel above the knee takes half its brightest
-// channel's gain (none where it looks like skin, source_curve.hpp shoulder_hue_keep) and is then scaled back to the
-// shoulder's own luminance: the hue is kept and the brightness is the shoulder's exactly. Below the knee, on skin and on
-// greys nothing changes. Only for SourceCurve::Bt1886Shoulder (composite.hpp shoulder_hue_keep_of says when).
+// 1.5 rows 21b and 21c (configs/experiments/row21c_hue_full_1_5_2.json, passed 26 Dec 2026): on the BT.1886 shoulder
+// each colour channel above the knee took its own shoulder gain, so a bright colour slid in hue as its channels were
+// lifted unevenly (warm light to pink, pale blue sky to purple). With `on`, every pixel above the knee keeps the SDR's own
+// hue at the shoulder's own luminance (source_curve.hpp shoulder_hue_keep): only colour changes, never brightness. At or
+// below the knee and on greys nothing changes. Only for SourceCurve::Bt1886Shoulder (composite.hpp shoulder_hue_keep_of
+// says when).
 NetworkLinearImage corrected_baseline(const SdrImage& sdr, float corpus_ev, std::span<const float> params, ShoulderHueKeep hk);
 
 }  // namespace rudra

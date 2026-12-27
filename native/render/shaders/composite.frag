@@ -60,7 +60,7 @@ float baselineOf(float code) {
     return counts.x >= 2.0 ? b * exp2(curveLog2(code)) : b;
 }
 
-// 1.5 row 21b: core/src/source_curve.cpp shoulder_video_code, shoulder_skin_weight and shoulder_hue_keep, line for line.
+// 1.5 rows 21b and 21c: core/src/source_curve.cpp shoulder_video_code and shoulder_hue_keep, line for line.
 float bt709Oetf(float x) { return x < 0.018 ? 4.5 * x : 1.099 * pow(x, 0.45) - 0.099; }
 float bt709InverseOetf(float v) { return v < 0.081 ? v / 4.5 : pow((v + 0.099) / 1.099, 1.0 / 0.45); }
 float shoulderCode(float x) {
@@ -72,41 +72,43 @@ float shoulderLog2(float code) {
     float t = clamp((code - 165.0 / 255.0) / (1.0 - 165.0 / 255.0), 0.0, 1.0);
     return 2.0 * t * t * t;
 }
-float smooth01(float e0, float e1, float x) {
-    float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
+vec3 oklabFromRec709(vec3 v) {
+    vec3 t = vec3(dot(v, vec3(0.4122214708, 0.5363325363, 0.0514459929)),
+                  dot(v, vec3(0.2119034982, 0.6806995451, 0.1073969566)),
+                  dot(v, vec3(0.0883024619, 0.2817188376, 0.6299787005)));
+    t = pow(max(t, vec3(0.0)), vec3(1.0 / 3.0));
+    return vec3(dot(t, vec3(0.2104542553, 0.7936177850, -0.0040720468)),
+                dot(t, vec3(1.9779984951, -2.4285922050, 0.4505937099)),
+                dot(t, vec3(0.0259040371, 0.7827717662, -0.8086757660)));
 }
-float skinWeight(vec3 c) {
-    float m = max(c.r, max(c.g, c.b)), n = min(c.r, min(c.g, c.b));
-    float sat = m > 1e-6 ? (m - n) / m : 0.0;
-    float d = max(m - n, 1e-9);
-    float h;
-    if (m == c.r) {
-        h = mod((c.g - c.b) / d, 6.0);   // GLSL mod is never negative, as numpy's %
-    } else if (m == c.g) {
-        h = (c.b - c.r) / d + 2.0;
-    } else {
-        h = (c.r - c.g) / d + 4.0;
-    }
-    h *= 60.0;
-    if (h >= 0.0 && h <= 50.0 && sat >= 0.1 && sat <= 0.6) return 1.0;
-    float dh = h <= 50.0 ? (h >= 0.0 ? 0.0 : -h) : h - 50.0;
-    dh = min(dh, 360.0 - h);
-    float ds = sat < 0.1 ? 0.1 - sat : (sat > 0.6 ? sat - 0.6 : 0.0);
-    return (1.0 - smooth01(0.0, 10.0, dh)) * (1.0 - smooth01(0.0, 0.05, ds));
+vec3 rec709FromOklab(vec3 q) {
+    vec3 t = vec3(dot(q, vec3(1.0, 0.3963377774, 0.2158037573)),
+                  dot(q, vec3(1.0, -0.1055613458, -0.0638541728)),
+                  dot(q, vec3(1.0, -0.0894841775, -1.2914855480)));
+    t = t * t * t;
+    return vec3(dot(t, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
+                dot(t, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
+                dot(t, vec3(-0.0041960863, -0.7034186147, 1.7076147010)));
 }
 vec3 hueKept(vec3 s, vec3 v) {
     vec3 code = vec3(shoulderCode(s.r), shoulderCode(s.g), shoulderCode(s.b));
     float top = max(code.r, max(code.g, code.b));
     if (!(top > 165.0 / 255.0)) return v;
-    float a = 0.5 * (1.0 - skinWeight(code));
-    if (!(a > 0.0)) return v;
-    float sTop = shoulderLog2(top);
-    vec3 w = v * vec3(exp2(a * (sTop - shoulderLog2(code.r))), exp2(a * (sTop - shoulderLog2(code.g))),
-                      exp2(a * (sTop - shoulderLog2(code.b))));
+    if (code.r == code.g && code.g == code.b) return v;
     vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float y = dot(v, luma);
+    if (!(y > 0.0)) return v;
+    vec3 plain = v * vec3(exp2(-shoulderLog2(code.r)), exp2(-shoulderLog2(code.g)), exp2(-shoulderLog2(code.b)));
+    float yPlain = dot(plain, luma);
+    if (!(yPlain > 0.0)) return v;
+    vec3 p = oklabFromRec709(plain / yPlain);
+    vec3 q = oklabFromRec709(v / y);
+    float chroma = length(p.yz);
+    float extra = max(length(q.yz) - chroma, 0.0);
+    p.yz *= 1.0 + 0.25 * extra / max(chroma, 1e-6);   // core kShoulderExtraChroma
+    vec3 w = max(rec709FromOklab(p), vec3(0.0));
     float yRule = dot(w, luma);
-    return yRule > 0.0 ? w * (dot(v, luma) / yRule) : w;
+    return yRule > 0.0 ? w * (y / yRule) : v;
 }
 
 // The anchor's target light of one code (diffuse white 1.0): the sRGB
@@ -232,5 +234,7 @@ void main() {
     // grades after its anchor (9 Oct 2026), so the anchor must not divide the
     // grade back out (core/view.cpp, ViewParams::grade_gain). The CPU
     // composite is rgb only and hands the gain over separately.
-    frag = vec4(pred, grade * dot(vec3(anchorLight(s.r), anchorLight(s.g), anchorLight(s.b)), vec3(0.2627, 0.6780, 0.0593)));
+    vec3 target = vec3(anchorLight(s.r), anchorLight(s.g), anchorLight(s.b));
+    if (hue.x > 0.5) target = hueKept(s, target);   // 1.5.2: core shoulder_hue_keep_light
+    frag = vec4(pred, grade * dot(target, vec3(0.2627, 0.6780, 0.0593)));
 }

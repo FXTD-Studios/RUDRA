@@ -233,11 +233,10 @@ changes until you click **Use** or **Auto**.
     ACES 2.0 route measured +1.7 stops at code 242 on a welding shot and
     +0.5 on a sunrise. Large blown areas get brighter but no more detail:
     judge them at -3 EV, and use AI fill or a lower Strength there.
-    (1.5) Bright colours keep their hue: each pixel above code 165 shares
-    half of its brightest channel's lift and is then set back to the
-    shoulder's own brightness, so strong colours no longer come out more
-    saturated or turn a little. The highlights are exactly as bright as before;
-    skin, shadows and mid-tones are untouched.
+    (1.5.2) Bright colours keep the hue they have in the SDR: sunsets, sand
+    and fire no longer turn pink, or a pale blue sky purple. The highlights
+    are exactly as bright as before, and shadows and mid-tones are untouched.
+    Strong sunsets look calmer than in 1.5.0 and 1.5.1.
   - *Unknown (ACES inverse)*: RUDRA's default before 13 Oct 2026; projects
     saved with it keep it.
   - *ACES*, *filmic (Hable)*, *AgX*: CG renders and games with those tone mappers.
@@ -286,6 +285,9 @@ need, **Calibration** and Region exposure.
   which is in use and every master's sidecar records it. Movie exports
   follow it too, with your whole grade.
 
+- **Which route a shot starts on** (1.5.2). A shot whose **Source** is not **ACES** (Rec.709, sRGB) starts on the analytic
+  route: on screen, in Deliver and in the Queue. **Deliver › Source** chooses the learned model for that shot only. An ACES
+  shot starts on your last choice.
 - **Learned ACES 2.0, and when not to use it.** The learned ACES 2.0 model
   inverts the ACES 2.0 SDR output exactly, so its master renders back to the
   SDR you delivered. Use it for SDR that was made through ACES 2.0 (set the
@@ -310,7 +312,8 @@ need, **Calibration** and Region exposure.
   highlights** (on by default) puts something sensible there with no model:
   a channel that clipped while the others did not is rebuilt from them, a
   blown sky gets a smooth fill from its edge, and a lamp or the sun a peak
-  and a falloff from the glow around it. Nothing is made up as texture, and
+  and a falloff from the glow around it. A light that is white in the SDR
+  stays white (1.5.2). Nothing is made up as texture, and
   the *Invented* layer still shows every value it set. **Set the peak of a
   clipped region…** then a click on the region asks for its peak in nits
   (0 removes it); **Clear clipped peaks** removes them all. Strength scales

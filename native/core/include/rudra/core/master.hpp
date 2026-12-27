@@ -83,7 +83,8 @@ void apply_region_ev(NitsFrame& nits, std::span<const RegionBand> bands, double 
 using HoldSettle = std::function<double(double)>;
 void anchor_to_sdr(NitsFrame& nits, const SdrImage& sdr, double knee = kAnchorKnee,
                    double softness = kAnchorSoftness, const HoldSettle& settle = {},
-                   std::span<const float> target_knots = {});   // composite.hpp anchor_target_knots
+                   std::span<const float> target_knots = {},    // composite.hpp anchor_target_knots
+                   ShoulderHueKeep hue = {});                   // composite.hpp shoulder_hue_keep_of (1.5.2)
 
 // cv2.GaussianBlur(src, (0,0), sigma, BORDER_REPLICATE) for one float32 plane:
 // OpenCV's kernel size (round(8 sigma + 1) | 1) and its float32 kernel.
@@ -91,10 +92,11 @@ std::vector<float> gaussian_blur_replicate(std::span<const float> plane, int hei
 
 // rudra.chroma.carry_source_chroma. `target_knots` (composite.hpp anchor_target_knots, as the anchor
 // takes them): the source's colour is read per channel through the Source curve, as its level is
-// (1.3.1, 25 Nov 2026); empty reads it as sRGB, as before.
+// (1.3.1, 25 Nov 2026); empty reads it as sRGB, as before. `hue` (1.5.2): that colour keeps the SDR's hue on the BT.1886
+// shoulder, as the baseline does (source_curve.hpp shoulder_hue_keep).
 void carry_source_chroma(NitsFrame& nits, const SdrImage& sdr, double knee = kChromaKnee,
                          double softness = kChromaSoftness, double mask_sigma = kChromaMaskSigma,
-                         std::span<const float> target_knots = {});
+                         std::span<const float> target_knots = {}, ShoulderHueKeep hue = {});
 
 // cv2.GaussianBlur(src, (0,0), sigma, BORDER_REFLECT) for one float64 plane:
 // OpenCV's kernel size and its float64 kernel.

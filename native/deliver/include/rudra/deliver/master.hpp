@@ -130,7 +130,7 @@ struct MasterRequest {
     // render_master and render_analytic_master set it for the still they decode, the app for every shot;
     // "own_codes" in the JSON.
     bool own_codes = false;
-    // 1.5 row 21b (core composite.hpp shoulder_hue_keep): on the BT.1886 shoulder, bright saturated colours keep their
+    // 1.5 rows 21b and 21c (core composite.hpp shoulder_hue_keep): on the BT.1886 shoulder, bright colours keep the SDR's
     // hue at the shoulder's brightness. On by default from 7 Dec 2026; "shoulder_hue_keep": false in the JSON gives the
     // gate's "before". Not set by the app.
     bool shoulder_hue_keep = true;
