@@ -13,9 +13,8 @@
 namespace rudra::app {
 namespace fs = std::filesystem;
 
-bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input) {
-    const auto strict = input_contract(stream, input);
-    if (strict) return true;
+QStringList assume_movie_input(const VideoStreamInfo& stream, VideoArgs& input) {
+    if (input_contract(stream, input)) return {};
     const auto missing = [](const std::optional<std::string>& tag) {
         return !tag || tag->empty() || *tag == "unknown" || *tag == "unspecified";
     };
@@ -41,7 +40,15 @@ bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoAr
         }
     }
     // A known unsupported tag must not be replaced by an SDR assumption.
-    if (assumptions.isEmpty() || !input_contract(stream, proposed)) return true;
+    if (assumptions.isEmpty() || !input_contract(stream, proposed)) return {};
+    input = proposed;
+    return assumptions;
+}
+
+bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input) {
+    VideoArgs proposed = input;
+    const QStringList assumptions = assume_movie_input(stream, proposed);
+    if (assumptions.isEmpty()) return true;
     if (QMessageBox::question(parent, "Source colour",
                               QStringLiteral("The movie is missing colour information. Use %1 for this export?")
                                   .arg(assumptions.join(", ")),

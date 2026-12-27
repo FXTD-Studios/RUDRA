@@ -1321,6 +1321,17 @@ private:
     std::optional<HighlightEnd> shot_highlights_;
     QString shot_highlights_for_;
     QString shot_highlights_key() const;
+    // 1.5.2: this reader and the Media scan are waited for when the window goes; one still decoding while the program
+    // ended crashed it.
+    struct ShotRead {
+        std::atomic<bool> stop{false};
+        std::atomic<int> live{0};
+        struct Done {
+            ShotRead* r;
+            ~Done() { --r->live; }
+        };
+    };
+    std::shared_ptr<ShotRead> shot_read_ = std::make_shared<ShotRead>();
     void start_shot_highlights();
     std::optional<BackendChoice> backend_choice_;
     QPointer<QDialog> manager_, first_run_, sheet_, aces_master_, system_check_;
@@ -1360,6 +1371,17 @@ private:
     bool headroom_playing_ = false;
     // The learned ACES 2.0 route of the main viewer.
     bool aces_view_ = true;
+    // 1.5.2 (Ahmed, 27 Dec 2026): a shot whose Source curve is not ACES (Rec.709, sRGB) starts on the analytic route, on
+    // screen and in Deliver, whatever the last shot used. Learned runs on it only when chosen for that shot.
+    bool clip_analytic_ = false;    // the open shot is on the analytic route by that rule: the viewer shows it too
+    bool route_by_hand_ = false;    // Deliver > Source was chosen for the open shot
+    bool route_mismatch_ = false;   // aces_curve_mismatch() when the rule last ran
+    void start_clip_route();
+    void set_model_card_text();
+public:
+    bool new_clip_learned() const;  // what a shot not opened yet starts on, with the Source curve now
+    void route_queued_clips(const std::vector<QString>& ids);   // the same rule for shots added to the queue unopened
+private:
     bool aces_busy_ = false, aces_playing_ = false;
     bool aces_live_buffering_ = false;
     bool aces_from_disk_ = false;

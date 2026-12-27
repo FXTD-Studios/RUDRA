@@ -5244,6 +5244,7 @@ for line in sys.stdin:
     c.device = "cpu";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString((root / "frames").string()), true);
     ASSERT_TRUE(wait_for([&] { return w.aces_shown() == 0; })) << w.problem().toStdString();
     EXPECT_TRUE(w.frame_info().contains("learned ACES 2.0, 4x2")) << w.frame_info().toStdString();
@@ -5622,6 +5623,7 @@ for line in sys.stdin:
     c.device = "cpu";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString((root / "frames").string()), true);
     ASSERT_TRUE(wait_for([&] { return w.aces_shown() == 0; })) << w.problem().toStdString();
     EXPECT_TRUE(w.deliver_aces());
@@ -6328,6 +6330,7 @@ for line in sys.stdin:
     c.device = "cpu";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_batch();   // 1.3: the Batch tab
     auto* page = static_cast<app::BatchPage*>(w.findChild<QWidget*>("batchPage"));
     ASSERT_NE(page, nullptr);
@@ -7028,6 +7031,7 @@ for line in sys.stdin:
     c.device = "cpu";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString((root / "frames").string()), true);
     ASSERT_TRUE(wait_for([&] { return w.aces_shown() == 0; })) << w.problem().toStdString();
     // The readouts and scopes are the learned frame's, in nits.
@@ -7040,7 +7044,16 @@ for line in sys.stdin:
         auto* note = w.findChild<QLabel*>("acesCurveNote");
         auto* dnote = w.findChild<QLabel*>("deliverCurveNote");
         ASSERT_TRUE(note && dnote);
+        // 1.5.2: a source that is not ACES goes to the analytic route, on screen and in Deliver, and back
+        w.run("source-bt1886");
         EXPECT_TRUE(w.aces_curve_mismatch());
+        EXPECT_EQ(w.deliver_choice().source, "analytic");
+        EXPECT_TRUE(note->isHidden());
+        EXPECT_TRUE(dnote->isHidden());
+        w.run("source-aces");
+        EXPECT_EQ(w.deliver_choice().source, "aces");
+        w.run("source-bt1886");
+        w.set_deliver("source", "aces");   // chosen for this shot: both follow, and the steer shows
         EXPECT_FALSE(note->isHidden());
         EXPECT_TRUE(note->text().contains("BT.1886") && note->text().contains("Analytic"));
         w.set_deliver("source", "aces");
@@ -7297,6 +7310,7 @@ for line in sys.stdin:
     c.device = "cpu";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString((root / "frames").string()), true);
     ASSERT_TRUE(wait_for([&] { return w.aces_shown() == 0; })) << w.problem().toStdString();
     auto previews = [&] {
@@ -7766,6 +7780,7 @@ TEST(Deliver, ALearnedRenderIsNeverTheAnalyticLookInItsPlace) {
     c.device = "cuda";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Failed; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString((root / "frames").string()), true);
     ASSERT_TRUE(wait_for([&] { return w.frame_count() == 2u; }));
     w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString((root / "out").string()));
@@ -7834,6 +7849,7 @@ for line in sys.stdin:
             if (line.find("\"preview\"") != std::string::npos) last = line;
         return last.empty() ? json() : json::parse(last);
     };
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString((root / "A").string()), true);
     ASSERT_TRUE(wait_for([&] { return w.aces_shown() == 0; }));
     aces_v2::AcesTrims a;
@@ -8053,6 +8069,7 @@ for line in sys.stdin:
     c.device = "cpu";
     w.aces_engine()->start(c);
     ASSERT_TRUE(wait_for([&] { return w.aces_engine()->state() == app::AcesEngine::State::Ready; }));
+    w.run("source-aces");   // 1.5.2: only an ACES source starts on the learned model
     w.open_source(QString::fromStdString(movie.string()), true);
     ASSERT_TRUE(wait_for([&] { return w.frame_count() > 0u; }));
     w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString((root / "out").string()));
@@ -14254,6 +14271,96 @@ TEST(Batch, FullWorkspaceLearnedHdr10RoundTrip) {
     EXPECT_EQ(video["color_primaries"].toString(), "bt2020");
     EXPECT_EQ(video["color_space"].toString(), "bt2020nc");
     EXPECT_EQ(streams.at(1).toObject()["codec_name"].toString(), "aac");
+}
+
+// 1.5.2 (Ahmed, 27 Dec 2026): Rec.709 and sRGB shots start on the analytic route whatever Deliver was left on; the saved
+// choice stays for ACES shots. A shot added to the queue without being opened follows the same rule and renders.
+TEST(AppSecondAudit, AShotThatIsNotAcesStartsOnTheAnalyticRoute) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";
+#else
+    QSettings().clear();
+    const auto root = fresh_dir("route-start");
+    std::filesystem::create_directories(root);
+    for (const char* n : {"a one.png", "b.png", "c.png"}) {
+        QImage img(32, 18, QImage::Format_RGB888);
+        img.fill(QColor(250, 200, 120));
+        ASSERT_TRUE(img.save(QString::fromStdString((root / n).string())));
+    }
+    const QString a = QString::fromStdString((root / "a one.png").string()), b = QString::fromStdString((root / "b.png").string());
+    app::MainWindow w(false);
+    w.set_deliver("source", "aces");   // left on Learned by the last job
+    const auto open = [&](const QString& p) {
+        w.run("close");
+        w.open_source(p, false);
+        return wait_for([&] { return w.frame_count() == 1u; });
+    };
+    for (const char* curve : {"source-bt1886_shoulder", "source-clip"}) {
+        w.run(curve);
+        ASSERT_TRUE(open(a));
+        EXPECT_EQ(w.deliver_choice().source, "analytic") << curve;
+    }
+    EXPECT_EQ(QSettings().value("deliver/source").toString(), "aces");   // not saved over
+    w.set_deliver("source", "aces");                                     // chosen for this shot
+    EXPECT_EQ(w.deliver_choice().source, "aces");
+    ASSERT_TRUE(open(b));
+    EXPECT_EQ(w.deliver_choice().source, "analytic");                    // not for the next
+    w.run("source-aces");
+    EXPECT_EQ(w.deliver_choice().source, "aces");
+    ASSERT_TRUE(open(QString::fromStdString((root / "c.png").string())));   // (a and b bring their own Source back)
+    EXPECT_EQ(w.deliver_choice().source, "aces");
+    // The queue, from Media, nothing open.
+    w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString((root / "out").string()));
+    std::vector<QString> old;
+    for (const auto& j : w.batch_queue().jobs()) old.push_back(j.id);
+    w.batch_queue().remove(old);
+    ASSERT_EQ(w.batch_add_media({b}), 1);
+    EXPECT_FALSE(w.batch_queue().jobs().back().analytic);                // an ACES source: Learned, as before
+    w.batch_queue().remove({w.batch_queue().jobs().back().id});
+    w.run("source-bt1886_shoulder");
+    w.run("close");
+    ASSERT_EQ(w.batch_add_media({a}), 1);
+    const QString id = w.batch_queue().jobs().back().id;
+    EXPECT_TRUE(w.batch_queue().find(id)->analytic);
+    EXPECT_TRUE(w.batch_queue().find(id)->request.contains("bt1886_shoulder"));
+    QString why;
+    ASSERT_TRUE(w.batch_runner().start(&why)) << why.toStdString();
+    ASSERT_TRUE(wait_for([&] { return !w.batch_runner().running(); }, 60000));
+    EXPECT_EQ(w.batch_queue().find(id)->status, "done") << w.batch_queue().find(id)->error.toStdString();
+    w.batch_queue().remove({id});
+    QSettings().clear();
+#endif
+}
+
+TEST(AppSecondAudit, AMovieQueuedUnopenedRendersOnTheAnalyticRoute) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    QSettings().clear();
+    const auto root = fresh_dir("route-movie");
+    std::filesystem::create_directories(root);
+    const QString own = qEnvironmentVariable("RUDRA_ROUTE_MOVIE");   // a real clip, by hand
+    const std::string movie = own.isEmpty() ? (root / "my clip.mp4").string() : own.toStdString();
+    if (own.isEmpty())
+        ASSERT_EQ(std::system(("ffmpeg -v error -y -f lavfi -i testsrc2=s=64x36:r=24:d=0.25 -pix_fmt yuv420p -c:v libx264 \"" + movie + "\"").c_str()), 0);
+    app::MainWindow w(false);
+    w.findChild<QLineEdit*>("renderDir")->setText(QString::fromStdString((root / "out").string()));
+    std::vector<QString> old;
+    for (const auto& j : w.batch_queue().jobs()) old.push_back(j.id);
+    w.batch_queue().remove(old);
+    for (const char* output : {"sequence", "movie"}) {
+        w.set_deliver("source", "aces");
+        w.set_deliver("output", output);
+        ASSERT_EQ(w.batch_add_media({QString::fromStdString(movie)}), 1);
+        const QString id = w.batch_queue().jobs().back().id;
+        EXPECT_TRUE(w.batch_queue().find(id)->analytic);
+        QString why;
+        ASSERT_TRUE(w.batch_runner().start(&why)) << why.toStdString();
+        ASSERT_TRUE(wait_for([&] { return !w.batch_runner().running(); }, 300000));
+        const app::BatchJob* j = w.batch_queue().find(id);
+        EXPECT_EQ(j->status, "done") << output << ": " << j->error.toStdString();
+        EXPECT_TRUE(QFileInfo(j->out).isFile() || !QDir(j->out).entryList(QDir::Files).isEmpty()) << output;
+        w.batch_queue().remove({id});
+    }
+    QSettings().clear();
 }
 
 TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {

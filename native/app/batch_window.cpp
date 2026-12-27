@@ -284,7 +284,8 @@ void BatchWindow::add_paths(const QStringList& paths) {
         return;
     }
     const auto& t = w_->aces_trims();
-    w_->batch_queue().add(shots, w_->deliver_choice(), dir, w_->render_start(), {t.strength, t.saturation, t.peak_nits});
+    w_->route_queued_clips(
+        w_->batch_queue().add(shots, w_->deliver_choice(), dir, w_->render_start(), {t.strength, t.saturation, t.peak_nits}));
     status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots.size()));
 }
 

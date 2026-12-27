@@ -397,6 +397,8 @@ MainWindow::~MainWindow() {
     if (model_worker_.joinable()) model_worker_.join();   // a package still loading
     if (stats_worker_.joinable()) stats_worker_.join();   // a measurement in flight uses the frame
     if (refl_worker_.joinable()) refl_worker_.join();     // 1.5: a reflection preview in flight uses the frame
+    shot_read_->stop = true;   // 1.5.2: the shot's highlight reader and the Media scan, after the frame in hand
+    for (int waited = 0; shot_read_->live > 0 && waited < 10000; waited += 5) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     source_whites_stop_.request_stop();   // ends its ffmpeg
     if (source_whites_worker_.joinable()) source_whites_worker_.join();
     master_job_.reset();   // cancels and waits: it uses the backend
@@ -1072,6 +1074,12 @@ void MainWindow::session_changed(std::uint32_t what) {
             }
         }
     }
+    // 1.5.2: the Source curve now says ACES, or no longer does: the route follows, unless it was chosen by hand.
+    if ((what & Session::Grade) && !frames_.empty() && !route_by_hand_ && aces_curve_mismatch() != route_mismatch_) {
+        start_clip_route();
+        step_to(current_);
+        sync_deliver();
+    }
     // 6 Nov 2026: the learned route takes the reconstruction region too: a change shows again.
     if ((what & Session::Grade) && aces_routed() && !(session_.grade.region == aces_region_sent_)) aces_request(current_);
     if (what & (Session::Grade | Session::Delivery)) {
@@ -1506,7 +1514,9 @@ void MainWindow::open_source(const QString& preset, bool folder) {
     shot_sources_ = {to_path(QFileInfo(path).absoluteFilePath())};
     shot_video_ = std::move(video);
     invalidate_shot_previews();
+    start_clip_route();
     start_engine(std::move(frames));
+    sync_deliver();
     mark_dirty();
     if (shot_video_)
         log(QStringLiteral("opened %1: %2 frames at %3 fps").arg(shot_title()).arg(frame_count()).arg(*shot_video_->fps, 0, 'g', 6));
@@ -3469,7 +3479,9 @@ void MainWindow::add_files(const std::vector<std::filesystem::path>& files) {
     mark_dirty();
     // select(state.frames.length === files.length ? 0 : start)
     invalidate_shot_previews();
+    if (start == 0) start_clip_route();
     start_engine(std::move(all), all.size() == files.size() ? 0 : int(start));
+    if (start == 0) sync_deliver();
 }
 
 QString open_file_filter() {
@@ -3640,7 +3652,9 @@ void MainWindow::open_image_sequence(const NumberedSequence& seq, const QString&
     shot_video_.reset();
     pick_exr_input(seq.frames);
     invalidate_shot_previews();
+    start_clip_route();
     start_engine(seq.frames);
+    sync_deliver();
     mark_dirty();
     say(line);   // after start_engine: stopping a shot that played clears the status bar (PR review)
 }
@@ -4953,16 +4967,19 @@ void MainWindow::run_next_scan() {
     const QPointer<MainWindow> self(this);
     // The smart bins and hover strip seek independently. Keep those decoders
     // off the playback path and resume at the next sample after pause.
-    std::thread([path, self, state = std::weak_ptr<PlayState>(play_state_)] {
+    ++shot_read_->live;
+    std::thread([path, self, run = shot_read_, state = std::weak_ptr<PlayState>(play_state_)] {
+        const ShotRead::Done done{run.get()};
         MediaScan s = scan_media_file(path, QStringLiteral("ffmpeg"), QStringLiteral("ffprobe"), [&] {
             while (auto play = state.lock()) {
+                if (run->stop) return false;
                 if (!play->playing.load()) return true;
                 play.reset();
                 std::this_thread::sleep_for(std::chrono::milliseconds(25));
             }
             return false;
         });
-        if (state.expired()) return;
+        if (run->stop || state.expired()) return;
         QMetaObject::invokeMethod(qApp, [self, s = std::move(s)] {
             if (!self) return;
             ++self->scan_done_;
@@ -5122,8 +5139,10 @@ int MainWindow::batch_add_media(const QStringList& paths, QString* why) {
     int added = 0;
     auto add = [&](const std::vector<BatchShot>& shots, DeliverChoice c) {
         if (shots.empty()) return;
-        for (const QString& id : q.add(shots, c, folder, render_start(), trims))
+        const auto ids = q.add(shots, c, folder, render_start(), trims);
+        for (const QString& id : ids)
             if (BatchJob* j = q.find(id)) j->source_display = aces_source_display_;
+        route_queued_clips(ids);
         added += int(shots.size());
     };
     add(stills, deliver_for_batch());   // 21 Nov 2026: no AI fill while Reconstruct's AI generation is off

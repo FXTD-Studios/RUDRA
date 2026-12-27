@@ -291,6 +291,43 @@ bool MainWindow::batch_add_current(QString* why, const QString& dir, const QStri
     return true;
 }
 
+// 1.5.2: shots added without being opened went to the learned model whatever their source was. They start as an opened
+// one does (new_clip_learned), with the grade in hand but nothing that belongs to the open shot's own pixels.
+void MainWindow::route_queued_clips(const std::vector<QString>& ids) {
+    if (ids.empty() || new_clip_learned()) return;
+    MasterRequest mq = master_request();
+    mq.masks.reset();
+    mq.masks_file.clear();
+    mq.dead_pixels.clear();
+    mq.dead_pixels_width = mq.dead_pixels_height = 0;
+    mq.reflection = {};
+    mq.mattes = deliver_.mattes;
+    mq.brackets = deliver_.brackets;
+    mq.output_size = deliver_.size.toStdString();
+    int kept = 0;
+    auto& q = batch_queue();
+    for (const QString& id : ids) {
+        BatchJob* j = q.find(id);
+        if (!j) continue;
+        const bool movie = j->shot.kind == "movie";
+        if (movie && j->first >= 0 && j->choice.output == "movie") {   // the analytic movie export writes whole shots only
+            ++kept;
+            continue;
+        }
+        if (j->shot.kind == "still") j->choice.output = "still";
+        if (j->shot.sources.empty()) continue;
+        const QString first = from_path(j->shot.sources.front());
+        mq.lossy_source = movie ? movie_is_lossy(first) : is_lossy_still_path(first.toStdString());
+        j->analytic = true;
+        j->choice.source = "analytic";
+        j->request = QString::fromStdString(movie ? video_grade_json(mq) : master_request_json(mq));
+    }
+    q.touch();
+    if (kept)
+        log(QStringLiteral("Queue: %1 part-shot movie(s) stay on the learned model: the analytic movie export writes whole "
+                           "shots. Choose an EXR sequence for the analytic route.").arg(kept));
+}
+
 std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<void(int, int)> progress,
                                                      std::function<void(const QJsonObject&)> done, QString* why) {
     auto refuse = [why](const QString& w) {
@@ -352,6 +389,10 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         input.input_primaries = j.input_overrides.value("primaries").toString("auto").toStdString();
         input.input_matrix = j.input_overrides.value("matrix").toString("auto").toStdString();
         input.input_range = j.input_overrides.value("range").toString("auto").toStdString();
+        if (j.input_overrides.isEmpty())   // 1.5.2: a shot queued without being opened was never asked about its colour
+            if (auto seq = open_sequence(from_path(j.shot.sources.front()).toStdString()); seq && seq->stream)
+                if (const QStringList took = assume_movie_input(*seq->stream, input); !took.isEmpty())
+                    log(QStringLiteral("Queue: %1 has no colour information; %2 used").arg(j.shot.title, took.join(", ")));
         auto queue = write_export_queue(j.shot.sources.front(), output, {}, format.toStdString(), grade,
                                         j.steady ? kShotHoldSeconds : 0.0, input);
         if (!queue) return refuse(QString::fromStdString(queue.error().message));
@@ -559,6 +600,7 @@ int MainWindow::batch_import_edl(const QString& edl, const QString& media_folder
             if (!es.warnings.isEmpty()) j->note = es.warnings.join(" · ");
         }
     }
+    route_queued_clips(ids);
     if (!ids.empty()) q.touch();
     int video_events = 0;
     for (const auto& e : events) video_events += e.video() ? 1 : 0;

@@ -1819,11 +1819,14 @@ void MainWindow::start_shot_highlights() {
     const QString ffmpeg = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
     const ExrInput exr = exr_input_;
     const QPointer<MainWindow> self(this);
-    std::thread([self, key, picks = std::move(picks), movie, mw, mh, spacing, ffmpeg, exr,
+    ++shot_read_->live;
+    std::thread([self, key, picks = std::move(picks), movie, mw, mh, spacing, ffmpeg, exr, run = shot_read_,
                  state = std::weak_ptr<PlayState>(play_state_)] {
+        const ShotRead::Done done{run.get()};
         // Yield between full-size decodes, keeping the samples already measured.
         const auto idle = [&] {
             while (auto play = state.lock()) {
+                if (run->stop) return false;
                 if (!play->playing.load()) return true;
                 play.reset();
                 std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -1845,7 +1848,13 @@ void MainWindow::start_shot_highlights() {
                              QStringLiteral("-vf"), vf.join(QLatin1Char(',')), QStringLiteral("-fps_mode"), QStringLiteral("passthrough"),
                              QStringLiteral("-frames:v"), QString::number(kHighlightEndFrames), QStringLiteral("-f"),
                              QStringLiteral("rawvideo"), QStringLiteral("-pix_fmt"), QStringLiteral("rgb24"), QStringLiteral("-")});
-            if (p.waitForFinished(60000)) {
+            for (int waited = 0; p.state() != QProcess::NotRunning && !run->stop && waited < 60000; waited += 50) p.waitForFinished(50);
+            if (run->stop) {
+                p.kill();
+                p.waitForFinished(2000);
+                return;
+            }
+            if (p.state() == QProcess::NotRunning) {
                 const QByteArray all = p.readAllStandardOutput();
                 const qsizetype one = qsizetype(ow) * oh * 3;
                 for (qsizetype at = 0; at + one <= all.size(); at += one) {

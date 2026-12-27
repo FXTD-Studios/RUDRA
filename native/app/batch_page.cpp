@@ -618,7 +618,7 @@ void BatchPage::add_paths(const QStringList& paths) {
                 self->status_->setText("No movies, sequences or stills there.");
                 return;
             }
-            self->w_->batch_queue().add(*shots, choice, dir, start, trims);
+            self->w_->route_queued_clips(self->w_->batch_queue().add(*shots, choice, dir, start, trims));
             self->status_->setText(QStringLiteral("Added %1 shot(s)").arg(shots->size()));
         }, Qt::QueuedConnection);
     });

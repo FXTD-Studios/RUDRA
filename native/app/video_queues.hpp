@@ -5,6 +5,8 @@
 // writes (<queue>.state.json) is what the queue window shows, so a queue
 // stopped here resumes here or from `rudra-native batch run`.
 
+#include <QStringList>
+
 #include <atomic>
 #include <deque>
 #include <filesystem>
@@ -24,6 +26,9 @@ namespace rudra::app {
 
 // Offer only missing SDR tags. Explicit HDR, unsupported values and ambiguous
 // formats still go through the normal refusal path.
+// What a movie with missing colour tags is taken for (Rec.709, BT.709, limited range): set in `input` and named. Empty and
+// unchanged when nothing is missing, or when a tag that is there is not supported.
+QStringList assume_movie_input(const VideoStreamInfo& stream, VideoArgs& input);
 bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input);
 
 struct QueueEntry {

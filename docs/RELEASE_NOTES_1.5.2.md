@@ -20,6 +20,13 @@ Pro one), with those programs closed: the plug-ins are not replaced until you do
 - **A clip with a space in its name failed in the Queue** on the analytic route when it was exported to EXR ("Render name
   must contain only letters..."). The folder and files now get an underscore for each space.
 - **Queue:** the panel on the right no longer runs off the window when a shot is selected.
+- **The export matches the viewer on Rec.709 and sRGB shots.** Deliver kept **Learned ACES 2.0** from the last job, and shots
+  added to the Queue without being opened always used it. A shot whose **Source** is not **ACES** now starts on the analytic
+  route, on screen, in Deliver and in the Queue. Learned runs on it only when you choose it in **Deliver › Source** for that
+  shot. ACES shots start on your last choice. (A movie export of part of a shot, from an EDL, still needs the learned model.)
+- **Movies without colour information** (most AI clips) can be exported as movies from the Queue without opening them first.
+  They are read as Rec.709, and the log says so.
+- **Closing RUDRA just after opening a clip could crash it.**
 - **AI fill:** the switch under **Light › Highlights** now follows the viewer's **AI fill** button.
 
 Measured on Netflix's own SDR beside its HDR master (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), the colour error

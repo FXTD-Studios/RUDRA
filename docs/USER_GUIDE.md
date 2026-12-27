@@ -285,6 +285,9 @@ need, **Calibration** and Region exposure.
   which is in use and every master's sidecar records it. Movie exports
   follow it too, with your whole grade.
 
+- **Which route a shot starts on** (1.5.2). A shot whose **Source** is not **ACES** (Rec.709, sRGB) starts on the analytic
+  route: on screen, in Deliver and in the Queue. **Deliver › Source** chooses the learned model for that shot only. An ACES
+  shot starts on your last choice.
 - **Learned ACES 2.0, and when not to use it.** The learned ACES 2.0 model
   inverts the ACES 2.0 SDR output exactly, so its master renders back to the
   SDR you delivered. Use it for SDR that was made through ACES 2.0 (set the
