@@ -301,9 +301,7 @@ void MainWindow::route_queued_clips(const std::vector<QString>& ids) {
     mq.dead_pixels.clear();
     mq.dead_pixels_width = mq.dead_pixels_height = 0;
     mq.reflection = {};
-    mq.mattes = deliver_.mattes;
-    mq.brackets = deliver_.brackets;
-    mq.output_size = deliver_.size.toStdString();
+    mq.clip_peaks.clear();   // peaks set by hand on the open shot's own clipped regions
     int kept = 0;
     auto& q = batch_queue();
     for (const QString& id : ids) {
@@ -316,11 +314,17 @@ void MainWindow::route_queued_clips(const std::vector<QString>& ids) {
         }
         if (j->shot.kind == "still") j->choice.output = "still";
         if (j->shot.sources.empty()) continue;
-        const QString first = from_path(j->shot.sources.front());
-        mq.lossy_source = movie ? movie_is_lossy(first) : is_lossy_still_path(first.toStdString());
+        // The output settings the shot was added with: Deliver can change while a folder is read.
+        mq.mattes = j->choice.mattes;
+        mq.brackets = j->choice.brackets;
+        mq.output_size = j->choice.size.toStdString();
+        mq.lossy_source = !movie && is_lossy_still_path(from_path(j->shot.sources.front()).toStdString());
         j->analytic = true;
         j->choice.source = "analytic";
-        j->request = QString::fromStdString(movie ? video_grade_json(mq) : master_request_json(mq));
+        QJsonObject request = QJsonDocument::fromJson(QByteArray::fromStdString(movie ? video_grade_json(mq) : master_request_json(mq))).object();
+        // A movie's codec is read when its render starts, not here: a hundred movies held the window for half a minute.
+        if (movie) request[QStringLiteral("codec_unread")] = true;
+        j->request = QString::fromUtf8(QJsonDocument(request).toJson(QJsonDocument::Compact));
     }
     q.touch();
     if (kept)
@@ -343,6 +347,12 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
                                : master_request_from_json(j.request.toStdString());
     if (!parsed) return refuse(QStringLiteral("Its settings could not be read: ") + QString::fromStdString(parsed.error().message));
     MasterRequest q = *parsed;
+    // 1.5.2: a movie queued without being opened: its codec and colour tags, from the file's header alone.
+    std::optional<VideoStreamInfo> header;
+    if (j.shot.kind == "movie" && QJsonDocument::fromJson(j.request.toUtf8()).object().value("codec_unread").toBool()) {
+        header = movie_header(j.shot.sources.front());
+        if (header) q.lossy_source = is_lossy_video(header->codec_name, header->pix_fmt);
+    }
     q.analytic = true;
     q.checkpoint.clear();
     const DeliverChoice& c = j.choice;
@@ -389,10 +399,9 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
         input.input_primaries = j.input_overrides.value("primaries").toString("auto").toStdString();
         input.input_matrix = j.input_overrides.value("matrix").toString("auto").toStdString();
         input.input_range = j.input_overrides.value("range").toString("auto").toStdString();
-        if (j.input_overrides.isEmpty())   // 1.5.2: a shot queued without being opened was never asked about its colour
-            if (auto seq = open_sequence(from_path(j.shot.sources.front()).toStdString()); seq && seq->stream)
-                if (const QStringList took = assume_movie_input(*seq->stream, input); !took.isEmpty())
-                    log(QStringLiteral("Queue: %1 has no colour information; %2 used").arg(j.shot.title, took.join(", ")));
+        if (header && j.input_overrides.isEmpty())   // it was never asked about its colour
+            if (const QStringList took = assume_movie_input(*header, input); !took.isEmpty())
+                log(QStringLiteral("Queue: %1 has no colour information; %2 used").arg(j.shot.title, took.join(", ")));
         auto queue = write_export_queue(j.shot.sources.front(), output, {}, format.toStdString(), grade,
                                         j.steady ? kShotHoldSeconds : 0.0, input);
         if (!queue) return refuse(QString::fromStdString(queue.error().message));

@@ -9,9 +9,19 @@
 #include <QStringList>
 
 #include "rudra/platform/pyjson.hpp"
+#include "rudra/platform/process.hpp"
+#include "paths.hpp"
 
 namespace rudra::app {
 namespace fs = std::filesystem;
+
+std::optional<VideoStreamInfo> movie_header(const std::filesystem::path& movie) {
+    const auto r = run_process({"ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json", from_path(movie).toStdString()});
+    if (!r || r->exit_code != 0) return std::nullopt;
+    const auto probe = parse_video_probe(r->out);
+    if (!probe || probe->video_streams.empty()) return std::nullopt;
+    return probe->video_streams.front();
+}
 
 QStringList assume_movie_input(const VideoStreamInfo& stream, VideoArgs& input) {
     if (input_contract(stream, input)) return {};

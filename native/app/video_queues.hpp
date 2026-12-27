@@ -28,6 +28,8 @@ namespace rudra::app {
 // formats still go through the normal refusal path.
 // What a movie with missing colour tags is taken for (Rec.709, BT.709, limited range): set in `input` and named. Empty and
 // unchanged when nothing is missing, or when a tag that is there is not supported.
+// The first video stream as the file's header gives it: no packet is read, however long the movie is.
+std::optional<VideoStreamInfo> movie_header(const std::filesystem::path& movie);
 QStringList assume_movie_input(const VideoStreamInfo& stream, VideoArgs& input);
 bool confirm_movie_input(QWidget* parent, const VideoStreamInfo& stream, VideoArgs& input);
 

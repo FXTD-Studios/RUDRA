@@ -14332,7 +14332,65 @@ TEST(AppSecondAudit, AShotThatIsNotAcesStartsOnTheAnalyticRoute) {
 #endif
 }
 
+// 1.5.2, from the review of the pull request: what belongs to the open shot, or to Deliver as it is later, stays out of a
+// shot that is queued without being opened.
+TEST(AppSecondAudit, AShotQueuedUnopenedKeepsItsOwnSettings) {
+    QSettings().clear();
+    app::MainWindow w(false);
+    std::vector<QString> old;
+    for (const auto& j : w.batch_queue().jobs()) old.push_back(j.id);
+    w.batch_queue().remove(old);
+    w.session().set_clip_peak(0.5, 0.5, 4000);
+    ASSERT_EQ(w.master_request().clip_peaks.size(), 1u);
+    app::BatchShot s;
+    s.kind = "sequence";
+    s.sources = {"a.0001.png", "a.0002.png"};
+    s.title = "a";
+    app::DeliverChoice asked = w.deliver_choice();
+    asked.size = "hd";
+    w.set_deliver("size", "uhd");   // changed while the folder was read
+    const auto ids = w.batch_queue().add({s}, asked, "out", 1001, {});
+    ASSERT_EQ(ids.size(), 1u);
+    w.route_queued_clips(ids);
+    const app::BatchJob* j = w.batch_queue().find(ids[0]);
+    ASSERT_NE(j, nullptr);
+    EXPECT_TRUE(j->analytic);
+    const auto request = master_request_from_json(j->request.toStdString());
+    ASSERT_TRUE(request);
+    EXPECT_TRUE(request->clip_peaks.empty());
+    EXPECT_EQ(request->output_size, "hd");
+    w.batch_queue().remove(ids);
+    QSettings().clear();
+}
+
+TEST(AppSecondAudit, AMoviesHeaderIsReadWithoutItsPackets) {
+    if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
+    const auto root = fresh_dir("movie-header");
+    std::filesystem::create_directories(root);
+    const auto make = [&](const char* name, const std::string& tags) {
+        const auto f = root / name;
+        EXPECT_EQ(std::system(("ffmpeg -v error -y -f lavfi -i testsrc2=s=64x36:r=24:d=0.25 -pix_fmt yuv420p -c:v libx264 " + tags +
+                               " \"" + f.string() + "\"").c_str()), 0);
+        return f;
+    };
+    const auto plain = app::movie_header(make("plain.mp4", ""));
+    ASSERT_TRUE(plain);
+    EXPECT_TRUE(is_lossy_video(plain->codec_name, plain->pix_fmt));
+    VideoArgs input;
+    EXPECT_FALSE(app::assume_movie_input(*plain, input).isEmpty());
+    EXPECT_EQ(input.input_transfer, "rec709");
+    const auto tagged = app::movie_header(make("tagged.mp4", "-color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv"));
+    ASSERT_TRUE(tagged);
+    VideoArgs kept;
+    EXPECT_TRUE(app::assume_movie_input(*tagged, kept).isEmpty());   // it says so itself
+    EXPECT_EQ(kept.input_transfer, "auto");
+    EXPECT_FALSE(app::movie_header(root / "missing.mp4"));
+}
+
 TEST(AppSecondAudit, AMovieQueuedUnopenedRendersOnTheAnalyticRoute) {
+#ifndef RUDRA_HAVE_STILL_DECODE
+    GTEST_SKIP() << "no still decode";
+#endif
     if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg and ffprobe are not on PATH";
     QSettings().clear();
     const auto root = fresh_dir("route-movie");
@@ -14352,6 +14410,8 @@ TEST(AppSecondAudit, AMovieQueuedUnopenedRendersOnTheAnalyticRoute) {
         ASSERT_EQ(w.batch_add_media({QString::fromStdString(movie)}), 1);
         const QString id = w.batch_queue().jobs().back().id;
         EXPECT_TRUE(w.batch_queue().find(id)->analytic);
+        // Its codec is read when it renders, not while it is added (that held the window for a folder of movies).
+        EXPECT_TRUE(w.batch_queue().find(id)->request.contains("codec_unread"));
         QString why;
         ASSERT_TRUE(w.batch_runner().start(&why)) << why.toStdString();
         ASSERT_TRUE(wait_for([&] { return !w.batch_runner().running(); }, 300000));
