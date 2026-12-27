@@ -56,6 +56,8 @@ in bright areas fell by 5.3 on average against what 1.5.1 exported (95 % interva
 - RUDRA ACES 2 and the other Source curves are not changed.
 - **Small lamps in a dark, strongly coloured room can still flicker a little** (bare bulbs in an orange tunnel), more on 8-bit
   H.264 and HEVC files. If you see it, switch **Fill clipped highlights** off for that shot.
+- A faint warm edge can remain around a sun or a lamp when you look far down into the highlights. Switching **Fill clipped
+  highlights** off removes it.
 - **The plug-ins start on Source: BT.1886**, as before, so older projects do not change. Choose **BT.1886 shoulder** for the
   same picture as the app.
 
