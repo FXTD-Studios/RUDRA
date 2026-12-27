@@ -17,6 +17,10 @@ Pro one), with those programs closed: the plug-ins are not replaced until you do
   and the file now follow one rule.
 - **Brightness stays as it was.** Shadows, mid-tones and greys do not change. Small clipped cores (a bulb, a flame) can
   come out up to about 0.2 stop lower.
+- **A clip with a space in its name failed in the Queue** on the analytic route when it was exported to EXR ("Render name
+  must contain only letters..."). The folder and files now get an underscore for each space.
+- **Queue:** the panel on the right no longer runs off the window when a shot is selected.
+- **AI fill:** the switch under **Light › Highlights** now follows the viewer's **AI fill** button.
 
 Measured on Netflix's own SDR beside its HDR master (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), the colour error
 in bright areas fell by 5.3 on average against what 1.5.1 exported (95 % interval 1.5 to 9.8), and by 4.7 in the skin range

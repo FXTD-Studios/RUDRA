@@ -583,6 +583,7 @@ void MainWindow::sync_deliver() {
     // switch is on; Deliver's checkbox is greyed out until then.
     show("deliverAiFillOptions", ai_generation_);
     if (auto* g = dynamic_cast<CheckRow*>(findChild<QWidget*>("reconAiGeneration"))) g->set_on(ai_generation_);
+    if (hl_ai_fill_) sync_inspector_card();   // 1.5.2: Light > Highlights has the same switch
     if (auto* ai = dynamic_cast<CheckRow*>(findChild<QWidget*>("deliverAiFill"))) {
         ai->set_on(c.ai_fill);
         ai->setEnabled(ai_generation_);

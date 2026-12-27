@@ -485,6 +485,9 @@ QWidget* BatchPage::build_panel() {
         auto* presets = new QComboBox(row);
         presets->setObjectName("batchPreset");
         presets->setToolTip("A saved output: format, colour, size and AI fill");
+        // 1.5.2: the longest preset name does not set the panel's width (it pushed the numbers off the window)
+        presets->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        presets->setMinimumContentsLength(8);
         auto fill = [presets] {
             const QString keep = presets->currentText();
             presets->clear();

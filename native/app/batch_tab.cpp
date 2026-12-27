@@ -314,6 +314,7 @@ std::function<void()> MainWindow::batch_run_analytic(BatchJob& j, std::function<
     QString name = batch_clean_name(j.name);
     if (name.isEmpty()) name = batch_clean_name(j.shot.title);
     if (name.isEmpty()) name = QStringLiteral("shot");
+    if (!export_movie) name.replace(' ', '_');   // 1.5.2: "001 (10).mp4" failed, master_targets takes no space
     // 1.5 final (the VFX layout): the shot's own folder, its files named after it, each pass in a folder inside it.
     const fs::path shot_dir = batch_shot_folder(to_path(root), name);
     if (shot_dir.empty()) return refuse(QStringLiteral("Too many renders called %1 here.").arg(name));

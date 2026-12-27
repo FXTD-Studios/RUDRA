@@ -14053,6 +14053,10 @@ TEST(AppSecondAudit, TheWindowIsTheReconstructBoard) {
     EXPECT_TRUE(w.findChild<QWidget*>("healthIconCompression") != nullptr);
     EXPECT_TRUE(w.findChild<QWidget*>("healthIconDead") != nullptr);
     for (const char* id : {"recHighlightsCard", "hlCleanSkies", "hlSuperWhites", "hlAiFill"}) EXPECT_TRUE(win.shown(win.get(id))) << id;
+    for (const bool on : {true, false, true, false}) {   // 1.5.2: the switch follows AI generation wherever it is changed
+        w.set_deliver("ai_generation", on ? "1" : "0");
+        EXPECT_EQ(dynamic_cast<app::CheckRow*>(win.get("hlAiFill"))->on(), on);
+    }
     const bool skies = w.session().grade.clean_skies;
     auto* cs = dynamic_cast<app::CheckRow*>(win.get("hlCleanSkies"));
     ASSERT_NE(cs, nullptr);
@@ -14293,6 +14297,15 @@ TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
         EXPECT_EQ(page->findChild<QLabel*>("batchBeforeFrames")->text(), "3");
         EXPECT_EQ(page->findChild<QLabel*>("batchBeforeExr")->text(), "1");
         EXPECT_EQ(page->findChild<QLabel*>("batchBeforeMovies")->text(), "0");
+        {   // 1.5.2: a chosen shot's settings fit the panel (the preset list was wider than it)
+            auto* list = page->findChild<QTreeWidget*>("batchList");
+            list->clearSelection();
+            list->setCurrentItem(list->topLevelItem(0));
+            list->topLevelItem(0)->setSelected(true);
+            QCoreApplication::processEvents();
+            auto* inner = page->findChild<QWidget*>("batchPanelInner");
+            EXPECT_LE(inner->minimumSizeHint().width(), page->findChild<QWidget*>("batchPanel")->width());
+        }
         auto* pick = page->findChild<QComboBox*>("batchRowOutput");
         ASSERT_NE(pick, nullptr);
         EXPECT_EQ(pick->count(), 4);   // a sequence of stills on the analytic route: its EXR, and (A2, 10 Dec) the movies
@@ -14326,6 +14339,16 @@ TEST(AppSecondAudit, BatchRendersTheAnalyticRouteWithoutTheModel) {
     EXPECT_TRUE(std::filesystem::exists(root / "renders" / "plate" / "plate.qc.html")) << listing;
     EXPECT_EQ(job.start, 1001);
     w.batch_queue().remove({job.id});
+    // 1.5.2: a shot named after "001 (10).mp4" renders too, with _ for the space (it failed: "Render name must contain...")
+    ASSERT_TRUE(w.batch_add_current(&why)) << why.toStdString();
+    const QString spaced = w.batch_queue().jobs().back().id;
+    w.batch_queue().rename(spaced, "001 (10)");
+    ASSERT_TRUE(r.start(&why)) << why.toStdString();
+    ASSERT_TRUE(wait_for([&] { return !r.running(); }, 60000));
+    ASSERT_NE(w.batch_queue().find(spaced), nullptr);
+    EXPECT_EQ(w.batch_queue().find(spaced)->status, "done") << w.batch_queue().find(spaced)->error.toStdString();
+    EXPECT_TRUE(std::filesystem::exists(root / "renders" / "001__10_" / "001__10_.1001.exr"));
+    w.batch_queue().remove({spaced});
     QSettings().clear();
     std::filesystem::remove_all(root);
 #endif
