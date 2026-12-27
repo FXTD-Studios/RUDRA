@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="ui/assets/brand/png/rudra-icon-512.png" width="96" alt="RUDRA icon">
+  <img src="ui/assets/brand/png/rudra-icon-512.png" width="88" alt="RUDRA icon">
 </p>
 
-<h1 align="center">RUDRA 1.5.2</h1>
+<h1 align="center">RUDRA</h1>
 
 <p align="center">
   <b>SDR to HDR for colourists and compositors</b><br>
@@ -10,18 +10,21 @@
 </p>
 
 <p align="center">
-  <a href="#download-and-install"><b>Download 1.5.2</b></a> ·
-  <a href="#features">Features</a> ·
-  <a href="#plug-ins">Plug-ins</a> ·
-  <a href="https://www.fxtdstudios.com/rudra-docs/">User guide</a> ·
-  <a href="https://www.fxtdstudios.com/rudra">Website</a>
+  <a href="https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-windows-x64-setup.exe"><img src="docs/images/readme/download-windows.svg" width="200" height="62" alt="Download RUDRA 1.5.2 for Windows"></a>
+  <a href="https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-macos-arm64.dmg"><img src="docs/images/readme/download-macos.svg" width="200" height="62" alt="Download RUDRA 1.5.2 for macOS"></a>
+  <a href="https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-linux-x86_64.tar.gz"><img src="docs/images/readme/download-linux.svg" width="200" height="62" alt="Download RUDRA 1.5.2 for Linux"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/FXTD-Studios/RUDRA?label=release"></a>
-  <a href="https://github.com/FXTD-Studios/RUDRA/releases/latest"><img alt="Downloads" src="https://img.shields.io/github/downloads/FXTD-Studios/RUDRA/total?label=downloads"></a>
-  <a href="#licence"><img alt="Licence: AGPL-3.0" src="https://img.shields.io/badge/licence-AGPL--3.0-blue"></a>
-  <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555">
+  <b>Version 1.5.2</b> · Free and open source (<a href="#licence">AGPL-3.0</a>) · No account needed
+</p>
+
+<p align="center">
+  <a href="https://www.fxtdstudios.com/rudra-docs/">User guide</a> ·
+  <a href="#plug-ins">Plug-ins</a> ·
+  <a href="https://github.com/FXTD-Studios/RUDRA/releases">All releases</a> ·
+  <a href="#help-and-support">Help</a> ·
+  <a href="https://www.fxtdstudios.com/rudra">Website</a>
 </p>
 
 <p align="center">
@@ -29,9 +32,36 @@
   <br><sub>Wipe view · SDR at 203 nits on the left, RUDRA on the right. This screenshot shows an SDR simulation.</sub>
 </p>
 
-**New in 1.5.2** · A colour repair. Bright colours keep the hue of your SDR in the viewer and in the exported file, white lights stay white, and Rec.709 and sRGB shots start on the analytic route. Bright areas look different from 1.5.1: finish a shot you already delivered in the version you started it with. After updating, install the plug-ins again from **Help**. [Release notes](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.2)
+## What's new in 1.5.2
 
-**New in 1.5.0** · After Effects and Premiere Pro on Windows, a compact Studio timeline, full-screen review, playback caching and batch delivery. [Release notes](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.0)
+- **Bright colours keep the hue of your SDR**, in the viewer and in the exported file.
+- **White lights stay white** when clipped highlights are filled.
+- **Rec.709 and sRGB shots start on the analytic route**, which needs no model.
+- **The Queue** accepts names with spaces and movies without colour information.
+
+**Before you update:** bright areas look different from 1.5.1, so finish a shot you already delivered in the version you started it with. Afterwards, install the plug-ins again from **Help**.
+
+[Full release notes](docs/RELEASE_NOTES_1.5.2.md) · Earlier: [1.5.1](docs/RELEASE_NOTES_1.5.1.md), [1.5.0](docs/RELEASE_NOTES_1.5.0.md)
+
+## Download and install
+
+No account, licence key or model download is required to start.
+
+| Desktop | Download | Installation |
+| --- | --- | --- |
+| **Windows x64** | [Installer](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-windows-x64-setup.exe) · [Portable ZIP](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-windows-x64.zip) | Run the installer or extract the ZIP. Both include Adobe and OFX plug-ins. |
+| **macOS · Apple silicon** | [Disk image](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-macos-arm64.dmg) | Open the DMG and drag RUDRA to Applications. |
+| **Linux x86-64** | [Archive](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-linux-x86_64.tar.gz) | Extract the archive and run `RUDRA` inside the folder. |
+
+The Windows installer is unsigned. Check the [SHA-256 files on GitHub](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.2) before installing. See [system requirements](#system-requirements) and [code signing](#code-signing-policy).
+
+## Your first shot
+
+1. **Open** a still, movie or image sequence. Drop one frame of an EXR, DPX, PNG or TIFF sequence to load the sequence.
+2. **Compare** the bright areas in Wipe view. Check skin tones and shadows, then play the shot to look for changes between frames.
+3. **Deliver** a short test with the intended preset. Check it on the target display before adding the remaining shots to the queue.
+
+Highlight flicker can remain on some shots. An SDR preview cannot verify physical HDR brightness. [Windows test results and limitations](docs/WINDOWS_1_5_0_VERIFICATION.md)
 
 ## Features
 
@@ -66,36 +96,12 @@ Both Windows packages include the Adobe plug-in. **AI Fill is experimental** and
 
 [Adobe workflow and troubleshooting](docs/ADOBE_PLUGIN.md) · [OFX installation and colour management](docs/OFX_PLUGIN.md)
 
-## Download and install
-
-RUDRA 1.5.2 is free and open source under [AGPL-3.0](#licence). No account, licence key or model download is required to start.
-
-| Desktop | Download | Installation |
-| --- | --- | --- |
-| **Windows x64** | [Installer](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-windows-x64-setup.exe) · [Portable ZIP](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-windows-x64.zip) | Run the installer or extract the ZIP. Both include Adobe and OFX plug-ins. |
-| **macOS · Apple silicon** | [Disk image](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-macos-arm64.dmg) | Open the DMG and drag RUDRA to Applications. |
-| **Linux x86-64** | [Archive](https://github.com/FXTD-Studios/RUDRA/releases/download/v1.5.2/RUDRA-1.5.2-linux-x86_64.tar.gz) | Extract the archive and run `RUDRA` inside the folder. |
-
-The Windows installer is unsigned. Check the [SHA-256 files on GitHub](https://github.com/FXTD-Studios/RUDRA/releases/tag/v1.5.2) before installing. See [system requirements](#system-requirements) and [code signing](#code-signing-policy).
-
-## Your first shot
-
-1. **Open** a still, movie or image sequence. Drop one frame of an EXR, DPX, PNG or TIFF sequence to load the sequence.
-2. **Compare** the bright areas in Wipe view. Check skin tones and shadows, then play the shot to look for changes between frames.
-3. **Deliver** a short test with the intended preset. Check it on the target display before adding the remaining shots to the queue.
-
-Highlight flicker can remain on some shots. An SDR preview cannot verify physical HDR brightness. [Windows test results and limitations](docs/WINDOWS_1_5_0_VERIFICATION.md)
-
 ## Models and AI fill (optional)
 
 Use **File › Model packages** to review model licences and download the packages you need.
 
 - **RUDRA ACES 2** is designed for SDR made with the ACES 2.0 output transform. For a different source curve, start with the analytic route. [Model comparisons](docs/MODELS.md)
 - **AI Fill v5** generates plausible detail in bright areas such as windows and skies. It cannot recover the original content of clipped pixels. Allow about 23 GB for setup. For desktop exports, enable **AI fill** in Deliver to include the result.
-
-## Reference
-
-[System requirements](#system-requirements) · [Privacy](#privacy) · [Support](#help-and-support) · [Licence](#licence) · [Credits](#credits) · [Developer guide](#for-developers) · [Code signing](#code-signing-policy)
 
 ## System requirements
 
@@ -109,6 +115,15 @@ Use **File › Model packages** to review model licences and download the packag
 An HDR display is recommended for judging the result; RUDRA also simulates HDR on
 an SDR screen. Long 4K movies need more memory.
 
+## Help and support
+
+| | |
+|---|---|
+| Learn RUDRA | [User guide](https://www.fxtdstudios.com/rudra-docs/) (also as text: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)) |
+| Something wrong? | [Report a problem](https://github.com/FXTD-Studios/RUDRA/issues): include your RUDRA version, system, GPU, the file type and the exact message |
+| Security problem | [Report it privately](SECURITY.md) |
+| Models | Every model, its licence and its status: [docs/MODELS.md](docs/MODELS.md) · [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models) |
+
 ## Privacy
 
 No account and no telemetry. The only automatic connection is a daily update
@@ -117,15 +132,48 @@ only when you ask. On Windows, Microsoft's DirectML (the GPU library RUDRA uses)
 diagnostic events that Windows may send to Microsoft under your diagnostic data setting.
 Details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
-## Help and support
+## Code signing policy
 
-| | |
-|---|---|
-| Learn RUDRA | [User guide](https://www.fxtdstudios.com/rudra-docs/) (also as text: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)) |
-| What's new | [Latest release notes](https://github.com/FXTD-Studios/RUDRA/releases/latest) · [1.5.2](docs/RELEASE_NOTES_1.5.2.md), [1.5.1](docs/RELEASE_NOTES_1.5.1.md) and [1.5.0](docs/RELEASE_NOTES_1.5.0.md) in this repository |
-| Something wrong? | [Report a problem](https://github.com/FXTD-Studios/RUDRA/issues): include your RUDRA version, system, GPU, the file type and the exact message |
-| Security problem | [Report it privately](SECURITY.md) |
-| Models | Every model, its licence and its status: [docs/MODELS.md](docs/MODELS.md) · [Hugging Face](https://huggingface.co/fxtdstudios/rudra-models) |
+**Status: unsigned.** Every release so far, up to and including the latest, is published
+without a code-signing certificate. RUDRA has applied to [SignPath Foundation](https://signpath.org/)
+for free code signing for open-source projects; the application has **not been approved yet**.
+The release workflow is ready for it: once it is approved, the Windows programs and installer of
+each new release are signed, and this section and the release notes will say from which version.
+Releases published before that stay unsigned.
+
+<details>
+<summary>How to check a download, and how each file is built</summary>
+
+**Until then, check what you download.** Each file on the
+[Releases page](https://github.com/FXTD-Studios/RUDRA/releases) has a `.sha256` file beside it.
+Compare the two:
+
+```powershell
+# Windows (PowerShell)
+(Get-FileHash .\RUDRA-<version>-windows-x64-setup.exe -Algorithm SHA256).Hash
+```
+
+```sh
+# macOS / Linux
+shasum -a 256 RUDRA-<version>-macos-arm64.dmg
+sha256sum RUDRA-<version>-linux-x86_64.tar.gz
+```
+
+The value must match the first word of the `.sha256` file. The macOS and Linux files are built
+from the release's tagged commit on GitHub-hosted runners by
+[`.github/workflows/release.yml`](.github/workflows/release.yml). In 1.5 the Windows files are
+built from the same commit on FXTD Studios' own computer, because they include the After Effects
+and Premiere Pro plug-in and Adobe's SDK may not be passed on to GitHub. Each package is checked to
+carry no model weights.
+
+**When signing starts:** free code signing provided by [SignPath.io](https://about.signpath.io/),
+certificate by SignPath Foundation. What will be signed, who approves each release, and what RUDRA
+sends over the network: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md) and
+[docs/PRIVACY.md](docs/PRIVACY.md). The macOS app is signed separately
+([docs/MACOS_SIGNING.md](docs/MACOS_SIGNING.md)); until a Developer ID certificate is set up it is
+signed ad hoc only.
+
+</details>
 
 ## Licence
 
@@ -177,8 +225,6 @@ and no rights in Netflix's names, logos or trademarks are claimed. Full notices:
 Poly Haven HDRIs ([CC0](https://polyhaven.com/license)) are used for training
 and testing as well.
 
----
-
 ## For developers
 
 <p>
@@ -210,44 +256,6 @@ pytest tests/ -q
 | [`release`](.github/workflows/release.yml) | on a `v*` tag: the Windows installer and ZIP, the macOS DMG and the Linux archive, checked for model weights, published as a release; on a pull request labelled `release`, the same packages built and checked |
 
 </details>
-
-## Code signing policy
-
-**Status: unsigned.** Every release so far, up to and including the latest, is published
-without a code-signing certificate. RUDRA has applied to [SignPath Foundation](https://signpath.org/)
-for free code signing for open-source projects; the application has **not been approved yet**.
-The release workflow is ready for it: once it is approved, the Windows programs and installer of
-each new release are signed, and this section and the release notes will say from which version.
-Releases published before that stay unsigned.
-
-**Until then, check what you download.** Each file on the
-[Releases page](https://github.com/FXTD-Studios/RUDRA/releases) has a `.sha256` file beside it.
-Compare the two:
-
-```powershell
-# Windows (PowerShell)
-(Get-FileHash .\RUDRA-<version>-windows-x64-setup.exe -Algorithm SHA256).Hash
-```
-
-```sh
-# macOS / Linux
-shasum -a 256 RUDRA-<version>-macos-arm64.dmg
-sha256sum RUDRA-<version>-linux-x86_64.tar.gz
-```
-
-The value must match the first word of the `.sha256` file. The macOS and Linux files are built
-from the release's tagged commit on GitHub-hosted runners by
-[`.github/workflows/release.yml`](.github/workflows/release.yml). In 1.5 the Windows files are
-built from the same commit on FXTD Studios' own computer, because they include the After Effects
-and Premiere Pro plug-in and Adobe's SDK may not be passed on to GitHub. Each package is checked to
-carry no model weights.
-
-**When signing starts:** free code signing provided by [SignPath.io](https://about.signpath.io/),
-certificate by SignPath Foundation. What will be signed, who approves each release, and what RUDRA
-sends over the network: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md) and
-[docs/PRIVACY.md](docs/PRIVACY.md). The macOS app is signed separately
-([docs/MACOS_SIGNING.md](docs/MACOS_SIGNING.md)); until a Developer ID certificate is set up it is
-signed ad hoc only.
 
 ---
 

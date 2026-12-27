@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="62" viewBox="0 -3 200 62" role="img" aria-label="Windows, Installer, 10 and 11">
+  <rect x="0.5" y="0.5" width="199" height="55" rx="8" fill="#2f7de1" stroke="#2f7de1"/>
+  <path d="M26 17v15m-6-6 6 6 6-6M18 38h16" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="'Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif">
+    <text x="48" y="25" font-size="15" font-weight="600" fill="#ffffff">Windows</text>
+    <text x="48" y="42" font-size="12" fill="#dbe9ff">Installer, 10 and 11</text>
+  </g>
+</svg>
