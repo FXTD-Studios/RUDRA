@@ -355,6 +355,41 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
                 for (std::size_t i = 0; i < n; ++i) cap[c][i] += float(opt.partial_outlier_stops);
             }
         }
+        // 1.5.2: see ClipFillOptions::near_white_lift_share. How small the light each pixel belongs to is: 1 to 0.
+        std::vector<float> small;
+        if (opt.near_white_lift_share > 0.0) {
+            small.assign(n, 0.0f);
+            std::vector<std::uint8_t> seen(n, 0);
+            std::vector<std::size_t> area;
+            const double lo = std::log2(std::max(opt.near_white_small, 1e-9));
+            const double hi = lo + 2.0;
+            for (std::size_t i0 = 0; i0 < n; ++i0) {
+                if (cls[i0] == kClean || seen[i0]) continue;
+                area.assign(1, i0);
+                seen[i0] = 1;
+                for (std::size_t k = 0; k < area.size(); ++k) {
+                    const int y = int(area[k] / std::size_t(w)), x = int(area[k] % std::size_t(w));
+                    for (int yy = std::max(y - 1, 0); yy <= std::min(y + 1, h - 1); ++yy)
+                        for (int xx = std::max(x - 1, 0); xx <= std::min(x + 1, w - 1); ++xx) {
+                            const std::size_t j = std::size_t(yy) * std::size_t(w) + std::size_t(xx);
+                            if (cls[j] == kClean || seen[j]) continue;
+                            seen[j] = 1;
+                            area.push_back(j);
+                        }
+                }
+                const double f = std::log2(double(area.size()) / double(frame.pixels));
+                const float keep = 1.0f - smooth01(float((f - lo) / (hi - lo)));
+                for (std::size_t j : area) small[j] = keep;
+            }
+        }
+        const double ly_top = std::log2(double(baseline_value(1.0f, corpus_ev)));
+        const auto near_white_hold = [&](double lift, std::size_t i) {
+            if (small.empty() || !(small[i] > 0.0f)) return lift;
+            const double lowest = std::log2(double(std::max(std::min({b[0][i], b[1][i], b[2][i]}), kTiny)));
+            const double most = opt.near_white_lift_share * std::max(ly_top - lowest, 0.0);
+            const double held = most > 0.0 ? most * (1.0 - std::exp(-lift / most)) : 0.0;
+            return lift + double(small[i]) * (held - lift);
+        };
         for_each_index(n, [&](std::size_t i) {
             if (cls[i] != kPartial) return;
             const double est = est_of[i];
@@ -363,6 +398,7 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
                 const double lb = std::log2(std::max(b[c][i], kTiny));
                 double lift = std::clamp(est + q[std::size_t(c)][i] - lb, 0.0, opt.max_partial_ev) * wc[c][i];
                 if (hold) lift = std::min(lift, double(cap[c][i]));
+                lift = near_white_hold(lift, i);
                 t[c][i] = float(double(b[c][i]) * std::exp2(lift));
             }
             if (!opt.hue_order) return;
@@ -377,7 +413,7 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
                 if (c == ref || wc[c][i] == 0.0f) continue;
                 const double lb = std::log2(std::max(b[c][i], kTiny));
                 const double want = lref + q[std::size_t(c)][i] - q[std::size_t(ref)][i];
-                const double lift = std::clamp(want - lb, 0.0, opt.max_partial_ev) * std::min(wc[c][i], wc[ref][i]);
+                const double lift = near_white_hold(std::clamp(want - lb, 0.0, opt.max_partial_ev) * std::min(wc[c][i], wc[ref][i]), i);
                 t[c][i] = std::max(t[c][i], float(double(b[c][i]) * std::exp2(lift)));
             }
         });
@@ -643,6 +679,21 @@ ClipFill reconstruct_crop(const SdrImage& sdr, float corpus_ev, const ClipFillOp
                                             (reorders ? shared : dark[c][i]);
         });
     }
+    // 1.5.2: see ClipFillOptions::near_white_hue_from. Last, so nothing after it moves the colour again.
+    if (opt.near_white_hue_to > opt.near_white_hue_from) {
+        float* g[3] = {out.gain_log2.plane(0), out.gain_log2.plane(1), out.gain_log2.plane(2)};
+        for_each_index(n, [&](std::size_t i) {
+            if (!work[i] || cls[i] == kClean) return;
+            // the frame's own codes: a lossy source's denoised copy (s) can have lost a small lamp's white
+            const float low = std::min({classify.plane(0)[i], classify.plane(1)[i], classify.plane(2)[i]});
+            const float near_white = smooth01(float((low - opt.near_white_hue_from) / (opt.near_white_hue_to - opt.near_white_hue_from)));
+            if (near_white <= 0.0f) return;
+            const float bv[3] = {b[0][i], b[1][i], b[2][i]};
+            const float tv[3] = {b[0][i] * std::exp2(g[0][i]), b[1][i] * std::exp2(g[1][i]), b[2][i] * std::exp2(g[2][i])};
+            const float one = std::log2(std::max(luma_of(tv), kTiny)) - std::log2(std::max(luma_of(bv), kTiny));
+            for (float* p : g) p[i] += near_white * (one - p[i]);
+        });
+    }
     return out;
 }
 
@@ -779,6 +830,8 @@ SdrImage lossy_denoised(const SdrImage& sdr, const ClipFillOptions& opt) {
 ClipFillOptions clip_fill_options_1_2_6(ClipFillOptions o) {
     o.partial_outlier_stops = 0.0;
     o.chroma_from_stops = o.chroma_to_stops = 0.0;
+    o.near_white_lift_share = 0.0;
+    o.near_white_hue_from = o.near_white_hue_to = 0.0;
     return o;
 }
 

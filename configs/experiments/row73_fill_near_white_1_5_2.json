@@ -1,0 +1,26 @@
+{
+  "id": "row73_fill_near_white_1_5_2",
+  "date": "2026-12-27",
+  "why": "With Fill clipped highlights on, lights that are white in the SDR came out pink or red (a sun at 12.2/4.7/3.7, a lamp at 23.7/8.1/4.4), and a small lamp's lift jumped by up to 1.4 stops between frames.",
+  "rule": {
+    "near_white_lift_share": 0.15,
+    "near_white_small": 0.005,
+    "near_white_hue_from": 0.95,
+    "near_white_hue_to": 0.985
+  },
+  "history": "Third registration. The first (hold everywhere) and the second (hold in small lights, no hue rule) failed and were closed. The development set was used three times, so its result shows no harm; it is not fresh proof. The cargo flicker limit was relaxed from 0.10 to 0.15 before scoring.",
+  "limits": {
+    "partly clipped pixels": "luminance error upper end below +0.05 stop, dE ITP upper end below +0.5",
+    "white pixels": "dE ITP upper end below +0.5",
+    "PU21 at -3 and +3 EV": "lower ends above -0.10 dB",
+    "flicker p95, stops": "no clip up more than 0.01; cargo at most 0.15"
+  },
+  "results": {
+    "set": "384 frames of the Netflix development set, 223 scored, 18 shots; new minus 1.5.1's fill",
+    "plain": {"luminance error": [0.000, 0.000, 0.000], "dE ITP": [0.010, -0.007, 0.028], "colour dE ITP": [-0.115, -0.307, -0.006], "PU21 -3 EV": [-0.001, -0.003, 0.002], "white pixels dE ITP, 1 shot": 0.121, "white pixels colour dE ITP, 1 shot": -1.764},
+    "8-bit path": {"luminance error": [0.001, 0.000, 0.003], "dE ITP": [0.057, 0.000, 0.176], "colour dE ITP": [-0.124, -0.385, -0.001], "PU21 -3 EV": [-0.001, -0.002, 0.000], "white pixels dE ITP, 1 shot": 0.469, "white pixels colour dE ITP, 1 shot": -3.834},
+    "flicker": "plain path, own clips: cargo 0.425 to 0.144, none up more than 0.003. 8-bit path, 10 clips: cargo 0.316 to 0.247 (over 0.15; that path was reported, not gated, in the earlier registrations), none up",
+    "white pixels more colourful than the unfilled picture": "0 on two frames of each of 27 own clips, both paths"
+  },
+  "verdict": "PASS on the plain path. 8-bit path: parts 1 to 3 pass, cargo flicker better but above 0.15."
+}

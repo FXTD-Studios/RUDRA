@@ -744,6 +744,8 @@ TEST(ClipFill, TheOldBehaviourIsOneCallAway) {
     const ClipFillOptions o = clip_fill_options_1_2_6();
     EXPECT_EQ(o.partial_outlier_stops, 0.0);
     EXPECT_FALSE(o.chroma_to_stops > o.chroma_from_stops);
+    EXPECT_EQ(o.near_white_lift_share, 0.0);
+    EXPECT_FALSE(o.near_white_hue_to > o.near_white_hue_from);
     const ClipFillOptions now;
     EXPECT_GT(now.partial_outlier_stops, 0.0);
     EXPECT_GT(now.chroma_to_stops, now.chroma_from_stops);
@@ -962,10 +964,12 @@ TEST(ClipFillLossy, ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple) {
     };
     ClipFillOptions before = lossy_source_clip_options({});
     before.partial_lift_shared = false;   // 3 Dec's fill (7 Dec 2026: the shared lift is now on by default, row 24b)
+    before.near_white_hue_from = before.near_white_hue_to = 0.0;   // 1.5.2's rule clears the speck by itself
     const ClipFill old_fill = reconstruct_clipped(sdr, kEv, before);
     ASSERT_FALSE(old_fill.gain_log2.empty());
     EXPECT_LT(green_ratio(old_fill, 4, 4), 0.97f);   // 3 Dec's fill: the speck
     ClipFillOptions after = lossy_source_clip_options({});   // the 1.5 default since 7 Dec 2026 (row 24b passed)
+    after.near_white_hue_from = after.near_white_hue_to = 0.0;   // this test is row 24b's rule on its own
     EXPECT_TRUE(after.partial_lift_shared);
     EXPECT_DOUBLE_EQ(after.partial_lift_soft_stops, 0.05);
     const ClipFill f = reconstruct_clipped(sdr, kEv, after);
@@ -988,5 +992,69 @@ TEST(ClipFillLossy, ThePartlyClippedNearWhitesLiftDoesNotTurnItPurple) {
             const float a0 = old_fill.gain_log2.plane(c)[i], a1 = fh.gain_log2.plane(c)[i], s0 = f.gain_log2.plane(c)[i];
             EXPECT_GE(s0, std::min(a0, a1) - 1e-5f) << c << "," << i;
             EXPECT_LE(s0, std::max(a0, a1) + 1e-5f) << c << "," << i;
+        }
+}
+
+// 1.5.2 (27 Dec 2026; configs/experiments/row73_fill_near_white_1_5_2.json): a small lamp whose core is already nearly white,
+// in an orange room. The fill took the room's colour for the core's and its lift jumped by over a stop as that colour
+// moved by a few codes; held near white, the lamp stays put, and a saturated flame keeps most of its lift.
+namespace {
+SdrImage lamp_in_a_room(float room_g, float room_b, const float core[3]) {
+    const int h = 360, w = 640;   // the lamp: 49 pixels, 0.02 % of the frame
+    PlanarBuffer b(3, h, w);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const bool lamp = (y - 24) * (y - 24) + (x - 32) * (x - 32) <= 16;
+            const float room[3] = {235.0f, room_g, room_b};
+            for (int c = 0; c < 3; ++c) b.at(c, y, x) = (lamp ? core[c] : room[c]) / 255.0f;
+        }
+    return SdrImage(std::move(b));
+}
+double lamp_luma_gain(const SdrImage& sdr, const ClipFillOptions& o) {
+    const ClipFill f = reconstruct_clipped(sdr, 0.0f, o);
+    if (f.gain_log2.empty()) return 0.0;
+    double before = 0.0, after = 0.0;
+    const double luma[3] = {0.2126, 0.7152, 0.0722};
+    for (int c = 0; c < 3; ++c) {
+        const double v = double(baseline_value(sdr.buffer().at(c, 24, 32), 0.0f));
+        before += luma[c] * v, after += luma[c] * v * std::exp2(double(f.gain_log2.at(c, 24, 32)));
+    }
+    return std::log2(after / before);
+}
+}  // namespace
+
+TEST(ClipFill, ANearlyWhiteLampDoesNotPumpWithTheRoomAroundIt) {
+    const float core[3] = {255.0f, 253.0f, 245.0f};
+    for (bool lossy : {false, true}) {
+        ClipFillOptions now, was;
+        if (lossy) now = lossy_source_clip_options(now);
+        was = now;
+        was.near_white_lift_share = 0.0;
+        was.near_white_hue_from = was.near_white_hue_to = 0.0;
+        const SdrImage a = lamp_in_a_room(175.0f, 140.0f, core), b = lamp_in_a_room(120.0f, 60.0f, core);
+        const double jump_was = std::abs(lamp_luma_gain(a, was) - lamp_luma_gain(b, was));
+        const double jump_now = std::abs(lamp_luma_gain(a, now) - lamp_luma_gain(b, now));
+        if (!lossy) EXPECT_GT(jump_was, 0.3);   // the case is a real one (an 8-bit source is smoothed first)
+        EXPECT_LT(jump_now, 0.1) << "lossy " << lossy;
+    }
+}
+
+// 1.5.2 (27 Dec 2026): a lamp that is white in the SDR stays white whatever surrounds it. 1.5.1 took the room's orange
+// for the core's colour: 254/254/253 came out 23.7/8.1/4.4, a pink lamp and a red sun. It still gets brighter.
+TEST(ClipFill, AWhiteLightStaysWhite) {
+    const float cores[3][3] = {{254.0f, 254.0f, 253.0f}, {255.0f, 253.0f, 254.0f}, {255.0f, 255.0f, 255.0f}};
+    for (bool lossy : {false, true})
+        for (const auto& core : cores) {
+            ClipFillOptions o;
+            if (lossy) o = lossy_source_clip_options(o);
+            const ClipFill f = reconstruct_clipped(lamp_in_a_room(150.0f, 80.0f, core), 0.0f, o);
+            ASSERT_FALSE(f.gain_log2.empty());
+            float lo = 1e9f, hi = -1e9f;
+            for (int c = 0; c < 3; ++c) {
+                const float g = f.gain_log2.at(c, 24, 32);
+                lo = std::min(lo, g), hi = std::max(hi, g);
+            }
+            EXPECT_LT(hi - lo, 0.02f) << lossy << " " << core[0] << "/" << core[1] << "/" << core[2];
+            if (!lossy) EXPECT_GE(lo, -0.01f);   // an 8-bit source's smoothing may take noise down, on all three
         }
 }

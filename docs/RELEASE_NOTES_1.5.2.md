@@ -27,6 +27,9 @@ Pro one), with those programs closed: the plug-ins are not replaced until you do
 - **Movies without colour information** (most AI clips) can be exported as movies from the Queue without opening them first.
   They are read as Rec.709, and the log says so.
 - **Closing RUDRA just after opening a clip could crash it.**
+- **White lights stay white.** **Fill clipped highlights** could turn a sun or a lamp that is white in the SDR pink or red.
+  It now makes them brighter without changing their colour. It is less strong on small, nearly white lamps, which also
+  flicker much less (`configs/experiments/row73_fill_near_white_1_5_2.json`).
 - **AI fill:** the switch under **Light › Highlights** now follows the viewer's **AI fill** button.
 
 Measured on Netflix's own SDR beside its HDR master (*Nocturne*, *Sparks*, *Cosmos Laundromat*; 24 shots), the colour error
@@ -51,7 +54,9 @@ in bright areas fell by 5.3 on average against what 1.5.1 exported (95 % interva
 
 - Strong sunsets look calmer than in 1.5.1. That is the SDR's own colour; add saturation in the grade if you want more.
 - RUDRA ACES 2 and the other Source curves are not changed.
-- **Small lamps in a dark, strongly coloured room can flicker** (bare bulbs in an orange tunnel). It comes from **Fill clipped
-  highlights**: switch it off for that shot. The lamps are then steady and less bright.
+- **Small lamps in a dark, strongly coloured room can still flicker a little** (bare bulbs in an orange tunnel), more on 8-bit
+  H.264 and HEVC files. If you see it, switch **Fill clipped highlights** off for that shot.
+- **The plug-ins start on Source: BT.1886**, as before, so older projects do not change. Choose **BT.1886 shoulder** for the
+  same picture as the app.
 
 Everything new in 1.5 is in the [1.5.0 release notes](https://github.com/FXTD-Studios/RUDRA/blob/main/docs/RELEASE_NOTES_1.5.0.md).

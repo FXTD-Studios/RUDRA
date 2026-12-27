@@ -312,7 +312,8 @@ need, **Calibration** and Region exposure.
   highlights** (on by default) puts something sensible there with no model:
   a channel that clipped while the others did not is rebuilt from them, a
   blown sky gets a smooth fill from its edge, and a lamp or the sun a peak
-  and a falloff from the glow around it. Nothing is made up as texture, and
+  and a falloff from the glow around it. A light that is white in the SDR
+  stays white (1.5.2). Nothing is made up as texture, and
   the *Invented* layer still shows every value it set. **Set the peak of a
   clipped region…** then a click on the region asks for its peak in nits
   (0 removes it); **Clear clipped peaks** removes them all. Strength scales
