@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="62" viewBox="0 -3 200 62" role="img" aria-label="macOS, Apple silicon, 13+">
+  <rect x="0.5" y="0.5" width="199" height="55" rx="8" fill="#22272e" stroke="#4a5561"/>
+  <path d="M26 17v15m-6-6 6 6 6-6M18 38h16" fill="none" stroke="#f0f3f6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="'Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif">
+    <text x="48" y="25" font-size="15" font-weight="600" fill="#f0f3f6">macOS</text>
+    <text x="48" y="42" font-size="12" fill="#b4bec9">Apple silicon, 13+</text>
+  </g>
+</svg>
